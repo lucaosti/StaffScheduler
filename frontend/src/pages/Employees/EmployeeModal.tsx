@@ -20,7 +20,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
   const { t } = useTranslation();
   // The form edits the primary department; any others are sent back unchanged.
   const [primaryDepartmentId, ...otherDepartmentIds] = editingEmployee?.departmentIds ?? [];
-  const [departmentId, setDepartmentId] = useState(primaryDepartmentId);
+  const [departmentId, setDepartmentId] = useState<number | undefined>(primaryDepartmentId);
 
   return (
     <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
