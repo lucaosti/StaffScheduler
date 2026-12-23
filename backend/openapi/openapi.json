@@ -1534,13 +1534,15 @@
                 "properties": {
                   "changeType": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "requireAll": {
                     "type": "boolean"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "steps": {
                     "minItems": 1,
@@ -1673,7 +1675,8 @@
                     "type": "boolean"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "steps": {
                     "type": "array",
@@ -1981,7 +1984,8 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "reason": {
                     "type": "string",
@@ -2061,7 +2065,8 @@
                           "maximum": 2147483647
                         },
                         "notes": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         }
                       },
                       "required": [
@@ -2270,7 +2275,8 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "reason": {
                     "type": "string",
@@ -4071,7 +4077,9 @@
                     "minItems": 1,
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   },
                   "expiresAt": {
@@ -4094,7 +4102,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -4301,7 +4309,8 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "managerId": {
                     "type": "integer",
@@ -4309,7 +4318,8 @@
                     "maximum": 2147483647
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "orgUnitId": {
                     "type": "integer",
@@ -4382,10 +4392,12 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "managerId": {
                     "type": "integer",
@@ -4913,7 +4925,8 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "maxLength": 64
                         },
                         "value": {}
                       },
@@ -5164,6 +5177,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -5173,11 +5187,13 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
@@ -5188,13 +5204,16 @@
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 20
                   },
                   "position": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "hourlyRate": {
                     "type": "number",
@@ -5314,6 +5333,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -5323,11 +5343,13 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
@@ -5338,18 +5360,29 @@
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "position": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "hourlyRate": {
@@ -5748,7 +5781,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -5854,7 +5887,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -6167,7 +6200,8 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -6256,9 +6290,14 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "status": {
@@ -6342,9 +6381,14 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -6520,7 +6564,8 @@
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
                   },
                   "reason": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -6710,10 +6755,12 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "parentId": {
                     "anyOf": [
@@ -6826,12 +6873,18 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "parentId": {
@@ -7371,13 +7424,19 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "policyValue": {},
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -7590,7 +7649,8 @@
                   },
                   "targetType": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 60
                   },
                   "targetId": {
                     "type": "integer",
@@ -7598,9 +7658,14 @@
                     "maximum": 2147483647
                   },
                   "reason": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -7859,13 +7924,19 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "policyValue": {},
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "isActive": {
@@ -7955,9 +8026,14 @@
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -8049,9 +8125,14 @@
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "maxHoursPerWeek": {
@@ -8530,7 +8611,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -8728,7 +8809,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -8843,15 +8924,19 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "permissionCodes": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   }
                 },
@@ -8961,7 +9046,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -9111,15 +9196,19 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "permissionCodes": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   }
                 }
@@ -9271,7 +9360,8 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
@@ -9295,7 +9385,8 @@
                     }
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "previousScheduleId": {
                     "anyOf": [
@@ -9441,7 +9532,8 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
@@ -9465,7 +9557,8 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "previousScheduleId": {
                     "anyOf": [
@@ -9581,7 +9674,8 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
@@ -10196,7 +10290,8 @@
                 "type": "object",
                 "properties": {
                   "value": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -10324,7 +10419,8 @@
                     "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -10920,7 +11016,8 @@
                     }
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -11052,10 +11149,12 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "departmentId": {
                     "type": "integer",
@@ -11148,10 +11247,12 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "startTime": {
                     "type": "string",
@@ -11300,9 +11401,14 @@
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -12027,7 +12133,8 @@
                     ]
                   },
                   "reason": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -12674,6 +12781,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -12683,11 +12791,13 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
@@ -12698,13 +12808,16 @@
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 20
                   },
                   "position": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "hourlyRate": {
                     "type": "number",
@@ -12797,6 +12910,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -12806,11 +12920,13 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
@@ -12821,18 +12937,29 @@
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "position": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "hourlyRate": {
@@ -12975,7 +13102,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -13182,7 +13309,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -16204,6 +16331,7 @@
                       "properties": {
                         "email": {
                           "type": "string",
+                          "maxLength": 255,
                           "format": "email",
                           "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                         },
@@ -16213,11 +16341,13 @@
                         },
                         "firstName": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "maxLength": 100
                         },
                         "lastName": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "maxLength": 100
                         },
                         "roleIds": {
                           "type": "array",
@@ -16228,13 +16358,16 @@
                           }
                         },
                         "employeeId": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 50
                         },
                         "phone": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 20
                         },
                         "position": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 100
                         },
                         "hourlyRate": {
                           "type": "number",
@@ -16322,7 +16455,8 @@
                           "maximum": 2147483647
                         },
                         "notes": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         },
                         "reason": {
                           "type": "string",
@@ -16389,6 +16523,7 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "keys": {
@@ -16396,11 +16531,13 @@
                     "properties": {
                       "p256dh": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 255
                       },
                       "auth": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 255
                       }
                     },
                     "required": [
@@ -16444,6 +16581,7 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   }
                 },
@@ -16490,7 +16628,8 @@
                   },
                   "token": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
@@ -16528,7 +16667,8 @@
                 "properties": {
                   "token": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
@@ -16587,6 +16727,7 @@
                 "properties": {
                   "url": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "eventTypes": {
@@ -16649,6 +16790,7 @@
                 "properties": {
                   "url": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "eventTypes": {
