@@ -36,6 +36,7 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
+import { unitCondition } from './access/AccessPolicy';
 
 export type SwapStatus = 'pending_target' | 'pending' | 'approved' | 'declined' | 'cancelled';
 type DeclinedBy = 'target' | 'manager';
@@ -316,7 +317,12 @@ export class ShiftSwapService {
   }
 
   async list(
-    filters: { userId?: number; status?: SwapStatus } = {}
+    filters: {
+      userId?: number;
+      status?: SwapStatus;
+      /** The caller's own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
+      visibleTo?: { userId: number; orgUnitIds?: number[] };
+    } = {}
   ): Promise<ShiftSwapRequest[]> {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
@@ -327,6 +333,17 @@ export class ShiftSwapService {
     if (filters.status) {
       conditions.push('status = ?');
       params.push(filters.status);
+    }
+    const units = unitCondition('d.org_unit_id', filters.visibleTo?.orgUnitIds);
+    if (filters.visibleTo && units) {
+      // IS NOT TRUE also excludes a shift whose department belongs to no unit.
+      conditions.push(`(? IN (requester_user_id, target_user_id) OR NOT EXISTS (
+        SELECT 1 FROM shift_assignments sa
+          JOIN shifts s ON s.id = sa.shift_id
+          LEFT JOIN departments d ON d.id = s.department_id
+         WHERE sa.id IN (requester_assignment_id, target_assignment_id)
+           AND (${units.sql}) IS NOT TRUE))`);
+      params.push(filters.visibleTo.userId, ...units.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
