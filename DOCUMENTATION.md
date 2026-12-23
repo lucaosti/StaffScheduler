@@ -721,7 +721,8 @@ was never given is not a compliance case but an engine fault: the run fails with
 `OPTIMIZATION_FAILED` and nothing is written.
 
 **One generation per schedule at a time.** `AutoScheduleService.generate` holds the
-MySQL named lock `schedule-generate-<id>` from load to persist; a second caller —
+MySQL named lock `schedule-generate-<id>` (hashed with the database name, since lock
+names are server-wide) from load to persist; a second caller —
 the synchronous path, a queued job, or both — gets `409 CONFLICT` at once instead of
 a duplicate solve that would stack on the first. A named lock rather than
 `SELECT … FOR UPDATE`: it belongs to a connection, not a transaction, so nothing
@@ -928,7 +929,11 @@ level L" requirements (#974): each requirement is lowered by the holders who mee
 it — the skill at that level or above, an unrecorded level reading as 0 — and
 dropped when they meet it fully, the same way the seats are lowered, so the
 validator and both engines keep enforcing "N qualified among the people this run
-assigns" and only the open N changes.
+assigns" and only the open N changes. Pairing rules need identities rather than
+a count, so each shift also lists its holders (`held_employee_ids`), and the
+validator and both engines treat them as present (#1011): a trainee may join a
+shift their supervisor already holds, and nobody joins one held by a person they
+must be kept apart from.
 
 The predecessor exception exists because a monthly schedule is consequent on the one before it, and
 when several generations cover the same period — an abandoned one alongside the

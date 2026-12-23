@@ -482,6 +482,7 @@ describe('held work on the schedule', () => {
       ['10', 0, 4],
       ['11', 1, 1],
     ]);
+    expect(problem.shifts.map((s) => s.held_employee_ids)).toEqual([['1'], ['1']]);
     expect(problem.employees[0].existing_assignments).toEqual([
       { date: '2026-04-30', start_time: '08:00', end_time: '16:00' },
       { date: '2026-05-02', start_time: '08:00', end_time: '16:00' },
@@ -506,7 +507,7 @@ describe('held work on the schedule', () => {
     const problem = buildOptimizationProblem(
       inputs({ schedule: { ...SCHEDULE, status: 'published' }, shifts: [SHIFT, morning], held, pinned })
     );
-    expect(problem.shifts[1]).toMatchObject({ min_staff: 2, max_staff: 2 });
+    expect(problem.shifts[1]).toMatchObject({ min_staff: 2, max_staff: 2, held_employee_ids: [] });
     expect(problem.employees[0].existing_assignments).toEqual([]);
     expect(problem.pinned_assignments).toEqual(pinned);
   });

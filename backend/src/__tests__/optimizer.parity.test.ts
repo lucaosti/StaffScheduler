@@ -2492,6 +2492,58 @@ describe('a held qualified person reaches both engines', () => {
 });
 
 /**
+ * People already holding a shift are present for the pairing rules (#1011).
+ *
+ * Person 7 holds the shift and 8 is the only candidate for its open seat. The
+ * holder is no longer assignable, so rules read over this run's assignments
+ * alone would never place a trainee whose supervisor is 7, and would place 8
+ * beside someone they must be kept apart from.
+ */
+describe.each([
+  { rule: '8 requires the holder', pairing: { employee_id: '8', other_id: '7', kind: 'requires' as const }, placed: true },
+  { rule: 'the holder requires 8', pairing: { employee_id: '7', other_id: '8', kind: 'requires' as const }, placed: true },
+  { rule: '8 is kept apart from the holder', pairing: { employee_id: '8', other_id: '7', kind: 'apart' as const }, placed: false },
+  { rule: 'the holder is kept apart from 8', pairing: { employee_id: '7', other_id: '8', kind: 'apart' as const }, placed: false },
+])('a held person counts for pairing rules: $rule', ({ pairing, placed }) => {
+  const problem = buildOptimizationProblem({
+    schedule: { id: 1, department_id: 1, start_date: '2026-03-02', end_date: '2026-03-02', status: 'draft' },
+    shifts: [{ id: 1, date: '2026-03-02', start_time: '07:00', end_time: '15:00', min_staff: 2, max_staff: 2 }],
+    employees: [
+      { id: 7, min_hours_per_week: 0 },
+      { id: 8, min_hours_per_week: 0 },
+    ],
+    pinned: [],
+    held: [{ employee_id: '7', shift_id: '1' }],
+    pairings: [pairing],
+    contractLimits: new Map(),
+    workingTimeLimits: new Map(
+      [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
+    ),
+    unavailableByUser: new Map(),
+    externalAssignmentsByUser: new Map(),
+    carried: new Map(),
+    rotationHistory: new Map(),
+  });
+  const expected = placed ? ['8'] : [];
+
+  it('the validator judges the candidate beside the holder', () => {
+    const violations = findConstraintViolations(problem, [{ employeeId: '8', shiftId: '1' }]);
+    expect(violations.map((v) => v.rule)).toEqual(placed ? [] : ['pairing']);
+  });
+
+  it('the greedy engine agrees', async () => {
+    const out = await new ScheduleOptimizer().generateGreedySchedule(problem);
+    expect(out.map((a) => a.employeeId)).toEqual(expected);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('agrees', () => {
+      expect(runPython(problem).map((a) => a.employeeId)).toEqual(expected);
+    });
+  });
+});
+
+/**
  * CP-SAT's conflict cliques against the pairwise rule they replace (#837).
  *
  * The model states no-double-booking and minimum rest as one AddAtMostOne per

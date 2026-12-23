@@ -269,7 +269,8 @@ export const carriedLoads = (
  * lowering the shift's min/max staff. The run then fills only what is still
  * open, which is what the draft path's INSERT IGNORE always did — it was the
  * solve that did not know. The same holds for the shift's "at least N at
- * level L" requirements (#974): see `creditHeldQualified`.
+ * level L" requirements (#974): see `creditHeldQualified`. Holders are also
+ * named on the shift, because pairing rules ask who is there, not how many (#1011).
  */
 export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationProblem => {
   const fixed = fixedOnThisSchedule(inputs);
@@ -289,6 +290,7 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
       required_skills: namesOf(s.skill_names),
       required_skill_levels: parseSkillLevels(s.skill_levels),
       qualified_staff: creditHeldQualified(parseQualifiedStaff(s.qualified_staff), holders),
+      held_employee_ids: holders.map((h) => h.employee_id),
     };
   });
 
