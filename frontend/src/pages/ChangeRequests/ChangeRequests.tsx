@@ -176,13 +176,16 @@ const ChangeRequests: React.FC = () => {
         onSubmit={handleCreate}
       />
 
-      <ReviewRequestModal
-        target={reviewTarget}
-        mode={reviewMode}
-        reviewing={reviewing}
-        onClose={() => setReviewTarget(null)}
-        onConfirm={handleReview}
-      />
+      {reviewTarget && (
+        <ReviewRequestModal
+          key={reviewTarget.id}
+          target={reviewTarget}
+          mode={reviewMode}
+          reviewing={reviewing}
+          onClose={() => setReviewTarget(null)}
+          onConfirm={handleReview}
+        />
+      )}
     </div>
   );
 };
