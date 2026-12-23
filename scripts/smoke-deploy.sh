@@ -16,7 +16,14 @@ work="$(mktemp -d)"
 # -f: a developer's docker-compose.override.yml is not what is deployed.
 compose() { docker compose -p staffscheduler-smoke --env-file "$work/.env" -f docker-compose.yml "$@"; }
 step() { printf '\n==> %s\n' "$*"; }
-request() { curl -sS --fail-with-body -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@"; }
+# Prints the answer and fails unless it reports success. curl's own exit status is
+# not enough: a redirect is not an error to it.
+request() {
+  local body
+  body="$(curl -sS -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@")"
+  echo "$body"
+  [[ $body == *'"success":true'* ]]
+}
 
 cleanup() {
   local status=$?
@@ -40,8 +47,8 @@ sed -e '/"_instructions"/,/\],/d' -e 's/TODO_//g' \
   backend/scripts/fixtures/production/config.template.json > "$work/config.json"
 SEED_CONFIG_DIR="$work" compose run --rm --build seed
 
-step "sign in"
-api=http://localhost:3001/api/v1
+step "sign in through the web server"
+api=http://localhost:3000/api/v1
 request "$api/auth/login" -d '{"email":"admin@yourhospital.com","password":"change_me_immediately"}'
 request "$api/auth/verify"
 
