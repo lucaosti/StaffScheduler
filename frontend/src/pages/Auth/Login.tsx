@@ -23,7 +23,7 @@
  */
 
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiError } from '../../services/apiUtils';
@@ -75,9 +75,7 @@ const Login: React.FC = () => {
   const { t } = useTranslation();
 
   // The path the visitor originally asked for, which reached router state
-  // from the URL — so it is input, not code. Validated before it is navigated
-  // to: react-router's open-redirect advisory turns `/\evil.com` into a path
-  // the router accepts and the browser reads as a host.
+  // from the URL, so it is input and is validated before navigating to it.
   const from = internalPathOr((location.state as LocationState)?.from?.pathname);
 
   const submitLogin = async (code?: string, methodType?: TwoFactorMethodType) => {
