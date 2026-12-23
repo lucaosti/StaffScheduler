@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getTree,
   getManagerChain,
@@ -19,6 +19,10 @@ import {
   listUnits,
   listMembers,
   listLoans,
+  createUnit,
+  updateUnit,
+  deleteUnit,
+  type CreateUnitInput,
   type OrgUnit,
   type OrgUnitNode,
   type ManagerChainLink,
@@ -29,6 +33,7 @@ import {
 } from '../services/orgService';
 
 export const orgKeys = {
+  all: ['org'] as const,
   tree: ['org', 'tree'] as const,
   managerChain: ['org', 'manager-chain'] as const,
   members: (unitId: number | null) => ['org', 'members', unitId] as const,
@@ -86,6 +91,27 @@ export function useOrgUnitsQuery() {
       const [list, t] = await Promise.all([listUnits(), getTree()]);
       return { units: list.data ?? [], tree: t.data ?? [] };
     },
+  });
+}
+
+/**
+ * Create a unit, or update the one given. Like a deletion, it refreshes every
+ * org query: the tree, the unit list, manager chains and authority profiles
+ * are all views of the same hierarchy.
+ */
+export function useSaveUnit(id?: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (unit: CreateUnitInput) => (id === undefined ? createUnit(unit) : updateUnit(id, unit)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orgKeys.all }),
+  });
+}
+
+export function useDeleteUnit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => deleteUnit(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orgKeys.all }),
   });
 }
 
