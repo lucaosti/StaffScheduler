@@ -30,6 +30,7 @@ import {
   CreateDepartmentRequest, 
   UpdateDepartmentRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
+import { visibleSchedule } from './access/AccessPolicy';
 
 /**
  * DepartmentService Class
