@@ -19,7 +19,9 @@
  *   - optimization_queue_depth — how many optimization jobs are waiting, the
  *     signal that the single-concurrency worker is falling behind;
  *   - redis_connected / redis_reconnect_attempts_total — the shared Redis
- *     connection's state and its attempts to come back after an outage.
+ *     connection's state and its attempts to come back after an outage;
+ *   - optimization_withheld_assignments_total — generated assignments the
+ *     post-solve compliance check refused, by rule (#963).
  *
  * Route labels use the matched route *pattern* (e.g. `/api/v1/schedules/:id`),
  * never the concrete path, so an id per request cannot explode label
@@ -130,6 +132,27 @@ export function setRedisConnected(connected: boolean): void {
 
 export function countRedisReconnectAttempt(): void {
   redisReconnectAttempts.inc();
+}
+
+/**
+ * Generated assignments the post-solve compliance check withheld (#963), by
+ * the ComplianceEngine rule they would have broken.
+ *
+ * Labelled by rule only — never by schedule, shift or person, which are
+ * unbounded. A non-zero rate means an engine or the problem builder disagrees
+ * with ComplianceEngine about someone's work, which is a defect to chase, not
+ * a normal condition: the counter is how that becomes visible across runs.
+ */
+const withheldAssignments = new client.Counter({
+  name: 'optimization_withheld_assignments_total',
+  help: 'Generated assignments withheld by the post-solve compliance check, by rule',
+  labelNames: ['rule'] as const,
+  registers: [registry],
+});
+
+/** Count one withheld assignment per broken rule. */
+export function recordWithheldAssignment(rule: string): void {
+  withheldAssignments.inc({ rule });
 }
 
 /** Point the pool gauge at the live mysql2 pool (sampled lazily on each scrape). */

@@ -84,17 +84,12 @@ export class PolicyValidator {
     if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
     const shift = shiftRows[0];
 
-    // Map department -> primary org_unit (1:1 if seeded that way).
     const [orgRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT uou.org_unit_id
-         FROM user_org_units uou
-        WHERE uou.user_id = ?`,
+      `SELECT org_unit_id FROM user_org_units WHERE user_id = ?`,
       [input.userId]
     );
-    const userOrgUnitIds = orgRows.map((r) => r.org_unit_id as number);
-
     const applicable = await this.policies.listApplicable({
-      orgUnitId: userOrgUnitIds[0] ?? null,
+      orgUnitIds: orgRows.map((r) => r.org_unit_id as number),
       scheduleId: (shift.schedule_id as number | null) ?? null,
       shiftTemplateId: (shift.template_id as number | null) ?? null,
     });

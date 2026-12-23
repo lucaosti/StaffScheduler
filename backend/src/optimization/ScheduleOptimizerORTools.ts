@@ -844,8 +844,8 @@ export class ScheduleOptimizer {
    *
    * `requires` has a LIMITATION WORTH STATING. The greedy assigns in order and
    * cannot look ahead, so a dependent is only placed if the person they depend
-   * on is ALREADY on the shift. Where CP-SAT would pair them by choosing both
-   * together, the greedy may leave the dependent unassigned and the shift
+   * on is ALREADY on the shift (or held it before the run). Where CP-SAT would
+   * pair them by choosing both together, the greedy may leave the dependent unassigned and the shift
    * short. That is conservative — it never produces an illegal schedule — and
    * it is the same class of limitation as the greedy's inability to balance
    * workload: a consequence of having no global view, which is why a greedy
@@ -1004,7 +1004,7 @@ export class ScheduleOptimizer {
       const toAssign = Math.min(candidates.length, shift.min_staff, staffCap);
       // Who is on this shift so far. Pairing is the first rule that depends on
       // it, so it cannot be decided in the eligibility pass above.
-      const onThisShift = new Set<string>();
+      const onThisShift = new Set(shift.held_employee_ids);
       let placed = 0;
       for (let i = 0; i < candidates.length && placed < toAssign; i++) {
         const emp = candidates[i];
