@@ -12,6 +12,11 @@
 
 import { AssignmentService } from '../services/AssignmentService';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 jest.mock('../services/ComplianceEngine', () => ({
   __esModule: true,
   evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
@@ -471,7 +476,6 @@ describe('AssignmentService.updateAssignment', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)          // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])                 // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple); // getAssignmentById refresh
     const svc = new AssignmentService(pool);
     const r = await svc.updateAssignment(1, { status: 'confirmed', notes: 'ok' });
@@ -482,7 +486,6 @@ describe('AssignmentService.updateAssignment', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)  // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])          // UPDATE
       .mockResolvedValueOnce([[], null] as Tuple);                 // getAssignmentById refresh (null)
     const svc = new AssignmentService(pool);
     await expect(svc.updateAssignment(1, { status: 'x' })).rejects.toThrow(/Failed to retrieve/);
@@ -538,10 +541,9 @@ describe('AssignmentService.declineAssignment', () => {
   it('aliases cancel', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    execute.mockResolvedValueOnce([
-      [assignmentRow({ status: 'cancelled' })],
-      null,
-    ] as Tuple);
+    execute
+      .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)
+      .mockResolvedValueOnce([[assignmentRow({ status: 'cancelled' })], null] as Tuple);
     const svc = new AssignmentService(pool);
     const r = await svc.declineAssignment(1);
     expect(r.status).toBe('cancelled');

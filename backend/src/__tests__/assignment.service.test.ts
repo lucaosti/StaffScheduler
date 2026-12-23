@@ -9,6 +9,11 @@
 
 import { AssignmentService } from '../services/AssignmentService';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 const buildAssignmentRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   shift_id: 10,
@@ -98,8 +103,7 @@ describe('AssignmentService.confirmAssignment', () => {
 describe('AssignmentService.cancelAssignment', () => {
   it('rolls back when not in pending/confirmed', async () => {
     const { pool, conn, execute } = makePool();
-    // cancelAssignment first fetches the snapshot via pool.execute
-    execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
+    execute.mockResolvedValue([[buildAssignmentRow()], null]); // snapshot + fetchById
     conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
     const service = new AssignmentService(pool);
     await expect(service.cancelAssignment(1)).rejects.toThrow(/already cancelled/);
@@ -107,8 +111,9 @@ describe('AssignmentService.cancelAssignment', () => {
 
   it('cancels a confirmed assignment', async () => {
     const { pool, conn, execute } = makePool();
-    // snapshot + orchestrator fetchById + audit INSERT
+    // snapshot + orchestrator fetchById before and after
     execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null])
       .mockResolvedValueOnce([[buildAssignmentRow()], null])
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'cancelled' })], null]);
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);

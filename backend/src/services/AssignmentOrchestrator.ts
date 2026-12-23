@@ -33,6 +33,7 @@ import { ShiftAssignment } from '../types';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
+import { withShiftNotices } from './shiftNotices';
 import { inClause } from '../utils/sql';
 import { DateUtils } from '../utils';
 
@@ -102,15 +103,19 @@ export class AssignmentOrchestrator {
     });
   }
 
-  async cancelAssignment(id: number): Promise<ShiftAssignment> {
+  async cancelAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
     return usingConnection(this.pool, async (connection) => {
       try {
+        const existing = await this.fetchById(id);
+        if (!existing) throw new NotFoundError('Assignment not found');
         await connection.beginTransaction();
-        const [result] = await connection.execute<ResultSetHeader>(
-          `UPDATE shift_assignments
-          SET status = 'cancelled'
-          WHERE id = ? AND status IN ('pending', 'confirmed')`,
-          [id]
+        const [result] = await withShiftNotices(this.pool, connection, [existing.shiftId], actorId, () =>
+          connection.execute<ResultSetHeader>(
+            `UPDATE shift_assignments
+            SET status = 'cancelled'
+            WHERE id = ? AND status IN ('pending', 'confirmed')`,
+            [id]
+          )
         );
         if (result.affectedRows === 0) throw new NotFoundError('Assignment not found or already cancelled');
         await connection.commit();
@@ -126,8 +131,8 @@ export class AssignmentOrchestrator {
     });
   }
 
-  async declineAssignment(id: number): Promise<ShiftAssignment> {
-    return this.cancelAssignment(id);
+  async declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
+    return this.cancelAssignment(id, actorId);
   }
 
   async completeAssignment(id: number): Promise<ShiftAssignment> {

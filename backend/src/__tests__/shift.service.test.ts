@@ -4,6 +4,11 @@
 
 import { ShiftService } from '../services/ShiftService';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   schedule_id: 1,

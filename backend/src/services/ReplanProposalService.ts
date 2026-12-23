@@ -46,9 +46,9 @@ import { ValidationUtils } from '../utils';
 import { usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
-import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
+import { withShiftNotices } from './shiftNotices';
 import { inClause } from '../utils/sql';
 
 export interface ProposedAssignment {
@@ -98,11 +98,9 @@ const mapProposal = (row: RowDataPacket): ReplanProposal => ({
 });
 
 export class ReplanProposalService {
-  private notifications: NotificationService;
   private audit: AuditLogService;
 
   constructor(private pool: Pool) {
-    this.notifications = new NotificationService(pool);
     this.audit = new AuditLogService(pool);
   }
 
@@ -233,8 +231,7 @@ export class ReplanProposalService {
         // shifts and to live assignments: a declined or cancelled row is not
         // something the plan is replacing.
         const [existing] = await conn.execute<RowDataPacket[]>(
-          `SELECT sa.id, sa.shift_id, sa.user_id, sa.is_pinned,
-                  s.date, s.start_time, s.end_time
+          `SELECT sa.id, sa.shift_id, sa.user_id, sa.is_pinned, s.date
              FROM shift_assignments sa
              JOIN shifts s ON s.id = sa.shift_id
             WHERE s.schedule_id = ?
@@ -245,32 +242,37 @@ export class ReplanProposalService {
         const doomed = losses.map((r) => r.id as number);
 
         let removed = 0;
-        if (doomed.length > 0) {
-          // Ids are interpolated because an IN list cannot be one bound
-          // parameter; they come from a SELECT this method just issued, so they
-          // are integers by construction rather than by validation.
-          const [del] = await conn.execute<ResultSetHeader>(
-            `DELETE FROM shift_assignments WHERE id IN (${inClause(doomed)})`
-          );
-          removed = del.affectedRows;
-        }
-
-        // Insert what is new. Pinned on arrival: the schedule is published, so
-        // an assignment in the approved plan is a commitment the moment it
-        // exists — the same rule publishing itself applies.
-        const CHUNK = 500;
         let inserted = 0;
-        for (let i = 0; i < proposal.payload.assignments.length; i += CHUNK) {
-          const chunk = proposal.payload.assignments.slice(i, i + CHUNK);
-          const [ins] = await conn.execute<ResultSetHeader>(
-            `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, assigned_by, is_pinned)
-             VALUES ${chunk.map(() => '(?, ?, ?, ?, TRUE)').join(', ')}`,
-            chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', decidedBy])
-          );
-          inserted += ins.affectedRows;
-        }
+        const shiftIds = [
+          ...new Set([...existing.map((r) => r.shift_id as number), ...proposal.payload.assignments.map((a) => a.shiftId)]),
+        ];
+        await withShiftNotices(this.pool, conn, shiftIds, decidedBy, async () => {
+          if (doomed.length > 0) {
+            // Ids are interpolated because an IN list cannot be one bound
+            // parameter; they come from a SELECT this method just issued, so they
+            // are integers by construction rather than by validation.
+            const [del] = await conn.execute<ResultSetHeader>(
+              `DELETE FROM shift_assignments WHERE id IN (${inClause(doomed)})`
+            );
+            removed = del.affectedRows;
+          }
 
-        await this.announceLosses(conn, proposal, losses, decidedBy);
+          // Insert what is new. Pinned on arrival: the schedule is published, so
+          // an assignment in the approved plan is a commitment the moment it
+          // exists — the same rule publishing itself applies.
+          const CHUNK = 500;
+          for (let i = 0; i < proposal.payload.assignments.length; i += CHUNK) {
+            const chunk = proposal.payload.assignments.slice(i, i + CHUNK);
+            const [ins] = await conn.execute<ResultSetHeader>(
+              `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, assigned_by, is_pinned)
+               VALUES ${chunk.map(() => '(?, ?, ?, ?, TRUE)').join(', ')}`,
+              chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', decidedBy])
+            );
+            inserted += ins.affectedRows;
+          }
+        });
+
+        await this.auditLosses(proposal, losses, decidedBy);
 
         await conn.commit();
         logger.info(
@@ -286,62 +288,15 @@ export class ReplanProposalService {
   }
 
   /**
-   * Tells each person what they have lost, before the transaction commits.
-   *
-   * WHY IN THE TRANSACTION. Removing a shift someone was told they were
-   * working is the one change that must not be able to happen silently. A
-   * separate `notify()` call would open its own transaction, so the removal
-   * could commit and the notification fail — leaving someone unassigned and
-   * uninformed, which is exactly the failure the outbox exists to rule out.
-   *
-   * WHY ONE MESSAGE PER PERSON. A re-solve that moves forty people can take
-   * several shifts from the same one. Forty separate emails to that person is
-   * not diligence, it is noise that buries the fact that their week changed;
-   * the shifts are listed in a single message instead.
-   *
-   * ONLY PINNED LOSSES ARE ANNOUNCED. An unpinned assignment on a published
-   * schedule is one nobody has been told about — a planner's draft addition,
-   * or an assignment deliberately unpinned so the optimizer could move it.
-   * Announcing those would tell people a shift was taken away that they never
-   * knew they had.
+   * Records each published commitment the plan broke. `withShiftNotices` has
+   * already told the people concerned, in the same transaction.
    */
-  private async announceLosses(
-    conn: PoolConnection,
-    proposal: ReplanProposal,
-    losses: RowDataPacket[],
-    decidedBy: number
-  ): Promise<void> {
+  private async auditLosses(proposal: ReplanProposal, losses: RowDataPacket[], decidedBy: number): Promise<void> {
     const broken = losses.filter((r) => Boolean(r.is_pinned));
     if (broken.length === 0) return;
 
-    const byUser = new Map<number, RowDataPacket[]>();
-    for (const row of broken) {
-      const uid = row.user_id as number;
-      byUser.set(uid, [...(byUser.get(uid) ?? []), row]);
-    }
-
-    for (const [userId, rows] of byUser) {
-      const when = rows
-        .map((r) => `${DateUtils.toDateString(r.date)} ${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)}`)
-        .sort();
-      await this.notifications.notifyWithin(conn, {
-        userId,
-        type: 'schedule.commitment_broken',
-        title:
-          when.length === 1
-            ? 'A shift you were assigned has been reassigned'
-            : `${when.length} shifts you were assigned have been reassigned`,
-        // Plain and specific. The person needs to know which dates are no
-        // longer theirs; why the schedule was re-planned is a conversation
-        // with their manager, not something a generated message should
-        // attempt to explain.
-        body: `The schedule was re-planned and these shifts are no longer assigned to you: ${when.join('; ')}.`,
-        link: `/schedules/${proposal.scheduleId}`,
-      });
-    }
-
-    // One audit row per broken commitment, not per notification: the record is
-    // of what happened to each assignment.
+    // One audit row per broken commitment, not per person: the record is of
+    // what happened to each assignment.
     //
     // THE ACTOR IS THE APPROVER, deliberately. The optimizer produced the plan,
     // but a person decided to apply it — which is the whole point of the
@@ -360,10 +315,7 @@ export class ReplanProposalService {
       });
     }
 
-    logger.warn(
-      `Replan proposal ${proposal.id} broke ${broken.length} commitment(s) ` +
-        `across ${byUser.size} employee(s); all were notified`
-    );
+    logger.warn(`Replan proposal ${proposal.id} broke ${broken.length} commitment(s)`);
   }
 
   /**
