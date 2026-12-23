@@ -81,6 +81,17 @@ test('TRUST_PROXY_HOPS stays overridable from the environment (#822)', () => {
   assert.equal(backend.environment.TRUST_PROXY_HOPS, '2');
 });
 
+test('the optimizer settings reach the backend (#734)', () => {
+  const defaults = resolved().services.backend.environment;
+  assert.equal(defaults.OPTIMIZATION_ENGINE, 'or-tools');
+  assert.equal(defaults.OPTIMIZATION_TIMEOUT, '300000');
+  const chosen = resolved({
+    env: { ...REQUIRED_ENV, OPTIMIZATION_ENGINE: 'greedy', OPTIMIZATION_TIMEOUT: '60000' },
+  }).services.backend.environment;
+  assert.equal(chosen.OPTIMIZATION_ENGINE, 'greedy');
+  assert.equal(chosen.OPTIMIZATION_TIMEOUT, '60000');
+});
+
 test('the backend\'s direct port is loopback-only, so the trusted hop cannot be skipped (#822)', () => {
   // With one hop trusted, a client that reached the backend directly could
   // write its own X-Forwarded-For and pick the address it is limited under.
