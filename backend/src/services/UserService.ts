@@ -187,7 +187,10 @@ export class UserService {
         u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at,
         (SELECT d.name FROM departments d
          JOIN user_departments ud2 ON d.id = ud2.department_id
-         WHERE ud2.user_id = u.id ORDER BY d.name ASC LIMIT 1) AS department_name
+         WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
+        (SELECT GROUP_CONCAT(d.id ORDER BY d.name ASC, d.id ASC) FROM departments d
+         JOIN user_departments ud3 ON d.id = ud3.department_id
+         WHERE ud3.user_id = u.id) AS department_ids
         FROM users u`;
       const conditions: string[] = [];
       const params: SqlParam[] = [];
@@ -244,6 +247,7 @@ export class UserService {
         isActive: Boolean(row.is_active),
         lastLogin: row.last_login,
         department: row.department_name ?? undefined,
+        departmentIds: row.department_ids?.split(',').map(Number) ?? [],
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }));
@@ -375,6 +379,21 @@ export class UserService {
             );
           }
         }
+        if (userData.departmentIds !== undefined) {
+          await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [id]);
+          const departmentIds = [...new Set(userData.departmentIds)];
+          if (departmentIds.length > 0) {
+            // Selected from both tables so that a missing user or department
+            // is a 404, not a foreign-key fault.
+            const [inserted] = await connection.execute<ResultSetHeader>(
+              `INSERT INTO user_departments (user_id, department_id)
+               SELECT u.id, d.id FROM users u JOIN departments d ON d.id IN (${departmentIds.map(() => '?').join(', ')})
+                WHERE u.id = ?`,
+              [...departmentIds, id]
+            );
+            if (inserted.affectedRows !== departmentIds.length) throw new NotFoundError('User or department not found');
+          }
+        }
         // A new password or a deactivation must end every existing session
         // (#818): a reset is how an administrator locks out whoever holds a
         // compromised account, and leaving its refresh tokens alive kept them
@@ -455,29 +474,6 @@ export class UserService {
       } catch (error) {
         await connection.rollback();
         logger.error('Failed to delete user:', error);
-        throw error;
-      }
-    });
-  }
-
-  async updateUserDepartments(userId: number, departmentIds: number[]): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [userId]);
-        if (departmentIds.length > 0) {
-          const ph = departmentIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO user_departments (user_id, department_id) VALUES ${ph}`,
-            departmentIds.flatMap(d => [userId, d])
-          );
-        }
-        await connection.commit();
-        logger.info('User departments updated: ' + userId);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update user departments:', error);
         throw error;
       }
     });

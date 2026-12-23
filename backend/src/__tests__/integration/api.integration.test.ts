@@ -2321,6 +2321,22 @@ describe('user-management authority (#809, #810)', () => {
     return { id: res.insertId, email };
   };
 
+  const makeDepartment = async (unitId: number | null = null): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)',
+      [`Authority department ${tag()}`, unitId]
+    );
+    return res.insertId;
+  };
+
+  const departmentsOf = async (id: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT department_id FROM user_departments WHERE user_id = ? ORDER BY department_id',
+      [id]
+    );
+    return rows.map((r) => r.department_id as number);
+  };
+
   const roleNamesOf = async (id: number): Promise<string[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? ORDER BY r.name`,
@@ -2482,6 +2498,29 @@ describe('user-management authority (#809, #810)', () => {
       await loginCookie(outside.email, PASSWORD);
     });
 
+    it("moves a person between its own departments only, leaving other units' memberships alone", async () => {
+      const mine = await makeUnit();
+      const other = await makeUnit();
+      const cookie = await loginCookie((await scopedManager(mine)).email, PASSWORD);
+      const shared = await member(mine);
+      const [from, to] = [await makeDepartment(mine), await makeDepartment(mine)];
+      const [foreign, foreignToo] = [await makeDepartment(other), await makeDepartment(other)];
+      await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?), (?, ?)', [shared.id, from, shared.id, foreign]);
+
+      for (const router of ['employees', 'users']) {
+        const put = (departmentIds: number[]) =>
+          request(app).put(`/api/v1/${router}/${shared.id}`).set('Cookie', cookie).send({ departmentIds });
+        // Joining and leaving another unit's department are both refused.
+        expect((await put([from, foreign, foreignToo])).status).toBe(404);
+        expect((await put([from])).status).toBe(404);
+        expect(await departmentsOf(shared.id)).toEqual([from, foreign]);
+
+        expect((await put([to, foreign])).status).toBe(200);
+        expect(await departmentsOf(shared.id)).toEqual([to, foreign]);
+        expect((await put([from, foreign])).status).toBe(200);
+      }
+    });
+
     it('cannot mint an organization-wide account by granting an unscoped role', async () => {
       const manager = await scopedManager(await makeUnit());
       const cookie = await loginCookie(manager.email, PASSWORD);
@@ -2501,6 +2540,37 @@ describe('user-management authority (#809, #810)', () => {
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
     });
+  });
+
+  it('saves what the employee form sends: a new department and cleared optional fields', async () => {
+    const manager = await makeUser('Manager');
+    const employee = await makeUser('Employee');
+    const cookie = await loginCookie(manager.email, PASSWORD);
+    const [from, to] = [await makeDepartment(), await makeDepartment()];
+    await admin.query("UPDATE users SET phone = '555', position = 'Nurse', hourly_rate = 20 WHERE id = ?", [employee.id]);
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [employee.id, from]);
+    const put = (body: object) => request(app).put(`/api/v1/employees/${employee.id}`).set('Cookie', cookie).send(body);
+
+    const saved = await put({
+      employeeId: `E${tag()}`,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: employee.email,
+      phone: null,
+      position: null,
+      hourlyRate: null,
+      departmentIds: [to],
+    });
+    expect(saved.status).toBe(200);
+    expect(await departmentsOf(employee.id)).toEqual([to]);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT phone, position, hourly_rate FROM users WHERE id = ?', [employee.id]);
+    expect(rows).toEqual([{ phone: null, position: null, hourly_rate: null }]);
+
+    const listed = await request(app).get('/api/v1/employees').query({ search: employee.email }).set('Cookie', cookie);
+    expect(listed.body.data[0].departmentIds).toEqual([to]);
+
+    expect((await put({ departmentIds: [2147483647] })).status).toBe(404);
+    expect(await departmentsOf(employee.id)).toEqual([to]);
   });
 
   it('still lets a manager manage employees and grant roles within their own permissions', async () => {

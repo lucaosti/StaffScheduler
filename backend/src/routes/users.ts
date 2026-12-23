@@ -147,6 +147,7 @@ export const createUsersRouter = (pool: Pool) => {
     // changes are subject to the anti-escalation rule (never one's own roles).
     if (canManageUsers) await authority.assertCanManageUser(user, userId, { deactivate: updateData.isActive === false });
     await authority.assertCanAssignRoles(user, updateData.roleIds, userId);
+    await authority.assertCanSetDepartments(user, userId, updateData.departmentIds);
 
     const updatedUser = await userService.updateUser(userId, updateData, user.id);
 

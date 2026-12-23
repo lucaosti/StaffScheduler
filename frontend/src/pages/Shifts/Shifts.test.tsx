@@ -226,6 +226,27 @@ describe('<Shifts />', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it("opens the edit form on the shift's own values, also after another shift", async () => {
+    const shift = { date: '2026-04-02', startTime: '07:00', endTime: '15:00', scheduleId: 1, departmentId: 10, minStaff: 1, status: 'open' };
+    mockGetShifts.mockResolvedValue(
+      ok([{ ...shift, id: 5 }, { ...shift, id: 6, date: '2026-04-05', startTime: '22:00', endTime: '06:00' }])
+    );
+    render(<Shifts />);
+
+    const expectForm = async (index: number, date: string, start: string, end: string) => {
+      await userEvent.click((await screen.findAllByRole('button', { name: /shift actions/i }))[index]);
+      await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByLabelText(/^department \*/i)).toHaveValue('10');
+      expect(dialog.getByLabelText(/^date \*/i)).toHaveValue(date);
+      expect(dialog.getByLabelText(/^start time \*/i)).toHaveValue(start);
+      expect(dialog.getByLabelText(/^end time \*/i)).toHaveValue(end);
+      await userEvent.click(dialog.getByRole('button', { name: /^cancel$/i }));
+    };
+    await expectForm(0, '2026-04-02', '07:00', '15:00');
+    await expectForm(1, '2026-04-05', '22:00', '06:00');
+  });
+
   /**
    * Staffing a shift is `assignment.manage`; editing the shift itself is not.
    * The menu entry is omitted without it rather than shown and refused — the

@@ -3599,9 +3599,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -10156,9 +10157,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };

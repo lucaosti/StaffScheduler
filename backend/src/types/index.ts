@@ -50,6 +50,8 @@ export interface User extends SharedUser {
   departments?: UserDepartment[];
   /** Convenience field: name of the user's primary department (list queries). */
   department?: string;
+  /** Every department of the user, the primary one first (`getAllUsers`). */
+  departmentIds?: number[];
   skills?: Skill[];
   preferences?: UserPreferences;
 }
@@ -183,9 +185,12 @@ export interface UpdateUserRequest {
   /** When provided, replaces the user's unscoped role grants. */
   roleIds?: number[];
   employeeId?: string;
-  phone?: string;
-  position?: string;
-  hourlyRate?: number;
+  /** Null clears the value, here and on the two fields below. */
+  phone?: string | null;
+  position?: string | null;
+  hourlyRate?: number | null;
+  /** When provided, replaces the user's department memberships. */
+  departmentIds?: number[];
   isActive?: boolean;
   /** Organization name for per-org module override resolution. Null clears the assignment. */
   organizationName?: string | null;

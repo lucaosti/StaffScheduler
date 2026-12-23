@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Shift } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import ShiftTable from '../Shifts/ShiftTable';
-import TemplateModal from '../Shifts/TemplateModal';
+import ShiftModal from '../Shifts/ShiftModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -271,19 +271,21 @@ const Shifts: React.FC = () => {
         />
       </QueryState>
 
-      <TemplateModal
-        show={showAddModal || !!editingShift}
-        editingShift={editingShift}
-        schedules={schedules}
-        departments={departments}
-        submitting={submitting}
-        formError={formError}
-        onClose={() => {
-          setShowAddModal(false);
-          setEditingShift(null);
-        }}
-        onSubmit={handleSubmitShift}
-      />
+      {(showAddModal || editingShift) && (
+        <ShiftModal
+          key={editingShift?.id}
+          editingShift={editingShift}
+          schedules={schedules}
+          departments={departments}
+          submitting={submitting}
+          formError={formError}
+          onClose={() => {
+            setShowAddModal(false);
+            setEditingShift(null);
+          }}
+          onSubmit={handleSubmitShift}
+        />
+      )}
 
       {staffingShift && (
         <div
