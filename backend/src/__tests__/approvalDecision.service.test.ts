@@ -9,6 +9,7 @@
  */
 
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
+import { ConflictError } from '../errors';
 
 type Tuple = [unknown, unknown];
 
@@ -118,6 +119,45 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
       { actorUserId: 7 } // no policyOwnerId in context
     );
     expect(pa).toBeNull();
+  });
+
+  it.each([
+    ['on, for the requester', true, 42, true],
+    ['on, for somebody else', true, 7, false],
+    ['off, for the requester', false, 42, false],
+  ])('reports autoApprove with the setting %s', async (_case, autoApproveForOwner, actorUserId, expected) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([{ insertId: 502 }, null] as Tuple)
+      .mockResolvedValueOnce([[buildPaRow({ id: 502, assigned_to_user_id: 42 })], null] as Tuple);
+
+    const pa = await new ApprovalDecisionService(pool).createPendingApprovalForStep(
+      10,
+      { ...personStep, autoApproveForOwner },
+      { shiftSwapRequestId: 1 },
+      { actorUserId }
+    );
+    expect(pa?.autoApprove).toBe(expected);
+  });
+});
+
+describe('ApprovalDecisionService.approveOwnStep', () => {
+  const decisions = new ApprovalDecisionService(makePool().pool);
+
+  it('returns the request untouched when the step is not the requester\'s own', async () => {
+    const approve = jest.fn();
+    await expect(decisions.approveOwnStep(false, 'pending', approve)).resolves.toBe('pending');
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it('returns the approved request', async () => {
+    await expect(decisions.approveOwnStep(true, 'pending', async () => 'approved')).resolves.toBe('approved');
+  });
+
+  it('leaves the request pending on a conflict and lets any other failure out', async () => {
+    const failWith = (error: Error) => decisions.approveOwnStep(true, 'pending', () => Promise.reject(error));
+    await expect(failWith(new ConflictError('duplicate'))).resolves.toBe('pending');
+    await expect(failWith(new Error('db down'))).rejects.toThrow('db down');
   });
 });
 

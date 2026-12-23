@@ -1,5 +1,5 @@
 /**
- * Policies, exception requests, and approval matrix.
+ * Policies and exception requests.
  *
  * - GET    /api/policies                     list
  * - GET    /api/policies/:id                 read
@@ -13,9 +13,6 @@
  * - POST   /api/policies/exceptions/:id/reject    (approver)
  * - POST   /api/policies/exceptions/:id/cancel    (requester)
  *
- * - GET    /api/policies/approval-matrix     list
- * - PUT    /api/policies/approval-matrix/:changeType   update (admin)
- *
  * @author Luca Ostinelli
  */
 
@@ -23,11 +20,10 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { createPolicyExceptionBody, createPolicyBody, updatePolicyBody, validateAssignmentBody, updateApprovalMatrixBody, optionalNotesBody, idParam, changeTypeParam, codeParam, policyExceptionListQuery } from '../schemas';
+import { createPolicyExceptionBody, createPolicyBody, updatePolicyBody, validateAssignmentBody, optionalNotesBody, idParam, codeParam, policyExceptionListQuery } from '../schemas';
 import { PolicyService } from '../services/PolicyService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { accessScope } from '../middleware/accessScope';
-import { ApprovalMatrixService } from '../services/ApprovalMatrixService';
 import { PolicyValidator } from '../services/PolicyValidator';
 import { CompliancePresetService } from '../services/CompliancePresetService';
 import { AuditLogService } from '../services/AuditLogService';
@@ -41,7 +37,6 @@ export const createPoliciesRouter = (pool: Pool): Router => {
   const policies = new PolicyService(pool);
   const exceptions = new PolicyExceptionService(pool);
   const scope = accessScope(pool);
-  const matrix = new ApprovalMatrixService(pool);
   const validator = new PolicyValidator(pool);
   const presets = new CompliancePresetService(pool);
   const audit = new AuditLogService(pool);
@@ -74,17 +69,6 @@ export const createPoliciesRouter = (pool: Pool): Router => {
       shiftId: res.locals.body.shiftId,
     });
     res.json({ success: true, data: result });
-  });
-
-  // ------------- Approval matrix (must be declared before /:id) -------------
-
-  router.get('/approval-matrix', async (_req, res: Response) => {
-    res.json({ success: true, data: await matrix.list() });
-  });
-
-  router.put('/approval-matrix/:changeType', requirePermission('approval.manage'), validateParams(changeTypeParam), validateBody(updateApprovalMatrixBody), async (_req: Request, res: Response) => {
-    const updated = await matrix.update(res.locals.params.changeType, res.locals.body);
-    res.json({ success: true, data: updated });
   });
 
   // ------------- Exceptions (declared before /:id) -------------

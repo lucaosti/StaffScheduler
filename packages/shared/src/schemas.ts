@@ -60,7 +60,6 @@ const shortString = z.string().min(1).max(64);
 export const idAndKeyParam = z.object({ id: positiveInt, key: z.string().min(1).max(128) });
 export const codeParam = z.object({ code: shortString });
 export const typeParam = z.object({ type: shortString });
-export const changeTypeParam = z.object({ changeType: shortString });
 export const categoryParam = z.object({ category: shortString });
 export const categoryKeyParam = z.object({ category: shortString, key: z.string().min(1).max(128) });
 
@@ -791,13 +790,11 @@ const approvalStepBody = z.object({
 
 export const createApprovalWorkflowBody = z.object({
   changeType: z.string().min(1, 'changeType is required'),
-  requireAll: z.boolean().optional(),
   description: z.string().optional(),
   steps: z.array(approvalStepBody).min(1, 'At least one step is required'),
 });
 
 export const updateApprovalWorkflowBody = z.object({
-  requireAll: z.boolean().optional(),
   description: z.string().optional(),
   steps: z.array(approvalStepBody).optional(),
 });
@@ -1046,14 +1043,6 @@ export const directoryFieldsBody = z.object({
 export const validateAssignmentBody = z.object({
   userId: z.number().int().positive(),
   shiftId: z.number().int().positive(),
-});
-
-export const updateApprovalMatrixBody = z.object({
-  approverScope: z.enum(['policy_owner', 'unit_manager', 'unit_manager_chain', 'company_role', 'company_user']).optional(),
-  approverRoleId: z.number().int().positive().nullable().optional(),
-  approverUserId: z.number().int().positive().nullable().optional(),
-  autoApproveForOwner: z.boolean().optional(),
-  description: z.string().nullable().optional(),
 });
 
 export const updateCurrencyBody = z.object({

@@ -36,7 +36,11 @@ export interface DecidePendingApprovalResult {
   decision: 'approved' | 'rejected';
   /** True when this was the last step (rejected, or approved with no further step). */
   isFinalStep: boolean;
+  /** True when the next step is the requester's own and may be approved at once — see `approveOwnStep`. */
+  autoApproveNext?: boolean;
 }
+
+const AUTO_APPROVAL_NOTE = 'auto-approved (the requester is the approver)';
 
 const mapPendingApprovalRow = (r: any): PendingApproval => ({
   id: r.id,
@@ -86,13 +90,16 @@ export class ApprovalDecisionService {
    * Otherwise resolves a single person exactly as `resolveStepApprover` does.
    * Returns null when a person-scoped step resolves to nobody (caller should
    * skip creating an approval gate in that case, matching existing behavior).
+   *
+   * `autoApprove` is the one evaluation of `autoApproveForOwner`, for every
+   * step of every request type; the caller hands it to `approveOwnStep`.
    */
   async createPendingApprovalForStep(
     workflowId: number,
     step: ApprovalStep,
     entityRef: PendingApprovalEntityRef,
     ctx: ResolveContext
-  ): Promise<PendingApproval | null> {
+  ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
     let assignedToUserId: number | null;
     let assignedToOrgUnitId: number | null = null;
 
@@ -123,7 +130,26 @@ export class ApprovalDecisionService {
         assignedToOrgUnitId,
       ]
     );
-    return this.getPendingApprovalById(result.insertId);
+    const created = await this.getPendingApprovalById(result.insertId);
+    return created && { ...created, autoApprove: step.autoApproveForOwner && assignedToUserId === ctx.actorUserId };
+  }
+
+  /**
+   * Approves a just-opened step in the requester's name when `autoApprove` says
+   * it is their own. `approve` is the entity service's own approval, so its side
+   * effects and any later step run as for a decision by hand. A request that
+   * cannot be applied (a duplicate absence, a swap against working-time rules)
+   * stays pending.
+   */
+  async approveOwnStep<T>(autoApprove: boolean | undefined, request: T, approve: (note: string) => Promise<T>): Promise<T> {
+    if (!autoApprove) return request;
+    try {
+      return await approve(AUTO_APPROVAL_NOTE);
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      logger.info(`Auto-approval not applied, request left pending: ${error.message}`);
+      return request;
+    }
   }
 
   private async isAuthorizedToDecide(pa: PendingApproval, userId: number): Promise<boolean> {
@@ -302,9 +328,9 @@ export class ApprovalDecisionService {
       escalateAfterHours: r.escalate_after_hours ?? null,
     };
     const nextCtx = await resolveNextStepCtx(pa);
-    await this.createPendingApprovalForStep(pa.workflowId, nextStep, this.entityRefFromPendingApproval(pa), nextCtx);
+    const next = await this.createPendingApprovalForStep(pa.workflowId, nextStep, this.entityRefFromPendingApproval(pa), nextCtx);
     const updated = await this.getPendingApprovalById(pendingApprovalId);
-    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false };
+    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false, autoApproveNext: next?.autoApprove };
   }
 
   /** Verifies `headUserId` really is the head of the structure this decision is assigned to. */

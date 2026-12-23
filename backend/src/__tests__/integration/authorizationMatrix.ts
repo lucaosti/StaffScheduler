@@ -304,8 +304,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /policies/{id}': org(POLICY, 'policy.read'),
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
-  'GET /policies/approval-matrix': h(org(APPROVAL_CONFIG)),
-  'PUT /policies/approval-matrix/{changeType}': org(APPROVAL_CONFIG, 'approval.manage'),
   'GET /policies/exceptions': h(gap([], 'exceptions of any unit'), 'policy.approve'),
   'POST /policies/exceptions': h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped')),
   'POST /policies/exceptions/{id}/approve': unit('policy.approve'),

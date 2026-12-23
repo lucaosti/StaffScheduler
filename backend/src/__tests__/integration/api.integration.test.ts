@@ -356,7 +356,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/pending-approvals/count',
     '/permissions',
     '/policies',
-    '/policies/approval-matrix',
     '/policies/exceptions',
     '/preferences/me',
     '/responsibility-rules',
@@ -701,7 +700,7 @@ describe('path-parameter mutations run against the real schema', () => {
     },
     async approvalWorkflow(): Promise<number> {
       const [r] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO approval_workflows (change_type, require_all) VALUES (?, 0)`,
+        `INSERT INTO approval_workflows (change_type) VALUES (?)`,
         [`ct-${tag()}`.slice(0, 40)]
       );
       return r.insertId;
@@ -821,9 +820,8 @@ describe('path-parameter mutations run against the real schema', () => {
       await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'scheduling', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
       return { path: `/modules/scheduling/org/itest-org2` };
     } },
-    // Settings reset, approval matrix
+    // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
-    { name: 'PUT /policies/approval-matrix/:changeType', method: 'put', setup: async () => ({ path: `/policies/approval-matrix/TimeOff.Request`, body: { approverScope: 'unit_manager' } }) },
     // Bulk operations
     { name: 'POST /roles/bulk-assign', method: 'post' as const, setup: async () => ({ path: `/roles/bulk-assign`, body: { roleId: await make.role(), userIds: [await make.user()] } }) },
     { name: 'POST /responsibility-rules/bulk', method: 'post' as const, setup: async () => ({ path: `/responsibility-rules/bulk`, body: { subjectType: 'department', subjectIds: [departmentId], permissionCodes: ['schedule.read'], responsibleOrgUnitId: orgUnitId } }) },
@@ -910,8 +908,8 @@ describe('path-parameter mutations run against the real schema', () => {
  * the query itself was wrong.
  *
  * The pending-approvals/:id/* endpoints are deliberately not here: they need a
- * pending_approval routed to the actor, which needs an approval matrix
- * configured — a per-domain fixture rather than a filing call, tracked in the
+ * pending_approval routed to the actor, which needs an approval
+ * workflow configured — a per-domain fixture rather than a filing call, tracked in the
  * #419 follow-up.
  */
 describe('workflow actions run against the real schema', () => {
@@ -931,6 +929,8 @@ describe('workflow actions run against the real schema', () => {
       [`wf-unit-${stamp()}`, userId]
     );
     secondOrgUnit = r.insertId;
+    // The admin decides their own requests here, so none may be approved at filing.
+    await admin.query('UPDATE approval_steps SET auto_approve_for_owner = 0');
     await admin.query(`UPDATE org_units SET manager_user_id = ? WHERE id = ?`, [userId, orgUnitId]);
     await admin.query(
       `INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)

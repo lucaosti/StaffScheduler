@@ -115,7 +115,6 @@ export interface ApprovalStep {
 export interface ApprovalWorkflow {
   id: number;
   changeType: string;
-  requireAll: boolean;
   description: string | null;
   steps: ApprovalStep[];
   createdAt: Date;
@@ -124,7 +123,6 @@ export interface ApprovalWorkflow {
 
 export interface CreateApprovalWorkflowRequest {
   changeType: string;
-  requireAll?: boolean;
   description?: string;
   steps: Array<{
     stepOrder: number;

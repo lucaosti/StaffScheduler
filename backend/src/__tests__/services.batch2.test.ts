@@ -300,7 +300,7 @@ describe('ApprovalWorkflowService.createWorkflow — null after insert', () => {
     // getWorkflowById uses pool.execute
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ApprovalWorkflowService(pool);
-    await expect(svc.createWorkflow({ changeType: 'Loan.Request', requireAll: false, steps: [] }))
+    await expect(svc.createWorkflow({ changeType: 'Loan.Request', steps: [] }))
       .rejects.toThrow('Failed to retrieve created workflow');
     expect(conn.rollback).toHaveBeenCalled();
   });
@@ -314,7 +314,7 @@ describe('ApprovalWorkflowService.updateWorkflow — null after update', () => {
     // getWorkflowById uses pool.execute → returns null
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ApprovalWorkflowService(pool);
-    await expect(svc.updateWorkflow(1, { requireAll: true })).rejects.toThrow('Workflow not found');
+    await expect(svc.updateWorkflow(1, { description: 'x' })).rejects.toThrow('Workflow not found');
     expect(conn.rollback).toHaveBeenCalled();
   });
 });

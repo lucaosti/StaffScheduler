@@ -147,7 +147,6 @@ describe('approval workflows GET /:type', () => {
 describe('approval workflows POST /', () => {
   const validBody = {
     changeType: 'shift_swap',
-    requireAll: false,
     description: 'Shift swap approval',
     steps: [{ stepOrder: 1, approverScope: 'company_user' }],
   };

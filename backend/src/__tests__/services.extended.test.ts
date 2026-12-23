@@ -3,14 +3,12 @@
  *   - PolicyService (CRUD, listApplicable for all scopes)
  *   - PolicyExceptionService (approve/reject/cancel and forbidden flows)
  *   - PolicyValidator (manual_assignment_locked, skill_required, no shift, applicable filtering)
- *   - ApprovalMatrixService (all approver scopes, update flow)
  *   - EmployeeLoanService (approve/reject/cancel, list filters)
  *   - OrgUnitService (CRUD, memberships)
  *
  * @author Luca Ostinelli
  */
 
-import { ApprovalMatrixService } from '../services/ApprovalMatrixService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
@@ -43,17 +41,6 @@ const policyRow = (overrides: Record<string, unknown> = {}) => ({
   is_active: 1,
   created_at: 't',
   updated_at: 't',
-  ...overrides,
-});
-
-const matrixRow = (overrides: Record<string, unknown> = {}) => ({
-  id: 1,
-  change_type: 'Policy.Exception',
-  approver_scope: 'policy_owner',
-  approver_role_id: null,
-  approver_user_id: null,
-  auto_approve_for_owner: 1,
-  description: null,
   ...overrides,
 });
 
@@ -293,7 +280,7 @@ describe('PolicyService extended', () => {
 const policyExceptionInternalsOf = (service: PolicyExceptionService) =>
   service as unknown as {
     resolution: {
-      resolveFirstStepAutoApprove: (t: string, c: unknown) => unknown;
+      resolveFirstStep: (t: string, c: unknown) => unknown;
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
@@ -305,7 +292,6 @@ const policyExceptionInternalsOf = (service: PolicyExceptionService) =>
 const policyExceptionWorkflow = {
   id: 11,
   changeType: 'Policy.Exception',
-  requireAll: false,
   description: null,
   steps: [{ id: 21, workflowId: 11, stepOrder: 1, approverScope: 'policy_owner' }],
 };
@@ -313,8 +299,8 @@ const policyExceptionWorkflow = {
 const spyPolicyExceptionCreation = (service: PolicyExceptionService) => {
   const internals = policyExceptionInternalsOf(service);
   jest
-    .spyOn(internals.resolution, 'resolveFirstStepAutoApprove')
-    .mockResolvedValue({ workflow: policyExceptionWorkflow, autoApprove: false, approverUserId: 8 } as never);
+    .spyOn(internals.resolution, 'resolveFirstStep')
+    .mockResolvedValue({ workflow: policyExceptionWorkflow, approverUserId: 8 } as never);
   jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return internals;
 };
@@ -353,18 +339,14 @@ describe('PolicyExceptionService extended', () => {
     expect(execute.mock.calls[0][0]).not.toMatch(/WHERE/);
   });
 
-  it('throws Failed to create exception request when getById returns null after insert (auto-approve path)', async () => {
+  it('throws Failed to create exception request when getById returns null after insert', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 1 })], null] as Tuple) // policies.getById
       .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new PolicyExceptionService(pool);
-    jest.spyOn(policyExceptionInternalsOf(svc).resolution, 'resolveFirstStepAutoApprove').mockResolvedValue({
-      workflow: policyExceptionWorkflow,
-      approverUserId: 1,
-      autoApprove: true,
-    } as never);
+    spyPolicyExceptionCreation(svc);
     await expect(
       svc.create({ policyId: 1, targetType: 't', targetId: 1, requestedByUserId: 1 })
     ).rejects.toThrow('Failed to create exception request');
@@ -431,6 +413,25 @@ describe('PolicyExceptionService extended', () => {
       { policyExceptionId: 5 },
       { actorUserId: 7, policyOwnerId: 8 }
     );
+  });
+
+  it('approves at once, without notifying, a request made by the policy owner', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
+      .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple) // INSERT
+      .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple) // SELECT created
+      .mockResolvedValue([[], null] as Tuple); // audit
+    const svc = new PolicyExceptionService(pool);
+    const internals = spyPolicyExceptionCreation(svc);
+    jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501, autoApprove: true } as never);
+    const approve = jest.spyOn(svc, 'approve').mockResolvedValue({ id: 5, status: 'approved' } as never);
+
+    const created = await svc.create({ policyId: 1, targetType: 'shift_assignment', targetId: 100, requestedByUserId: 8 });
+
+    expect(created.status).toBe('approved');
+    expect(approve).toHaveBeenCalledWith(5, 8, expect.stringContaining('auto-approved'));
+    expect(execute.mock.calls.some((c) => String(c[0]).includes('INSERT INTO notifications'))).toBe(false);
   });
 
   it('deletes the stranded request when approver resolution changes mid-flight', async () => {
@@ -928,153 +929,6 @@ describe('PolicyValidator', () => {
   });
 });
 
-/* ---------------- ApprovalMatrixService ---------------- */
-
-describe('ApprovalMatrixService', () => {
-  it('list returns rows mapped', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[matrixRow()], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const rows = await svc.list();
-    expect(rows[0].changeType).toBe('Policy.Exception');
-  });
-
-  it('getByChangeType returns null when missing', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    expect(await svc.getByChangeType('X')).toBeNull();
-  });
-
-  it('update raises when not found', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    await expect(svc.update('X', { description: 'd' })).rejects.toThrow(/not found/);
-  });
-
-  it('update persists merged values', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[matrixRow()], null] as Tuple) // getByChangeType
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE
-      .mockResolvedValueOnce([[matrixRow({ description: 'new' })], null] as Tuple); // refresh
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.update('Policy.Exception', { description: 'new' });
-    expect(r.description).toBe('new');
-  });
-
-  it('resolves policy_owner scope', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[matrixRow()], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('Policy.Exception', { policyOwnerId: 5, actorUserId: 5 });
-    expect(r.approverUserId).toBe(5);
-    expect(r.autoApprove).toBe(true);
-  });
-
-  it('resolves unit_manager scope (found)', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[matrixRow({ approver_scope: 'unit_manager' })], null] as Tuple)
-      .mockResolvedValueOnce([[{ manager_user_id: 9 }], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { orgUnitId: 1, actorUserId: 9 });
-    expect(r.approverUserId).toBe(9);
-  });
-
-  it('unit_manager returns null when no orgUnitId', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[matrixRow({ approver_scope: 'unit_manager' })], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { actorUserId: 9 });
-    expect(r.approverUserId).toBeNull();
-  });
-
-  it('unit_manager_chain walks parent chain', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [matrixRow({ approver_scope: 'unit_manager_chain' })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([[{ manager_user_id: null, parent_id: 2 }], null] as Tuple)
-      .mockResolvedValueOnce([[{ manager_user_id: 7, parent_id: null }], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { orgUnitId: 1, actorUserId: 0 });
-    expect(r.approverUserId).toBe(7);
-  });
-
-  it('unit_manager_chain returns null when chain ends', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [matrixRow({ approver_scope: 'unit_manager_chain' })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([[{ manager_user_id: null, parent_id: null }], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { orgUnitId: 1, actorUserId: 0 });
-    expect(r.approverUserId).toBeNull();
-  });
-
-  it('unit_manager_chain returns null when unit missing', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [matrixRow({ approver_scope: 'unit_manager_chain' })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { orgUnitId: 1, actorUserId: 0 });
-    expect(r.approverUserId).toBeNull();
-  });
-
-  it('company_role finds first active', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [matrixRow({ approver_scope: 'company_role', approver_role_id: 1 })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { actorUserId: 1 });
-    expect(r.approverUserId).toBe(1);
-  });
-
-  it('company_role returns null without role', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [matrixRow({ approver_scope: 'company_role', approver_role_id: null })],
-      null,
-    ] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { actorUserId: 1 });
-    expect(r.approverUserId).toBeNull();
-  });
-
-  it('company_user uses explicit user', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [matrixRow({ approver_scope: 'company_user', approver_user_id: 42 })],
-      null,
-    ] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    const r = await svc.resolve('X', { actorUserId: 42 });
-    expect(r.approverUserId).toBe(42);
-    expect(r.autoApprove).toBe(true);
-  });
-
-  it('throws when no row exists', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new ApprovalMatrixService(pool);
-    await expect(svc.resolve('X', { actorUserId: 1 })).rejects.toThrow(/No approval matrix/);
-  });
-});
-
 /* ---------------- EmployeeLoanService extended ---------------- */
 
 describe('EmployeeLoanService extended', () => {
@@ -1119,19 +973,9 @@ describe('EmployeeLoanService extended', () => {
     await expect(svc.approve(1, 99)).rejects.toThrow(/Not authorized/);
   });
 
-  it('approve raises when affected=0', async () => {
+  it('approve raises when the loan is no longer pending', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [loanRow({ id: 1, status: 'approved' })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([
-        [matrixRow({ approver_scope: 'unit_manager' })],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([[{ manager_user_id: 99 }], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
+    execute.mockResolvedValueOnce([[loanRow({ id: 1, status: 'approved' })], null] as Tuple);
     const svc = new EmployeeLoanService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Cannot approve/);
   });

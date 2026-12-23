@@ -253,6 +253,7 @@ export class ShiftSwapService {
       throw new ConflictError(`Cannot respond to swap in status '${current?.status ?? 'unknown'}'`);
     }
 
+    let autoApprove: boolean | undefined;
     if (workflow && workflow.steps.length > 0) {
       const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId);
       const workflowCtx = { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined };
@@ -277,6 +278,7 @@ export class ShiftSwapService {
           'No approver could be resolved for this shift swap request — approver resolution changed since it was created. Ask an administrator to fix the assignment, then try accepting again.'
         );
       }
+      autoApprove = pa.autoApprove;
     }
 
     const accepted_ = await this.getById(id);
@@ -296,7 +298,9 @@ export class ShiftSwapService {
       title: 'Shift swap accepted',
       body: `Your shift swap request #${accepted_.id} was accepted and is now awaiting manager approval.`,
     });
-    return accepted_;
+    return this.decisions.approveOwnStep(autoApprove, accepted_, (note) =>
+      this.approve(id, existing.requesterUserId, note)
+    );
   }
 
   private async findPendingApprovalId(shiftSwapRequestId: number): Promise<number | null> {
@@ -446,20 +450,22 @@ export class ShiftSwapService {
     // swap side effects to apply yet — just record the decision and let the
     // next step take over.
     if (!(await this.decisions.wouldBeFinalStep(pendingApprovalId))) {
-      await this.decisions.decidePendingApproval(
+      const decision = await this.decisions.decidePendingApproval(
         pendingApprovalId,
         reviewerId,
         'approved',
         notes,
         async () => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existingForAuth.requesterUserId);
-          return { actorUserId: reviewerId, orgUnitId: orgUnitId ?? undefined };
+          return { actorUserId: existingForAuth.requesterUserId, orgUnitId: orgUnitId ?? undefined };
         },
         organizationName
       );
       const refreshed = await this.getById(id);
       if (!refreshed) throw new Error('Failed to retrieve shift swap request');
-      return refreshed;
+      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
+        this.approve(id, existingForAuth.requesterUserId, note, organizationName)
+      );
     }
 
     // Final step: validate and apply the swap itself *before* deciding the
@@ -517,7 +523,7 @@ export class ShiftSwapService {
         notes,
         async () => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(swap.requesterUserId);
-          return { actorUserId: reviewerId, orgUnitId: orgUnitId ?? undefined };
+          return { actorUserId: swap.requesterUserId, orgUnitId: orgUnitId ?? undefined };
         },
         organizationName
       );
@@ -585,7 +591,7 @@ export class ShiftSwapService {
       notes,
       async () => {
         const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId);
-        return { actorUserId: reviewerId, orgUnitId: orgUnitId ?? undefined };
+        return { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined };
       },
       organizationName
     );

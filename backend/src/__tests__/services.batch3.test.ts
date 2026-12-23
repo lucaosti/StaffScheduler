@@ -119,14 +119,12 @@ describe('EmployeeLoanService.create — post-insert null', () => {
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple)  // INSERT loan
       .mockResolvedValueOnce([[], null] as Tuple);               // getById → null
     const svc = new EmployeeLoanService(pool);
-    // Auto-approve path (see employeeLoan.service.test.ts for the same
-    // instance-boundary spying): the workflow/matrix resolution has its own
-    // dedicated test suite, so this pins only the post-insert null check.
-    jest.spyOn(
-      (svc as unknown as { resolution: { resolveFirstStepAutoApprove: (t: string, c: unknown) => unknown } })
-        .resolution,
-      'resolveFirstStepAutoApprove'
-    ).mockResolvedValue({ workflow: null, approverUserId: 8, autoApprove: true } as never);
+    // Approver resolution has its own suite; this pins only the post-insert null check.
+    const { resolution } = svc as unknown as {
+      resolution: { resolveFirstStep: () => unknown; canCreatePendingApprovalForStep: () => unknown };
+    };
+    jest.spyOn(resolution, 'resolveFirstStep').mockResolvedValue({ workflow: { id: 1, steps: [{ id: 1 }] }, approverUserId: 8 } as never);
+    jest.spyOn(resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
     await expect(svc.create({
       userId: 5, fromOrgUnitId: 1, toOrgUnitId: 2,
       startDate: '2026-01-01', endDate: '2026-01-31', requestedBy: 7,

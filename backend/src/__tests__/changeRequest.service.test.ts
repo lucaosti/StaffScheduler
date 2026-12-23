@@ -238,7 +238,7 @@ describe('ChangeRequestService.create', () => {
   it('creates a pending_approval when a workflow is configured for the change type', async () => {
     const { pool, execute } = makePool();
     const workflowRow = {
-      id: 1, change_type: 'Schedule.Override', require_all: 0, description: null,
+      id: 1, change_type: 'Schedule.Override', description: null,
       created_at: 't', updated_at: 't',
     };
     const stepRow = {

@@ -2,14 +2,11 @@
  * Employee loans (cross-unit temporary assignments).
  *
  * A target unit manager can borrow an employee from another unit for a
- * date range. Creation decides auto-approval (actor is already the
- * resolved approver) via `ApproverResolutionService.resolveFirstStepAutoApprove`
- * — resolved from the same `Loan.Request` workflow the request is about to
- * be attached to, not a second, parallel `approval_matrix` lookup. Otherwise
- * the request is routed through the modern `approval_workflows`/
+ * date range. The request is routed through the modern `approval_workflows`/
  * `pending_approvals` engine exactly like time-off and shift-swap
  * decisions — supporting structure-level assignment and delegation, not
- * just a single hardcoded approver.
+ * just a single hardcoded approver. A step that belongs to the person who
+ * requested the loan is approved at once when the workflow allows it.
  *
  * Querying for "is user X eligible in unit Y on date D" is done via
  * `isOnLoan()`. Its range counterpart, `listLoanedInUserIds()`, is what
@@ -102,11 +99,7 @@ export class EmployeeLoanService {
     this.audit = new AuditLogService(pool);
   }
 
-  /**
-   * Creates a loan request. If the actor is the resolved approver and the
-   * workflow's first step allows auto-approval, the loan is created already
-   * approved.
-   */
+  /** Creates a loan request and opens the first step of its workflow. */
   async create(input: CreateLoanInput): Promise<EmployeeLoan> {
     if (!input.startDate || !input.endDate) throw new ConflictError('startDate/endDate required');
     if (input.endDate < input.startDate) throw new ConflictError('endDate must be on or after startDate');
@@ -125,33 +118,24 @@ export class EmployeeLoanService {
     }
 
     const workflowCtx = { actorUserId: input.requestedBy, orgUnitId: input.toOrgUnitId };
-    const resolved = await this.resolution.resolveFirstStepAutoApprove('Loan.Request', workflowCtx);
+    const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Loan.Request', workflowCtx);
+    const [step] = workflow.steps;
 
-    const status: LoanStatus = resolved.autoApprove ? 'approved' : 'pending';
-    const approverId = resolved.approverUserId;
-    const reviewedAt = resolved.autoApprove ? new Date() : null;
-
-    // Resolve the approval gate BEFORE inserting the loan: a pending loan
-    // whose configured workflow cannot attach an approver (e.g. the target
-    // unit has no manager for a unit-scoped step) would otherwise be
-    // inserted with no pending_approvals row — permanently undecidable by
-    // anyone. Fail loudly instead. `resolved.workflow` is reused rather than
-    // re-fetched — resolveFirstStepAutoApprove already loaded it to answer
-    // the auto-approve question above.
-    const workflow = resolved.autoApprove ? null : resolved.workflow;
-    if (workflow && workflow.steps.length > 0) {
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-        throw new ConflictError(
-          'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
-        );
-      }
+    // Checked BEFORE inserting the loan: a pending loan whose configured
+    // workflow cannot attach an approver (e.g. the target unit has no manager
+    // for a unit-scoped step) would otherwise be inserted with no
+    // pending_approvals row — permanently undecidable by anyone.
+    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
+      throw new ConflictError(
+        'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
+      );
     }
 
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO employee_loans
          (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, reason,
-          status, requested_by, approver_user_id, reviewed_at, review_notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          status, requested_by, approver_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         input.userId,
         input.fromOrgUnitId,
@@ -159,17 +143,14 @@ export class EmployeeLoanService {
         input.startDate,
         input.endDate,
         input.reason ?? null,
-        status,
         input.requestedBy,
-        approverId,
-        reviewedAt,
-        resolved.autoApprove ? 'auto-approved (actor is configured approver)' : null,
+        approverUserId,
       ]
     );
     const created = await this.getById(res.insertId);
     if (!created) throw new Error('Failed to create loan');
     logger.info(
-      `Loan created: id=${created.id} user=${input.userId} from=${input.fromOrgUnitId} to=${input.toOrgUnitId} status=${status}`
+      `Loan created: id=${created.id} user=${input.userId} from=${input.fromOrgUnitId} to=${input.toOrgUnitId}`
     );
     await this.audit.write({
       actorId: input.requestedBy,
@@ -178,28 +159,28 @@ export class EmployeeLoanService {
       entityId: created.id,
       description: `Employee loan requested: user ${input.userId} from unit ${input.fromOrgUnitId} to ${input.toOrgUnitId}`,
       justification: input.reason ?? null,
-      after: { id: created.id, status, fromOrgUnitId: input.fromOrgUnitId, toOrgUnitId: input.toOrgUnitId },
+      after: { id: created.id, status: created.status, fromOrgUnitId: input.fromOrgUnitId, toOrgUnitId: input.toOrgUnitId },
     });
 
-    await this.fanOutNotifications(created);
-
-    if (workflow && workflow.steps.length > 0) {
-      const pa = await this.decisions.createPendingApprovalForStep(
-        workflow.id,
-        workflow.steps[0],
-        { employeeLoanId: created.id },
-        workflowCtx
-      );
-      if (!pa) {
-        // The pre-insert check passed but resolution changed underneath us
-        // (e.g. the target unit's manager was concurrently removed). Never
-        // leave a stranded, undecidable request behind.
-        await this.pool.execute(`DELETE FROM employee_loans WHERE id = ?`, [created.id]);
-        throw new ConflictError('No approver could be resolved for this loan request — approver resolution changed during creation. Please retry.');
-      }
+    const pa = await this.decisions.createPendingApprovalForStep(
+      workflow.id,
+      step,
+      { employeeLoanId: created.id },
+      workflowCtx
+    );
+    if (!pa) {
+      // The pre-insert check passed but resolution changed underneath us
+      // (e.g. the target unit's manager was concurrently removed). Never
+      // leave a stranded, undecidable request behind.
+      await this.pool.execute(`DELETE FROM employee_loans WHERE id = ?`, [created.id]);
+      throw new ConflictError('No approver could be resolved for this loan request — approver resolution changed during creation. Please retry.');
     }
 
-    return created;
+    const loan = await this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+      this.approve(created.id, input.requestedBy, note)
+    );
+    await this.fanOutNotifications(loan);
+    return loan;
   }
 
   async getById(id: number): Promise<EmployeeLoan | null> {
@@ -325,13 +306,15 @@ export class EmployeeLoanService {
       reviewerId,
       'approved',
       notes,
-      async () => ({ actorUserId: reviewerId, orgUnitId: existing.toOrgUnitId }),
+      async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
       organizationName
     );
     if (!decision.isFinalStep) {
       const refreshed = await this.getById(id);
       if (!refreshed) throw new Error('Failed to refresh loan');
-      return refreshed;
+      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
+        this.approve(id, existing.requestedBy, note, organizationName)
+      );
     }
     const [res] = await this.pool.execute<ResultSetHeader>(
       `UPDATE employee_loans
@@ -384,7 +367,7 @@ export class EmployeeLoanService {
       reviewerId,
       'rejected',
       notes,
-      async () => ({ actorUserId: reviewerId, orgUnitId: existing.toOrgUnitId }),
+      async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
       organizationName
     );
     const [res] = await this.pool.execute<ResultSetHeader>(

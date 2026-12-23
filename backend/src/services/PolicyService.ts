@@ -2,8 +2,8 @@
  * Policy CRUD + scoped lookup.
  *
  * Policies represent imposed rules. Each policy has an owner; exceptions to
- * a policy must be approved by that owner (or via the configured chain in
- * the approval matrix).
+ * a policy must be approved by that owner (or by whoever the
+ * `Policy.Exception` workflow names).
  *
  * `policy_value` is JSON so each `policy_key` can encode its parameters
  * (for example `min_rest_hours` -> `{ "hours": 11 }`).

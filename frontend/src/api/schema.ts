@@ -47,7 +47,6 @@ export interface paths {
                 content: {
                     "application/json": {
                         changeType: string;
-                        requireAll?: boolean;
                         description?: string;
                         steps: {
                             stepOrder: number;
@@ -139,7 +138,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        requireAll?: boolean;
                         description?: string;
                         steps?: {
                             stepOrder: number;
@@ -5556,92 +5554,6 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/policies/approval-matrix": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the approval matrix */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/policies/approval-matrix/{changeType}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update an approval matrix row */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    changeType: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        approverScope?: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
-                        approverRoleId?: number | null;
-                        approverUserId?: number | null;
-                        autoApproveForOwner?: boolean;
-                        description?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Matrix row updated. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-            };
-        };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
