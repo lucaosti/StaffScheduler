@@ -621,6 +621,37 @@
         ],
         "additionalProperties": false
       },
+      "EmployeeSkill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proficiencyLevel": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "proficiencyLevel"
+        ],
+        "additionalProperties": false
+      },
       "TimeOffRequest": {
         "type": "object",
         "properties": {
@@ -5399,7 +5430,25 @@
         ],
         "responses": {
           "200": {
-            "description": "Skill list."
+            "description": "The skills the employee holds, with the level of each.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmployeeSkill"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5413,7 +5462,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Add skill to employee",
+        "summary": "Give a skill to an employee, or change its level",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5447,7 +5496,7 @@
         },
         "responses": {
           "201": {
-            "description": "Skill added."
+            "description": "Skill saved."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

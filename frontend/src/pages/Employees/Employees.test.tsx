@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
@@ -8,6 +8,10 @@ const mockCreateEmployee = jest.fn();
 const mockUpdateEmployee = jest.fn();
 const mockDeleteEmployee = jest.fn();
 const mockGetDepartments = jest.fn();
+const mockGetEmployeeSkills = jest.fn();
+const mockSaveEmployeeSkill = jest.fn();
+const mockRemoveEmployeeSkill = jest.fn();
+const mockGetSkills = jest.fn();
 
 jest.mock('../../services/employeeService', () => ({
   __esModule: true,
@@ -15,6 +19,14 @@ jest.mock('../../services/employeeService', () => ({
   createEmployee: (...args: unknown[]) => mockCreateEmployee(...args),
   updateEmployee: (...args: unknown[]) => mockUpdateEmployee(...args),
   deleteEmployee: (...args: unknown[]) => mockDeleteEmployee(...args),
+  getEmployeeSkills: (...args: unknown[]) => mockGetEmployeeSkills(...args),
+  saveEmployeeSkill: (...args: unknown[]) => mockSaveEmployeeSkill(...args),
+  removeEmployeeSkill: (...args: unknown[]) => mockRemoveEmployeeSkill(...args),
+}));
+
+jest.mock('../../services/skillService', () => ({
+  __esModule: true,
+  getSkills: (...args: unknown[]) => mockGetSkills(...args),
 }));
 
 jest.mock('../../services/departmentService', () => ({
@@ -31,46 +43,62 @@ const Employees = require('./Employees').default;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
+/** Answers like the server: one filtered page, and the total that match. */
+const servePages = (people: { email: string; departmentIds?: number[] }[]) =>
+  mockGetEmployees.mockImplementation(
+    ({ search = '', department, page, pageSize }: { search?: string; department?: string; page: number; pageSize: number }) => {
+      const matching = people.filter(
+        (p) =>
+          p.email.includes(search.toLowerCase()) &&
+          (!department || p.departmentIds?.includes(Number(department)))
+      );
+      return Promise.resolve({
+        success: true,
+        data: matching.slice((page - 1) * pageSize, page * pageSize),
+        meta: { total: matching.length },
+      });
+    }
+  );
+
 describe('<Employees />', () => {
   beforeEach(() => {
     jest.spyOn(window, 'alert').mockImplementation(() => undefined);
 
-    mockGetEmployees.mockResolvedValue(
-      ok([
-        {
-          id: 1,
-          employeeId: 'E-001',
-          firstName: 'Ada',
-          lastName: 'Lovelace',
-          email: 'ada@example.com',
-          department: 'Emergency Medicine',
-          departmentIds: [1, 3],
-          phone: '555-0100',
-          position: 'Senior Physician',
-          employeeType: 'full-time',
-          hourlyRate: 55.5,
-          maxHoursPerWeek: 40,
-          isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-        {
-          id: 2,
-          employeeId: 'E-002',
-          firstName: 'Grace',
-          lastName: 'Hopper',
-          email: 'grace@example.com',
-          department: 'Radiology',
-          position: 'Nurse',
-          employeeType: 'part-time',
-          hourlyRate: 33.25,
-          maxHoursPerWeek: 24,
-          isActive: false,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      ])
-    );
+    servePages([
+      {
+        id: 1,
+        employeeId: 'E-001',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        department: 'Emergency Medicine',
+        departmentIds: [1, 3],
+        phone: '555-0100',
+        position: 'Senior Physician',
+        employeeType: 'full-time',
+        hourlyRate: 55.5,
+        maxHoursPerWeek: 40,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 2,
+        employeeId: 'E-002',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        email: 'grace@example.com',
+        department: 'Radiology',
+        departmentIds: [2],
+        position: 'Nurse',
+        employeeType: 'part-time',
+        hourlyRate: 33.25,
+        maxHoursPerWeek: 24,
+        isActive: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
     mockGetDepartments.mockResolvedValue(ok([
       { id: 1, name: 'Emergency Medicine', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
       { id: 2, name: 'Radiology', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
@@ -94,17 +122,16 @@ describe('<Employees />', () => {
     expect(screen.getByText(/Ada Lovelace/)).toBeInTheDocument();
     // The page also refetches on every searchTerm change; we only assert the matching row is present.
 
-    // Department filter should keep one row (the filter combobox in the toolbar uses employee department names)
-    const comboboxes = screen.getAllByRole('combobox');
-    const deptSelect = comboboxes[0]; // first combobox is the department filter
+    // The department filter offers every department and is applied by the server.
+    const deptSelect = screen.getAllByRole('combobox')[0]; // first combobox is the department filter
     await userEvent.selectOptions(deptSelect, 'Emergency Medicine');
+    await waitFor(() => expect(screen.queryByText(/Grace Hopper/)).not.toBeInTheDocument());
     expect(screen.getByText(/Ada Lovelace/)).toBeInTheDocument();
-    expect(screen.queryByText(/Grace Hopper/)).not.toBeInTheDocument();
 
-    // Clear search so we can operate on the full table again.
+    // Clear the filters so we can operate on the full table again.
     fireEvent.change(search, { target: { value: '' } });
     await userEvent.selectOptions(deptSelect, '');
-
+    expect(await screen.findByText(/Grace Hopper/)).toBeInTheDocument();
 
     // Edit flow opens modal with defaults and submits update
     const rows = screen.getAllByRole('row');
@@ -140,8 +167,13 @@ describe('<Employees />', () => {
     const parsed = createUserBody.safeParse(sent);
     expect(parsed.success).toBe(true);
 
+    // The list now searches for the new person, whatever page they sort onto.
+    await waitFor(() => expect(search).toHaveValue('new@example.com'));
+    fireEvent.change(search, { target: { value: '' } });
+
     // Delete flow: click delete button, confirm via modal
-    const delBtn = within(adaRow as HTMLElement).getByTitle(/delete employee/i);
+    const adaAgain = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+    const delBtn = within(adaAgain).getByTitle(/delete employee/i);
     await userEvent.click(delBtn);
     // ConfirmModal should now be visible
     const confirmModal = await screen.findByRole('dialog');
@@ -188,6 +220,71 @@ describe('<Employees />', () => {
       const sent = await editAda(() => userEvent.type(screen.getByLabelText(/first name/i), '2'));
       expect(sent).not.toHaveProperty('departmentIds');
     });
+  });
+
+  // #943: only the first 50 people were ever reachable, and the count and the
+  // department filter were built from them.
+  it('pages through everyone and counts them all', async () => {
+    servePages(
+      Array.from({ length: 80 }, (_, i) => ({
+        id: i + 1,
+        firstName: 'Person',
+        lastName: String(i + 1),
+        email: `p${i + 1}@example.com`,
+        isActive: true,
+      }))
+    );
+    render(<Employees />);
+
+    expect(await screen.findByText('50 of 80 employees')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(await screen.findByText('Person 80')).toBeInTheDocument();
+
+    // A filter starts again from its first page.
+    await userEvent.type(screen.getByPlaceholderText(/search employees/i), 'p7@');
+    expect(await screen.findByText('Person 7')).toBeInTheDocument();
+  });
+
+  // #1024: the skills of a person could only be set through the API.
+  it("adds a skill, changes a level and removes a skill in the person's dialog", async () => {
+    mockGetEmployeeSkills.mockResolvedValue(
+      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2 }])
+    );
+    mockGetSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage' }, { id: 6, name: 'ICU' }]));
+    mockSaveEmployeeSkill.mockResolvedValue(ok(undefined));
+    mockRemoveEmployeeSkill.mockResolvedValue(ok(undefined));
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Skills of Ada Lovelace' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Skills: Ada Lovelace' });
+    const level = await within(dialog).findByLabelText('Level of Triage');
+    expect(level).toHaveValue('2');
+    await userEvent.selectOptions(level, '4');
+    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, 5, 4);
+
+    // A skill already held is not offered again.
+    const picker = within(dialog).getByLabelText('Skill');
+    expect(within(picker).queryByRole('option', { name: 'Triage' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(picker, 'ICU');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Level'), '3');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add skill' }));
+    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, 6, 3);
+
+    await waitFor(() => expect(picker).toHaveValue(''));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Triage' }));
+    expect(mockRemoveEmployeeSkill).toHaveBeenCalledWith(1, 5);
+  });
+
+  it('shows why the server refused a skill change', async () => {
+    mockGetEmployeeSkills.mockResolvedValue(
+      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2 }])
+    );
+    mockGetSkills.mockResolvedValue(ok([]));
+    mockRemoveEmployeeSkill.mockRejectedValue(new Error('Insufficient permissions'));
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Skills of Ada Lovelace' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Triage' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient permissions');
   });
 
   it('shows the empty-state CTA when no employees exist', async () => {

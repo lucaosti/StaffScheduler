@@ -57,7 +57,7 @@ const OnCall: React.FC = () => {
   // holds `employee.read` in the default roles, so the real list is available
   // — and it is only asked for while a period is open and the caller can
   // actually add someone to it.
-  const employees = useEmployeesQuery('', '', canManage && openPeriod !== null);
+  const employees = useEmployeesQuery(canManage && openPeriod !== null);
   const { remove, assign, unassign } = useOnCallMutations();
 
 

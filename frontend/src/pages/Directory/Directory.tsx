@@ -60,7 +60,7 @@ const Directory: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
-  const others = useEmployeesQuery('', '', canReadOthers);
+  const others = useEmployeesQuery(canReadOthers);
   const selected = useProfileQuery(selectedId ? Number(selectedId) : null, canReadOthers);
   const { saveFields, removeField, previewImport, runImport } = useDirectoryMutations();
 

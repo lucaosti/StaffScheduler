@@ -444,6 +444,15 @@ export const shiftAssignmentSchema = z.object({
 });
 export type ShiftAssignment = z.infer<typeof shiftAssignmentSchema>;
 
+/** A skill a person holds; `id` is the skill's, level 1 is the lowest and 5 the highest. */
+export const employeeSkillSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  description: z.string().nullable(),
+  proficiencyLevel: z.number().int(),
+});
+export type EmployeeSkill = z.infer<typeof employeeSkillSchema>;
+
 /**
  * The envelope every paginated listing returns alongside `data`.
  *

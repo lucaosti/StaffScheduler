@@ -36,7 +36,7 @@
  * @author Luca Ostinelli
  */
 
-import type { ApiResponse, Employee } from '../types';
+import type { ApiResponse, Employee, EmployeeSkill } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -78,3 +78,25 @@ export const updateEmployee = (
 
 export const deleteEmployee = (id: number | string): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/employees/{id}'>('/employees/{id}', { params: { id: Number(id) } });
+
+export const getEmployeeSkills = (employeeId: number): Promise<ApiResponse<EmployeeSkill[]>> =>
+  apiClient.get<EmployeeSkill[], '/employees/{id}/skills'>('/employees/{id}/skills', {
+    params: { id: employeeId },
+  });
+
+/** Gives the skill to the employee, or changes the level of one already held. */
+export const saveEmployeeSkill = (
+  employeeId: number,
+  skillId: number,
+  proficiencyLevel: number
+): Promise<ApiResponse<void>> =>
+  apiClient.post<void, '/employees/{id}/skills'>(
+    '/employees/{id}/skills',
+    { skillId, proficiencyLevel },
+    { params: { id: employeeId } }
+  );
+
+export const removeEmployeeSkill = (employeeId: number, skillId: number): Promise<ApiResponse<void>> =>
+  apiClient.delete<void, '/employees/{id}/skills/{skillId}'>('/employees/{id}/skills/{skillId}', {
+    params: { id: employeeId, skillId },
+  });

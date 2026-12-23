@@ -3564,19 +3564,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Skill list. */
+                /** @description The skills the employee holds, with the level of each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["EmployeeSkill"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
         };
         put?: never;
-        /** Add skill to employee */
+        /** Give a skill to an employee, or change its level */
         post: {
             parameters: {
                 query?: never;
@@ -3595,7 +3600,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Skill added. */
+                /** @description Skill saved. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -13408,6 +13413,12 @@ export interface components {
             /** Format: date-time */
             confirmedAt?: string;
             notes?: string;
+        };
+        EmployeeSkill: {
+            id: number;
+            name: string;
+            description: string | null;
+            proficiencyLevel: number;
         };
         TimeOffRequest: {
             id: number;

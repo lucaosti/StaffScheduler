@@ -67,7 +67,7 @@ const EmploymentContracts: React.FC = () => {
   const [effectiveTo, setEffectiveTo] = useState('');
 
   const contracts = useContractsQuery();
-  const employees = useEmployeesQuery('', '', canManage);
+  const employees = useEmployeesQuery(canManage);
   const history = useUserContractsQuery(personId ? Number(personId) : null);
   const { create, assign } = useContractMutations();
 
