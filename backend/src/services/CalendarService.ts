@@ -29,6 +29,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
   uid: string;
@@ -215,6 +216,7 @@ export class CalendarService {
          LEFT JOIN departments d ON s.department_id = d.id
         WHERE sa.user_id = ?
           AND sa.status IN ('pending', 'confirmed')
+          AND ${visibleSchedule([])}
         ORDER BY s.date ASC, s.start_time ASC`,
       [userId]
     );
@@ -304,6 +306,8 @@ export class CalendarService {
    */
   async buildAggregateFeed(options: {
     visibleOrgUnitIds: number[] | null;
+    /** Units whose drafts the token's owner may see (AccessPolicy.draftUnits); absent = all. */
+    draftUnitIds?: number[];
     departmentIds?: number[];
     roleIds?: number[];
     userIds?: number[];
@@ -324,6 +328,7 @@ export class CalendarService {
 
     const conditions: string[] = [
       's.date BETWEEN DATE_SUB(CURDATE(), INTERVAL ? DAY) AND DATE_ADD(CURDATE(), INTERVAL ? DAY)',
+      visibleSchedule(options.draftUnitIds),
     ];
     const params: Array<number | string> = [pastDays, futureDays];
 
@@ -415,7 +420,7 @@ export class CalendarService {
     return { body: buildIcs(events, 'Staff Scheduler — Filtered'), etag };
   }
 
-  /** Aggregated feed for an entire department. Manager / admin only. */
+  /** Aggregated feed for an entire department, published schedules only. Manager / admin only. */
   async buildDepartmentFeed(departmentId: number, options: { rangeDays?: number } = {}): Promise<FeedResult> {
     const days = options.rangeDays ?? 30;
     const [shiftRows] = await this.readPool.execute<RowDataPacket[]>(
@@ -430,6 +435,7 @@ export class CalendarService {
          LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending','confirmed')
          LEFT JOIN users u ON sa.user_id = u.id
         WHERE s.department_id = ?
+          AND ${visibleSchedule([])}
           AND s.date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
         GROUP BY s.id
         ORDER BY s.date ASC, s.start_time ASC`,

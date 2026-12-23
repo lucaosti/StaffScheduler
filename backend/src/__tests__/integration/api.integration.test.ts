@@ -1106,7 +1106,7 @@ describe('shift-swap and import run against the real schema', () => {
   const makeShift = async (): Promise<number> => {
     const [sc] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
-       VALUES (?, CURDATE(), CURDATE() + INTERVAL 7 DAY, ?, 'draft', ?)`,
+       VALUES (?, CURDATE(), CURDATE() + INTERVAL 7 DAY, ?, 'published', ?)`,
       [`swap-s-${tag()}`, departmentId, userId]
     );
     const [sh] = await admin.query<mysql.ResultSetHeader>(
