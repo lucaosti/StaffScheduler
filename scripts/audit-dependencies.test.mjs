@@ -50,8 +50,6 @@ test('unparseable output is not a report', () => {
 });
 
 test('moderate and low advisories do not block', () => {
-  // The two react-router advisories this repository carries knowingly are
-  // moderate; the gate is `--audit-level=high` and stays that way.
   const { blocking } = describe(JSON.parse(report({ ...clean, low: 3, moderate: 2, total: 5 })));
   assert.equal(blocking, 0);
 });

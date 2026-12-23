@@ -1,10 +1,6 @@
 /**
- * The internal-navigation guard.
- *
- * The case this exists for is the backslash: `/\evil.com` is a path to the
- * router and a host to the browser, which is the bypass react-router's open
- * redirect advisory describes. A test suite that only checked `http://` would
- * pass against a guard that misses precisely the thing it was written for.
+ * The internal-navigation guard. The case that matters most is the backslash:
+ * `/\evil.com` is a path to the router and a host to the browser.
  *
  * @author Luca Ostinelli
  */
