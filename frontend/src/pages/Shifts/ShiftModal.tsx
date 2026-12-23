@@ -1,5 +1,5 @@
 /**
- * TemplateModal — Create/edit shift modal form.
+ * ShiftModal — Create/edit shift modal form.
  *
  * @author Luca Ostinelli
  */
@@ -13,7 +13,6 @@ import { useStaffingSuggestion } from '../../hooks/useStaffingSuggestion';
 import ErrorAlert from '../../components/ErrorAlert';
 
 interface Props {
-  show: boolean;
   editingShift: Shift | null;
   schedules: Schedule[];
   departments: Department[];
@@ -23,8 +22,7 @@ interface Props {
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 }
 
-const TemplateModal: React.FC<Props> = ({
-  show,
+const ShiftModal: React.FC<Props> = ({
   editingShift,
   schedules,
   departments,
@@ -46,17 +44,12 @@ const TemplateModal: React.FC<Props> = ({
   const [startTime, setStartTime] = useState(editingShift?.startTime || '');
   const [endTime, setEndTime] = useState(editingShift?.endTime || '');
 
-  const { data: suggestion, isLoading: suggestionLoading } = useStaffingSuggestion(
-    {
-      departmentId: departmentId ? Number(departmentId) : undefined,
-      date: date || undefined,
-      startTime: startTime || undefined,
-      endTime: endTime || undefined,
-    },
-    show
-  );
-
-  if (!show) return null;
+  const { data: suggestion, isLoading: suggestionLoading } = useStaffingSuggestion({
+    departmentId: departmentId ? Number(departmentId) : undefined,
+    date: date || undefined,
+    startTime: startTime || undefined,
+    endTime: endTime || undefined,
+  });
 
   return (
     <div
@@ -289,4 +282,4 @@ const TemplateModal: React.FC<Props> = ({
   );
 };
 
-export default TemplateModal;
+export default ShiftModal;

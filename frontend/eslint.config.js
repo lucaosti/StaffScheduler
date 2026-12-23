@@ -52,7 +52,7 @@ const I18N_ENFORCED_FILES = [
   'src/pages/ShiftSwaps/ShiftSwaps.tsx',
   'src/pages/Shifts/Shifts.tsx',
   'src/pages/Shifts/ShiftTable.tsx',
-  'src/pages/Shifts/TemplateModal.tsx',
+  'src/pages/Shifts/ShiftModal.tsx',
   'src/pages/Shifts/ShiftTemplates.tsx',
   'src/pages/Governance/Governance.tsx',
   'src/pages/Governance/RaciMatrix.tsx',
