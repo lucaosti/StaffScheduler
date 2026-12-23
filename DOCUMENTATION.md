@@ -1836,8 +1836,8 @@ runs the real `restore.sh --latest`, and asserts the marker survived the
 round-trip. A broken restore path is therefore a red CI check, not a discovery
 made during an incident. That job connects as root. `scripts/smoke-deploy.sh`, on
 every pull request, does the same round-trip on the Compose stack as the
-application user, whose privileges are the ones a real restore has. The failure paths, which a healthy server never
-produces, are covered by `scripts/backup-scripts.test.mjs` (part of
+application user, whose privileges are the ones a real restore has. The failure
+paths, which a healthy server never produces, are covered by `scripts/backup-scripts.test.mjs` (part of
 `npm run test:scripts`): both scripts run against stub `mysqldump`/`mysql`
 clients that die mid-dump, truncate silently, or reject the replay.
 
