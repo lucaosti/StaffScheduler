@@ -190,7 +190,7 @@ Every endpoint returns:
 
 The `code` field is always present in error responses. `message` is safe for display in production.
 
-An internal fault (anything that is not a typed `AppError`) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
+An internal fault (anything that is not a typed `AppError` or a database constraint violation, which `toAppError` turns into one) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
 
 ### Authoritative contract
 
@@ -411,7 +411,10 @@ or request a page.
 | `FORBIDDEN` | 403 | Permission not held |
 | `NOT_FOUND` | 404 | Resource missing or module disabled |
 | `CONFLICT` | 409 | Duplicate resource |
+| `IN_USE` | 409 | The record is still referenced by others |
+| `REFERENCE_NOT_FOUND` | 422 | A record named in the request does not exist |
 | `VALIDATION_ERROR` | 400 | Invalid request body |
+| `CONSTRAINT_VIOLATION` | 400 | The values contradict each other or the stored record |
 | `TOO_MANY_REQUESTS` | 429 | Login rate limit exceeded |
 
 ---
