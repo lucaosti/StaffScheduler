@@ -399,10 +399,10 @@ The internal structure of each part is in
 
 Tests are layered: unit tests against mocks, an optimizer parity suite, an
 integration suite against a real MySQL, Playwright end-to-end tests, and a
-backup-restore check. Every pull request must pass the three CI jobs in
-[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — backend, frontend,
-and end-to-end — including coverage thresholds and a run of both suites
-outside UTC.
+backup-restore check. Every pull request must pass the four CI jobs in
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (backend, frontend,
+end-to-end and production stack), including coverage thresholds and a run of
+both suites outside UTC.
 
 The layers, the exact local gate and the rules for writing tests are in the
 [contributing guide](./.github/CONTRIBUTING.md#testing).
