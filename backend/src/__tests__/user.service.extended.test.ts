@@ -5,7 +5,7 @@
  *   - getAllUsers filters
  *   - updateUser (each branch incl. password hashing, duplicate email)
  *   - deleteUser
- *   - updateUserDepartments / updateUserSkills (transactional rollback)
+ *   - updateUserSkills (transactional rollback)
  *   - verifyPassword + validatePassword paths (incl. inactive, mismatch, error)
  *   - getUsersByDepartment / getUsersByRole forwarding
  *   - getUserStatistics
@@ -204,6 +204,36 @@ describe('UserService.updateUser', () => {
     expect(out.id).toBe(1);
   });
 
+  it('clears phone, position and hourly rate on null', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute
+      .mockResolvedValueOnce([[userRow], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple);
+    await new UserService(pool).updateUser(1, { phone: null, position: null, hourlyRate: null });
+    expect(conn.execute.mock.calls[0][1]).toEqual([null, null, null, 1]);
+  });
+
+  it('replaces the departments, each once', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValue([{ affectedRows: 2 }, null]);
+    execute
+      .mockResolvedValueOnce([[userRow], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple);
+    await new UserService(pool).updateUser(1, { departmentIds: [2, 3, 2] });
+    expect(conn.execute.mock.calls.map(([, params]) => params)).toEqual([[1], [2, 3, 1]]);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('rolls back when a department does not exist', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+    await expect(new UserService(pool).updateUser(1, { departmentIds: [99] })).rejects.toThrow(/department not found/);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('throws when post-update fetch is empty', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
@@ -295,20 +325,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
   });
 });
 
-describe('UserService.updateUserDepartments / Skills', () => {
-  it('replaces departments transactionally and rolls back on error', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    const svc = new UserService(pool);
-    expect(await svc.updateUserDepartments(1, [2])).toBe(true);
-
-    conn.execute.mockRejectedValueOnce(new Error('boom'));
-    await expect(svc.updateUserDepartments(1, [2])).rejects.toThrow(/boom/);
-    expect(conn.rollback).toHaveBeenCalled();
-  });
-
+describe('UserService.updateUserSkills', () => {
   it('replaces skills transactionally and rolls back on error', async () => {
     const { pool, conn } = makePool();
     conn.execute

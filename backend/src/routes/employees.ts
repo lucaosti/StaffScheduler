@@ -201,6 +201,7 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   // record impossible — and that is the record most in need of updating.
   await authority.assertCanManageUser(req.user!, id, { deactivate: res.locals.body.isActive === false });
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds, id);
+  await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
   await enforceFieldPolicy(req, res.locals.body, true);
   const employee = await employeeService.updateEmployee(id, res.locals.body);
   // Role changes must not linger in the auth-context cache.
