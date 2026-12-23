@@ -2261,6 +2261,42 @@ describe('TOTP two-factor authentication against the real schema (#899)', () => 
   });
 });
 
+describe('database constraint violations are typed errors (#938)', () => {
+  const setShift = async (body: object) =>
+    request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send(body);
+
+  it('answers 422 when a referenced record does not exist', async () => {
+    const res = await request(app)
+      .post(`/api/v1/employment-contracts/users/${userId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: 999999, effectiveFrom: '2050-01-01', effectiveTo: '2050-01-31' });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('REFERENCE_NOT_FOUND');
+  });
+
+  it('answers 400 when a partial update contradicts the stored row', async () => {
+    const res = await setShift({ minStaff: 23 });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('CONSTRAINT_VIOLATION');
+  });
+
+  it('counts a skill named twice once', async () => {
+    const [skill] = await admin.query<mysql.ResultSetHeader>("INSERT INTO skills (name) VALUES ('Named twice')");
+    const res = await setShift({ requiredSkillIds: [skill.insertId, skill.insertId] });
+    expect(res.status).toBe(200);
+    await setShift({ requiredSkillIds: [] });
+  });
+
+  it('rejects an assignment status the column does not know', async () => {
+    const res = await request(app)
+      .put('/api/v1/assignments/1')
+      .set('Cookie', await authCookie())
+      .send({ status: 'no-such-status' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
 describe('internal faults are not disclosed to the client (#895)', () => {
   it('renders a real MySQL driver error as the generic 500 with the request id', async () => {
     // Force a genuine driver failure on one statement rather than mounting a

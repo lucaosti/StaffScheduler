@@ -86,6 +86,11 @@ const idListString = z
   .refine((ids) => ids.every((id) => Number.isInteger(id) && id > 0), 'Ids must be positive')
   .refine((ids) => ids.length <= 100, 'At most 100 ids');
 
+/** Ids named in a body. Naming one twice means the same as naming it once. */
+const idList = z.array(z.number().int().positive()).overwrite((ids) => [...new Set(ids)]);
+
+const assignmentStatus = z.enum(['pending', 'confirmed', 'completed', 'cancelled']);
+
 /** Calendar date, "YYYY-MM-DD". */
 const dateString = z
   .string()
@@ -141,13 +146,13 @@ export const createUserBody = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters'),
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),
-  roleIds: z.array(z.number().int().positive()).optional(),
+  roleIds: idList.optional(),
   employeeId: z.string().optional(),
   phone: z.string().optional(),
   position: z.string().optional(),
   hourlyRate: z.number().nonnegative().optional(),
-  departmentIds: z.array(z.number().int().positive()).optional(),
-  skillIds: z.array(z.number().int().positive()).optional(),
+  departmentIds: idList.optional(),
+  skillIds: idList.optional(),
 });
 
 /**
@@ -172,7 +177,7 @@ export const createScheduleBody = z.object({
   startDate: dateString,
   endDate: dateString,
   departmentId: z.number().int().positive(),
-  templateIds: z.array(z.number().int().positive()).optional(),
+  templateIds: idList.optional(),
   notes: z.string().optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
@@ -192,7 +197,7 @@ export const createShiftBody = z.object({
   minStaff: z.number().int().nonnegative(),
   maxStaff: z.number().int().positive(),
   templateId: z.number().int().positive().optional(),
-  requiredSkillIds: z.array(z.number().int().positive()).optional(),
+  requiredSkillIds: idList.optional(),
   notes: z.string().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
@@ -276,7 +281,7 @@ export const updateUserBody = z.object({
   password: z.string().min(8).optional(),
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
-  roleIds: z.array(z.number().int().positive()).optional(),
+  roleIds: idList.optional(),
   employeeId: z.string().optional(),
   phone: z.string().nullable().optional(),
   position: z.string().nullable().optional(),
@@ -297,7 +302,7 @@ export const updateScheduleBody = z.object({
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const updateAssignmentBody = z.object({
-  status: z.string().optional(),
+  status: assignmentStatus.optional(),
   notes: z.string().optional(),
   reason: z.string().max(2000).optional(),
 });
@@ -623,7 +628,7 @@ export const auditReasonBody = z.object({
 });
 
 export const assignmentsByDepartmentQuery = z.object({
-  status: z.enum(['pending', 'confirmed', 'completed', 'cancelled']).optional(),
+  status: assignmentStatus.optional(),
 });
 
 export const shiftSwapListQuery = z.object({
@@ -755,7 +760,7 @@ export const assignmentListQuery = z.object({
   userId: positiveInt.optional(),
   scheduleId: positiveInt.optional(),
   departmentId: positiveInt.optional(),
-  status: z.enum(['pending', 'confirmed', 'completed', 'cancelled']).optional(),
+  status: assignmentStatus.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
   ...paginationQuery,
@@ -886,7 +891,7 @@ export const updateShiftBody = z.object({
   minStaff: z.number().int().nonnegative().optional(),
   maxStaff: z.number().int().positive().optional(),
   status: z.enum(['open', 'assigned', 'confirmed', 'cancelled']).optional(),
-  requiredSkillIds: z.array(z.number().int().positive()).optional(),
+  requiredSkillIds: idList.optional(),
   notes: z.string().nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
@@ -1011,8 +1016,8 @@ export const twoFactorLoginChallengeBody = z.object({
  * rather than for the fields.
  */
 export const upsertOwnPreferencesBody = z.object({
-  preferredShifts: z.array(z.number().int().positive()).optional(),
-  avoidShifts: z.array(z.number().int().positive()).optional(),
+  preferredShifts: idList.optional(),
+  avoidShifts: idList.optional(),
   notes: z.string().nullable().optional(),
 });
 
@@ -1175,7 +1180,7 @@ export const assignRoleBody = z.object({
 
 export const bulkAssignRoleBody = z.object({
   roleId: z.number().int().positive(),
-  userIds: z.array(z.number().int().positive()).min(1).max(500),
+  userIds: idList.min(1).max(500),
   scopeOrgUnitId: z.number().int().positive().nullable().optional(),
   expiresAt: z.string().nullable().optional(),
   justification: z.string().max(1000).nullable().optional(),
@@ -1204,7 +1209,7 @@ export const responsibilityRuleUpdateBody = z.object({
 
 export const responsibilityRuleBulkBody = z.object({
   subjectType: z.enum(RESPONSIBILITY_SUBJECT_TYPES),
-  subjectIds: z.array(z.number().int().positive()).max(200).optional(),
+  subjectIds: idList.max(200).optional(),
   permissionCodes: z.array(z.string().min(1).max(80)).min(1).max(50),
   responsibleOrgUnitId: z.number().int().positive(),
   delegatedToRoleId: z.number().int().positive().nullable().optional(),
