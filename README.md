@@ -194,6 +194,14 @@ The production stack needs only Docker with Compose v2.
    address does not exist. It inserts no employees, schedules or shifts.
    `config.json` holds a password and is git-ignored.
 
+4. Open <http://localhost:3000> and sign in with the administrator's address
+   and password.
+
+The session cookies are marked `Secure`, so a browser on another machine can
+sign in only over HTTPS. Before giving anyone else access, put a TLS proxy in
+front of the stack as described in
+[`DOCUMENTATION.md` §10a](./DOCUMENTATION.md#https).
+
 `./scripts/smoke-deploy.sh` runs these steps with throwaway values in its own
 Compose project, then removes it. CI runs it on every pull request.
 
