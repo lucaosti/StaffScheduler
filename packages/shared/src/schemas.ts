@@ -523,16 +523,6 @@ export const employeeFieldPolicyDeleteQuery = z.object({
   fieldKey: z.string().min(1).max(80),
 });
 
-export const changeRequestListQuery = z.object({
-  proposerUserId: positiveInt.optional(),
-  approverUserId: positiveInt.optional(),
-  status: shortString.optional(),
-  changeType: shortString.optional(),
-  targetEntityType: shortString.optional(),
-  limit: z.coerce.number().int().positive().max(1000).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-});
-
 /** Comma-separated list of user ids to render as vCards. */
 export const vcardQuery = z.object({
   ids: z.string().min(1).max(2000),
@@ -1132,26 +1122,6 @@ export const orgParam = z.object({
 export const moduleOrgOverrideBody = z.object({
   isEnabled: z.boolean(),
   justification: z.string().max(1000).nullable().optional(),
-});
-
-export const changeRequestCreateBody = z.object({
-  changeType: z.string().min(1).max(80),
-  targetEntityType: z.string().min(1).max(60),
-  targetEntityId: z.number().int().positive().nullable().optional(),
-  proposedPayload: z.record(z.string(), z.unknown()),
-  justification: z.string().max(2000).nullable().optional(),
-});
-
-export const changeRequestApproveBody = z.object({
-  justification: z.string().max(2000).nullable().optional(),
-});
-
-export const changeRequestRejectBody = z.object({
-  rejectionReason: z.string().min(1).max(2000),
-});
-
-export const changeRequestApplyBody = z.object({
-  justification: z.string().max(2000).nullable().optional(),
 });
 
 export const assignRoleBody = z.object({

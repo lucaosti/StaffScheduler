@@ -53,7 +53,6 @@ const loanRow = (overrides: Record<string, unknown> = {}) => ({
 
 const loanPendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
   id: 501,
-  change_request_id: null,
   time_off_request_id: null,
   employee_loan_id: 1,
   shift_swap_request_id: null,

@@ -120,7 +120,7 @@ export const PAGE_SIZE_MAX = 200;
  * which would be a syntax error rather than a page.
  *
  * ONE IMPLEMENTATION. Each service used to clamp and inline on its own (audit
- * log, change requests, notifications, webhook deliveries) or not at all (the
+ * log, notifications, webhook deliveries) or not at all (the
  * five #824 listings); the bounds are the only thing that legitimately differs
  * between them, so they are the only parameter.
  *

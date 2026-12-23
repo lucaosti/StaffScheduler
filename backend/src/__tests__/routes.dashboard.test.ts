@@ -167,8 +167,7 @@ describe('GET /api/dashboard/stats', () => {
 describe('GET /api/dashboard/attention-items', () => {
   const pendingApprovalRow = (over: Record<string, unknown> = {}) => ({
     id: 1,
-    change_request_id: 9,
-    time_off_request_id: null,
+    time_off_request_id: 9,
     employee_loan_id: null,
     shift_swap_request_id: null,
     policy_exception_id: null,
@@ -185,12 +184,7 @@ describe('GET /api/dashboard/attention-items', () => {
     escalated_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
-    cr_change_type: 'Policy.Update',
-    cr_target_entity_type: null,
-    cr_target_entity_id: null,
-    cr_proposed_payload: '{}',
-    cr_justification: null,
-    cr_proposer_user_id: 5,
+    tor_user_id: 5,
     ...over,
   });
 
@@ -224,7 +218,7 @@ describe('GET /api/dashboard/attention-items', () => {
       minStaff: 3,
     });
     expect(res.body.data.pendingApprovalsAging.count).toBe(1);
-    expect(res.body.data.pendingApprovalsAging.items[0].changeType).toBe('Policy.Update');
+    expect(res.body.data.pendingApprovalsAging.items[0].changeType).toBe('TimeOff.Request');
   });
 
   it('does not scope the shift query for a report.read holder', async () => {

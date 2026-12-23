@@ -71,7 +71,7 @@ interface Fixtures {
   empA: number; empB: number; unassigned: number;
   toA: number; toB: number;
   attB: number; loanB: number; cpB: number; skill: number; swapAB: number;
-  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number; changeB: number;
+  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
   unassigned2: number;
   /** A person in no org unit whom no probe ever places. */
   loose: number;
@@ -278,9 +278,6 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
-    'POST /change-requests/{id}/approve': [{ params: { id: f.changeB }, body: {} }],
-    'POST /change-requests/{id}/reject': [{ params: { id: f.changeB }, body: { rejectionReason: 'no' } }],
-    'POST /change-requests/{id}/apply': [{ params: { id: f.changeB }, body: {} }],
   };
 };
 
@@ -546,11 +543,6 @@ beforeAll(async () => {
     `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, requested_by_user_id) VALUES (?, 'shift_assignment', ?, ?)`,
     [policyId, shiftB, empB]
   );
-  const changeB = await insert(
-    `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, target_entity_id, proposed_payload, status)
-     VALUES ('authz', ?, 'user', ?, '{}', 'approved')`,
-    [empB, empB]
-  );
   const swapAB = await insert(
     `INSERT INTO shift_swap_requests (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
      VALUES (?, ?, ?, ?, 'pending')`,
@@ -562,7 +554,7 @@ beforeAll(async () => {
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapAB,
-    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, changeB, unassigned2, loose, users,
+    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
   };
 
   const { database } = require('../../config/database');

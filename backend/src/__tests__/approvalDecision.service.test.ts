@@ -1,8 +1,8 @@
 /**
  * ApprovalDecisionService — structure-vs-person decision delegation.
  *
- * Covers the generic machinery shared by change requests, time-off, loans,
- * and shift swaps: assigning a decision to a structure (org unit) instead of
+ * Covers the generic machinery shared by time off, loans, shift swaps and
+ * policy exceptions: assigning a decision to a structure (org unit) instead of
  * a person, the structure head keeping/delegating/opening it, the resulting
  * chain-of-command record, and the updated "may this user decide it"
  * authorization check (assignee, or any member once opened).
@@ -20,7 +20,6 @@ const makePool = () => {
 
 const buildPaRow = (overrides: Record<string, unknown> = {}) => ({
   id: 501,
-  change_request_id: null,
   time_off_request_id: null,
   employee_loan_id: null,
   shift_swap_request_id: 1,
@@ -502,10 +501,9 @@ describe('read-side helpers', () => {
       entityRefFromPendingApproval: (pa: Record<string, unknown>) => unknown;
     };
     const base = {
-      changeRequestId: null, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
       policyExceptionId: null,
     };
-    expect(svc.entityRefFromPendingApproval({ ...base, changeRequestId: 1 })).toEqual({ changeRequestId: 1 });
     expect(svc.entityRefFromPendingApproval({ ...base, timeOffRequestId: 2 })).toEqual({ timeOffRequestId: 2 });
     expect(svc.entityRefFromPendingApproval({ ...base, employeeLoanId: 3 })).toEqual({ employeeLoanId: 3 });
     expect(svc.entityRefFromPendingApproval({ ...base, shiftSwapRequestId: 4 })).toEqual({ shiftSwapRequestId: 4 });
@@ -593,7 +591,7 @@ describe('missing pending approval guards', () => {
     };
     await expect(
       svc.getProposerUserId({
-        changeRequestId: null, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+        timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
         policyExceptionId: null,
       })
     ).resolves.toBeNull();
@@ -602,7 +600,6 @@ describe('missing pending approval guards', () => {
 describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#315)', () => {
   const pendingRow = (overrides: Record<string, unknown> = {}) => ({
     id: 1,
-    change_request_id: null,
     time_off_request_id: null,
     employee_loan_id: null,
     shift_swap_request_id: null,
@@ -687,7 +684,7 @@ describe('ApprovalDecisionService.processEscalations', () => {
     const { pool, execute } = makePool();
     // SELECT overdue rows
     execute.mockResolvedValueOnce([[
-      { id: 1, change_request_id: 10, workflow_id: 2, step_id: 3, step_order: 1,
+      { id: 1, time_off_request_id: 10, workflow_id: 2, step_id: 3, step_order: 1,
         assigned_to_user_id: 5, escalate_after_hours: 24, manager_id: 7 },
     ], null]);
     execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);  // UPDATE
@@ -699,7 +696,7 @@ describe('ApprovalDecisionService.processEscalations', () => {
     expect(result.escalated).toBe(1);
     expect(result.items[0]).toMatchObject({
       pendingApprovalId: 1,
-      entityRef: { changeRequestId: 10 },
+      entityRef: { timeOffRequestId: 10 },
       escalatedToUserId: 7,
     });
   });
@@ -733,8 +730,8 @@ describe('ApprovalDecisionService.processEscalations — default now', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[
-        { id: 1, change_request_id: 5, workflow_id: 1, step_id: 1, step_order: 1, assigned_to_user_id: 10, escalate_after_hours: 24, manager_id: 11 },
-        { id: 2, change_request_id: 6, workflow_id: 2, step_id: 3, step_order: 1, assigned_to_user_id: 20, escalate_after_hours: 48, manager_id: null },
+        { id: 1, time_off_request_id: 5, workflow_id: 1, step_id: 1, step_order: 1, assigned_to_user_id: 10, escalate_after_hours: 24, manager_id: 11 },
+        { id: 2, time_off_request_id: 6, workflow_id: 2, step_id: 3, step_order: 1, assigned_to_user_id: 20, escalate_after_hours: 48, manager_id: null },
       ], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // UPDATE row 1
       .mockResolvedValueOnce([{ insertId: 10 }, null])     // INSERT escalated for row 1
@@ -755,7 +752,7 @@ afterEach(() => jest.clearAllMocks());
 // Helper: build a pending_approvals row as returned by the escalation query.
 const overdueRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
-  change_request_id: 10,
+  time_off_request_id: 10,
   workflow_id: 2,
   step_id: 3,
   step_order: 1,
@@ -793,7 +790,7 @@ describe('ApprovalDecisionService.processEscalations', () => {
     expect(result.escalated).toBe(1);
     expect(result.items[0]).toMatchObject({
       pendingApprovalId: 1,
-      entityRef: { changeRequestId: 10 },
+      entityRef: { timeOffRequestId: 10 },
       escalatedToUserId: 7,
     });
 
@@ -829,7 +826,7 @@ describe('ApprovalDecisionService.processEscalations', () => {
   it('processes multiple overdue items in one run', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[overdueRow({ id: 1 }), overdueRow({ id: 2, change_request_id: 11 })], null])
+      .mockResolvedValueOnce([[overdueRow({ id: 1 }), overdueRow({ id: 2, time_off_request_id: 11 })], null])
       .mockResolvedValueOnce([{ affectedRows: 2 }, null])  // batch UPDATE all items
       .mockResolvedValueOnce([{ insertId: 50 }, null]);    // batch INSERT all manager rows
 
@@ -851,7 +848,6 @@ describe('ApprovalDecisionService.processEscalations', () => {
       .mockResolvedValueOnce([
         [
           overdueRow({
-            change_request_id: null,
             time_off_request_id: null,
             employee_loan_id: null,
             shift_swap_request_id: null,

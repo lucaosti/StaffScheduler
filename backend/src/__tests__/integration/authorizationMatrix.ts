@@ -138,14 +138,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /calendar/tokens': self('the caller\'s own feed tokens'),
   'DELETE /calendar/tokens/{id}': self('the caller\'s own feed tokens'),
 
-  'GET /change-requests': gap(['change_request.review'], 'reviewers see every unit'),
-  'POST /change-requests': gap(['change_request.create'], 'target ids are not scope-checked'),
-  'GET /change-requests/{id}': h(gap([], 'proposer or reviewer, any unit'), 'change_request.review'),
-  'POST /change-requests/{id}/apply': unit('change_request.review'),
-  'POST /change-requests/{id}/approve': unit('change_request.review'),
-  'POST /change-requests/{id}/cancel': self('proposer only'),
-  'POST /change-requests/{id}/reject': unit('change_request.review'),
-
   'GET /cost-plans': filtered('report.read'),
   'POST /cost-plans': unit('report.manage'),
   'GET /cost-plans/{id}': unit('report.read'),

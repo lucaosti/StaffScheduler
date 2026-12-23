@@ -28,7 +28,7 @@ import { MegaLog } from './megaLog';
 
 export interface Decision {
   pendingApprovalId: number;
-  kind: 'time_off' | 'loan' | 'shift_swap' | 'change_request';
+  kind: 'time_off' | 'loan' | 'shift_swap' | 'policy_exception';
   entityId: number;
   decision: 'approved' | 'rejected' | 'delegated';
   decidedBy: number;
@@ -40,7 +40,7 @@ function kindOf(item: PendingApprovalWithContext): Decision['kind'] {
     case 'time_off_request': return 'time_off';
     case 'employee_loan': return 'loan';
     case 'shift_swap_request': return 'shift_swap';
-    default: return 'change_request';
+    default: return 'policy_exception';
   }
 }
 

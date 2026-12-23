@@ -332,7 +332,7 @@ describe('approval workflows DELETE /:id', () => {
 
 describe('approval workflows POST /escalate', () => {
   it('returns 200 with overdue escalations', async () => {
-    const mockResult = { escalated: 1, items: [{ pendingApprovalId: 10, changeRequestId: 5, escalatedToUserId: 3 }] };
+    const mockResult = { escalated: 1, items: [{ pendingApprovalId: 10, entityRef: { timeOffRequestId: 5 }, escalatedToUserId: 3 }] };
     (ApprovalDecisionService.prototype.processEscalations as jest.Mock) = jest
       .fn()
       .mockResolvedValue(mockResult);
