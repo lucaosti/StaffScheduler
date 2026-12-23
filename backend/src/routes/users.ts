@@ -163,6 +163,14 @@ export const createUsersRouter = (pool: Pool) => {
     res.json({ success: true, data: updatedUser });
   });
 
+  // Invite again an account that has never signed in.
+  router.post('/:id/invitation', authenticate, requirePermission('user.manage'), validateParams(idParam), async (req, res) => {
+    const user = req.user as User;
+    const userId = res.locals.params.id;
+    await authority.assertCanManageUser(user, userId);
+    res.json({ success: true, data: { invitationLink: await userService.inviteUser(userId, user.id) } });
+  });
+
   // Delete user
   router.delete('/:id', authenticate, validateParams(idParam), async (req, res) => {
     const user = req.user as User;

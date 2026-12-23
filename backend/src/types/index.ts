@@ -152,7 +152,9 @@ interface UserPreferences {
 
 export interface CreateUserRequest {
   email: string;
-  password: string;
+  /** Absent when `sendInvitation` is set: the person chooses it. */
+  password?: string;
+  sendInvitation?: boolean;
   firstName: string;
   lastName: string;
   /** Role ids to grant the new user (unscoped). */
@@ -163,6 +165,14 @@ export interface CreateUserRequest {
   hourlyRate?: number;
   departmentIds?: number[];
   skillIds?: number[];
+}
+
+/**
+ * A created account. `invitationLink` is present when an invitation was asked
+ * for: the link to hand over, or `null` once it is on its way by email.
+ */
+export interface CreatedUser extends User {
+  invitationLink?: string | null;
 }
 
 export interface UpdateUserRequest {

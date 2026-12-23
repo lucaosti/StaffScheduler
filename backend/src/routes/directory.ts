@@ -26,6 +26,7 @@ import {
   idAndKeyParam,
   vcardQuery,
 } from '../schemas';
+import { unusablePassword } from '../services/PasswordTokenService';
 import { UserDirectoryService } from '../services/UserDirectoryService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { accessScope } from '../middleware/accessScope';
@@ -119,10 +120,15 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     requirePermission('user.manage'),
     validateBody(importVcardBody),
     async (req: Request, res: Response) => {
-      const { vcf, defaultPassword } = res.locals.body as { vcf: string; defaultPassword: string };
-      const passwordHash = await bcrypt.hash(defaultPassword, config.security.bcryptRounds);
+      const { vcf, defaultPassword, sendInvitation } = res.locals.body as {
+        vcf: string;
+        defaultPassword?: string;
+        sendInvitation?: boolean;
+      };
+      const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
       const out = await service.importVcf(vcf, {
         defaultPasswordHash: passwordHash,
+        sendInvitations: sendInvitation,
         createdBy: req.user!.id,
         actor: req.user!,
       });

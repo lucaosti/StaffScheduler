@@ -136,9 +136,17 @@ const STAFF_ORDER_MESSAGE = {
 
 // ── Body schemas ──────────────────────────────────────────────────────────────
 
+const newPassword = z.string().min(8, 'Password must be at least 8 characters');
+
+/** A new account gets either a password from its creator or an invitation to choose one. */
+const oneCredential = (password: string | undefined, sendInvitation: boolean | undefined): boolean =>
+  (password === undefined) === (sendInvitation === true);
+const ONE_CREDENTIAL_MESSAGE = 'Provide either an initial password or sendInvitation: true';
+
 export const createUserBody = z.object({
   email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  password: newPassword.optional(),
+  sendInvitation: z.boolean().optional(),
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),
   roleIds: z.array(z.number().int().positive()).optional(),
@@ -148,6 +156,9 @@ export const createUserBody = z.object({
   hourlyRate: z.number().nonnegative().optional(),
   departmentIds: z.array(z.number().int().positive()).optional(),
   skillIds: z.array(z.number().int().positive()).optional(),
+}).refine((data) => oneCredential(data.password, data.sendInvitation), {
+  message: ONE_CREDENTIAL_MESSAGE,
+  path: ['password'],
 });
 
 /**
@@ -1079,6 +1090,15 @@ export const loginBody = z.object({
   methodType: twoFactorMethodType.optional(),
 });
 
+export const passwordResetRequestBody = z.object({
+  email: z.string().email(),
+});
+
+export const passwordResetConfirmBody = z.object({
+  token: z.string().min(1, 'token is required'),
+  password: newPassword,
+});
+
 /**
  * Body for `POST /auth/refresh` and `POST /auth/refresh/logout`, which read
  * the refresh token the same way. Every field is optional because the web
@@ -1106,7 +1126,11 @@ export const respondToShiftSwapBody = z.object({
 
 export const bulkImportEmployeesBody = z.object({
   csv: z.string().min(1, 'csv is required'),
-  defaultPassword: z.string().min(8, 'defaultPassword must be at least 8 characters'),
+  defaultPassword: newPassword.optional(),
+  sendInvitation: z.boolean().optional(),
+}).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {
+  message: ONE_CREDENTIAL_MESSAGE,
+  path: ['defaultPassword'],
 });
 
 export const bulkImportShiftsBody = z.object({
@@ -1115,7 +1139,11 @@ export const bulkImportShiftsBody = z.object({
 
 export const importVcardBody = z.object({
   vcf: z.string().min(1, 'vcf is required'),
-  defaultPassword: z.string().min(8, 'defaultPassword must be at least 8 characters'),
+  defaultPassword: newPassword.optional(),
+  sendInvitation: z.boolean().optional(),
+}).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {
+  message: ONE_CREDENTIAL_MESSAGE,
+  path: ['defaultPassword'],
 });
 
 export const importVcardPreviewBody = z.object({

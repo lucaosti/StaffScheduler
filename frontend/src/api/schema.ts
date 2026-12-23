@@ -1439,6 +1439,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a password-reset email
+         * @description Emails a one-time link to the address if it belongs to an active account. The answer is the same whether or not it does, and when email is not configured (see `passwordResetAvailable` on `GET /system/info`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Request received. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                /** @description Throttled per client address and, for a request, per email address. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a password with a one-time link
+         * @description Sets the password behind the link of a reset or an invitation, uses the link up and ends every session of the account. An invalid, expired, replaced or used token, and one of a deactivated account, all answer the same 400. Does not sign in.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        token: string;
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password set. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                /** @description Throttled per client address. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -3033,7 +3137,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped.
+         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3046,7 +3150,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         vcf: string;
-                        defaultPassword: string;
+                        defaultPassword?: string;
+                        sendInvitation?: boolean;
                     };
                 };
             };
@@ -3360,7 +3465,7 @@ export interface paths {
         put?: never;
         /**
          * Create employee profile
-         * @description Creates the employee record for an existing user. Requires `employee.manage`.
+         * @description Creates the employee record for an existing user. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.
          */
         post: {
             parameters: {
@@ -3374,7 +3479,8 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email: string;
-                        password: string;
+                        password?: string;
+                        sendInvitation?: boolean;
                         firstName: string;
                         lastName: string;
                         roleIds?: number[];
@@ -3793,7 +3899,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import employees from CSV/JSON
-         * @description Admin only. Idempotent by email — existing employees are updated.
+         * @description Admin only. Idempotent by email — existing employees are updated. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3806,7 +3912,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         csv: string;
-                        defaultPassword: string;
+                        defaultPassword?: string;
+                        sendInvitation?: boolean;
                     };
                 };
             };
@@ -9289,7 +9396,7 @@ export interface paths {
         };
         /**
          * Runtime metadata
-         * @description Returns mode (production | demo | development), version, and active modules. No authentication required.
+         * @description Returns `mode` (production | demo | development) and `passwordResetAvailable`, whether this deployment can email a password-reset link. No authentication required.
          */
         get: {
             parameters: {
@@ -9943,7 +10050,7 @@ export interface paths {
         put?: never;
         /**
          * Create user
-         * @description Creates a new user account. Requires admin permissions.
+         * @description Creates a new user account. Requires admin permissions. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.
          */
         post: {
             parameters: {
@@ -9957,7 +10064,8 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email: string;
-                        password: string;
+                        password?: string;
+                        sendInvitation?: boolean;
                         firstName: string;
                         lastName: string;
                         roleIds?: number[];
@@ -10097,6 +10205,56 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite a user to choose a password
+         * @description Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitation sent, or link returned. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The account is deactivated or has already signed in (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -12577,7 +12735,7 @@ export interface paths {
         put?: never;
         /**
          * Batch-create employees
-         * @description Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`.
+         * @description Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required per employee; an invited one carries `invitationLink`, as on `POST /employees`.
          */
         post: {
             parameters: {
@@ -12592,7 +12750,8 @@ export interface paths {
                         employees: {
                             /** Format: email */
                             email: string;
-                            password: string;
+                            password?: string;
+                            sendInvitation?: boolean;
                             firstName: string;
                             lastName: string;
                             roleIds?: number[];

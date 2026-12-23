@@ -15,6 +15,7 @@
  */
 
 import bcrypt from 'bcrypt';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserService } from '../services/UserService';
 import { invalidateAuthContext } from '../services/cacheStore';
 
@@ -259,9 +260,10 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       .mockResolvedValueOnce([[], null] as Tuple);
 
   it.each([
-    ['a password change', { password: 'new-password' }],
-    ['a deactivation', { isActive: false }],
-  ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change) => {
+    // The extra statement drops an outstanding password link.
+    ['a password change', { password: 'new-password' }, ['sql', 'revoke', 'sql', 'commit', 'invalidate']],
+    ['a deactivation', { isActive: false }, ['sql', 'revoke', 'commit', 'invalidate']],
+  ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, expected) => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
     mockFetch(execute);
@@ -269,7 +271,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).updateUser(1, change as never);
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
-    expect(events).toEqual(['sql', 'revoke', 'commit', 'invalidate']);
+    expect(events).toEqual(expected);
   });
 
   it.each([
@@ -292,6 +294,51 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).deleteUser(1);
 
     expect(events).toEqual(['sql', 'sql', 'revoke', 'commit', 'invalidate']);
+  });
+});
+
+describe('UserService invitations', () => {
+  const invite = jest.fn();
+  beforeEach(() => {
+    (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
+    invite.mockResolvedValue('https://app.example/set-password#token=t');
+    jest.spyOn(PasswordTokenService.prototype, 'invite').mockImplementation(invite);
+  });
+
+  const answerUser = (execute: jest.Mock, row: unknown) =>
+    execute
+      .mockResolvedValueOnce([row ? [row] : [], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[], null]);
+
+  it('creates an invited account with a password nobody knows, and returns the link', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 1 }, null]);
+    answerUser(execute, userRow);
+
+    const created = await new UserService(pool).createUser({ email: 'a@b', sendInvitation: true, firstName: 'A', lastName: 'B' });
+
+    expect((bcrypt.hash as jest.Mock).mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(created.invitationLink).toBe('https://app.example/set-password#token=t');
+  });
+
+  it('invites again an account that has never signed in', async () => {
+    const { pool, conn, execute } = makePool();
+    answerUser(execute, userRow);
+    expect(await new UserService(pool).inviteUser(1, 9)).toBe('https://app.example/set-password#token=t');
+    expect(invite).toHaveBeenCalledWith(1, conn);
+  });
+
+  it.each([
+    ['is missing', null, 'User not found'],
+    ['is deactivated', { ...userRow, is_active: 0 }, 'never signed in'],
+    ['has signed in', { ...userRow, last_login: '2026-01-01' }, 'never signed in'],
+  ])('refuses to invite an account that %s', async (_why, row, message) => {
+    const { pool, execute } = makePool();
+    answerUser(execute, row);
+    await expect(new UserService(pool).inviteUser(1, 9)).rejects.toThrow(message);
+    expect(invite).not.toHaveBeenCalled();
   });
 });
 

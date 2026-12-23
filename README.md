@@ -98,6 +98,8 @@ corrections, and export.
 
 - **Sessions** — short-lived access token and rotating refresh token in
   httpOnly cookies, with reuse detection and server-side revocation.
+- **Invitations and password reset** through one-time links, by email or, on a
+  deployment without email, handed over by the administrator.
 - **Two-factor authentication** — TOTP with recovery codes, passkeys
   (WebAuthn), and one-time codes by email.
 - **Single sign-on** through OIDC providers.
@@ -356,6 +358,7 @@ Defaults worth knowing:
 |---|---|---|
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
+| `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |

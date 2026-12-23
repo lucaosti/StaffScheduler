@@ -13,7 +13,7 @@
 import { Pool } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { UserService } from './UserService';
-import { User, CreateUserRequest, UpdateUserRequest, EmployeeSkill } from '../types';
+import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, EmployeeSkill } from '../types';
 import { logger } from '../config/logger';
 
 /**
@@ -133,7 +133,7 @@ export class EmployeeService {
    * @param userData - Employee creation data
    * @returns Promise resolving to the created employee
    */
-  async createEmployee(userData: CreateUserRequest): Promise<User> {
+  async createEmployee(userData: CreateUserRequest): Promise<CreatedUser> {
     try {
       // Roles, if any, are supplied by the caller via `roleIds`.
       return await this.userService.createUser({ ...userData });

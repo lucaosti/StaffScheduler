@@ -214,6 +214,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
       { params: { id: f.empB }, body: { firstName: 'Moved' } },
     ],
     'DELETE /users/{id}': [{ params: { id: f.empB } }],
+    'POST /users/{id}/invitation': [{ params: { id: f.empB } }],
     'POST /users': [{
       body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', departmentIds: [f.deptB] },
     }],

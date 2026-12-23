@@ -124,6 +124,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /auth/2fa/verify': self('the caller\'s own second factor'),
   'POST /auth/login': pub(PUBLIC),
   'POST /auth/login/challenge': pub(PUBLIC),
+  'POST /auth/password-reset/confirm': pub('the one-time link'),
+  'POST /auth/password-reset/request': pub(PUBLIC),
   'POST /auth/refresh': pub('refresh-token cookie'),
   'POST /auth/refresh/logout': pub('revokes whatever session it is presented with'),
   'GET /auth/sso/{id}/callback': pub(PUBLIC),
@@ -439,6 +441,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /users/{id}': owned('the user themselves, or user.read over a unit they belong to'),
   'PUT /users/{id}': h(unit(), 'user.manage'),
   'DELETE /users/{id}': h(unit(), 'user.manage'),
+  'POST /users/{id}/invitation': unit('user.manage'),
 
   'GET /webhooks': org(CONFIG, 'settings.manage'),
   'POST /webhooks': org(CONFIG, 'settings.manage'),

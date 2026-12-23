@@ -1,7 +1,8 @@
 /**
  * Bulk import routes (F16). Manager only.
  *
- *   POST /api/import/employees  body: { csv: string, defaultPassword: string }
+ *   POST /api/import/employees  body: { csv: string, defaultPassword: string } or
+ *                                    { csv: string, sendInvitation: true }
  *   POST /api/import/shifts     body: { csv: string }
  *
  * Body is plain JSON with the CSV text inside (multipart upload would add
@@ -39,7 +40,7 @@ export const createBulkImportRouter = (pool: Pool): Router => {
   router.use(authenticate);
 
   router.post('/employees', requirePermission('employee.manage'), validateBody(bulkImportEmployeesBody), async (req: Request, res: Response) => {
-    const { csv, defaultPassword } = res.locals.body as { csv: string; defaultPassword: string };
+    const { csv, defaultPassword } = res.locals.body as { csv: string; defaultPassword?: string };
     const result = await service.importEmployees(csv, defaultPassword, req.user!);
     const status = result.errors.length > 0 ? 400 : 200;
     res.status(status).json({ success: result.errors.length === 0, data: result });
