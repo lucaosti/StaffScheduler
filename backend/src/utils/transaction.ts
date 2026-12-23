@@ -110,6 +110,8 @@ export const withTransaction = <T>(
     }
   });
 
+const LOCK_KEY = "SHA1(CONCAT(DATABASE(), ':', ?))";
+
 /**
  * Runs `work` while holding the MySQL named lock `name`, or throws `busy()`
  * without running it when another session holds the lock.
@@ -123,8 +125,12 @@ export const withTransaction = <T>(
  * server if the connection dies — a crashed holder cannot wedge it. It also
  * holds across backend replicas, which an in-process mutex would not.
  *
- * `GET_LOCK(name, 0)` does not wait: a second caller is told at once rather
+ * `GET_LOCK(…, 0)` does not wait: a second caller is told at once rather
  * than queued behind a run whose result makes its own redundant.
+ *
+ * MySQL lock names are server-wide and capped at 64 characters, hence the
+ * hashed, database-prefixed key. A connection whose RELEASE_LOCK failed is
+ * destroyed: back in the pool it could hold the lock indefinitely.
  */
 export const withNamedLock = <T>(
   pool: Pool,
@@ -133,11 +139,19 @@ export const withNamedLock = <T>(
   work: () => Promise<T>
 ): Promise<T> =>
   usingConnection(pool, async (conn) => {
-    const [rows] = await conn.query<RowDataPacket[]>('SELECT GET_LOCK(?, 0) AS acquired', [name]);
+    const [rows] = await conn.query<RowDataPacket[]>(`SELECT GET_LOCK(${LOCK_KEY}, 0) AS acquired`, [name]);
     if (Number(rows[0].acquired) !== 1) throw busy();
     try {
       return await work();
     } finally {
-      await conn.query('SELECT RELEASE_LOCK(?)', [name]);
+      try {
+        await conn.query(`SELECT RELEASE_LOCK(${LOCK_KEY})`, [name]);
+      } catch (error) {
+        logger.error('Releasing a named lock failed; destroying its connection', {
+          name,
+          error: (error as Error).message,
+        });
+        conn.destroy();
+      }
     }
   });

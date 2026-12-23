@@ -20,6 +20,7 @@ const makePool = () => {
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
     release: jest.fn(),
+    destroy: jest.fn(),
     execute: jest.fn().mockResolvedValue([[], null]),
   };
   const pool = { getConnection: jest.fn().mockResolvedValue(conn) } as never;
@@ -179,10 +180,11 @@ describe('withNamedLock', () => {
     const { pool, conn, query } = lockPool(1);
     await expect(withNamedLock(pool, 'k', busy, async () => 'done')).resolves.toBe('done');
     expect(query.mock.calls.map((c) => c[0])).toEqual([
-      'SELECT GET_LOCK(?, 0) AS acquired',
-      'SELECT RELEASE_LOCK(?)',
+      "SELECT GET_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)), 0) AS acquired",
+      "SELECT RELEASE_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)))",
     ]);
-    expect(query.mock.calls[0][1]).toEqual(['k']);
+    expect(query.mock.calls.map((c) => c[1])).toEqual([['k'], ['k']]);
+    expect(conn.destroy).not.toHaveBeenCalled();
     expect(conn.release).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +195,21 @@ describe('withNamedLock', () => {
         throw new Error('boom');
       })
     ).rejects.toThrow('boom');
-    expect(query).toHaveBeenCalledWith('SELECT RELEASE_LOCK(?)', ['k']);
+    expect(query).toHaveBeenLastCalledWith(expect.stringContaining('RELEASE_LOCK'), ['k']);
+  });
+
+  it.each([
+    ['returns the result of the work', async () => 'done', 'done'],
+    ['keeps the error of the work', async () => Promise.reject(new Error('boom')), 'boom'],
+  ])('destroys the connection when the release fails and %s', async (_name, work, outcome) => {
+    const { pool, conn, query } = lockPool(1);
+    query.mockRejectedValue(new Error('connection lost'));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    const settled = await withNamedLock<string>(pool, 'k', busy, work).catch((e: Error) => e.message);
+    expect(settled).toBe(outcome);
+    expect(conn.destroy).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.any(String), { name: 'k', error: 'connection lost' });
+    error.mockRestore();
   });
 
   it.each([0, null])('throws busy() without running the work when GET_LOCK answers %p', async (acquired) => {

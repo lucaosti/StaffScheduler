@@ -1293,7 +1293,7 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
 
     await expect(new AutoScheduleService(pool).generate(1, 7)).rejects.toMatchObject({ status: 409 });
     expect(execute).not.toHaveBeenCalled();
-    expect(conn.query).toHaveBeenCalledWith('SELECT GET_LOCK(?, 0) AS acquired', ['schedule-generate-1']);
+    expect(conn.query).toHaveBeenCalledWith(expect.stringContaining('GET_LOCK'), ['schedule-generate-1']);
   });
 
   it("reports a re-run draft's coverage including the rows it already held", async () => {
