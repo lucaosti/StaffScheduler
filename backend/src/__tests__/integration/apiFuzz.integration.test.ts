@@ -433,7 +433,7 @@ const buildCase = (o: Operation, actor: Actor, cls: CaseClass, iteration: number
   let verdict: Case['verdict'] = 'valid';
   for (const p of pathParams.filter(isIntegerParam)) {
     const v = pathValues[p.name];
-    if (!/^[1-9]\d*$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) {
+    if (!/^[1-9]\d*$/.test(v) || Number(v) > 2_147_483_647) {
       verdict = 'invalid';
       reasons.push(`path ${p.name}`);
     }
@@ -1100,11 +1100,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #935: integer/decimal overflow reaches the database and returns 500.
-  'POST /approval-workflows | 5xx | 500': 935,
-  'POST /departments/{id}/kiosks | 5xx | 500': 935,
-  'POST /org/units/{id}/members | 5xx | 500': 935,
-  'PUT /preferences/{userId} | 5xx | 500': 935,
   // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
   'POST /integrations/payroll/export | 5xx | 500': 936,
   'POST /time-off | 5xx | 500': 936,
