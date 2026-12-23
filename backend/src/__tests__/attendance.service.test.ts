@@ -415,7 +415,7 @@ describe('AttendanceService.clockIn — failure diagnosis', () => {
     const created = await new AttendanceService(pool).clockIn(5, 'note');
 
     expect(created.shiftAssignmentId).toBe(77);
-    expect(execute.mock.calls[3][1]).toEqual([5, 77, null, null, 'note', 'self', null]);
+    expect(execute.mock.calls[3][1]).toEqual([5, 77, null, 'note', 'self', null]);
   });
 });
 
