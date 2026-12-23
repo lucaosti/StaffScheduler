@@ -88,7 +88,7 @@ export interface Delegation {
 export interface CreateDelegationRequest {
   delegateeId: number;
   permissionCodes: string[];
-  expiresAt: string;
+  expiresAt: Date;
   scopeOrgUnitId?: number | null;
 }
 

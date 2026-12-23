@@ -1591,7 +1591,7 @@ For immediate updates the SPA uses the SSE stream (§7c) instead.
 User A can grant User B a time-bounded subset of their own permissions.
 
 ```text
-POST   /api/delegations           { delegateeId, permissionCodes, expiresAt, scopeOrgUnitId? }
+POST   /api/delegations           { delegateeId, permissionCodes, expiresAt, scopeOrgUnitId? }   # expiresAt: ISO 8601 with an offset
 GET    /api/delegations           list own delegations (as delegator or delegatee)
 DELETE /api/delegations/:id       revoke (delegator only)
 ```
@@ -2180,7 +2180,10 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
 ### Adding a new API endpoint
 
 1. Add the Zod schema to `packages/shared/src/schemas.ts` — the shared package is
-   the canonical contract; `backend/src/schemas` re-exports it.
+   the canonical contract; `backend/src/schemas` re-exports it. Use the field schemas at
+   the top of the file (`id`, `count`, `money`, `name`, `note`, `dateString`, `timestamp`),
+   which carry the limits of the columns: `schemaColumns.integration.test.ts` fails when a
+   body accepts a number or a text its column cannot hold.
 2. Add the business logic to an existing service or create a new one in `backend/src/services/`.
    Services throw typed errors from `src/errors`; they never format HTTP responses.
 3. Add the route handler in `backend/src/routes/` as a plain `async` function (Express 5

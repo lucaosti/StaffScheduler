@@ -2424,6 +2424,7 @@ export interface paths {
                     "application/json": {
                         delegateeId: number;
                         permissionCodes: string[];
+                        /** Format: date-time */
                         expiresAt: string;
                         scopeOrgUnitId?: number | null;
                         justification?: string | null;
@@ -4323,6 +4324,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -4394,6 +4396,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -4631,7 +4634,9 @@ export interface paths {
                         userId: number;
                         fromOrgUnitId: number;
                         toOrgUnitId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         reason?: string;
                     };
@@ -5431,7 +5436,9 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         provider?: string;
                     };
@@ -6924,7 +6931,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         departmentId: number;
                         templateIds?: number[];
@@ -7081,7 +7090,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name?: string;
+                        /** Format: date */
                         startDate?: string;
+                        /** Format: date */
                         endDate?: string;
                         /** @enum {string} */
                         status?: "draft" | "published" | "archived";
@@ -7213,7 +7224,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                     };
                 };
@@ -8464,6 +8477,7 @@ export interface paths {
                     "application/json": {
                         scheduleId: number;
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -8787,6 +8801,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -9370,7 +9385,9 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         /** @enum {string} */
                         type?: "vacation" | "sick" | "personal" | "other";
@@ -11024,6 +11041,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         contractId: number;
+                        /** Format: date */
                         effectiveFrom: string;
                         effectiveTo?: string | null;
                     };
@@ -13132,7 +13150,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         targetAmount: number;
                     };

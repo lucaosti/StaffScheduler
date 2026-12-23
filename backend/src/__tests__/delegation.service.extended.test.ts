@@ -59,7 +59,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
     await svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
       delegateeId: 20,
       permissionCodes: ['timeoff.approve'],
-      expiresAt: futureDate.toISOString(),
+      expiresAt: futureDate,
       scopeOrgUnitId: 5,
     });
 
@@ -80,7 +80,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
     await svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
       delegateeId: 20,
       permissionCodes: ['timeoff.approve'],
-      expiresAt: futureDate.toISOString(),
+      expiresAt: futureDate,
     });
 
     // The third execute call is the audit_logs INSERT (after the role codes and the INSERT)
@@ -103,7 +103,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
       svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
         delegateeId: 20,
         permissionCodes: ['timeoff.approve'],
-        expiresAt: futureDate.toISOString(),
+        expiresAt: futureDate,
       })
     ).resolves.toBeDefined();
   });

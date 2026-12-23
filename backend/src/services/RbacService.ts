@@ -282,7 +282,7 @@ export class RbacService {
     userId: number,
     roleId: number,
     scopeOrgUnitId: number | null = null,
-    expiresAt: string | null = null,
+    expiresAt: Date | null = null,
     actorId?: number | null,
     justification?: string | null
   ): Promise<void> {
@@ -307,7 +307,7 @@ export class RbacService {
     userIds: number[],
     roleId: number,
     scopeOrgUnitId: number | null = null,
-    expiresAt: string | null = null,
+    expiresAt: Date | null = null,
     actorId?: number | null,
     justification?: string | null
   ): Promise<{ assigned: number }> {

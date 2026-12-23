@@ -255,16 +255,13 @@ describe('delegations (real DB) — regression for the missing delegation.manage
 
   it('lets an administrator create a delegation of their own permissions', async () => {
     const cookie = await authCookie();
-    // MySQL DATETIME format: strict mode rejects the ISO 'T'/'Z' variants.
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 19)
-      .replace('T', ' ');
+    const expiresAt = '2031-12-31T18:00:00+01:00';
     const res = await request(app)
       .post('/api/v1/delegations')
       .set('Cookie', cookie)
       .send({ delegateeId, permissionCodes: ['schedule.read'], expiresAt });
     expect(res.status).toBe(201);
+    expect(res.body.data.expiresAt).toBe('2031-12-31T17:00:00.000Z');
     delegationId = res.body.data.id;
   });
 
@@ -2294,6 +2291,37 @@ describe('database constraint violations are typed errors (#938)', () => {
       .send({ status: 'no-such-status' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('dates and moments of the calendar (#936, #900)', () => {
+  it('stores the expiry of a role grant at the moment the request names', async () => {
+    const cookie = await authCookie();
+    const [role] = await admin.query<mysql.ResultSetHeader>("INSERT INTO roles (name) VALUES ('Expiring role')");
+    const grant = (expiresAt: string) =>
+      request(app)
+        .post(`/api/v1/roles/users/${delegateeId}`)
+        .set('Cookie', cookie)
+        .send({ roleId: role.insertId, expiresAt });
+
+    expect((await grant('2031-12-31T18:00:00+01:00')).status).toBe(201);
+    const roles = await request(app).get(`/api/v1/roles/users/${delegateeId}`).set('Cookie', cookie);
+    expect(roles.body.data).toContainEqual(
+      expect.objectContaining({ roleId: role.insertId, expiresAt: '2031-12-31T17:00:00.000Z' })
+    );
+
+    // Not a moment, no such day, and past the last moment a TIMESTAMP holds.
+    for (const expiresAt of ['next tuesday', '2031-02-29T00:00:00Z', '2040-01-01T00:00:00Z']) {
+      expect((await grant(expiresAt)).status).toBe(400);
+    }
+  });
+
+  it.each(['2031-02-29', '0000-00-00', '0999-12-31'])('refuses %s, a day no DATE column holds', async (day) => {
+    const cookie = await authCookie();
+    const body = await request(app).post('/api/v1/time-off').set('Cookie', cookie).send({ startDate: day, endDate: day });
+    expect(body.status).toBe(400);
+    const query = await request(app).get('/api/v1/shifts').query({ startDate: day }).set('Cookie', cookie);
+    expect(query.status).toBe(400);
   });
 });
 

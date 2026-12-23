@@ -70,7 +70,7 @@ const BOUNDARY_TIMESTAMPS = [
   '2031-12-31T23:59:59.999Z', '1970-01-01T00:00:00Z', '9999-12-31T23:59:59Z', 'next tuesday',
 ];
 const VALID_TIMESTAMPS = [
-  '2031-12-31T23:00:00Z', '2031-06-15T08:00:00.000Z', '2031-07-01 09:30:00', '2031-08-01',
+  '2031-12-31T23:00:00Z', '2031-06-15T08:00:00.000Z', '2031-07-01T09:30:00+02:00',
 ];
 const BOUNDARY_TIMES = ['00:00', '23:59', '23:59:59', '00:00:00', '12:00', '24:00'];
 const VALID_TIMES = ['08:00', '09:00', '13:30', '17:00', '22:00'];
@@ -134,7 +134,6 @@ const hintedString = (name: string, ctx: GenContext): string | undefined => {
 
 const patternString = (pattern: string, name: string, ctx: GenContext): string => {
   const { rng, mode } = ctx;
-  if (pattern === '^\\d{4}-\\d{2}-\\d{2}$') return rng.pick(mode === 'valid' ? VALID_DATES : BOUNDARY_DATES);
   if (pattern.startsWith('^([01]\\d|2[0-3])')) return rng.pick(mode === 'valid' ? VALID_TIMES : BOUNDARY_TIMES);
   if (pattern === '^\\d+(,\\d+)*$') {
     const ids = [ctx.source.idFor(name, rng) ?? 1, ctx.source.idFor(name, rng) ?? 2];

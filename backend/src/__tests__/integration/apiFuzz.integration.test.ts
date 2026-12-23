@@ -845,12 +845,6 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
  * read only once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
-  // #900: expiry strings reach a DATETIME column unconverted (500 on an ISO timestamp).
-  // POST /delegations no longer reaches the insert at the default seed: the
-  // delegation-scope checks (#814) refuse the generated request first. The
-  // defect is still there for a request that passes them, so #900 stays open.
-  'POST /roles/bulk-assign | 5xx | 500': 900,
-  'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
   'DELETE /approval-workflows/{id} | undocumented-status | 400': 903,
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
@@ -1100,9 +1094,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
-  'POST /integrations/payroll/export | 5xx | 500': 936,
-  'POST /time-off | 5xx | 500': 936,
   // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
   'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
   'GET /directory/vcard.vcf | valid-rejected | 400': 939,

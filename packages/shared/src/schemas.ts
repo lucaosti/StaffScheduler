@@ -128,10 +128,16 @@ const idListString = z
 
 const assignmentStatus = z.enum(['pending', 'confirmed', 'completed', 'cancelled']);
 
-/** Calendar date, "YYYY-MM-DD". */
-const dateString = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
+/** A calendar day, "YYYY-MM-DD", from the first one a DATE column supports. */
+const dateString = z.iso
+  .date('Must be a calendar date in YYYY-MM-DD format')
+  .refine((day) => day >= '1000-01-01', 'Must not be before the year 1000');
+
+/** A moment with its offset, "2026-12-31T18:00:00Z", within the range of a TIMESTAMP column. */
+const timestamp = z.iso
+  .datetime({ offset: true, error: 'Must be an ISO 8601 date and time with an offset' })
+  .transform((value) => new Date(value))
+  .refine((moment) => moment.getTime() >= 1000 && moment.getTime() <= INT_MAX * 1000, 'Must be between 1970 and 2038');
 
 /**
  * Cross-field rules shared by shift-like payloads. Each check only fires when
@@ -885,7 +891,7 @@ export const claimShiftSwapOfferBody = z.object({
 export const createDelegationBody = z.object({
   delegateeId: id,
   permissionCodes: z.array(permissionCode).min(1, 'At least one permission code is required'),
-  expiresAt: z.string().min(1, 'expiresAt is required'),
+  expiresAt: timestamp,
   scopeOrgUnitId: id.nullable().optional(),
   justification: note.nullable().optional(),
 });
@@ -1206,7 +1212,7 @@ export const changeRequestApplyBody = z.object({
 export const assignRoleBody = z.object({
   roleId: id,
   scopeOrgUnitId: id.nullable().optional(),
-  expiresAt: z.string().nullable().optional(),
+  expiresAt: timestamp.nullable().optional(),
   justification: note.nullable().optional(),
 });
 
@@ -1214,7 +1220,7 @@ export const bulkAssignRoleBody = z.object({
   roleId: id,
   userIds: idList.min(1).max(500),
   scopeOrgUnitId: id.nullable().optional(),
-  expiresAt: z.string().nullable().optional(),
+  expiresAt: timestamp.nullable().optional(),
   justification: note.nullable().optional(),
 });
 
