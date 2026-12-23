@@ -24,6 +24,8 @@ request() {
   echo "$body"
   [[ $body == *'"success":true'* ]]
 }
+# Same, but prints only the first id in the answer.
+request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
 
 cleanup() {
   local status=$?
@@ -51,5 +53,24 @@ step "sign in through the web server"
 api=http://localhost:3000/api/v1
 request "$api/auth/login" -d '{"email":"admin@yourhospital.com","password":"change_me_immediately"}'
 request "$api/auth/verify"
+
+step "generate a schedule"
+department="$(request_id "$api/departments")"
+request "$api/employees" -d '{"email":"nurse@yourhospital.com","password":"change_me_immediately",
+  "firstName":"Smoke","lastName":"Nurse","departmentIds":['"$department"']}'
+schedule="$(request_id "$api/schedules" -d '{"name":"Smoke","startDate":"2030-01-07","endDate":"2030-01-13",
+  "departmentId":'"$department"'}')"
+request "$api/shifts" -d '{"scheduleId":'"$schedule"',"departmentId":'"$department"',"date":"2030-01-07",
+  "startTime":"09:00","endTime":"17:00","minStaff":1,"maxStaff":1}'
+request "$api/schedules/$schedule/generate" -X POST
+for _ in {1..60}; do
+  job="$(request "$api/schedules/$schedule/optimization")"
+  [[ $job == *'"state":"completed"'* ]] && break
+  sleep 2
+done
+echo "$job"
+for expected in '"assignmentsCreated":1' '"engine":"or-tools"' '"degraded":false'; do
+  [[ $job == *"$expected"* ]] || { echo "the result does not contain $expected" >&2; exit 1; }
+done
 
 step "passed"
