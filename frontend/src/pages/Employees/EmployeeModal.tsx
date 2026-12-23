@@ -4,23 +4,23 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Department, Employee } from '../../types';
-import * as employeeService from '../../services/employeeService';
+import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 
 interface Props {
-  show: boolean;
   editingEmployee: Employee | null;
   departments: Department[];
   onClose: () => void;
-  onSubmit: (data: Parameters<typeof employeeService.createEmployee>[0]) => void;
+  onSubmit: (data: CreateEmployeeData | UpdateEmployeeData) => void;
 }
 
-const EmployeeModal: React.FC<Props> = ({ show, editingEmployee, departments, onClose, onSubmit }) => {
+const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose, onSubmit }) => {
   const { t } = useTranslation();
-
-  if (!show) return null;
+  // The form edits the primary department; any others are sent back unchanged.
+  const [primaryDepartmentId, ...otherDepartmentIds] = editingEmployee?.departmentIds ?? [];
+  const [departmentId, setDepartmentId] = useState(primaryDepartmentId);
 
   return (
     <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
@@ -37,22 +37,37 @@ const EmployeeModal: React.FC<Props> = ({ show, editingEmployee, departments, on
               e.preventDefault();
               const formData = new FormData(e.currentTarget);
 
-              const rawDeptId = formData.get('departmentId') as string;
-              const deptId = rawDeptId ? parseInt(rawDeptId, 10) : NaN;
-              const rawHourlyRate = formData.get('hourlyRate') as string;
-              const parsedHourlyRate = rawHourlyRate ? parseFloat(rawHourlyRate) : NaN;
+              const text = (name: string) => formData.get(name) as string;
+              const required = {
+                employeeId: text('employeeId'),
+                firstName: text('firstName'),
+                lastName: text('lastName'),
+                email: text('email'),
+              };
+              const phone = text('phone');
+              const position = text('position');
+              const hourlyRate = text('hourlyRate') ? Number(text('hourlyRate')) : undefined;
 
+              if (!editingEmployee) {
+                onSubmit({
+                  ...required,
+                  password: text('password'),
+                  phone: phone || undefined,
+                  position: position || undefined,
+                  hourlyRate,
+                  departmentIds: departmentId ? [departmentId] : undefined,
+                });
+                return;
+              }
+              // null clears a stored value; an absent field is left as it is.
               onSubmit({
-                employeeId: formData.get('employeeId') as string,
-                firstName: formData.get('firstName') as string,
-                lastName: formData.get('lastName') as string,
-                email: formData.get('email') as string,
-                // Required by createUserBody on create; absent on update.
-                password: (formData.get('password') as string) ?? '',
-                phone: (formData.get('phone') as string) || undefined,
-                position: (formData.get('position') as string) || undefined,
-                departmentIds: !isNaN(deptId) && deptId > 0 ? [deptId] : undefined,
-                hourlyRate: !isNaN(parsedHourlyRate) && parsedHourlyRate >= 0 ? parsedHourlyRate : undefined,
+                ...required,
+                phone: phone || null,
+                position: position || null,
+                hourlyRate: hourlyRate ?? null,
+                departmentIds: departmentId === primaryDepartmentId
+                  ? undefined
+                  : Array.from(new Set([...(departmentId ? [departmentId] : []), ...otherDepartmentIds])),
               });
             }}>
               <div className="row">
@@ -85,9 +100,9 @@ const EmployeeModal: React.FC<Props> = ({ show, editingEmployee, departments, on
                 schema, which requires a password of at least 8 characters.
                 The form did not collect one, so every creation from the UI
                 was rejected with a 400 — invisible because the frontend
-                payload type did not declare the field either. Updates go
-                through updateUserBody, which has no password, so this is
-                shown and required only when creating.
+                payload type did not declare the field either. Editing a
+                profile does not reset the password, so this is shown and
+                required only when creating.
               */}
               {!editingEmployee && (
                 <div className="row">
@@ -148,12 +163,8 @@ const EmployeeModal: React.FC<Props> = ({ show, editingEmployee, departments, on
                   <select
                     className="form-select"
                     id="departmentId"
-                    name="departmentId"
-                    defaultValue={
-                      editingEmployee?.department
-                        ? (departments.find((d) => d.name === editingEmployee.department)?.id?.toString() ?? '')
-                        : ''
-                    }
+                    value={departmentId ?? ''}
+                    onChange={(e) => setDepartmentId(Number(e.target.value) || undefined)}
                   >
                     <option value="">{t('employees.form.noneOption')}</option>
                     {departments.map((d) => (

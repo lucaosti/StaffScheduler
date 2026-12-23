@@ -101,6 +101,8 @@ export interface Employee {
   position?: string;
   /** Display name of the primary department, joined by the list endpoints. */
   department?: string;
+  /** Every department, the primary one first, from the employee list. */
+  departmentIds?: number[];
   hourlyRate?: number;
   maxHoursPerWeek?: number;
   skills?: string[];

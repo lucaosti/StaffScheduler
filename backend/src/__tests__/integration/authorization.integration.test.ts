@@ -140,7 +140,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
       ...failedRow,
     }],
     'GET /employees/{id}': [{ params: { id: f.empB } }],
-    'PUT /employees/{id}': [{ params: { id: f.empB }, body: { firstName: 'Moved' } }],
+    'PUT /employees/{id}': [
+      { params: { id: f.empB }, body: { firstName: 'Moved' } },
+      { params: { id: f.empA }, body: { departmentIds: [f.deptA, f.deptB] } },
+    ],
     'DELETE /employees/{id}': [{ params: { id: f.empB } }],
     'GET /employees/{id}/skills': [{ params: { id: f.empB } }],
     'POST /employees/{id}/skills': [{ params: { id: f.empB }, body: { skillId: f.skill, proficiencyLevel: 3 } }],
@@ -212,6 +215,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
 
     'PUT /users/{id}': [
       { params: { id: f.empB }, body: { firstName: 'Moved' } },
+      { params: { id: f.empA }, body: { departmentIds: [f.deptA, f.deptB] } },
     ],
     'DELETE /users/{id}': [{ params: { id: f.empB } }],
     'POST /users': [{
