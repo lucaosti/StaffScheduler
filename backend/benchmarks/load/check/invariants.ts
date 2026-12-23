@@ -96,7 +96,8 @@ async function validatorViolations(pool: Pool): Promise<Finding[]> {
   for (const schedule of schedules) {
     const inputs = await loader.load(Number(schedule.id));
     if (!inputs) continue;
-    const problem = buildOptimizationProblem(inputs);
+    // The live rows are what is judged here, so they must not also count as work already held.
+    const problem = buildOptimizationProblem({ ...inputs, held: [] });
     const live = await rows(
       pool,
       `SELECT sa.id, sa.user_id, sa.shift_id
