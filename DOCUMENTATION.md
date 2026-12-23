@@ -610,13 +610,24 @@ if (!userHasPermission(req.user, 'schedule.publish')) { ... }
 3. Calls `RbacService.getEffectivePermissions(userId)` — union of all non-expired role grants + active delegations
 4. Calls `RbacService.getUserRoles(userId)` — role assignments with scope
 5. Calls `RbacService.computeAllowedOrgUnitIds(roles)` — `null` (full access) or subtree IDs
-6. Attaches `user.permissions`, `user.roles`, `user.allowedOrgUnitIds` to `req.user`
+6. Calls `RbacService.getEffectiveDelegationScopes(userId, allowedOrgUnitIds)` — the org-unit scope of each delegated code (empty, after one query, when the user has no active delegations)
+7. Attaches `user.permissions`, `user.roles`, `user.allowedOrgUnitIds`, `user.delegationScopes` to `req.user`
 
 By default this resolution runs on **every request**, so grants and revocations apply immediately. Deployments that accept a bounded staleness window can set `AUTH_PERMISSION_CACHE_TTL_MS` (default `0` = off) to cache the resolved auth context per user for that many milliseconds; role-grant endpoints call `invalidateAuthContext(userId)` so changes made through the API still apply immediately on the serving instance.
 
 ### Org-unit scoping
 
-A role granted with `user_roles.scope_org_unit_id = X` limits the user to data within org unit X and its descendants. Affected list endpoints: `GET /employees`, `GET /schedules`, `GET /shifts`. `GET /schedules/:id` returns 403 for out-of-scope resources.
+A role granted with `user_roles.scope_org_unit_id = X` limits the user to data within org unit X and its descendants. A delegation carrying `scope_org_unit_id` limits the codes it grants the same way (§8).
+
+**Scope is per permission.** `AccessPolicy.scopeFor(user, code)` (`services/access/AccessPolicy.ts`) is the caller's scope for one code: the delegation override for that code when there is one (`user.delegationScopes`), otherwise the role scope (`user.allowedOrgUnitIds`; `null` = unrestricted). Nothing else reads those two fields, so a delegated code can never act outside its delegation's scope.
+
+**Where a row lives.** Departments and org units are separate hierarchies bridged by `departments.org_unit_id`: a schedule, shift, assignment (through its shift) or cost plan is in scope when its department's org unit is; a person, their time-off requests and attendance records are in scope when any org unit they belong to (`user_org_units`) is; a loan is decided by its receiving unit; a shift swap spans both assignments' units and an employee pairing both people, and each is reachable only when **both** are in scope; an on-call period or a shift template is in scope through its department; a change request through its proposer's units; a policy exception through its target shift (or, for other targets, its requester). A department whose org unit is `NULL` is reachable only by unscoped callers — which is why a scoped manager cannot create a department in no org unit. A **person** in no org unit is likewise reachable only by unscoped callers — "in no unit" is not "in mine" — with one explicit opt-in for account creation and placement: a scoped manager may add such a person to their own org unit (`POST /org/units/:id/members`) or to a department in their scope (`POST /departments/:id/users`), and may edit such an account through the anti-escalation guard below, which keeps its permission-subset rule. Every other write about a person — preferences, contract assignment, skills, on-call, shift assignments, pairings, loans — answers 404 for an unassigned person to a scoped caller. A loan must also lend a member of its source unit (`400` otherwise).
+
+**How routes declare it.** Routes keep `requirePermission` and add a declaration from `middleware/accessScope.ts` after their `validate*` middleware — `scope.reach('schedule.manage', 'schedule', 'params.id')` for a row, `scope.ownerOr('assignment.manage', 'assignment', 'params.id')` where the owner passes without the permission. Ids named in request bodies are declared the same way (`body.shiftId`, `body.userId`, `body.departmentId`, `body.assignments[].shiftId`), so a record cannot be created in, or moved into, another unit — this covers `POST /users` and `POST /employees` (`departmentIds`), department writes (`PUT /departments/:id` with a new `orgUnitId`, `POST /departments`, adding or removing a department member), and `POST /import/shifts`, which requires `shift.manage` and checks every CSV row's schedule and department before writing anything. On-call periods (create, edit, delete, assign), shift templates, a person's contract assignment and preferences, employee pairings, and the decisions on policy exceptions and change requests are scoped the same way. An id list is resolved in chunks of 1,000, so a large import stays far below MySQL's placeholder limit. A guard reading a value that has not been parsed yet, or that is not an id, fails closed with a `500` rather than checking nothing. All ids at one path cost one query; batch endpoints with one outcome per row resolve the whole batch once and check each row against it. List and aggregate endpoints (schedules, shifts, assignments, employees, time-off, attendance, loans, cost plans, reports, the timeline and the aggregate calendar feed) pass `scopeFilter(user, code)` (or `scopeFor`) to the service, and an empty scope matches no rows.
+
+**Out of scope is `404`, not `403`.** An out-of-scope row — in the path or in the body — gets exactly the response a missing one gets, so a scoped caller cannot enumerate other units' ids or learn which unit owns them. `403` stays for what the caller already knows about themselves: lacking the permission, or acting on someone else's record without the authority to.
+
+Every mounted operation's permission, ownership and scope rule is declared in `backend/src/__tests__/integration/authorizationMatrix.ts`, and `authorization.integration.test.ts` holds the real app to it for an Administrator, a scoped and an unscoped Manager, an Employee, a delegatee and an unauthenticated caller — including other units' ids in paths and bodies. A route (or a method on it) without an entry fails that suite, every `unit` operation must be probed with another unit's ids and every `filtered` one list-probed, and `org`, `shared` and `gap` entries must state their reason. `shared` is allowed only on reads, and a signed-in operation with no route gate that is neither self-service nor owner-decided must declare the codes its handler checks. Operations whose scope is not enforced yet — reads only, today — are declared `gap` and tracked in #926.
 
 `RbacService.getDescendantOrgUnitIds(rootId)` uses a single `WITH RECURSIVE` CTE. No N+1 queries.
 
@@ -657,9 +668,10 @@ A role granted with `user_roles.scope_org_unit_id = X` limits the user to data w
 One rule, enforced by `UserAuthorityService` on every surface that writes accounts — `/users`, `/employees` (single and batch), `POST /import/employees`, `POST /directory/import-vcard` and the directory-field writes under `/directory/users/:id/fields`:
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
-- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope. Nobody can deactivate their own account (`400`).
-- Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules. Refusals are `403 FORBIDDEN`.
-- Not covered by this rule yet: comparing the *breadth* of a target's scope with the actor's, and who may change org-unit membership (#813, #814).
+- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all: the accounts they create, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
+- **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
+- Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules — scope included, since `role.manage` already admits `/roles/users/:id`, which assigns any role organization-wide. Refusals are `403 FORBIDDEN`; an account outside the actor's scope is `404`, as for any out-of-scope row.
+- Not covered yet: comparing the *breadth* of a target's own scope with the actor's. The sound form compares per permission, and under the default roles (the Employee role is unscoped) it would refuse every scoped manager every employee; it needs a decision about the default roles first.
 
 ---
 
@@ -1517,6 +1529,12 @@ DELETE /api/delegations/:id       revoke (delegator only)
 Rules:
 - Creating requires `delegation.manage` or `delegation.self`; revoking one's own delegation and listing one's own delegations only require authentication.
 - `permissionCodes` must be a subset of the delegator's current permissions.
+- The delegation's scope must lie inside the delegator's own scope for every delegated code: a delegator scoped to part of the organization cannot create an organization-wide (`scopeOrgUnitId` null) delegation, nor one scoped to a unit outside their scope (`422 DELEGATION_INVALID`).
+- A delegation scoped to an org unit may carry only codes a unit can bound (`AccessPolicy.UNIT_SCOPED_PERMISSIONS`, derived from the authorization matrix: codes of unit-scoped or filtered operations that admit no `org`, `shared` or `gap` one, counting codes checked in handlers). A scoped delegation of `role.manage`, `settings.manage`, `audit.read` and the like is refused (`422`): `role.manage` "for ward A" would still assign any role to anyone, so the scope would be decoration over an organization-wide grant.
+  - Today that is `assignment.manage`, `attendance.approve`, `attendance.read`, `loan.approve`, `loan.request`, `oncall.manage`, `report.manage`, `schedule.manage`, `schedule.optimize`, `schedule.publish`, `schedule.read`, `shift.manage`, `shiftswap.approve`, `timeline.read`, `timeline.read_all` and `timeoff.approve` — served to the Delegations page by `GET /delegations/delegable-for-unit`, which offers only those codes once a unit is set.
+  - Not delegable for one unit, besides the administrative codes (`role.manage`, `settings.manage`, `audit.read`, `approval.manage`, `policy.*`, `payroll.manage`, `responsibility.*`, `org_unit.manage`, `change_request.*`): `employee.read` and `employee.manage` (the organization-wide skills catalog, contract catalog reads and employee imports), `user.read` and `user.manage` (the account list and directory export, vCard import), `report.read` (the skill-gap aggregate and dashboard counts), `org_unit.read` (the org tree and other people's authority profiles), `department.manage` (department reads and the department sub-resources still unscoped) and `preferences.manage` (the contract catalog). Each admits an operation that is organization-wide or a known unscoped gap, so a scope on the delegation would not bound it. They become delegable for one unit as the gaps tracked in #926 close — the list is derived from the authorization matrix, not maintained by hand.
+- Only one's own authority passes on: a code the delegator holds only through someone else's delegation cannot be delegated again (`422`), consistent with resolution, which caps each delegation at the delegator's role codes.
+- Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one.
 - Self-delegation is rejected.
 - Expired delegations are excluded automatically from `getEffectivePermissions`.
 - Every grant/revoke writes an `audit_logs` entry.
@@ -2148,15 +2166,9 @@ Feature requests are welcome — describe the use case, not just the solution.
 
 The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former Create React App toolchain and its unpatchable transitive vulnerabilities were removed during that migration. Remaining major-version gaps are deliberate pins, upgraded only when there is a concrete driver: React 18 (React 19 offers no feature this app needs and would force `@testing-library` / type churn), Jest 29 (aligned with the `ts-jest` 29.x line used in both packages), and Jest's `ts-jest` pairing. ESLint is on v9 with flat config in both packages. Security patches within these majors are applied as they appear.
 
-**react-router 6, with the open redirect closed at the call sites.** `react-router-dom ^6.30.4` carries two *moderate* advisories fixed only in 7.x, which is a major with a different route API. `npm audit` gates on *high*, so neither would ever fail the build — this is the record that they were examined rather than missed.
+**Navigation targets are validated whatever the router version.** Two navigations take a target that did not come from the code: the post-login redirect (`Login.tsx`) and a notification's link (`Header.tsx`). Both go through `isInternalPath`, which requires a single leading slash and rejects `//host` and any backslash, because a browser can read either as another host.
 
-The **SSR hydration** advisory (`deserializeErrors`) needs server-side rendering; this app is a client-rendered Vite SPA and never calls the affected path.
-
-The **open redirect via backslash** was reachable, which the grep found rather than the reasoning predicted. Two navigations take a target that did not come from the code: the post-login redirect replays the path an unauthenticated visitor originally asked for (`Login.tsx`, from router state set by `ProtectedRoute`), and a notification may carry a link (`Header.tsx`, currently never populated by any producer and with no endpoint to create one — unreachable today, one new producer from being live).
-
-Both now go through `isInternalPath`, which requires a single leading slash and rejects anything a browser could read as an authority: `//host`, and `/\host` — the backslash being the bypass, and the case a reader would not think to reject. That guard is not a substitute for the upgrade, it is better than one: never navigating to an unvalidated external target is correct whichever router version is underneath, and it survives the migration.
-
-**Re-check trigger:** raise the v7 upgrade when a route change is wanted for its own sake, when a *high* advisory lands on the 6.x line, or when the guard's assumptions stop holding — a new notification producer taking a link from user input would be the likely one.
+**`unzipper` is overridden in the root `package.json`.** `exceljs` 4.4.0, its latest release, asks for a version with a high-severity advisory. Remove the override when `exceljs` moves past it.
 
 ## 13. Architectural decisions
 
@@ -2331,6 +2343,66 @@ Bodies in the mutation sweep are thunks rather than literals, because
 `it.each` evaluates its table when the module is collected — before `beforeAll`
 inserts the fixtures — so a literal capturing a fixture id would send
 `undefined` and be rejected before reaching the database.
+
+### API contract fuzzing (every operation)
+
+`backend/src/__tests__/integration/apiFuzz.integration.test.ts` (#908) fuzzes
+every operation in `openapi.json` against the real app, a throwaway
+`staff_scheduler_fuzz` database loaded with the demo seed, and a real Redis
+(`REDIS_URL` is required). It runs in the `integration` gate like the suite
+above. Requests are drawn from the spec's JSON Schemas with the seeded
+mulberry32 stream of the property tests, in three classes per operation —
+valid (real ids from the seeded database), boundary (length and numeric
+limits, empty arrays, unicode, leap-day and DST dates) and malformed (one
+mutation: wrong type, missing required field, out of range, oversized, wrong
+root type, broken JSON, malformed path id) — sent as the demo Administrator
+and as a low-privilege demo employee, both with real login cookies. Each
+request is judged valid or invalid by the Zod schema the route actually
+enforces (the operation → schema mapping comes from the same route scan
+`npm run openapi:generate` uses), not by the generator, so Zod refinements the
+JSON Schema cannot express never count as server defects.
+
+Every response must: not be an undocumented 5xx; carry the envelope
+(`{ success: true, data }` on JSON 2xx, `ApiError` on every error); match the
+documented response schema where the spec declares one; use a documented
+status; never accept an invalid request with a 2xx; never refuse a valid one
+with an undocumented 400; never put a stack trace, SQL or a driver error in an
+error body. The suite collects every failing response, prints one entry per
+distinct signature (`METHOD /path | oracle | status`) with the smallest
+reproducing request and its seed, and only then asserts.
+
+Defects found but not yet fixed are listed in `KNOWN_FAILURES` in the test,
+each signature against its open issue. An unlisted signature fails the run;
+in the default configuration a listed one that no longer fires fails it as
+well, so the entry is deleted in the PR that fixes it.
+
+The default run (seed 908, one request per class, operation and actor) is
+sized for CI. A larger campaign, inside `./scripts/verify-in-docker.sh shell`:
+
+```bash
+cd backend
+TEST_SEED=42 FUZZ_ITERATIONS=20 FUZZ_REPORT=/tmp/fuzz.json \
+  npm run test:integration -- apiFuzz
+```
+
+| Variable | Effect |
+|---|---|
+| `TEST_SEED` | Base seed (default `908`). Each case derives its own seed from it and its identity, which the report prints. |
+| `FUZZ_ITERATIONS` | Requests per class, operation and actor (default `1`). |
+| `FUZZ_OPERATIONS` | Regex over `"METHOD /path"`: fuzz only matching operations (the report's replay line uses it). |
+| `FUZZ_REPORT` | Also write every failure signature, as JSON, to this file. |
+| `FUZZ_NOW` | The instant the run happens at (default `2026-11-02T09:00:00Z`). |
+
+The run happens at a frozen instant: the demo seed dates its rows relative to
+"today" and the app compares them against "now", so with a real clock the
+same seed would reach different outcomes on different days and the
+"no stale entry" rule would fail builds by the calendar. JavaScript's `Date`
+is faked (timers stay real) and every MySQL session of the seed and the app is
+pinned with `SET TIMESTAMP`, which fixes `NOW()`, `CURDATE()` and column
+defaults — all from the test, with no clock hook in application code.
+
+`GET /events/stream` is the one operation not fuzzed: a server-sent-events
+response never ends, so there is no status and body to judge.
 
 ### Finding code kept alive only by its tests
 

@@ -15,7 +15,7 @@ const mockNavigate = jest.fn();
 const mockLogin = jest.fn();
 const mockRequestLoginChallenge = jest.fn();
 
-jest.mock('react-router-dom', () => ({
+jest.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
   useLocation: () => ({ state: null, pathname: '/login' }),
 }));
