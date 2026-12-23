@@ -1,6 +1,6 @@
 /**
- * Every body schema against the columns it writes (#935): a number the schema
- * accepts must fit, so a new field or column cannot reopen the gap between
+ * Every body schema against the columns it writes (#935, #937): a number or a
+ * text the schema accepts must fit, so a new field or column cannot reopen the gap between
  * "valid" and "storable".
  *
  * @author Luca Ostinelli
@@ -20,24 +20,77 @@ const TABLES: Record<string, string> = {
   createUserBody: 'users',
   updateUserBody: 'users',
   'batchCreateEmployeesBody.employees': 'users',
-  createApprovalWorkflowBody: 'approval_workflows',
-  'createApprovalWorkflowBody.steps': 'approval_steps',
-  updateApprovalWorkflowBody: 'approval_workflows',
-  'updateApprovalWorkflowBody.steps': 'approval_steps',
+  kioskPunchBody: 'users',
+  createRoleBody: 'roles',
+  updateRoleBody: 'roles',
+  assignRoleBody: 'user_roles',
+  bulkAssignRoleBody: 'user_roles',
+  createDelegationBody: 'delegations',
+  'directoryFieldsBody.fields': 'user_custom_fields',
+  addEmployeeSkillBody: 'user_skills',
+  upsertPreferencesBody: 'user_preferences',
+  createDepartmentBody: 'departments',
+  updateDepartmentBody: 'departments',
+  createGeofenceBody: 'department_geofences',
+  updateGeofenceBody: 'department_geofences',
+  createKioskDeviceBody: 'kiosk_devices',
+  createOrgUnitBody: 'org_units',
+  updateOrgUnitBody: 'org_units',
+  createSkillBody: 'skills',
+  updateSkillBody: 'skills',
+  createScheduleBody: 'schedules',
+  updateScheduleBody: 'schedules',
+  duplicateScheduleBody: 'schedules',
   createShiftBody: 'shifts',
   updateShiftBody: 'shifts',
   createShiftTemplateBody: 'shift_templates',
   updateShiftTemplateBody: 'shift_templates',
   createOnCallPeriodBody: 'on_call_periods',
   updateOnCallPeriodBody: 'on_call_periods',
-  addEmployeeSkillBody: 'user_skills',
-  upsertPreferencesBody: 'user_preferences',
   createEmploymentContractBody: 'employment_contracts',
   updateEmploymentContractBody: 'employment_contracts',
+  createApprovalWorkflowBody: 'approval_workflows',
+  'createApprovalWorkflowBody.steps': 'approval_steps',
+  updateApprovalWorkflowBody: 'approval_workflows',
+  'updateApprovalWorkflowBody.steps': 'approval_steps',
+  createPolicyBody: 'policies',
+  updatePolicyBody: 'policies',
+  createPolicyExceptionBody: 'policy_exception_requests',
+  responsibilityRuleCreateBody: 'responsibility_rules',
+  responsibilityRuleUpdateBody: 'responsibility_rules',
+  responsibilityRuleBulkBody: 'responsibility_rules',
   employeeFieldPolicyBody: 'employee_field_policies',
   costPlanBody: 'cost_plans',
   costPlanUpdateBody: 'cost_plans',
+  createCalendarTokenBody: 'calendar_tokens',
+  pushSubscribeBody: 'push_subscriptions',
+  'pushSubscribeBody.keys': 'push_subscriptions',
+  pushUnsubscribeBody: 'push_subscriptions',
+  registerDeviceTokenBody: 'device_push_tokens',
+  deactivateDeviceTokenBody: 'device_push_tokens',
+  createWebhookSubscriptionBody: 'webhook_subscriptions',
+  updateWebhookSubscriptionBody: 'webhook_subscriptions',
+  createPayrollExportBody: 'payroll_export_jobs',
+  createSsoProviderBody: 'sso_providers',
+  updateSsoProviderBody: 'sso_providers',
+  createTranslationOverrideBody: 'translation_overrides',
+  updateSettingValueBody: 'system_settings',
 };
+
+/** Fields whose column has another name. */
+const COLUMNS: Record<string, string> = {
+  'directoryFieldsBody.fields.key': 'user_custom_fields.field_key',
+  permissionCodes: 'permissions.code',
+};
+
+/** Text that goes to a TEXT column, of another table or under another name such as `review_notes`. */
+const FREE_TEXT = new Set(['notes', 'note', 'reason', 'justification']);
+
+/** Text that is never stored as sent. */
+const NOT_STORED = new Set([
+  'password', 'defaultPassword', 'code', 'refreshToken', 'csv', 'vcf',
+  'loginBody.email', 'twoFactorLoginChallengeBody.email',
+]);
 
 /** Left alone because both features are being removed (#1073). */
 const BEING_REMOVED = new Set(['changeRequestCreateBody', 'updateApprovalMatrixBody']);
@@ -98,6 +151,12 @@ beforeAll(async () => {
   }
 }, 90_000);
 
+/** The column of a field, if it has one. */
+const columnOf = ({ owner, field }: Leaf): mysql.RowDataPacket | undefined =>
+  columns.get(COLUMNS[`${owner}.${field}`] ?? COLUMNS[field] ?? `${TABLES[owner]}.${snake(field)}`);
+
+const describeLeaf = ({ owner, field, json }: Leaf): string => `${owner}.${field}: ${JSON.stringify(json)}`;
+
 /** The largest number a column holds. Ids written elsewhere than the mapped table are INT. */
 const largest = (column?: mysql.RowDataPacket): number => {
   if (column?.DATA_TYPE === 'tinyint') return 127;
@@ -115,10 +174,26 @@ it('maps only tables that exist', () => {
 it('accepts no number that its column cannot hold', () => {
   const tooWide = bodyLeaves
     .filter(({ json }) => isType(json, 'integer', 'number'))
-    .filter(({ owner, field, json }) => {
-      const max = largest(columns.get(`${TABLES[owner]}.${snake(field)}`));
-      return !(json.maximum <= max && (json.exclusiveMinimum ?? json.minimum) >= -max);
+    .filter((leaf) => {
+      const max = largest(columnOf(leaf));
+      return !(leaf.json.maximum <= max && (leaf.json.exclusiveMinimum ?? leaf.json.minimum) >= -max);
     })
-    .map(({ owner, field, json }) => `${owner}.${field}: ${JSON.stringify(json)}`);
+    .map(describeLeaf);
   expect(tooWide).toEqual([]);
+});
+
+it('accepts no text that its column cannot hold', () => {
+  const tooLong = bodyLeaves
+    .filter(({ owner, field, json }) =>
+      isType(json, 'string') && !json.enum && !NOT_STORED.has(field) && !NOT_STORED.has(`${owner}.${field}`))
+    .filter((leaf) => {
+      const column = columnOf(leaf);
+      // Dates and times have a fixed form, not a length.
+      if (column ? column.CHARACTER_MAXIMUM_LENGTH === null : leaf.json.pattern) return false;
+      // The length of a TEXT is in bytes, up to four for a character.
+      const max = column?.DATA_TYPE === 'varchar' ? column.CHARACTER_MAXIMUM_LENGTH : 65_535 / 4;
+      return !(leaf.json.maxLength <= max && (column || FREE_TEXT.has(leaf.field)));
+    })
+    .map(describeLeaf);
+  expect(tooLong).toEqual([]);
 });
