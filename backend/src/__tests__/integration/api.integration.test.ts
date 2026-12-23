@@ -292,6 +292,12 @@ describe('assignment rule violations answer 409 with the rule (#830)', () => {
       [person.insertId]
     );
     expect(Number(rows[0].n)).toBe(0);
+    // The refusal rolled the booking back; its record for the trend must survive.
+    const [recorded] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT code FROM compliance_violations WHERE user_id = ?`,
+      [person.insertId]
+    );
+    expect(recorded.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
   });
 });
 

@@ -39,12 +39,16 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
 import { AssignmentRuleViolationError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
-import { evaluateAssignmentCompliance } from './ComplianceEngine';
+import {
+  evaluateAssignmentCompliance,
+  recordComplianceViolations,
+  type ComplianceViolation,
+} from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
@@ -130,11 +134,9 @@ export class AssignmentService {
   }
 
   async createAssignment(assignmentData: CreateAssignmentRequest): Promise<ShiftAssignment> {
-    return usingConnection(this.pool, async (connection) => {
-
-      try {
-        await connection.beginTransaction();
-
+    let refused: ComplianceViolation[] = [];
+    try {
+      const assignmentId = await withTransaction(this.pool, async (connection) => {
         // WHY TWO ROW LOCKS, TAKEN BEFORE ANY READ (#829).
         //
         // Every check below is "read the current state, then insert": the
@@ -247,11 +249,11 @@ export class AssignmentService {
         // Typed 409s carrying the rule (#830): a plain Error with an ad-hoc
         // `code` reached the client as 500 INTERNAL_ERROR with no rule named.
         if (!compliance.ok) {
-          const head = compliance.violations[0];
+          refused = compliance.violations;
           throw new AssignmentRuleViolationError(
-            `Compliance violation: ${head.message}`,
-            `COMPLIANCE_${head.code}`,
-            compliance.violations
+            `Compliance violation: ${refused[0].message}`,
+            `COMPLIANCE_${refused[0].code}`,
+            refused
           );
         }
 
@@ -295,28 +297,27 @@ export class AssignmentService {
           ]
         );
 
-        const assignmentId = result.insertId;
-        await connection.commit();
-        logger.info(`Assignment created successfully: ${assignmentId}`);
+        return result.insertId;
+      });
+      logger.info(`Assignment created successfully: ${assignmentId}`);
 
-        const newAssignment = await this.getAssignmentById(assignmentId);
-        if (!newAssignment) throw new Error('Failed to retrieve created assignment');
-        await this.audit.write({
-          actorId: assignmentData.actorId ?? null,
-          action: 'assignment.create',
-          entityType: 'shift_assignment',
-          entityId: assignmentId,
-          description: `Assignment created: user ${assignmentData.userId} on shift ${assignmentData.shiftId}`,
-          justification: assignmentData.reason ?? null,
-          after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status: 'pending' },
-        });
-        return newAssignment;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to create assignment:', error);
-        throw error;
-      }
-    });
+      const newAssignment = await this.getAssignmentById(assignmentId);
+      if (!newAssignment) throw new Error('Failed to retrieve created assignment');
+      await this.audit.write({
+        actorId: assignmentData.actorId ?? null,
+        action: 'assignment.create',
+        entityType: 'shift_assignment',
+        entityId: assignmentId,
+        description: `Assignment created: user ${assignmentData.userId} on shift ${assignmentData.shiftId}`,
+        justification: assignmentData.reason ?? null,
+        after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status: 'pending' },
+      });
+      return newAssignment;
+    } catch (error) {
+      if (refused.length > 0) await recordComplianceViolations(this.pool, assignmentData.userId, refused);
+      logger.error('Failed to create assignment:', error);
+      throw error;
+    }
   }
 
   async getAssignmentById(id: number): Promise<ShiftAssignment | null> {

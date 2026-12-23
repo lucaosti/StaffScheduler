@@ -28,7 +28,7 @@
  * (and thus multi-instance operation) is not in play.
  */
 
-import { getRequestPathRedis, reportRedisFailure } from '../config/redis';
+import { getRedis, getRequestPathRedis, reportRedisFailure } from '../config/redis';
 
 /**
  * Bounded in-process TTL map used when Redis is unavailable. Exported so its
@@ -103,6 +103,8 @@ pruneTimer.unref();
  * or a command having just failed (#970: see getRequestPathRedis). Every
  * failed command is reported, which is what routes the following requests
  * around a hung Redis instead of each waiting out its own timeout.
+ * Revoking a token and dropping a permission cache use `getRedis()`: skipped,
+ * they would leave other replicas honouring what was just taken away.
  */
 const redis = getRequestPathRedis;
 
@@ -113,7 +115,7 @@ const redis = getRequestPathRedis;
  */
 export const blacklistJti = async (jti: string, ttlMs: number): Promise<void> => {
   const ttlSec = Math.max(1, Math.ceil(ttlMs / 1000));
-  const client = redis();
+  const client = getRedis();
   if (client) {
     try {
       await client.set(`${BLACKLIST_PREFIX}${jti}`, '1', 'EX', ttlSec);
@@ -173,7 +175,7 @@ export const setAuthContext = async (userId: number, json: string, ttlMs: number
  * (all there is when Redis is absent).
  */
 export const invalidateAuthContext = async (userId: number): Promise<void> => {
-  const client = redis();
+  const client = getRedis();
   if (client) {
     try {
       await client.del(`${AUTHCTX_PREFIX}${userId}`);

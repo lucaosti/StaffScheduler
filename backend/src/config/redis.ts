@@ -36,7 +36,7 @@
  * small enough that the choice is easy to revisit.
  */
 
-import Redis from 'ioredis';
+import Redis, { ReplyError } from 'ioredis';
 import { config } from './index';
 import { logger } from './logger';
 import { countRedisFallback, countRedisReconnectAttempt, setRedisConnected } from '../observability/metrics';
@@ -47,8 +47,10 @@ let subscriber: Redis | null = null;
 let errorLogged = false;
 /** Whether the shared connection has been ready at least once (see getRequestPathRedis). */
 let everReady = false;
-/** Until when the request path routes around Redis after a failed command. */
+/** Until when the request path routes around a Redis that did not answer a command. */
 let bypassUntil = 0;
+/** Until when a failed command belongs to an incident already logged. */
+let failureLoggedUntil = 0;
 
 /** Bound on every Redis command; a frozen Redis fails a command after this. */
 export const COMMAND_TIMEOUT_MS = 500;
@@ -148,15 +150,16 @@ export const getRedis = (): Redis | null => {
  *     are let through to wait for it (bounded by commandTimeout), so the
  *     first requests after boot are not served from a cache no other
  *     replica can see;
- *   - a request-path command failed in the last REQUEST_PATH_BYPASS_MS: the
+ *   - Redis left a command unanswered in the last REQUEST_PATH_BYPASS_MS: the
  *     signature of a frozen Redis, whose connection still looks ready. One
  *     request pays the command timeout, then the request path routes around
  *     Redis for a few seconds and probes it again — so a hung Redis costs
  *     one bounded wait per window, not one per command of every request.
  *
- * Callers outside the request path (pub/sub, the optimization queue) keep
- * using `getRedis()`: a short wait in the offline queue is fine for them,
- * and dropping their command would lose an event rather than a cache hit.
+ * Callers whose command must not be skipped (pub/sub, the optimization queue,
+ * token revocations, permission invalidations) use `getRedis()`: skipping it
+ * would lose an event or a revocation rather than a cache hit, and
+ * `commandTimeout` bounds the wait.
  */
 export const getRequestPathRedis = (): Redis | null => {
   const redis = getRedis();
@@ -175,19 +178,20 @@ export const getRequestPathRedis = (): Redis | null => {
 
 /**
  * Records that a request-path command failed and fell back in-process, and
- * routes the request path around Redis for REQUEST_PATH_BYPASS_MS. Any
- * failure counts, not only a timeout: whatever the cause, the fallback for
- * the next few seconds is the same and costs nothing but the shared view.
+ * routes the request path around Redis for REQUEST_PATH_BYPASS_MS. An error
+ * reply does not: Redis answered at once, so there is no wait to avoid, and
+ * bypassing it would give up the shared state of every other command.
  */
 export const reportRedisFailure = (operation: string, err: unknown): void => {
   countRedisFallback('error');
-  if (Date.now() >= bypassUntil) {
-    logger.warn('Redis command failed on the request path; using in-process state for a few seconds', {
+  if (Date.now() >= failureLoggedUntil) {
+    logger.warn('Redis command failed on the request path; using in-process state', {
       operation,
       message: err instanceof Error ? err.message : String(err),
     });
   }
-  bypassUntil = Date.now() + REQUEST_PATH_BYPASS_MS;
+  failureLoggedUntil = Date.now() + REQUEST_PATH_BYPASS_MS;
+  if (!(err instanceof ReplyError)) bypassUntil = failureLoggedUntil;
 };
 
 /**
@@ -251,4 +255,5 @@ export const closeRedis = async (): Promise<void> => {
   client = null;
   everReady = false;
   bypassUntil = 0;
+  failureLoggedUntil = 0;
 };

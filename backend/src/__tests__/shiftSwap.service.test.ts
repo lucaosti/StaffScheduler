@@ -233,6 +233,10 @@ describe('ShiftSwapService.approve', () => {
     // request stays fully retryable instead of getting stuck "approved"
     // with the swap never applied.
     expect(conn.rollback).toHaveBeenCalled();
+    // The refusal is recorded once the locks are gone.
+    const insert = execute.mock.calls.findIndex(([sql]) => String(sql).includes('INSERT INTO compliance_violations'));
+    expect(execute.mock.calls[insert][1]).toEqual([7, 'MAX_WEEKLY_HOURS', 'too many']);
+    expect(execute.mock.invocationCallOrder[insert]).toBeGreaterThan(conn.rollback.mock.invocationCallOrder[0]);
   });
 
   it('rejects the approval if the requester assignment was reassigned to someone else since creation', async () => {

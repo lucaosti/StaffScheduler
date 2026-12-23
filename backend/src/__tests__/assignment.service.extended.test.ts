@@ -16,6 +16,7 @@ import { AssignmentRuleViolationError } from '../errors';
 jest.mock('../services/ComplianceEngine', () => ({
   __esModule: true,
   evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
+  recordComplianceViolations: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../services/PolicyValidator', () => ({
@@ -25,7 +26,7 @@ jest.mock('../services/PolicyValidator', () => ({
   })),
 }));
 
-import { evaluateAssignmentCompliance } from '../services/ComplianceEngine';
+import { evaluateAssignmentCompliance, recordComplianceViolations } from '../services/ComplianceEngine';
 import { PolicyValidator } from '../services/PolicyValidator';
 
 type Tuple = [unknown, unknown];
@@ -252,7 +253,12 @@ describe('AssignmentService.createAssignment guards', () => {
       message: 'Compliance violation: Insufficient rest',
       details: [{ code: 'REST', message: 'Insufficient rest' }],
     });
-    expect(conn.rollback).toHaveBeenCalled();
+    // Recorded only once the rollback has released the person's row: the insert
+    // takes a foreign-key lock on it, and would wait for this very request.
+    expect(recordComplianceViolations).toHaveBeenCalledWith(pool, 7, [{ code: 'REST', message: 'Insufficient rest' }]);
+    expect((recordComplianceViolations as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      conn.rollback.mock.invocationCallOrder[0]
+    );
   });
 
   it('rolls back on policy violation', async () => {
@@ -286,6 +292,26 @@ describe('AssignmentService.createAssignment guards', () => {
       details: [expect.objectContaining({ policyKey: 'manual_assignment_locked' })],
     });
     expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('runs the whole booking again when it loses a deadlock', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockRejectedValueOnce(Object.assign(new Error('Deadlock found'), { code: 'ER_LOCK_DEADLOCK', errno: 1213 }))
+      .mockResolvedValueOnce([[shiftRow()], null])
+      .mockResolvedValueOnce([[{ id: 7 }], null])
+      .mockResolvedValueOnce([[{ current_assignments: 0 }], null])
+      .mockResolvedValueOnce([[], null]) // checkConflicts
+      .mockResolvedValueOnce([[], null]) // availability
+      .mockResolvedValueOnce([[], null]) // no required skills
+      .mockResolvedValueOnce([{ insertId: 42 }, null]);
+    execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]);
+
+    const created = await new AssignmentService(pool).createAssignment({ shiftId: 10, userId: 7 } as never);
+
+    expect(created.id).toBe(42);
+    expect(conn.rollback).toHaveBeenCalledTimes(1);
+    expect(conn.commit).toHaveBeenCalledTimes(1);
   });
 
   it('inserts and returns assignment on success', async () => {

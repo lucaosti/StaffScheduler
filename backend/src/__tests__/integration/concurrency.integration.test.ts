@@ -204,13 +204,13 @@ describe('POST /assignments under concurrency (#829)', () => {
   const statusesOf = (responses: request.Response[]) =>
     responses.map((r) => `${r.status}${r.status === 201 ? '' : `:${r.body?.error?.code}`}`).sort();
 
-  it('books one person onto K overlapping shifts at once: exactly one succeeds, the others 409', async () => {
-    const [person] = await createUsers('overlap-person', 1);
-    const shifts = await createShifts(K, 3);
+  it.each([2, K])('books one person onto %i overlapping shifts at once: exactly one succeeds, the others 409', async (count) => {
+    const [person] = await createUsers(`overlap-person-${count}`, 1);
+    const shifts = await createShifts(count, 3);
 
     const responses = await Promise.all(shifts.map((shiftId) => assign(shiftId, person)));
 
-    expect(statusesOf(responses)).toEqual(['201', ...Array(K - 1).fill('409:CONFLICT')].sort());
+    expect(statusesOf(responses)).toEqual(['201', ...Array(count - 1).fill('409:CONFLICT')].sort());
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT COUNT(*) AS n FROM shift_assignments WHERE user_id = ? AND status IN ('pending', 'confirmed')`,
       [person]

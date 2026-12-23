@@ -29,7 +29,11 @@ import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/pro
 import { usingConnection } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
-import { evaluateAssignmentCompliance } from './ComplianceEngine';
+import {
+  evaluateAssignmentCompliance,
+  recordComplianceViolations,
+  type ComplianceViolation,
+} from './ComplianceEngine';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
@@ -61,6 +65,13 @@ interface CreateSwapInput {
   requesterAssignmentId: number;
   targetAssignmentId: number;
   notes?: string;
+}
+
+/** The party the swap would put past a working-time rule, and the rules broken. */
+interface SwapRefusal {
+  party: 'Requester' | 'Target';
+  userId: number;
+  violations: ComplianceViolation[];
 }
 
 /** Exported so `ShiftSwapOfferService` reads the same row shape when it claims an offer into a real request. */
@@ -340,9 +351,12 @@ export class ShiftSwapService {
    * Verifies both parties would still be compliant after the swap. Runs
    * against `this.pool` (no lock held) as an upfront dry run, and again
    * against a transaction connection with the row locked immediately before
-   * commit — same query either way.
+   * commit — same query either way. Returns the first party that would not be.
    */
-  private async checkSwapCompliance(swap: ShiftSwapRequest, conn: PoolConnection | Pool = this.pool): Promise<void> {
+  private async checkSwapCompliance(
+    swap: ShiftSwapRequest,
+    conn: PoolConnection | Pool = this.pool
+  ): Promise<SwapRefusal | null> {
     const [pairRows] = await conn.execute<RowDataPacket[]>(
       `SELECT sa.id AS assignment_id, sa.user_id, sa.shift_id, s.date, s.start_time, s.end_time
          FROM shift_assignments sa
@@ -402,9 +416,7 @@ export class ShiftSwapService {
       { excludeAssignmentId: swap.requesterAssignmentId }
     );
     if (!swappedRequester.ok) {
-      throw new ConflictError(
-        `Requester would violate compliance: ${swappedRequester.violations[0].code}`
-      );
+      return { party: 'Requester', userId: swap.requesterUserId, violations: swappedRequester.violations };
     }
     const swappedTarget = await evaluateAssignmentCompliance(
       this.pool,
@@ -417,10 +429,9 @@ export class ShiftSwapService {
       { excludeAssignmentId: swap.targetAssignmentId }
     );
     if (!swappedTarget.ok) {
-      throw new ConflictError(
-        `Target would violate compliance: ${swappedTarget.violations[0].code}`
-      );
+      return { party: 'Target', userId: swap.targetUserId, violations: swappedTarget.violations };
     }
+    return null;
   }
 
   /**
@@ -472,6 +483,7 @@ export class ShiftSwapService {
     // unapplied is the trivial status UPDATE below failing outright.
     const conn = await this.pool.getConnection();
     let swap: ShiftSwapRequest;
+    let refusal: SwapRefusal | null = null;
     try {
       await conn.beginTransaction();
       const [rows] = await conn.execute<RowDataPacket[]>(
@@ -498,7 +510,10 @@ export class ShiftSwapService {
         [swap.requesterUserId, swap.targetUserId]
       );
 
-      await this.checkSwapCompliance(swap, conn);
+      refusal = await this.checkSwapCompliance(swap, conn);
+      if (refusal) {
+        throw new ConflictError(`${refusal.party} would violate compliance: ${refusal.violations[0].code}`);
+      }
 
       // Swap the user_id on both assignments.
       await conn.execute(
@@ -533,6 +548,7 @@ export class ShiftSwapService {
       logger.info(`Shift swap approved: id=${id} reviewer=${reviewerId}`);
     } catch (err) {
       await conn.rollback();
+      if (refusal) await recordComplianceViolations(this.pool, refusal.userId, refusal.violations);
       throw err;
     } finally {
       conn.release();

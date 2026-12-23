@@ -30,7 +30,8 @@ const RedisCtor = jest.fn().mockImplementation(() => ({
   },
 }));
 
-jest.mock('ioredis', () => ({ __esModule: true, default: RedisCtor }));
+class ReplyError extends Error {}
+jest.mock('ioredis', () => ({ __esModule: true, default: RedisCtor, ReplyError }));
 
 const loadRedis = (opts: { enabled?: boolean } = {}) => {
   if (opts.enabled === false) process.env.REDIS_ENABLED = 'false';
@@ -247,6 +248,12 @@ describe('bounded commands and the request path (#970)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('keeps using Redis after an error reply: it answered, so it is not an outage', () => {
+    const redis = loadRedis();
+    redis.reportRedisFailure('cache.set', new ReplyError('OOM command not allowed'));
+    expect(redis.getRequestPathRedis()).not.toBeNull();
   });
 
   it('answers health within its own limit when PING never returns', async () => {

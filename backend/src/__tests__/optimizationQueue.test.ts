@@ -159,6 +159,7 @@ describe('getOptimizationStatus', () => {
 describe('cancelOptimization', () => {
   const jobIn = (state: string, remove = jest.fn().mockResolvedValue(undefined)) => ({
     id: 'schedule-5',
+    timestamp: 1700,
     getState: jest.fn().mockResolvedValue(state),
     remove,
   });
@@ -185,7 +186,7 @@ describe('cancelOptimization', () => {
     queueGetJob.mockResolvedValue(job);
     await expect(q.cancelOptimization(5)).resolves.toBe('cancelling');
     expect(job.remove).not.toHaveBeenCalled();
-    expect(redisSet).toHaveBeenCalledWith(expect.stringContaining('schedule-5'), '1', 'EX', expect.any(Number));
+    expect(redisSet).toHaveBeenCalledWith('optimization:cancel:schedule-5:1700', '1', 'EX', expect.any(Number));
   });
 
   it('asks the job to stop when it started between the state read and the removal', async () => {
@@ -227,7 +228,7 @@ describe('cooperative cancellation in the worker (#966)', () => {
           currentCancellationSignal()!.addEventListener('abort', () => reject(new Error('solver stopped')));
         })
     );
-    const run = workerProcessor!({ id: 'schedule-5', data: { scheduleId: 5, createdBy: 9 }, updateProgress: jest.fn() });
+    const run = workerProcessor!({ id: 'schedule-5', timestamp: 1700, data: { scheduleId: 5, createdBy: 9 }, updateProgress: jest.fn() });
     const outcome = run.catch((e: unknown) => e);
     await jest.advanceTimersByTimeAsync(0);
     expect(solving).toBe(true);
@@ -239,7 +240,20 @@ describe('cooperative cancellation in the worker (#966)', () => {
     const failure = await outcome;
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe(q.CANCELLED_REASON);
-    expect(redisDel).toHaveBeenCalledWith(expect.stringContaining('schedule-5'));
+    expect(redisDel).toHaveBeenCalledWith('optimization:cancel:schedule-5:1700');
+  });
+
+  it('ignores a cancellation left by an earlier run of the same schedule', async () => {
+    const q = load();
+    q.initOptimizationWorker({} as never);
+    // Requested as run 1700 ended; run 1800 reuses the job id.
+    redisExists.mockImplementation(async (key: string) => (key === 'optimization:cancel:schedule-5:1700' ? 1 : 0));
+    generateMock.mockResolvedValue({ assignmentsCreated: 3 });
+
+    await expect(
+      workerProcessor!({ id: 'schedule-5', timestamp: 1800, data: { scheduleId: 5, createdBy: 9 }, updateProgress: jest.fn() })
+    ).resolves.toMatchObject({ assignmentsCreated: 3 });
+    expect(redisExists).toHaveBeenCalledWith('optimization:cancel:schedule-5:1800');
   });
 
   it('reports a job failed as cancelled as state "cancelled"', async () => {

@@ -16,12 +16,15 @@ const redisMock = {
   del: jest.fn(),
 };
 let redisConfigured = false;
+/** Redis is configured but the request path routes around it (#970). */
+let requestPathBypassed = false;
 
 const reportRedisFailure = jest.fn();
 jest.mock('../config/redis', () => ({
-  // The request path asks for a client only through getRequestPathRedis, which
+  // Everything that may be skipped asks through getRequestPathRedis, which
   // answers null when Redis is off, not ready, or recently failed (#970).
-  getRequestPathRedis: () => (redisConfigured ? redisMock : null),
+  getRequestPathRedis: () => (redisConfigured && !requestPathBypassed ? redisMock : null),
+  getRedis: () => (redisConfigured ? redisMock : null),
   reportRedisFailure: (...args: unknown[]) => reportRedisFailure(...args),
 }));
 
@@ -158,6 +161,20 @@ describe('cacheStore — Redis backend', () => {
     redisMock.get.mockRejectedValue(new Error('down'));
     await setAuthContext(11, '{"id":11}', 10_000);
     await expect(getAuthContext(11)).resolves.toBe('{"id":11}');
+  });
+
+  it('still sends a revocation and a permission invalidation to Redis while the request path bypasses it', async () => {
+    requestPathBypassed = true;
+    try {
+      redisMock.set.mockResolvedValue('OK');
+      redisMock.del.mockResolvedValue(1);
+      await blacklistJti('jti-bypass', 5000);
+      await invalidateAuthContext(12);
+      expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-bypass', '1', 'EX', 5);
+      expect(redisMock.del).toHaveBeenCalledWith('auth:ctx:12');
+    } finally {
+      requestPathBypassed = false;
+    }
   });
 
   it('reports every failed command, so the request path routes around a hung Redis (#970)', async () => {

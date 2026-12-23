@@ -23,6 +23,7 @@ jest.mock('../services/UserService', () => {
 
 jest.mock('../services/ComplianceEngine', () => ({
   evaluateAssignmentCompliance: jest.fn(),
+  recordComplianceViolations: jest.fn(),
 }));
 
 const { evaluateAssignmentCompliance } = jest.requireMock('../services/ComplianceEngine');

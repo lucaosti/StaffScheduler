@@ -67,7 +67,7 @@ type ComplianceCode =
   | 'MIN_REST_HOURS'
   | 'MAX_WEEKLY_HOURS';
 
-interface ComplianceViolation {
+export interface ComplianceViolation {
   code: ComplianceCode;
   message: string;
   /** Numbers used to render the violation in the UI. */
@@ -271,7 +271,8 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
 
 /**
  * Loads policy + active assignments for `userId` and runs `checkCompliance`
- * against `candidate`. Used by `AssignmentService.createAssignment`.
+ * against `candidate`. It only reads: a caller that refuses on the result records
+ * it with `recordComplianceViolations`.
  *
  * The limits come from `WorkingTimeLimitsService` — contract, then
  * preference, then the organization's global `policies` (#312), then
@@ -314,19 +315,23 @@ export const evaluateAssignmentCompliance = async (
       endTime: row.end_time,
     }));
 
-  const result = checkCompliance({ candidate, existing, policy });
+  return checkCompliance({ candidate, existing, policy });
+};
 
-  // Recorded here, the single point every caller already routes through,
-  // rather than at each of the (currently two) call sites — a third caller
-  // gets the history for free instead of having to remember to add it.
-  if (!result.ok && result.violations.length > 0) {
-    await pool.execute(
-      `INSERT INTO compliance_violations (user_id, code, message) VALUES ${result.violations
-        .map(() => '(?, ?, ?)')
-        .join(', ')}`,
-      result.violations.flatMap((v) => [userId, v.code, v.message])
-    );
-  }
-
-  return result;
+/**
+ * Records a refusal for the violations trend. Call it once the refused
+ * transaction has rolled back: the foreign key makes this insert lock the
+ * person's `users` row, so run any earlier it would wait for its own caller.
+ */
+export const recordComplianceViolations = async (
+  pool: Pool,
+  userId: number,
+  violations: ComplianceViolation[]
+): Promise<void> => {
+  await pool.execute(
+    `INSERT INTO compliance_violations (user_id, code, message) VALUES ${violations
+      .map(() => '(?, ?, ?)')
+      .join(', ')}`,
+    violations.flatMap((v) => [userId, v.code, v.message])
+  );
 };

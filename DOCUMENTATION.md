@@ -843,8 +843,10 @@ Redis is available (`backend/src/services/OptimizationQueue.ts`, BullMQ):
 **Cancelling a running job is cooperative** (#966). BullMQ refuses to remove
 a job "locked by another worker", which used to answer 500, and removal would
 not stop a solve running in a worker process anyway — possibly on another
-replica. The request is a Redis key (`optimization:cancel:{jobId}`) that the
-worker running the job checks every 500 ms; on seeing it, the worker aborts
+replica. The request is a Redis key (`optimization:cancel:{jobId}:{timestamp}`;
+the timestamp keeps a late request from cancelling the next run, which reuses
+the job id) that the worker running the job checks every 500 ms; on seeing it,
+the worker aborts
 the run's cancellation signal, carried to the engines through
 `AsyncLocalStorage` (`optimization/cancellation.ts`) rather than as a
 parameter through every layer, the way the request id travels. The CP-SAT
@@ -1124,7 +1126,7 @@ Device management uses the same `canManageDepartment` access rule as geofences. 
 
 **Configurable compliance rule sets, seeded from a jurisdiction preset.** `ComplianceEngine.evaluateAssignmentCompliance`'s policy resolution used to stop at the user's employment contract, `user_preferences`, and the legacy `system_settings` keys — never the `policies` table, even though `PolicyValidator` had documented since its own introduction that "the heavy lifting... is performed by the existing ComplianceEngine." An organization's own rule set genuinely participates now: a GLOBAL, active `policies` row for `min_rest_hours` / `max_hours_week` / `max_consecutive_days` is a ceiling: a personal contract or preference may tighten it but never loosen it (every `user_preferences` row carries 40h / 5 days by default, so letting the preference win had made the policy reach almost nobody), and it beats the old system-wide fallback. **Not a hardcoded jurisdiction implementation**: the rule is an ordinary row created through the existing `POST/PUT/DELETE /api/policies` CRUD, editable or removable individually like any other policy. `CompliancePresetService` (`GET /api/policies/presets`, `POST /api/policies/presets/:code/apply`, both `policy.manage`-gated) is a convenience for loading a **named bundle** of these rows in one call rather than typing three by hand — today just `eu_working_time_directive` (11h daily rest, 48h average week, 6 consecutive working days), upserting by key so re-applying never duplicates a row and a rule under a different key the organization already customized is left untouched. Adding FLSA or Fair Workweek later means adding another entry to `COMPLIANCE_PRESETS`, not new enforcement code.
 
-**Every violation `evaluateAssignmentCompliance` detects is now persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`, written at the single point every caller already routes through rather than at each call site. This exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend chart consumes it yet; this is the backend shape landing first.
+**Every assignment or swap refused for compliance is persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`. The engine itself only reads; `createAssignment` and the swap approval record the refusal (`recordComplianceViolations`) after their transaction has rolled back, because the foreign key makes the insert lock the person's `users` row, which the refused transaction may still hold. The record exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend chart consumes it yet; this is the backend shape landing first.
 
 **Attendance anomalies, by contrast, are computed at query time rather than persisted** — `AttendanceService.detectAnomalies` (behind `GET /api/reports/attendance-anomalies`, same gate) — because nothing about a punch is at risk of being lost the way an unrecorded compliance violation was: `attendance_records` and `shifts` already hold everything an anomaly is derived from, so a second table would only cache a query rather than record a fact that would otherwise vanish. All four patterns are flagged in one pass — late clock-in, a clock-out left open well past the shift's end, an early clock-out, and a punch with no matching assignment at all — each result referencing the underlying `attendance_records` row (not just a computed dashboard figure), so a later reconciliation-or-payroll-authorization step can act on the exact punch. The two threshold-based patterns (late/early) read their grace period from `system_settings` (category `attendance`), organization-configurable rather than a hardcoded cutoff, consistent with how this system treats other thresholds elsewhere. The arithmetic runs as `TIMESTAMPDIFF` in SQL rather than parsing a MySQL `DATETIME` string back into a JavaScript `Date` and guessing its timezone — the same reasoning `SHIFT_HOURS_SQL`/`SHIFT_ABS_END_SQL` exist for elsewhere in this codebase.
 
@@ -2013,9 +2015,12 @@ requests/s and the health check itself hung. The caches, the rate limiter's
 counters and the revocation list take their client through
 `getRequestPathRedis()`, which answers "use the in-process fallback" at once
 while the connection is down (instead of letting the command sit in ioredis'
-offline queue) and for 5 s after any request-path command fails — so a hung
+offline queue) and for 5 s after a command goes unanswered — so a hung
 Redis costs one bounded wait per window rather than one per command of
-every request. Fallbacks are counted in `redis_fallback_total{reason}`
+every request. An error reply does not count: Redis answered. Two writes are
+never skipped: revoking a token and dropping a cached permission set still try
+Redis, within the same 500 ms, because other replicas would otherwise honour
+what was taken away. Fallbacks are counted in `redis_fallback_total{reason}`
 (`unavailable`, `bypassed`, `error`). `GET /health` bounds each of its checks
 (2 s, in parallel) and reports `services.redis` as `connected`, `degraded`
 (connected, but PING did not answer within 1 s) or `disconnected`.

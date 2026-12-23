@@ -95,8 +95,13 @@ const CANCEL_FLAG_TTL_SECONDS = 3600;
 // runs the real library.
 const jobIdFor = (scheduleId: number): string => `schedule-${scheduleId}`;
 
-/** Redis key of a job's cancellation request (a plain key: no BullMQ id rules apply). */
-const cancelKeyFor = (jobId: string): string => `optimization:cancel:${jobId}`;
+/**
+ * Redis key of a job's cancellation request. The timestamp tells a run from the
+ * schedule's next one, which reuses the job id: a request that lands as a run
+ * ends must not cancel the run after it.
+ */
+const cancelKeyFor = (job: Pick<Job, 'id' | 'timestamp'>): string =>
+  `optimization:cancel:${job.id}:${job.timestamp}`;
 
 /**
  * Refresh the queue-depth metric from the live waiting count. Best-effort: a
@@ -251,8 +256,7 @@ export const getOptimizationStatus = async (
 export const cancelOptimization = async (scheduleId: number): Promise<CancelOutcome | null> => {
   const q = getOptimizationQueue();
   if (!q) return null;
-  const jobId = jobIdFor(scheduleId);
-  const job = await q.getJob(jobId);
+  const job = await q.getJob(jobIdFor(scheduleId));
   if (!job) return null;
   const state = await job.getState();
   if (state === 'completed' || state === 'failed') throw new OptimizationNotCancellableError();
@@ -264,19 +268,15 @@ export const cancelOptimization = async (scheduleId: number): Promise<CancelOutc
       // Picked up meanwhile (locked by the worker now running it): ask it to stop.
     }
   }
-  await requestCancellation(jobId);
+  // Non-null: a queue exists only when Redis is configured, and then so does the client.
+  await getRedis()!.set(cancelKeyFor(job), '1', 'EX', CANCEL_FLAG_TTL_SECONDS);
   return 'cancelling';
 };
 
-// Non-null: a queue exists only when Redis is configured, and then so does the client.
-const requestCancellation = async (jobId: string): Promise<void> => {
-  await getRedis()!.set(cancelKeyFor(jobId), '1', 'EX', CANCEL_FLAG_TTL_SECONDS);
-};
-
 /** True when someone asked the job to stop. A failed read is "not yet": the next poll asks again. */
-const isCancellationRequested = async (jobId: string): Promise<boolean> => {
+const isCancellationRequested = async (cancelKey: string): Promise<boolean> => {
   try {
-    return (await getRedis()?.exists(cancelKeyFor(jobId))) === 1;
+    return (await getRedis()?.exists(cancelKey)) === 1;
   } catch {
     return false;
   }
@@ -286,13 +286,13 @@ const isCancellationRequested = async (jobId: string): Promise<boolean> => {
  * Runs `work` under a cancellation signal that fires when the job's
  * cancellation flag appears, checked every CANCEL_POLL_MS. A cancelled run
  * rejects with CANCELLED_REASON, whatever error the engines stopped with, so
- * the job's failure reads as a cancellation. The flag is removed when the
- * run ends either way, so a later run of the same schedule starts clean.
+ * the job's failure reads as a cancellation.
  */
-const runCancellable = async <T>(jobId: string, work: () => Promise<T>): Promise<T> => {
+const runCancellable = async <T>(job: Job, work: () => Promise<T>): Promise<T> => {
+  const cancelKey = cancelKeyFor(job);
   const controller = new AbortController();
   const check = async (): Promise<void> => {
-    if (!controller.signal.aborted && (await isCancellationRequested(jobId))) controller.abort();
+    if (!controller.signal.aborted && (await isCancellationRequested(cancelKey))) controller.abort();
   };
   const watcher = setInterval(() => void check(), CANCEL_POLL_MS);
   watcher.unref?.();
@@ -304,7 +304,7 @@ const runCancellable = async <T>(jobId: string, work: () => Promise<T>): Promise
     throw err;
   } finally {
     clearInterval(watcher);
-    await getRedis()?.del(cancelKeyFor(jobId)).catch(() => undefined);
+    await getRedis()?.del(cancelKey).catch(() => undefined);
   }
 };
 
@@ -329,7 +329,7 @@ export const initOptimizationWorker = (pool: Pool): void => {
       // Lazy require avoids a load-time cycle (orchestrator → services → here).
       const { ScheduleOptimizationOrchestrator } = require('./ScheduleOptimizationOrchestrator');
       const orchestrator = new ScheduleOptimizationOrchestrator(pool);
-      const result = await runCancellable<OptimizationResult>(job.id!, () =>
+      const result = await runCancellable<OptimizationResult>(job, () =>
         orchestrator.generateOptimizedSchedule(scheduleId, createdBy)
       );
 
