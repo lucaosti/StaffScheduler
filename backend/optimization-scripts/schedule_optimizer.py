@@ -494,26 +494,29 @@ class ScheduleOptimizerORTools:
         Unlike skills and availability these cannot be folded into variable
         existence: whether a pairing is legal depends on who ELSE is assigned,
         so they are genuine constraints rather than an eligibility filter.
+
+        People already holding the shift (`held_employee_ids`) are present
+        without being assignable, so a rule about them binds the other person.
         """
         for rule in self.pairings:
             emp = str(rule.get('employee_id'))
             other = str(rule.get('other_id'))
             kind = rule.get('kind')
-            for shift_id in self.shifts:
+            for shift_id, shift in self.shifts.items():
+                held = shift.get('held_employee_ids') or []
                 a = self._var(emp, shift_id)
                 b = self._var(other, shift_id)
-                if a is None:
-                    continue  # This person cannot take the shift anyway.
                 if kind == 'apart':
-                    if b is not None:
-                        self.model.Add(a + b <= 1)
-                elif kind == 'requires':
-                    if b is None:
-                        # The other person cannot work this shift at all, so
-                        # the dependent must not either.
+                    if a is not None and other in held:
                         self.model.Add(a == 0)
-                    else:
-                        self.model.Add(a <= b)
+                    if b is not None and emp in held:
+                        self.model.Add(b == 0)
+                    if a is not None and b is not None:
+                        self.model.Add(a + b <= 1)
+                elif kind == 'requires' and a is not None and other not in held:
+                    # With no variable the other person cannot work this shift
+                    # at all, so the dependent must not either.
+                    self.model.Add(a == 0 if b is None else a <= b)
 
     def _add_shift_conflict_constraints(self):
         """
