@@ -59,7 +59,7 @@ describe('AttendanceService.clockIn', () => {
 });
 
 describe('AttendanceService.clockIn — geofencing', () => {
-  const geofenceRow = (polygon: unknown) => ({ polygon: JSON.stringify(polygon) });
+  const geofenceRow = (polygon: unknown, id = 3) => ({ id, polygon: JSON.stringify(polygon) });
   const square = [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }, { lat: 1, lng: 0 }];
 
   it('proceeds without a location when the caller has no active geofence', async () => {
@@ -108,11 +108,12 @@ describe('AttendanceService.clockIn — geofencing', () => {
       .mockResolvedValueOnce([[geofenceRow(square)], null] as Tuple) // geofence check
       .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
       .mockResolvedValueOnce([{ insertId: 12 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ id: 12, latitude: 0.5, longitude: 0.5 })], null] as Tuple);
+      .mockResolvedValueOnce([[buildRow({ id: 12, geofence_id: 3 })], null] as Tuple);
 
     const created = await new AttendanceService(pool).clockIn(5, null, { lat: 0.5, lng: 0.5 });
-    expect(created.id).toBe(12);
-    expect(execute.mock.calls[3][1]).toEqual([5, null, 0.5, 0.5, null, 'self', null]);
+    expect(created).toMatchObject({ id: 12, geofenceId: 3 });
+    // The fence is stored, the coordinates are not (#1051).
+    expect(execute.mock.calls[3][1]).toEqual([5, null, 3, null, 'self', null]);
   });
 
   it('is satisfied by any one of several configured fences (multi-department caller)', async () => {
@@ -120,13 +121,14 @@ describe('AttendanceService.clockIn — geofencing', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[], null] as Tuple)
-      .mockResolvedValueOnce([[geofenceRow(square), geofenceRow(other)], null] as Tuple)
+      .mockResolvedValueOnce([[geofenceRow(square), geofenceRow(other, 4)], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([{ insertId: 13 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ id: 13 })], null] as Tuple);
 
     const created = await new AttendanceService(pool).clockIn(5, null, { lat: 10.5, lng: 10.5 });
     expect(created.id).toBe(13);
+    expect(execute.mock.calls[3][1]).toEqual([5, null, 4, null, 'self', null]);
   });
 
   it('audits a geofence rejection against the user, not against an attendance record (#978)', async () => {
@@ -144,6 +146,25 @@ describe('AttendanceService.clockIn — geofencing', () => {
     );
   });
 
+  it('keeps the coordinates of a rejected punch out of the audit log (#1051)', async () => {
+    const write = jest.spyOn(AuditLogService.prototype, 'write').mockResolvedValue();
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[geofenceRow(square)], null] as Tuple);
+
+    await expect(new AttendanceService(pool).clockIn(5, null, { lat: 50, lng: 51 })).rejects.toThrow(
+      /outside the allowed area/
+    );
+    expect(write.mock.calls[0][0]).toEqual({
+      actorId: 5,
+      action: 'attendance.clock_in_rejected_geofence',
+      entityType: 'user',
+      entityId: 5,
+      description: "Clock-in rejected: outside every geofence configured for this user's departments",
+    });
+  });
+
   it('skips the geofence for a kiosk punch and records the device (#978)', async () => {
     // A kiosk is bound to one department and physically placed there, and it
     // sends no coordinates: checking the fence rejected every kiosk clock-in
@@ -159,7 +180,7 @@ describe('AttendanceService.clockIn — geofencing', () => {
     const created = await new AttendanceService(pool).clockIn(5, null, null, 9);
 
     expect(execute.mock.calls.some(([sql]) => String(sql).includes('department_geofences'))).toBe(false);
-    expect(execute.mock.calls[2][1]).toEqual([5, null, null, null, null, 'kiosk', 9]);
+    expect(execute.mock.calls[2][1]).toEqual([5, null, null, null, 'kiosk', 9]);
     expect(created).toMatchObject({ id: 14, source: 'kiosk', kioskDeviceId: 9 });
     expect(write).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'attendance.clock_in', after: expect.objectContaining({ source: 'kiosk', kioskDeviceId: 9 }) })
@@ -208,7 +229,7 @@ describe('AttendanceService.punch', () => {
 
     expect(result.action).toBe('clocked_in');
     expect(result.record.id).toBe(10);
-    expect(execute.mock.calls[3][1]).toEqual([5, null, null, null, null, 'kiosk', 9]);
+    expect(execute.mock.calls[3][1]).toEqual([5, null, null, null, 'kiosk', 9]);
   });
 
   it('clocks out the open record when one already exists', async () => {
