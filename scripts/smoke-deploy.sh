@@ -73,4 +73,17 @@ for expected in '"assignmentsCreated":1' '"engine":"or-tools"' '"degraded":false
   [[ $job == *"$expected"* ]] || { echo "the result does not contain $expected" >&2; exit 1; }
 done
 
+step "back up, lose the database, restore"
+mkdir "$work/backups"
+backup_run() { BACKUP_HOST_DIR="$work/backups" compose run --rm --entrypoint "$1" backup "${@:2}"; }
+backup_run /scripts/backup.sh
+compose stop backend
+# The variables are the backup container's own: the application user, not root.
+# shellcheck disable=SC2016
+backup_run bash -c 'mysql -h"$DB_HOST" -u"$DB_USER" -p"$DB_PASSWORD" -e "DROP DATABASE $DB_NAME"'
+backup_run /scripts/restore.sh --latest
+compose up --detach --wait backend
+# Retried: nginx may hold the backend's previous address for a few seconds.
+request "$api/schedules/$schedule" --retry 10 --retry-delay 2
+
 step "passed"
