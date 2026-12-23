@@ -51,7 +51,7 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --maxmemory 256mb --maxmemory-policy noeviction
     mem_limit: 320m
     cpus: 0.25
     healthcheck:

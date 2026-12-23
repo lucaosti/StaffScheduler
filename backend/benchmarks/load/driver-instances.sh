@@ -150,7 +150,7 @@ start_redis() {
   # Default persistence (RDB on shutdown) into LOAD_WORK, so a stop/start keeps
   # what Redis held — as a stopped and restarted container does.
   in_instance redis redis-server --port "$REDIS_PORT" --bind 127.0.0.1 --dir "$WORK/redis" \
-    --maxmemory 256mb --maxmemory-policy allkeys-lru >>"$WORK/redis/stdout.log" 2>&1 &
+    --maxmemory 256mb --maxmemory-policy noeviction >>"$WORK/redis/stdout.log" 2>&1 &
   remember redis $!
   wait_for redis in_instance redis redis-cli -p "$REDIS_PORT" ping
 }

@@ -57,6 +57,7 @@ THINK_MS="${THINK_MS:-300}"
 MANAGER_SHARE="${MANAGER_SHARE:-0.25}"
 RACE_ROUNDS="${RACE_ROUNDS:-10}"
 RACE_CONCURRENCY="${RACE_CONCURRENCY:-8}"
+FAILED=0
 CHAOS_HOLD_S="${CHAOS_HOLD_S:-45}"
 CHAOS_RECOVER_S="${CHAOS_RECOVER_S:-40}"
 CHAOS_MODE="${CHAOS_MODE:-stop}"
@@ -123,6 +124,8 @@ finish() {
   collect_logs
   echo "invariants_exit=$status" >>"$RUN_DIR/run.env"
   log "results in $RUN_DIR"
+  # Reported by the exit code once the stack is down: `all` runs every scenario.
+  [ "$status" = 0 ] || FAILED=1
 }
 
 end_stack() {
@@ -213,3 +216,4 @@ case "${1:-}" in
     exit 2
     ;;
 esac
+exit "$FAILED"
