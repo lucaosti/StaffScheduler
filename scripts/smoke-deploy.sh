@@ -21,8 +21,8 @@ step() { printf '\n==> %s\n' "$*"; }
 request() {
   local body
   body="$(curl -sS -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@")"
+  [[ $body == *'"success":true'* ]] || { echo "$body" >&2; return 1; }
   echo "$body"
-  [[ $body == *'"success":true'* ]]
 }
 # Same, but prints only the first id in the answer.
 request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
