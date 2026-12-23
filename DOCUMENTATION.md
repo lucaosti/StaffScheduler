@@ -1650,7 +1650,7 @@ Every keep/delegate/open-to-structure action appends one row to `decision_reassi
 ## 9d. Shift swaps
 
 ```text
-GET    /api/shift-swap                    list requests, scoped to the caller unless shiftswap.approve (authenticated)
+GET    /api/shift-swap                    list the caller's requests; shiftswap.approve also lists those inside its scope (authenticated)
 POST   /api/shift-swap                    propose a swap (authenticated)
 GET    /api/assignments/:id/swap-candidates  eligible target assignments for one of the caller's own assignments (authenticated)
 POST   /api/shift-swap/:id/respond        the target accepts or declines (identity-gated: target only)
