@@ -148,7 +148,9 @@ describe('AssignmentService.createAssignment — null after INSERT throws', () =
     await expect(
       svc.createAssignment({ shiftId: 1, userId: 10, notes: '' })
     ).rejects.toThrow('Failed to retrieve created assignment');
-    expect(conn.rollback).toHaveBeenCalled();
+    // The read-back follows the commit: there is nothing left to roll back.
+    expect(conn.commit).toHaveBeenCalled();
+    expect(conn.rollback).not.toHaveBeenCalled();
   });
 });
 
