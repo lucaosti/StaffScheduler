@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';

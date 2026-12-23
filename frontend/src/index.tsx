@@ -7,7 +7,7 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter } from 'react-router';
 
 // Bootstrap is linked rather than imported, as two URLs, because the build
 // must follow the writing direction (#845) — see i18n/bootstrapStylesheet.ts.
