@@ -351,7 +351,7 @@ or request a page.
 |---|---|---|
 | `/api/users` | User CRUD, role assignment | `user.manage` / `user.read` |
 | `/api/employees` | Staff roster (scoped by org unit) | `employee.read` / `employee.manage` |
-| `/api/departments` | Department CRUD | `department.manage` |
+| `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive) | `schedule.manage` |
 | `/api/shifts` | Shift CRUD, templates | `shift.manage` |
 | `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
