@@ -2632,6 +2632,30 @@ describe('paginated listings run against the real schema (#824)', () => {
     }
   );
 
+  it('GET /api/v1/users lists a person in two departments of the same manager once (#1007)', async () => {
+    const email = 'itest-two-departments@example.com';
+    const [manager] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Two', 'Departments', 1)`,
+      [email, await bcrypt.hash(DELEGATEE_PASSWORD, 4)]
+    );
+    await admin.query(`INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`, [manager.insertId]);
+    const person = seeded.users.ids[0];
+    for (const name of ['Itest Managed A', 'Itest Managed B']) {
+      const [dept] = await admin.query<mysql.ResultSetHeader>(
+        'INSERT INTO departments (name, manager_id, is_active) VALUES (?, ?, 1)',
+        [name, manager.insertId]
+      );
+      await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person, dept.insertId]);
+    }
+
+    const cookie = await loginCookie(email, DELEGATEE_PASSWORD);
+    const res = await request(app).get('/api/v1/users?page=1&pageSize=10').set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((row: { id: number }) => row.id)).toEqual([person]);
+    expect(res.body.meta.total).toBe(1);
+  });
+
   it('GET /api/v1/audit-logs pages through same-second entries newest id first', async () => {
     const cookie = await authCookie();
     const walked: number[] = [];

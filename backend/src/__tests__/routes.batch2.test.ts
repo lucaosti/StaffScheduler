@@ -121,8 +121,6 @@ describe('users route — GET / pagination branches', () => {
   beforeEach(() => {
     (UserService.prototype.countUsers as jest.Mock).mockResolvedValue(5);
     (UserService.prototype.getAllUsers as jest.Mock).mockResolvedValue([]);
-    (UserService.prototype.countUsersForManager as jest.Mock).mockResolvedValue(3);
-    (UserService.prototype.getUsersForManager as jest.Mock).mockResolvedValue([]);
   });
 
   it('admin with pagination calls countUsers and returns paginated response', async () => {
@@ -148,7 +146,7 @@ describe('users route — GET / pagination branches', () => {
     expect(UserService.prototype.getAllUsers).toHaveBeenCalled();
   });
 
-  it('manager with pagination calls countUsersForManager and returns paginated response', async () => {
+  it('manager with pagination lists and counts only the people they manage', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
       req.user = { id: 2, email: 'mgr@x', isActive: true, permissions: ['user.read'], allowedOrgUnitIds: null };
       next();
@@ -156,11 +154,11 @@ describe('users route — GET / pagination branches', () => {
     const app = mount('/api/users', createUsersRouter(fakePool));
     const res = await request(app).get('/api/users?page=1&pageSize=10');
     expect(res.status).toBe(200);
-    expect(UserService.prototype.countUsersForManager).toHaveBeenCalled();
-    expect(UserService.prototype.getUsersForManager).toHaveBeenCalled();
+    expect(UserService.prototype.countUsers).toHaveBeenCalledWith(expect.objectContaining({ managerId: 2 }));
+    expect(UserService.prototype.getAllUsers).toHaveBeenCalledWith(expect.objectContaining({ managerId: 2 }), { limit: 10, offset: 0 });
   });
 
-  it('manager without pagination calls getUsersForManager (no count)', async () => {
+  it('manager without pagination lists only the people they manage, without a count', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
       req.user = { id: 2, email: 'mgr@x', isActive: true, permissions: ['user.read'], allowedOrgUnitIds: null };
       next();
@@ -168,8 +166,8 @@ describe('users route — GET / pagination branches', () => {
     const app = mount('/api/users', createUsersRouter(fakePool));
     const res = await request(app).get('/api/users');
     expect(res.status).toBe(200);
-    expect(UserService.prototype.getUsersForManager).toHaveBeenCalled();
-    expect(UserService.prototype.countUsersForManager).not.toHaveBeenCalled();
+    expect(UserService.prototype.getAllUsers).toHaveBeenCalledWith(expect.objectContaining({ managerId: 2 }));
+    expect(UserService.prototype.countUsers).not.toHaveBeenCalled();
   });
 });
 
