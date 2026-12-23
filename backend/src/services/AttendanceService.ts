@@ -29,26 +29,15 @@ import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
 
-/**
- * Where a punch was made (#978): by the employee on their own device, or at a
- * shared kiosk tablet. A kiosk is bound to one department and physically
- * placed in it, so it is exempt from the geofence (it sends no coordinates,
- * and checking them rejected every kiosk clock-in in a fenced department); a
- * self punch is always checked.
- */
-export type PunchOrigin = { source: 'self' } | { source: 'kiosk'; kioskDeviceId: number };
-
-const SELF_PUNCH: PunchOrigin = { source: 'self' };
-
-const kioskDeviceIdOf = (origin: PunchOrigin): number | null =>
-  origin.source === 'kiosk' ? origin.kioskDeviceId : null;
+/** Where a punch was made; no device means the employee's own (#978). */
+const punchOrigin = (kioskDeviceId: number | null) => ({
+  source: kioskDeviceId === null ? 'self' : 'kiosk',
+  kioskDeviceId,
+});
 
 /**
- * A kiosk punch arriving this soon after the same user's clock-in is taken as
- * a double tap (or a client retry), not as a clock-out (#851). A real shift is
- * never ten seconds long, and ten seconds comfortably covers a second tap and
- * a retry after a slow response, while a person who genuinely clocked in by
- * mistake can still clock out a moment later.
+ * A kiosk punch this soon after the same person's previous one is a double tap
+ * or a client retry, not a new punch (#851): no shift or break is this short.
  */
 const DOUBLE_PUNCH_WINDOW_SECONDS = 10;
 
@@ -60,7 +49,7 @@ interface AttendanceRecord {
   clockOut: string | null;
   latitude: number | null;
   longitude: number | null;
-  source: PunchOrigin['source'];
+  source: 'self' | 'kiosk';
   kioskDeviceId: number | null;
   status: AttendanceStatus;
   reviewerId: number | null;
@@ -153,7 +142,7 @@ const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   clockOut: (row.clock_out as string | null) ?? null,
   latitude: row.latitude != null ? Number(row.latitude) : null,
   longitude: row.longitude != null ? Number(row.longitude) : null,
-  source: row.source as PunchOrigin['source'],
+  source: row.source as 'self' | 'kiosk',
   kioskDeviceId: (row.kiosk_device_id as number | null) ?? null,
   status: row.status as AttendanceStatus,
   reviewerId: (row.reviewer_id as number | null) ?? null,
@@ -197,11 +186,10 @@ export class AttendanceService {
     userId: number,
     notes: string | null = null,
     location: GeoPoint | null = null,
-    origin: PunchOrigin = SELF_PUNCH
+    kioskDeviceId: number | null = null
   ): Promise<AttendanceRecord> {
-    // The friendly fast path for the common case. It is not what guarantees
-    // one open record per user — two requests can both pass it — the UNIQUE
-    // (user_id, open_marker) key on the INSERT below is (#851).
+    // Only the friendly fast path: two requests can both pass it, and the
+    // UNIQUE (user_id, open_marker) key on the INSERT settles them (#851).
     const [open] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id FROM attendance_records WHERE user_id = ? AND clock_out IS NULL LIMIT 1`,
       [userId]
@@ -212,14 +200,12 @@ export class AttendanceService {
 
     // Enforcement is per-caller: `required` is false (and this is a no-op)
     // unless at least one of the caller's departments has an active fence —
-    // see GeofenceService.isCallerWithinAllowedGeofence. Kiosk punches skip
-    // it: see PunchOrigin.
-    if (origin.source === 'self') {
+    // see GeofenceService.isCallerWithinAllowedGeofence. A kiosk stands in its
+    // department and sends no coordinates, so it is exempt (#978).
+    if (kioskDeviceId === null) {
       const geoCheck = await this.geofence.isCallerWithinAllowedGeofence(userId, location);
       if (geoCheck.required && !geoCheck.allowed) {
-        // Audited against the user: a rejected punch creates no record, and
-        // an `attendance_record` entity carrying a user id pointed the trail
-        // at whichever unrelated punch happened to have that id (#978).
+        // Against the user: a rejected punch creates no attendance record.
         await this.audit.write({
           actorId: userId,
           action: 'attendance.clock_in_rejected_geofence',
@@ -234,6 +220,7 @@ export class AttendanceService {
       }
     }
 
+    const origin = punchOrigin(kioskDeviceId);
     const shiftAssignmentId = await this.findTodaysAssignment(userId);
     let result: ResultSetHeader;
     try {
@@ -241,11 +228,10 @@ export class AttendanceService {
         `INSERT INTO attendance_records
            (user_id, shift_assignment_id, clock_in, latitude, longitude, notes, status, source, kiosk_device_id)
          VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, ?, 'pending', ?, ?)`,
-        [userId, shiftAssignmentId, location?.lat ?? null, location?.lng ?? null, notes, origin.source, kioskDeviceIdOf(origin)]
+        [userId, shiftAssignmentId, location?.lat ?? null, location?.lng ?? null, notes, origin.source, kioskDeviceId]
       );
     } catch (error) {
-      // The only unique key a clock-in can violate is the one-open-record
-      // key, so the driver's code identifies a concurrent clock-in exactly.
+      // The one-open-record key is the only unique key this INSERT can violate.
       if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
         throw new ConflictError('An open attendance record already exists for this user');
       }
@@ -264,8 +250,7 @@ export class AttendanceService {
         id: created.id,
         clockIn: created.clockIn,
         shiftAssignmentId: created.shiftAssignmentId,
-        source: origin.source,
-        kioskDeviceId: kioskDeviceIdOf(origin),
+        ...origin,
       },
     });
     return created;
@@ -279,43 +264,39 @@ export class AttendanceService {
    * server-side, atomically with the same query clockIn already runs to
    * detect this case.
    *
-   * The newest open record is the one closed (ORDER BY, not an arbitrary
-   * LIMIT 1), and one opened less than DOUBLE_PUNCH_WINDOW_SECONDS ago is
-   * returned as it is instead (#851). Two taps that both find no open record
-   * are settled by clockIn's unique key: the second gets a 409.
+   * A punch within DOUBLE_PUNCH_WINDOW_SECONDS of the previous one, in either
+   * direction, records nothing and answers with that earlier punch (#851).
+   * Of two simultaneous taps, the second gets a 409 from clockIn or clockOut.
    */
   async punch(
     userId: number,
     kioskDeviceId: number
   ): Promise<{ action: 'clocked_in' | 'clocked_out'; record: AttendanceRecord }> {
-    const origin: PunchOrigin = { source: 'kiosk', kioskDeviceId };
-    const [open] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, TIMESTAMPDIFF(SECOND, clock_in, CURRENT_TIMESTAMP) AS open_seconds
+    // The open record if there is one, otherwise the last one closed.
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT *, TIMESTAMPDIFF(SECOND, COALESCE(clock_out, clock_in), CURRENT_TIMESTAMP) AS seconds_ago
          FROM attendance_records
-        WHERE user_id = ? AND clock_out IS NULL
-        ORDER BY clock_in DESC, id DESC
+        WHERE user_id = ?
+        ORDER BY open_marker DESC, clock_out DESC, id DESC
         LIMIT 1`,
       [userId]
     );
-    if (open.length > 0) {
-      const openId = open[0].id as number;
-      if (Number(open[0].open_seconds) < DOUBLE_PUNCH_WINDOW_SECONDS) {
-        const record = await this.getById(openId);
-        if (!record) throw new Error('Failed to retrieve open attendance record');
-        return { action: 'clocked_in', record };
-      }
-      const record = await this.clockOut(userId, openId, null, origin);
-      return { action: 'clocked_out', record };
+    const last: RowDataPacket | undefined = rows[0];
+    const isOpen = last?.clock_out === null;
+    if (last && Number(last.seconds_ago) < DOUBLE_PUNCH_WINDOW_SECONDS) {
+      return { action: isOpen ? 'clocked_in' : 'clocked_out', record: mapRow(last) };
     }
-    const record = await this.clockIn(userId, null, null, origin);
-    return { action: 'clocked_in', record };
+    if (last && isOpen) {
+      return { action: 'clocked_out', record: await this.clockOut(userId, last.id as number, null, kioskDeviceId) };
+    }
+    return { action: 'clocked_in', record: await this.clockIn(userId, null, null, kioskDeviceId) };
   }
 
   async clockOut(
     userId: number,
     id: number,
     notes: string | null = null,
-    origin: PunchOrigin = SELF_PUNCH
+    kioskDeviceId: number | null = null
   ): Promise<AttendanceRecord> {
     const [result] = await this.pool.execute<ResultSetHeader>(
       `UPDATE attendance_records
@@ -339,9 +320,8 @@ export class AttendanceService {
       entityType: 'attendance_record',
       entityId: id,
       description: 'Clocked out',
-      // The record's `source` says where it was opened; the clock-out can
-      // happen elsewhere, so each punch's origin is kept here.
-      after: { clockOut: refreshed.clockOut, source: origin.source, kioskDeviceId: kioskDeviceIdOf(origin) },
+      // The record's `source` is where it was opened; it can be closed elsewhere.
+      after: { clockOut: refreshed.clockOut, ...punchOrigin(kioskDeviceId) },
     });
     return refreshed;
   }

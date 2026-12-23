@@ -3194,6 +3194,14 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     return dept.insertId;
   };
 
+  const kioskDevice = async (inDepartmentId: number): Promise<number> => {
+    const [device] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO kiosk_devices (name, department_id, token_hash, is_active) VALUES ('Lobby tablet', ?, ?, 1)`,
+      [inDepartmentId, tag().padEnd(64, '0').slice(0, 64)]
+    );
+    return device.insertId;
+  };
+
   it('leaves exactly one open record when eight clock-ins race for one user', async () => {
     // The open-record check and the INSERT are separate statements, so every
     // request can pass the check before any of them inserts. Only a unique
@@ -3217,20 +3225,17 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 
   it('accepts a kiosk punch in a geofenced department and stores its source and device', async () => {
     const departmentInFence = await fencedDepartment();
-    const [device] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO kiosk_devices (name, department_id, token_hash, is_active) VALUES ('Lobby tablet', ?, ?, 1)`,
-      [departmentInFence, tag().padEnd(64, '0').slice(0, 64)]
-    );
+    const deviceId = await kioskDevice(departmentInFence);
     const personId = await newPerson(departmentInFence);
 
-    const result = await attendanceService().punch(personId, device.insertId);
+    const result = await attendanceService().punch(personId, deviceId);
 
     expect(result.action).toBe('clocked_in');
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT source, kiosk_device_id FROM attendance_records WHERE id = ?`,
       [result.record.id]
     );
-    expect(rows[0]).toMatchObject({ source: 'kiosk', kiosk_device_id: device.insertId });
+    expect(rows[0]).toMatchObject({ source: 'kiosk', kiosk_device_id: deviceId });
     const [audit] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT after_snapshot FROM audit_logs
         WHERE action = 'attendance.clock_in' AND entity_type = 'attendance_record' AND entity_id = ?`,
@@ -3239,8 +3244,35 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     const snapshot = audit[0].after_snapshot;
     expect(typeof snapshot === 'string' ? JSON.parse(snapshot) : snapshot).toMatchObject({
       source: 'kiosk',
-      kioskDeviceId: device.insertId,
+      kioskDeviceId: deviceId,
     });
+  });
+
+  it('ignores the second tap of a kiosk double tap at both ends of a shift', async () => {
+    const departmentId = await fencedDepartment();
+    const deviceId = await kioskDevice(departmentId);
+    const personId = await newPerson(departmentId);
+    const service = attendanceService();
+
+    const start = await service.punch(personId, deviceId);
+    const startAgain = await service.punch(personId, deviceId);
+    await admin.query(`UPDATE attendance_records SET clock_in = clock_in - INTERVAL 8 HOUR WHERE id = ?`, [
+      start.record.id,
+    ]);
+    const end = await service.punch(personId, deviceId);
+    const endAgain = await service.punch(personId, deviceId);
+
+    expect([start, startAgain, end, endAgain].map((punch) => punch.action)).toEqual([
+      'clocked_in',
+      'clocked_in',
+      'clocked_out',
+      'clocked_out',
+    ]);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM attendance_records WHERE user_id = ?`,
+      [personId]
+    );
+    expect(rows.map((row) => row.id)).toEqual([start.record.id]);
   });
 
   it('still rejects a self clock-in without a location in a geofenced department', async () => {

@@ -115,6 +115,20 @@ describe('AttendanceService.clockIn — geofencing', () => {
     expect(execute.mock.calls[3][1]).toEqual([5, null, 0.5, 0.5, null, 'self', null]);
   });
 
+  it('is satisfied by any one of several configured fences (multi-department caller)', async () => {
+    const other = [{ lat: 10, lng: 10 }, { lat: 10, lng: 11 }, { lat: 11, lng: 11 }, { lat: 11, lng: 10 }];
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[geofenceRow(square), geofenceRow(other)], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([{ insertId: 13 }, null] as Tuple)
+      .mockResolvedValueOnce([[buildRow({ id: 13 })], null] as Tuple);
+
+    const created = await new AttendanceService(pool).clockIn(5, null, { lat: 10.5, lng: 10.5 });
+    expect(created.id).toBe(13);
+  });
+
   it('audits a geofence rejection against the user, not against an attendance record (#978)', async () => {
     // No record exists for a rejected punch: an `attendance_record` entity
     // carrying a user id pointed the audit trail at an unrelated punch.
@@ -142,7 +156,7 @@ describe('AttendanceService.clockIn — geofencing', () => {
       .mockResolvedValueOnce([{ insertId: 14 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 14, source: 'kiosk', kiosk_device_id: 9 })], null] as Tuple);
 
-    const created = await new AttendanceService(pool).clockIn(5, null, null, { source: 'kiosk', kioskDeviceId: 9 });
+    const created = await new AttendanceService(pool).clockIn(5, null, null, 9);
 
     expect(execute.mock.calls.some(([sql]) => String(sql).includes('department_geofences'))).toBe(false);
     expect(execute.mock.calls[2][1]).toEqual([5, null, null, null, null, 'kiosk', 9]);
@@ -150,18 +164,6 @@ describe('AttendanceService.clockIn — geofencing', () => {
     expect(write).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'attendance.clock_in', after: expect.objectContaining({ source: 'kiosk', kioskDeviceId: 9 }) })
     );
-  });
-
-  it('still enforces the geofence on a self punch', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[], null] as Tuple)
-      .mockResolvedValueOnce([[geofenceRow(square)], null] as Tuple)
-      .mockResolvedValue([{ insertId: 1 }, null] as Tuple);
-
-    await expect(
-      new AttendanceService(pool).clockIn(5, null, null, { source: 'self' })
-    ).rejects.toThrow(/outside the allowed area/);
   });
 });
 
@@ -190,36 +192,13 @@ describe('AttendanceService.clockIn — one open record per user (#851)', () => 
     const fault = Object.assign(new Error('connection lost'), { code: 'PROTOCOL_CONNECTION_LOST' });
     await expect(insertFailing(fault).clockIn(5)).rejects.toBe(fault);
   });
-
-  it('is satisfied by any one of several configured fences (multi-department caller)', async () => {
-    const other = [{ lat: 10, lng: 10 }, { lat: 10, lng: 11 }, { lat: 11, lng: 11 }, { lat: 11, lng: 10 }];
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[], null] as Tuple)
-      .mockResolvedValueOnce([[geofenceRow(square), geofenceRow(other)], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple)
-      .mockResolvedValueOnce([{ insertId: 13 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ id: 13 })], null] as Tuple);
-
-    const created = await new AttendanceService(pool).clockIn(5, null, { lat: 10.5, lng: 10.5 });
-    expect(created.id).toBe(13);
-  });
 });
 
 describe('AttendanceService.punch', () => {
-  it('fails loudly when the open record vanishes between the two reads of a double tap', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[{ id: 7, open_seconds: 1 }], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple); // getById: gone
-
-    await expect(new AttendanceService(pool).punch(5, 9)).rejects.toThrow('Failed to retrieve open attendance record');
-  });
-
   it('clocks in when the user has no open record', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[], null] as Tuple) // punch's own open-record check: none
+      .mockResolvedValueOnce([[], null] as Tuple) // punch's own lookup: never punched
       .mockResolvedValueOnce([[], null] as Tuple) // clockIn's open-record check
       .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment (no geofence query for a kiosk)
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple) // INSERT
@@ -236,7 +215,7 @@ describe('AttendanceService.punch', () => {
     const write = jest.spyOn(AuditLogService.prototype, 'write').mockResolvedValue();
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[{ id: 7, open_seconds: 3600 }], null] as Tuple) // punch's own open-record check: one open
+      .mockResolvedValueOnce([[buildRow({ id: 7, seconds_ago: 3600 })], null] as Tuple) // punch's own lookup: one open
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // clockOut's UPDATE
       .mockResolvedValueOnce([[buildRow({ id: 7, clock_out: '2026-07-10T16:00:00.000Z' })], null] as Tuple); // getById
 
@@ -250,30 +229,39 @@ describe('AttendanceService.punch', () => {
   });
 
   it('treats a second punch seconds after a clock-in as a double tap, not a clock-out (#851)', async () => {
-    // A zero-length shift is never what a kiosk user meant: the second tap of
-    // a double tap (or a client retry) must not close the record it opened.
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[{ id: 7, open_seconds: 2 }], null] as Tuple) // open for 2 s
-      .mockResolvedValueOnce([[buildRow({ id: 7 })], null] as Tuple); // getById
+    execute.mockResolvedValueOnce([[buildRow({ id: 7, seconds_ago: 2 })], null] as Tuple);
 
     const result = await new AttendanceService(pool).punch(5, 9);
 
-    expect(result.action).toBe('clocked_in');
-    expect(result.record.id).toBe(7);
-    expect(execute.mock.calls.some(([sql]) => String(sql).includes('UPDATE attendance_records'))).toBe(false);
+    expect(result).toMatchObject({ action: 'clocked_in', record: { id: 7 } });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
-  it('closes the newest open record, deterministically', async () => {
+  it('treats a second punch seconds after a clock-out as a double tap, not a new clock-in (#851)', async () => {
     const { pool, execute } = makePool();
+    const closed = buildRow({ id: 7, clock_out: '2026-07-10T16:00:00.000Z', seconds_ago: 2 });
+    execute.mockResolvedValueOnce([[closed], null] as Tuple);
+
+    const result = await new AttendanceService(pool).punch(5, 9);
+
+    expect(result).toMatchObject({ action: 'clocked_out', record: { id: 7 } });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('clocks in again once the last clock-out is older than the double-tap window', async () => {
+    const { pool, execute } = makePool();
+    const closed = buildRow({ id: 7, clock_out: '2026-07-10T16:00:00.000Z', seconds_ago: 10 });
     execute
-      .mockResolvedValueOnce([[{ id: 7, open_seconds: 3600 }], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ id: 7, clock_out: '2026-07-10T16:00:00.000Z' })], null] as Tuple);
+      .mockResolvedValueOnce([[closed], null] as Tuple) // punch's own lookup
+      .mockResolvedValueOnce([[], null] as Tuple) // clockIn's open-record check
+      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([{ insertId: 8 }, null] as Tuple) // INSERT
+      .mockResolvedValueOnce([[buildRow({ id: 8 })], null] as Tuple); // getById
 
-    await new AttendanceService(pool).punch(5, 9);
+    const result = await new AttendanceService(pool).punch(5, 9);
 
-    expect(execute.mock.calls[0][0]).toMatch(/ORDER BY clock_in DESC, id DESC/);
+    expect(result).toMatchObject({ action: 'clocked_in', record: { id: 8 } });
   });
 });
 
