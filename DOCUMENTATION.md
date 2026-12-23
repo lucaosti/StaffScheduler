@@ -1847,6 +1847,12 @@ override:
   tooling gets a host port back through the dev override, and production admin
   access goes through the `dev`-profile phpMyAdmin or a temporary, explicit port
   forward — the database is never exposed to the host by default.
+- **Migrations run as the application user**, not root. They create triggers, which
+  MySQL refuses to a user without `SUPER` while the binary log is on, so
+  `mysql/conf.d/custom.cnf` sets `log_bin_trust_function_creators`. The server
+  holds only this application's database, whose user owns every trigger in it. A
+  separate migration account was rejected: a second credential to manage, holding
+  a server-wide privilege.
 - **`caching_sha2_password`.** MySQL uses its 8.x default authentication plugin;
   the legacy `mysql_native_password` (disabled by default in 8.4, removed in
   MySQL 9) is not used. Both the backend driver (`mysql2`) and the migration
