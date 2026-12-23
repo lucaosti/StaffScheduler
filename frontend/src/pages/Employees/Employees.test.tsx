@@ -44,7 +44,7 @@ const Employees = require('./Employees').default;
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
 /** Answers like the server: one filtered page, and the total that match. */
-const servePages = (people: { email: string; departmentIds?: number[] }[]) =>
+const servePages = (people: { email: string; departmentIds?: number[]; [field: string]: unknown }[]) =>
   mockGetEmployees.mockImplementation(
     ({ search = '', department, page, pageSize }: { search?: string; department?: string; page: number; pageSize: number }) => {
       const matching = people.filter(
