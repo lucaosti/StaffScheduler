@@ -6,15 +6,18 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ASSIGNMENT_POLICY_KEYS } from '@staff-scheduler/shared';
 import type { Policy, PolicyExceptionRequest } from '../../services/policyService';
 import EmptyState from '../../components/EmptyState';
 import PersonOptions from '../../components/PersonOptions';
+import ShiftSelect from '../../components/ShiftSelect';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import { formatDate, formatTime } from '../../utils/format';
+import { policyKeyLabel, scopeLabel } from './policyLabels';
 
 interface ExceptionFormState {
   policyId: string;
-  targetType: string;
-  targetId: string;
+  shiftId: string;
   userId: string;
   reason: string;
 }
@@ -55,6 +58,7 @@ const ExceptionList: React.FC<Props> = ({
   onCancel,
 }) => {
   const { t } = useTranslation();
+  const waivable = policies.filter((p) => p.isActive && ASSIGNMENT_POLICY_KEYS.some((key) => key === p.policyKey));
   const statusKeys: Record<string, string> = {
     approved: t('policies.exceptions.status.approved'),
     pending: t('policies.exceptions.status.pending'),
@@ -68,14 +72,15 @@ const ExceptionList: React.FC<Props> = ({
         <div className="col-md-3">
           <select
             className="form-select"
+            aria-label={t('policies.exceptions.columns.policy')}
             value={exceptionForm.policyId}
             onChange={(e) => onFormChange({ ...exceptionForm, policyId: e.target.value })}
             required
           >
             <option value="">{t('policies.exceptions.form.pickPolicy')}</option>
-            {policies.map((p) => (
+            {waivable.map((p) => (
               <option key={p.id} value={p.id}>
-                [{p.scopeType}] {p.policyKey} ({t('policies.exceptions.form.owner', { id: p.imposedByUserId })})
+                {policyKeyLabel(t, p.policyKey)} ({scopeLabel(t, p)}, {t('policies.exceptions.form.owner', { name: p.imposedByName })})
               </option>
             ))}
           </select>
@@ -91,23 +96,10 @@ const ExceptionList: React.FC<Props> = ({
             {canNameOthers && <OtherPeople currentUserId={currentUserId} />}
           </select>
         </div>
-        <div className="col-md-2">
-          <input
-            className="form-control"
-            placeholder={t('policies.exceptions.form.targetTypePlaceholder')}
-            value={exceptionForm.targetType}
-            onChange={(e) => onFormChange({ ...exceptionForm, targetType: e.target.value })}
-            required
-          />
-        </div>
-        <div className="col-md-2">
-          <input
-            type="number"
-            className="form-control"
-            placeholder={t('policies.exceptions.form.targetIdPlaceholder')}
-            value={exceptionForm.targetId}
-            onChange={(e) => onFormChange({ ...exceptionForm, targetId: e.target.value })}
-            required
+        <div className="col-md-4">
+          <ShiftSelect
+            value={exceptionForm.shiftId}
+            onChange={(shiftId) => onFormChange({ ...exceptionForm, shiftId })}
           />
         </div>
         <div className="col-md-2">
@@ -146,12 +138,20 @@ const ExceptionList: React.FC<Props> = ({
           <tbody>
             {exceptions.map((e) => (
               <tr key={e.id}>
-                <td>{e.policyId}</td>
+                <td>{policyKeyLabel(t, e.policyKey)}</td>
                 <td>
-                  {e.targetType}#{e.targetId}
+                  {e.shift
+                    ? t('shiftSwaps.shiftOptionLabel', {
+                        shift: `${formatDate(e.shift.date)} ${t('common.timeRange', {
+                          start: formatTime(e.shift.startTime),
+                          end: formatTime(e.shift.endTime),
+                        })}`,
+                        department: e.shift.departmentName,
+                      })
+                    : t('common.emptyValue')}
                 </td>
-                <td>{e.userId}</td>
-                <td>{e.requestedByUserId}</td>
+                <td>{e.userName ?? t('common.emptyValue')}</td>
+                <td>{e.requestedByName}</td>
                 <td>
                   <span
                     className={`badge ${

@@ -209,6 +209,20 @@ describe('<ApprovalWorkflows />', () => {
     await waitFor(() => expect(mockListWorkflows).toHaveBeenCalledTimes(2));
   });
 
+  it('shows in the delete dialog why the server refuses, until it is opened again', async () => {
+    mockDeleteWorkflow.mockRejectedValueOnce(new Error('This record is still in use'));
+    render(<ApprovalWorkflows />);
+    await userEvent.click(await screen.findByRole('button', { name: /delete workflow timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirm delete workflow timeoff.request/i }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This record is still in use');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: /delete workflow timeoff.request/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('adds and removes steps in the form', async () => {
     render(<ApprovalWorkflows />);
     await userEvent.click(screen.getByRole('button', { name: /new workflow/i }));

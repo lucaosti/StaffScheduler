@@ -89,12 +89,11 @@ export const createPoliciesRouter = (pool: Pool): Router => {
     res.json({ success: true, data: await exceptions.list(filters) });
   });
 
-  // For oneself, or for someone the caller may assign.
-  router.post('/exceptions', validateBody(createPolicyExceptionBody), scope.ownerOr('assignment.manage', 'user', 'body.userId'), async (req: Request, res: Response) => {
+  // For oneself, or for someone the caller may assign, on a shift the caller can see.
+  router.post('/exceptions', validateBody(createPolicyExceptionBody), scope.ownerOr('assignment.manage', 'user', 'body.userId'), scope.reach('schedule.read', 'shift', 'body.shiftId'), async (req: Request, res: Response) => {
     const created = await exceptions.create({
       policyId: res.locals.body.policyId,
-      targetType: res.locals.body.targetType,
-      targetId: res.locals.body.targetId,
+      shiftId: res.locals.body.shiftId,
       userId: res.locals.body.userId,
       reason: res.locals.body.reason ?? null,
       requestedByUserId: req.user!.id,

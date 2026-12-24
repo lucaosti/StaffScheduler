@@ -58,6 +58,16 @@ export interface MatrixEntry {
   rules: ResponsibilityRule[];
 }
 
+/** What a rule can name, besides org units. */
+export interface RuleOptions {
+  permissionCodes: string[];
+  departments: Array<{ id: number; name: string; isActive: boolean }>;
+  roles: Array<{ id: number; name: string }>;
+}
+
+export const getRuleOptions = (): Promise<ApiResponse<RuleOptions>> =>
+  apiClient.get<RuleOptions, '/responsibility-rules/options'>('/responsibility-rules/options');
+
 export const listResponsibilityRules = (
   filters: ResponsibilityRuleFilters = {}
 ): Promise<ApiResponse<ResponsibilityRule[]>> =>

@@ -386,6 +386,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
+    '/responsibility-rules/options',
     '/roles',
     '/schedules',
     '/settings',
@@ -589,7 +590,7 @@ describe('mutations run against the real schema', () => {
       name: 'POST /policies',
       method: 'post',
       path: '/policies',
-      body: () => ({ scopeType: 'global', policyKey: 'skill_required', policyValue: { skillIds: [] } }),
+      body: () => ({ scopeType: 'schedule', scopeId: 999999, policyKey: 'skill_required', policyValue: { skillIds: [1] } }),
     },
     {
       name: 'POST /responsibility-rules',
@@ -597,6 +598,7 @@ describe('mutations run against the real schema', () => {
       path: '/responsibility-rules',
       body: () => ({
         subjectType: 'department',
+        subjectId: departmentId,
         permissionCode: 'schedule.read',
         responsibleOrgUnitId: orgUnitId,
       }),
@@ -1010,8 +1012,28 @@ describe('workflow actions run against the real schema', () => {
 
   const fileTimeOff = (): Promise<number> =>
     file('/time-off', { startDate: '2031-01-01', endDate: '2031-01-03', type: 'vacation' });
-  const filePolicyException = (): Promise<number> =>
-    file('/policies/exceptions', { policyId: 1, targetType: 'user', targetId: delegateeId, userId: delegateeId });
+  /** On a schedule of its own: the policy stays, and would refuse every later assignment on a shared one. */
+  const filePolicyException = async (): Promise<number> => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const scheduleId = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2031-03-01', '2031-03-07', ?, 'draft', ?)`,
+      [`locked-${stamp()}`, departmentId, userId]
+    );
+    const shiftId = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+       VALUES (?, ?, '2031-03-01', '09:00', '17:00', 1, 1)`,
+      [scheduleId, departmentId]
+    );
+    const policyId = await file('/policies', {
+      scopeType: 'schedule',
+      scopeId: scheduleId,
+      policyKey: 'manual_assignment_locked',
+      policyValue: {},
+    });
+    return file('/policies/exceptions', { policyId, shiftId, userId: delegateeId });
+  };
   const fileLoan = (): Promise<number> =>
     file('/org/loans', {
       userId: delegateeId,
@@ -1263,6 +1285,34 @@ describe('shift-swap and import run against the real schema', () => {
 
       expect((await remove(`/shifts/${shift}`)).status).toBe(200);
     });
+  });
+});
+
+describe('a responsibility rule names what exists (#1198)', () => {
+  const save = async (path: string, rule: Record<string, unknown>) =>
+    request(app)
+      .post(`/api/v1/responsibility-rules${path}`)
+      .set('Cookie', await authCookie())
+      .send({ subjectType: 'department', responsibleOrgUnitId: orgUnitId, ...rule });
+
+  it('saves a rule made of the offered options', async () => {
+    const options = await request(app).get('/api/v1/responsibility-rules/options').set('Cookie', await authCookie());
+
+    expect(options.body.data.permissionCodes).toContain('timeoff.approve');
+    expect(options.body.data.roles).toContainEqual({ id: expect.any(Number), name: 'Manager' });
+    const department = options.body.data.departments.find((d: { id: number }) => d.id === departmentId);
+    expect(department).toEqual({ id: departmentId, name: expect.any(String), isActive: true });
+    expect((await save('', { subjectId: department.id, permissionCode: 'timeoff.approve' })).status).toBe(201);
+  });
+
+  it.each([
+    ['permission code', { permissionCode: 'timeoff.aprove' }],
+    ['subject', { subjectId: 999_999 }],
+  ])('answers 400 for an unknown %s', async (_what, wrong) => {
+    const { subjectId, permissionCode } = { subjectId: departmentId, permissionCode: 'timeoff.approve', ...wrong };
+
+    expect((await save('', { subjectId, permissionCode })).status).toBe(400);
+    expect((await save('/bulk', { subjectIds: [subjectId], permissionCodes: [permissionCode] })).status).toBe(400);
   });
 });
 
@@ -3974,6 +4024,50 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     await withPolicy('min_rest_hours', { hours: 11 }, async () => {
       expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
     });
+  });
+
+  it('lists a policy with the names of its scope, its skills and its owner', async () => {
+    const cookie = await authCookie();
+    const [skill] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO skills (name) VALUES ('Policy skill B'), ('Policy skill A')`
+    );
+    const created = await request(app).post('/api/v1/policies').set('Cookie', cookie).send({
+      scopeType: 'org_unit',
+      scopeId: orgUnitId,
+      policyKey: 'skill_required',
+      policyValue: { skillIds: [skill.insertId, skill.insertId + 1] },
+    });
+    try {
+      const [[names]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT ou.name AS unit, CONCAT(u.first_name, ' ', u.last_name) AS owner
+           FROM org_units ou, users u WHERE ou.id = ? AND u.id = ?`,
+        [orgUnitId, userId]
+      );
+      const list = await request(app).get('/api/v1/policies').set('Cookie', cookie);
+      expect(list.body.data.find((p: { id: number }) => p.id === created.body.data.id)).toMatchObject({
+        scopeName: names.unit,
+        skillNames: 'Policy skill A, Policy skill B',
+        imposedByName: names.owner,
+      });
+    } finally {
+      await request(app).delete(`/api/v1/policies/${created.body.data.id}`).set('Cookie', cookie);
+    }
+  });
+
+  it('applies a policy saved through the API, and keeps it when an edit is malformed', async () => {
+    const { scheduleId } = await loneCandidateSchedule();
+    const cookie = await authCookie();
+    const created = await request(app).post('/api/v1/policies').set('Cookie', cookie)
+      .send({ scopeType: 'global', policyKey: 'min_rest_hours', policyValue: { hours: 11 } });
+    expect(created.status).toBe(201);
+    const path = `/api/v1/policies/${created.body.data.id}`;
+    try {
+      const edited = await request(app).put(path).set('Cookie', cookie).send({ policyValue: { hours: '8' } });
+      expect(edited.status).toBe(400);
+      expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+    } finally {
+      await request(app).delete(path).set('Cookie', cookie);
+    }
   });
 
   it('refuses it under an 11 h policy to someone whose 8 h contract ends before the turnaround', async () => {

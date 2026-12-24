@@ -1036,34 +1036,60 @@ export const createLoanBody = z.object({
 
 export const createPolicyExceptionBody = z.object({
   policyId: id,
-  targetType: z.string().min(1, 'Target type is required').max(60),
-  targetId: id,
+  shiftId: id,
   // The one person the exception is for.
   userId: id,
   reason: note.nullable().optional(),
 });
 
+const policyHours = z.object({ hours: z.number().positive().max(168) });
+
+/** The value each policy takes: what is saved, and what the rule reads. */
+export const policyValues = {
+  min_rest_hours: policyHours,
+  max_hours_week: policyHours,
+  max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
+  manual_assignment_locked: z.object({}),
+  skill_required: z.object({ skillIds: idList.min(1) }),
+};
+const policyKey = z.object(policyValues).keyof();
+const policyValue = z.record(z.string(), z.unknown());
+export type PolicyKey = z.infer<typeof policyKey>;
+
 /** Working-time limits are read from global policies only. */
-const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
-const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+const WORKING_TIME_POLICY_KEYS: PolicyKey[] = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+/** Checked when a person is put on a shift: the only policies that can have an exception. */
+export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];
 
 /** The policy keys that have an effect in a scope. */
-export const policyKeysFor = (scopeType: string): string[] =>
+export const policyKeysFor = (scopeType: string): PolicyKey[] =>
   scopeType === 'global' ? [...WORKING_TIME_POLICY_KEYS, ...ASSIGNMENT_POLICY_KEYS] : ASSIGNMENT_POLICY_KEYS;
 
+/** Refuses a policy nothing would enforce: saved, it would look active while doing nothing. */
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1, 'Policy key is required').max(80),
-  policyValue: z.unknown(),
+  policyKey,
+  policyValue,
   description: note.nullable().optional(),
+}).superRefine((policy, ctx) => {
+  if (!policyKeysFor(policy.scopeType).includes(policy.policyKey)) {
+    ctx.addIssue({ code: 'custom', path: ['policyKey'], message: 'This policy applies only with the global scope' });
+  }
+  if (policy.scopeType !== 'global' && !policy.scopeId) {
+    ctx.addIssue({ code: 'custom', path: ['scopeId'], message: 'Required for this scope' });
+  }
+  const value = policyValues[policy.policyKey].safeParse(policy.policyValue);
+  for (const { path, message } of value.error?.issues ?? []) {
+    ctx.addIssue({ code: 'custom', path: ['policyValue', ...path], message });
+  }
 });
 
 export const updatePolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']).optional(),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1).max(80).optional(),
-  policyValue: z.unknown().optional(),
+  policyKey: policyKey.optional(),
+  policyValue: policyValue.optional(),
   description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
