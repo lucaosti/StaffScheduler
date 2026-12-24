@@ -60,15 +60,14 @@ test('a session refreshes, ends on logout and starts again with a second factor'
     await stolen.close();
   });
 
-  await test.step('signing in asks for the code', async () => {
+  await test.step('signing in asks for the code, and returns to the page that asked for a session', async () => {
     await loginFromOwnAddress(page);
-    await page.goto('/login');
     await page.getByLabel('Email').fill(account.email);
     await page.getByLabel('Password').fill(account.password);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await page.getByLabel('Two-factor code').fill(totp(secret));
     await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/time-off$/);
   });
 
   await test.step('a recovery code signs in once', async () => {
