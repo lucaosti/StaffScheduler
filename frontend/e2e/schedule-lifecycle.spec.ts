@@ -85,6 +85,6 @@ test('a manager plans a week and the assigned person sees the shift', async ({ b
   await login(employeePage, assigned.userEmail, MANAGER.password); // every seeded account has the same one
   await employeePage.goto('/my-shifts');
   await expect(
-    employeePage.getByRole('row').filter({ hasText: shiftDay.toLocaleDateString('en-US') }).filter({ hasText: '08:30' })
+    employeePage.getByRole('row').filter({ hasText: shiftDay.toLocaleDateString('en-US', { dateStyle: 'medium' }) }).filter({ hasText: '08:30' })
   ).toBeVisible();
 });
