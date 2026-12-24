@@ -38,7 +38,7 @@ export const createNotificationsRouter = (pool: Pool): Router => {
   const nativePushService = new NativePushService(pool);
 
   router.use(authenticate);
-  router.use(requireModuleForUser('notifications'));
+  router.use('/push/device-token', requireModuleForUser('integrations'));
 
   router.get('/', validateQuery(notificationListQuery), async (req: Request, res: Response) => {
     const { unreadOnly, limit } = res.locals.query;

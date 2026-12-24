@@ -6,7 +6,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
 import { idParam, auditLogListQuery, auditLogExportQuery } from '../schemas';
 import { AuditLogService, AuditLogFilters } from '../services/AuditLogService';
@@ -15,7 +15,7 @@ export const createAuditLogsRouter = (pool: Pool, readPool: Pool = pool): Router
   const router = Router();
   const service = new AuditLogService(pool, readPool);
 
-  router.use(authenticate, requireModuleForUser('audit'), requirePermission('audit.read'));
+  router.use(authenticate, requirePermission('audit.read'));
 
   router.get('/', validateQuery(auditLogListQuery), async (_req: Request, res: Response) => {
     // Both the legacy ?limit/offset pairing and the ?page/pageSize convention

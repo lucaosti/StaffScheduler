@@ -202,9 +202,9 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
   const org = encodeURIComponent(`SIM Org ${tag}`);
-  ok(await c.put(`/modules/forecasting/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
+  ok(await c.put(`/modules/on_call/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
   ok(await c.get(`/modules/org/${org}`), 'modules.org');
-  state.disposable.push(['DELETE', `/modules/forecasting/org/${org}`]);
+  state.disposable.push(['DELETE', `/modules/on_call/org/${org}`]);
 
   // Employee field policy, translations, integrations.
   ok(await c.get('/employee-field-policies'), 'field_policy.list');
@@ -441,16 +441,16 @@ export async function twoFactor(world: World, person: Actor): Promise<void> {
 }
 
 /** A module switched off must vanish for a head and come back when on. */
-export async function moduleToggle(world: World, head: Actor, departmentId: number, start: string, end: string): Promise<void> {
+export async function moduleToggle(world: World, head: Actor, departmentId: number): Promise<void> {
   const c = world.admin.client;
-  const path = '/reports/hours-worked';
-  const query = { departmentId, startDate: start, endDate: end };
-  if (!world.expectOk(world.admin, await c.put('/modules/reporting', { isEnabled: false, justification: '[SIM] maintenance' }), 'admin.module.disable')) return;
+  const path = '/cost-plans';
+  const query = { departmentId };
+  if (!world.expectOk(world.admin, await c.put('/modules/budgets', { isEnabled: false, justification: '[SIM] maintenance' }), 'admin.module.disable')) return;
   const off = await head.client.get(path, query);
-  if (off.status !== 404) world.dbFinding('module reporting disabled', `a head still reached ${path} (status ${off.status})`);
-  else world.log.verify(true, 'module gate', 'reporting disabled → 404 for the head');
-  world.expectOk(world.admin, await c.put('/modules/reporting', { isEnabled: true, justification: '[SIM] back' }), 'admin.module.enable');
-  world.expectOk(head, await head.client.get(path, query), 'report.after_module_enable');
+  if (off.status !== 404) world.dbFinding('module budgets disabled', `a head still reached ${path} (status ${off.status})`);
+  else world.log.verify(true, 'module gate', 'budgets disabled → 404 for the head');
+  world.expectOk(world.admin, await c.put('/modules/budgets', { isEnabled: true, justification: '[SIM] back' }), 'admin.module.enable');
+  world.expectOk(head, await head.client.get(path, query), 'cost_plan.after_module_enable');
 }
 
 /** Web push and native device registration for one person. */
