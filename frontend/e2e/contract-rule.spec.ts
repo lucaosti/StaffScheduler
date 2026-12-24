@@ -51,7 +51,8 @@ test('a stricter contract shows up as a broken rule on the schedule', async ({ b
   await openBrokenRules();
   await expect(card.getByText('No soft rule is broken.')).toBeVisible();
 
-  await contract.getByRole('button', { name: 'Edit' }).click();
+  // The history of the person has a row with this name, and its own button.
+  await contract.filter({ hasNotText: 'still in force' }).getByRole('button', { name: 'Edit' }).click();
   await expect(daysOff).toHaveValue('5');
   await daysOff.fill('6');
   await admin.getByRole('button', { name: 'Save' }).click();

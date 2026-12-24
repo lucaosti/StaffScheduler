@@ -43,7 +43,7 @@ test('the data of a person is downloaded, then erased', async ({ browser, page }
 
   await row.getByRole('button', { name: 'Erase data' }).click();
   const dialog = admin.getByRole('dialog', { name: `Erase the data of E2E ${lastName}` });
-  await expect(dialog).toContainText('Future shifts left without this person: 1.');
+  await expect(dialog).toContainText('Left without this person: future shifts 1, on-call periods 0.');
   const name = dialog.getByLabel(`Type E2E ${lastName} to confirm`);
   await name.fill(lastName);
   await dialog.getByRole('button', { name: 'Erase data' }).click();

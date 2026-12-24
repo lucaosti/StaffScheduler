@@ -144,7 +144,7 @@ test('Arabic mirrors Bootstrap spacing utilities', async ({ browser }) => {
 
   // The sidebar toggle carries `me-3`: "margin at the inline end", which in a
   // right-to-left document is the LEFT side.
-  const toggle = page.getByRole('button', { name: 'Toggle sidebar' });
+  const toggle = page.locator('[aria-controls="app-sidebar"]');
   await expect.poll(() => toggle.evaluate((el) => getComputedStyle(el).marginLeft)).toBe('16px');
   expect(await toggle.evaluate((el) => getComputedStyle(el).marginRight)).toBe('0px');
 });

@@ -60,6 +60,6 @@ test('an employee sees a shift once it is published, and is told when it changes
   await question.getByRole('button', { name: 'Cancel shift' }).click();
   await expect(planner.locator('.card', { hasText: department })).toContainText('Cancelled');
   await page.goto('/my-shifts');
-  await expect(page.getByText('You have no shifts in these dates.')).toBeVisible();
+  await expect(shift).toContainText('cancelled');
   await planner.context().close();
 });

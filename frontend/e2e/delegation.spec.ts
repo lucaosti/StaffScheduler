@@ -9,7 +9,7 @@
  */
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { todayIso } from '../src/utils/format';
+import { formatDate, todayIso } from '../src/utils/format';
 import { adminPage, apiLogin, inboxRow, rowsOf } from './helpers';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
@@ -92,7 +92,7 @@ test('a colleague decides the request the approver handed to them', async ({ bro
 
   await requester.page.goto('/my-shifts');
   await expect(
-    requester.page.getByRole('cell', { name: new Date(days[1]).toLocaleDateString('en-US'), exact: true })
+    requester.page.getByRole('cell', { name: formatDate(days[1]), exact: true })
   ).toBeVisible();
   await close();
 });

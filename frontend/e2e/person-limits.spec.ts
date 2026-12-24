@@ -36,8 +36,9 @@ test('the limit saved for a person is the one an assignment is checked against',
   await limitWeeklyHours('4');
   const panel = await openShift(admin, department, 'Staff');
   await panel.getByRole('button', { name: 'Assign someone' }).click();
-  await panel.getByRole('listitem').filter({ hasText: worker }).getByRole('button', { name: 'Assign', exact: true }).click();
-  await expect(panel.getByRole('alert')).toContainText('exceeding the maximum of 4h');
+  const person = panel.getByRole('listitem').filter({ hasText: worker });
+  await expect(person).toContainText('exceeding the maximum of 4h');
+  await expect(person.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
 
   await limitWeeklyHours('20');
   await assign(await openShift(admin, department, 'Staff'), worker);

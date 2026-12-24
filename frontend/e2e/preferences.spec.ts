@@ -69,7 +69,6 @@ test('a stated preference decides which of two equal people gets the shift', asy
   await manager.getByRole('button', { name: 'Add New Shift' }).click();
   const shiftModal = manager.getByRole('dialog', { name: 'Add New Shift' });
   await shiftModal.getByLabel('Schedule *').selectOption({ label: name });
-  await shiftModal.getByLabel('Department *').selectOption({ label: name });
   await shiftModal.getByLabel('Date *').fill(date);
   await shiftModal.getByLabel('Start Time *').fill('07:00');
   await shiftModal.getByLabel('End Time *').fill('15:00');
