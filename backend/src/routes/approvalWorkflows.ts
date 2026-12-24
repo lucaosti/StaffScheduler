@@ -8,7 +8,7 @@
  * GET    /api/approval-workflows/:type      — get workflow by change type
  * PUT    /api/approval-workflows/:id        — update a workflow
  * DELETE /api/approval-workflows/:id        — delete a workflow
- * POST   /api/approval-workflows/escalate   — trigger escalation check (cron-callable)
+ * POST   /api/approval-workflows/escalate   — run an escalation check now
  *
  * @author Luca Ostinelli
  */

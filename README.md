@@ -73,8 +73,7 @@ is applied. Constraints, objective levels and the fallback rules are in
   workflows** with approver scopes resolved from the org structure
   (`policy_owner`, `unit_manager`, `unit_manager_chain`, `company_role`,
   `company_user`, `responsibility_rule`, `unit_structure`), delegation of
-  decisions, and escalation of overdue steps when the escalation endpoint is
-  invoked.
+  decisions, and automatic escalation of overdue steps.
 
 ### Workforce
 
@@ -396,6 +395,7 @@ Defaults worth knowing:
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
+| `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
