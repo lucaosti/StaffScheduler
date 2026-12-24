@@ -291,6 +291,7 @@ const DOMAIN_COMPONENTS: Record<string, z.ZodType> = {
   ShiftSwapRequest: sharedSchemas.shiftSwapRequestSchema,
   AuditLogEntry: sharedSchemas.auditLogEntrySchema,
   Assignment: sharedSchemas.shiftAssignmentSchema,
+  EmployeeSkill: sharedSchemas.employeeSkillSchema,
   PaginationMeta: sharedSchemas.paginationMetaSchema,
   Geofence: sharedSchemas.geofenceSchema,
   KioskDevice: sharedSchemas.kioskDeviceSchema,
