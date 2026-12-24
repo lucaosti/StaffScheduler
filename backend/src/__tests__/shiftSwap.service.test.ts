@@ -349,7 +349,7 @@ const engineOf = (service: ShiftSwapService) =>
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
-      createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
+      createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown, db: unknown) => unknown;
       decidePendingApproval: (...a: unknown[]) => unknown;
     };
   };
@@ -443,9 +443,9 @@ describe('ShiftSwapService.respondAsTarget', () => {
   });
 
   it('throws 409 on an accept when the swap was decided concurrently between the auth check and the guarded update', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
+    const { pool, execute, conn } = makePool();
+    execute.mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]); // getById
+    conn.execute
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // guarded UPDATE loses the race
       .mockResolvedValueOnce([[buildSwap({ status: 'cancelled', target_user_id: 8 })], null]); // re-fetch
 
@@ -455,10 +455,10 @@ describe('ShiftSwapService.respondAsTarget', () => {
   });
 
   it('accepting attaches the first-step pending approval and routes the request to the manager', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE -> pending
     execute
       .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE -> pending
       .mockResolvedValueOnce([[buildSwap({ status: 'pending', target_user_id: 8 })], null]) // getById after
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null]); // audit.write
 
@@ -477,15 +477,17 @@ describe('ShiftSwapService.respondAsTarget', () => {
       10,
       workflowFixture.steps[0],
       { shiftSwapRequestId: 1 },
-      { actorUserId: 7, orgUnitId: 3 }
+      { actorUserId: 7, orgUnitId: 3 },
+      conn
     );
+    expect(conn.commit).toHaveBeenCalled();
   });
 
   it('accepting approves at once a step that belongs to the requester', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE -> pending
     execute
       .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE -> pending
       .mockResolvedValueOnce([[buildSwap({ status: 'pending', target_user_id: 8 })], null]) // getById after
       .mockResolvedValue([{ insertId: 1, affectedRows: 1 }, null]); // audit.write, notification
 
@@ -502,12 +504,10 @@ describe('ShiftSwapService.respondAsTarget', () => {
     expect(approve).toHaveBeenCalledWith(1, 7, expect.stringContaining('auto-approved'));
   });
 
-  it('reverts to pending_target (not stranded) when approver resolution changes mid-flight', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE -> pending
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // revert UPDATE -> pending_target
+  it('stays with the target when no approver can be resolved any more', async () => {
+    const { pool, execute, conn } = makePool();
+    execute.mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]); // getById
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE -> pending
 
     const service = new ShiftSwapService(pool);
     const engine = engineOf(service);
@@ -516,17 +516,15 @@ describe('ShiftSwapService.respondAsTarget', () => {
     jest.spyOn(engine.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
     await expect(service.respondAsTarget(1, 8, true)).rejects.toThrow(/approver resolution changed/);
-
-    const revertCall = execute.mock.calls[execute.mock.calls.length - 1];
-    expect(revertCall[0]).toContain(`'pending_target'`);
-    expect(revertCall[1]).toEqual([1]);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   it('accepting with no workflow configured routes straight to pending, with no pending approval to attach', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE -> pending
     execute
       .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE -> pending
       .mockResolvedValueOnce([[buildSwap({ status: 'pending', target_user_id: 8 })], null]) // getById after
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null]); // audit.write
 

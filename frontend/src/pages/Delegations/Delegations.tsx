@@ -182,7 +182,8 @@ const Delegations: React.FC = () => {
                       </td>
                       <td className="small text-muted text-nowrap">{formatDate(item.expiresAt)}</td>
                       <td className="text-end">
-                        {item.isActive && (
+                        {/* The server lets only who gave a delegation take it back. */}
+                        {item.isActive && item.delegatorId === user?.id && (
                           <button
                             className="btn btn-sm btn-outline-danger"
                             onClick={() => openRevoke(item)}

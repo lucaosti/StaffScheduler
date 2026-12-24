@@ -17,6 +17,7 @@ const MESSAGE_KEYS: Record<SoftRuleBreach['rule'], string> = {
   restAfterNight: 'schedule.softRules.restAfterNight',
   weekendsInARow: 'schedule.softRules.weekendsInARow',
   nightsInARow: 'schedule.softRules.nightsInARow',
+  weeklyHours: 'schedule.softRules.weeklyHours',
 };
 
 const SoftRuleBreaches: React.FC<{ scheduleId: Schedule['id'] }> = ({ scheduleId }) => {

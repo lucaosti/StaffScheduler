@@ -243,47 +243,36 @@ export class ShiftSwapService {
       return declined;
     }
 
-    // Accepted: resolve the manager step now, not at creation — the
-    // requester's org-unit membership (or the workflow itself) may have
-    // changed in the time between request and response, so this is
-    // re-checked rather than trusted from create()'s earlier dry run.
+    // The approver is resolved now, not at creation: the requester's unit or the
+    // workflow may have changed since. The new state and the step are saved
+    // together, so without an approver the swap still waits for the target, who
+    // can accept again once the unit is fixed.
     const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE shift_swap_requests SET status = 'pending' WHERE id = ? AND status = 'pending_target'`,
-      [id]
-    );
-    if (result.affectedRows === 0) {
-      const current = await this.getById(id);
-      throw new ConflictError(`Cannot respond to swap in status '${current?.status ?? 'unknown'}'`);
-    }
-
-    let autoApprove: boolean | undefined;
-    if (workflow && workflow.steps.length > 0) {
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId);
-      const workflowCtx = { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined };
-      const pa = await this.decisions.createPendingApprovalForStep(
+    const autoApprove = await withTransaction(this.pool, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE shift_swap_requests SET status = 'pending' WHERE id = ? AND status = 'pending_target'`,
+        [id]
+      );
+      if (result.affectedRows === 0) {
+        const current = await this.getById(id, conn);
+        throw new ConflictError(`Cannot respond to swap in status '${current?.status ?? 'unknown'}'`);
+      }
+      if (!workflow || workflow.steps.length === 0) return false;
+      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId, conn);
+      const step = await this.decisions.createPendingApprovalForStep(
         workflow.id,
         workflow.steps[0],
         { shiftSwapRequestId: id },
-        workflowCtx
+        { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined },
+        conn
       );
-      if (!pa) {
-        // Resolution changed underneath us since create()'s dry run (e.g. a
-        // concurrent org-unit membership removal). Revert to 'pending_target'
-        // rather than leaving the swap silently stuck in 'pending' with no
-        // pending_approvals row and nobody able to act on it — the target
-        // can retry their acceptance once the underlying membership issue is
-        // fixed, the same way create()'s own dry-run failure is retryable.
-        await this.pool.execute(
-          `UPDATE shift_swap_requests SET status = 'pending_target' WHERE id = ?`,
-          [id]
-        );
+      if (!step) {
         throw new ConflictError(
           'No approver could be resolved for this shift swap request — approver resolution changed since it was created. Ask an administrator to fix the assignment, then try accepting again.'
         );
       }
-      autoApprove = pa.autoApprove;
-    }
+      return step.autoApprove;
+    });
 
     const accepted_ = await this.getById(id);
     if (!accepted_) throw new Error('Failed to retrieve accepted swap');
@@ -315,8 +304,8 @@ export class ShiftSwapService {
     return rows.length === 0 ? null : ((rows[0] as any).id as number);
   }
 
-  async getById(id: number): Promise<ShiftSwapRequest | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async getById(id: number, db: Pool | PoolConnection = this.pool): Promise<ShiftSwapRequest | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT ${SWAP_COLUMNS} ${SWAP_FROM} WHERE r.id = ? LIMIT 1`,
       [id]
     );

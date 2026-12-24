@@ -94,7 +94,7 @@ export class AssignmentValidator {
           AND NOT ${ABSENT_SQL}
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}`,
-      [shiftId, userId, shiftId]
+      [shiftId, userId]
     );
     return rows.length > 0;
   }

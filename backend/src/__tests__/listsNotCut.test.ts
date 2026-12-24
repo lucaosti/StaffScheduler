@@ -16,6 +16,7 @@ import { ScheduleService } from '../services/ScheduleService';
 import { ShiftSwapOfferService } from '../services/ShiftSwapOfferService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { ShiftTemplateService } from '../services/ShiftTemplateService';
+import { TimeOffService } from '../services/TimeOffService';
 import { TimesheetService } from '../services/TimesheetService';
 import { UserService } from '../services/UserService';
 
@@ -31,6 +32,7 @@ const lists: Array<[string, (pool: Pool) => Promise<unknown>]> = [
   ['open shifts', (pool) => new ShiftSwapOfferService(pool, new ShiftSwapService(pool)).listOpenOffers(1, [1])],
   ['swap requests', (pool) => new ShiftSwapService(pool).list()],
   ['shift templates', (pool) => new ShiftTemplateService(pool).getAllShiftTemplates()],
+  ['time-off requests', (pool) => new TimeOffService(pool).list()],
   ['closed periods', (pool) => new TimesheetService(pool).listPeriods()],
   ['users', (pool) => new UserService(pool).getAllUsers()],
 ];

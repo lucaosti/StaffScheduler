@@ -163,6 +163,7 @@ describe('TimeOffService.approve', () => {
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
       .mockResolvedValueOnce([[], null] as Tuple) // no delegations
       .mockResolvedValueOnce([[], null] as Tuple); // may not decide
@@ -179,6 +180,7 @@ describe('TimeOffService.approve', () => {
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
       .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 555 })], null] as Tuple); // final getById
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
@@ -369,7 +371,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
 
     expect(result.status).toBe('pending');
     expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
-    expect(conn.execute).not.toHaveBeenCalled();
+    expect(conn.execute).toHaveBeenCalledTimes(1); // the person's lock
   });
 
   it('non-final approve throws when the refreshed row cannot be re-read', async () => {
@@ -390,7 +392,9 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
     execute
       .mockResolvedValueOnce([[buildRow()], null])
       .mockResolvedValueOnce([[{ id: 501 }], null]);
-    conn.execute.mockResolvedValueOnce([[buildRow({ status: 'approved' })], null]);
+    conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
+      .mockResolvedValueOnce([[buildRow({ status: 'approved' })], null]);
 
     const service = new TimeOffService(pool);
     jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
@@ -404,6 +408,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
       .mockResolvedValueOnce([[buildRow()], null])
       .mockResolvedValueOnce([[{ id: 501 }], null]);
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildRow()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[{ id: 77 }], null]); // duplicate unavailability
 
@@ -449,6 +454,7 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[buildRow()], null]) // getById (auth check)
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildRow()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability

@@ -129,6 +129,15 @@ describe('TimeOffService.list', () => {
     expect(out.length).toBe(1);
   });
 
+  it.each([
+    [{ rangeStart: '2026-05-01' }, 'WHERE r.end_date >= ? ORDER', ['2026-05-01']],
+    [{ rangeEnd: '2026-05-31' }, 'WHERE r.start_date <= ? ORDER', ['2026-05-31']],
+  ])('keeps the requests that overlap %j, open on the other side', async (filters, where, params) => {
+    const { pool, execute } = makePool();
+    await new TimeOffService(pool).list(filters);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining(where), params);
+  });
+
   it('returns rows when no filters are provided', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildRow()], null] as Tuple);
@@ -152,6 +161,7 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
       .mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none

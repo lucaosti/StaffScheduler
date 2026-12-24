@@ -27,8 +27,8 @@
  * assertion with a reference to the open issue, and is never skipped). Each
  * known signature is listed below against its issue. Anything not listed fails
  * the run; in the default configuration a listed signature fails it too when
- * the operation answered with that status and the failure did not appear, so an
- * entry is removed in the same PR as its fix.
+ * the operation answered with that status and the failure did not appear, or is
+ * no longer in the spec, so an entry is removed in the same PR as its fix.
  *
  * RUNNING A CAMPAIGN. The default (one request per class, operation and
  * actor, seed 908) is what the `integration` gate runs. Larger runs:
@@ -823,7 +823,8 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
     const stale = DEFAULT_RUN
       ? Object.keys(KNOWN_FAILURES).filter((s) => {
           const [operation, , status] = s.split(' | ');
-          return !signatures.has(s) && answered.has(`${operation} | ${status}`);
+          const removed = !operations.some((o) => o.key === operation);
+          return removed || (!signatures.has(s) && answered.has(`${operation} | ${status}`));
         })
       : [];
 
@@ -850,11 +851,11 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
  * Known failure signatures (`METHOD /path | oracle | status`), each against the
  * open issue that tracks it. An entry is deleted in the PR that fixes it: the
  * default run fails when the operation answers with the status of an entry and
- * the failure does not appear. An entry whose status never came back stays:
- * which rows the requests hit changes with every route or seed change, so its
- * absence says nothing about the defect. What only larger campaigns find is
- * tracked by the same issues. Declared last because it is long; it is read only
- * once the tests run.
+ * the failure does not appear, or when the operation is no longer in the spec.
+ * An entry whose status never came back stays: which rows the requests hit
+ * changes with every route or seed change, so its absence says nothing about
+ * the defect. What only larger campaigns find is tracked by the same issues.
+ * Declared last because it is long; it is read only once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).

@@ -647,8 +647,11 @@ export const skillGapQuery = z.object({
 export const timeOffListQuery = z.object({
   status: shortString.optional(),
   userId: positiveInt.optional(),
+  /** The days asked for: a request is listed when it has one of them. */
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /** A period of leave to count, saved or not. */
 export const leaveUsageQuery = z.object({
@@ -854,6 +857,7 @@ export const assignmentListQuery = z.object({
   status: assignmentStatus.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
+  lacksSkill: z.enum(['true']).optional(),
   ...paginationQuery,
   ...exportFormatQuery,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);

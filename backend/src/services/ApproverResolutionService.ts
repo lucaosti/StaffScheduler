@@ -27,7 +27,25 @@ export interface ResolveContext {
   subjectRoleIds?: number[];
 }
 
-export const MAX_ORG_DEPTH = 20;
+const MAX_ORG_DEPTH = 20;
+
+/**
+ * The active managers of the org units matching `start` and of every unit above
+ * them, with their `depth`. The one rule for who can be asked to decide, for a
+ * new step and for an overdue one: a deactivated manager never could.
+ */
+export const activeManagersAbove = (start: string): string => `
+  WITH RECURSIVE chain AS (
+    SELECT id, manager_user_id, parent_id, 0 AS depth FROM org_units WHERE ${start}
+    UNION ALL
+    SELECT o.id, o.manager_user_id, o.parent_id, c.depth + 1
+      FROM org_units o
+      JOIN chain c ON o.id = c.parent_id
+     WHERE c.depth < ${MAX_ORG_DEPTH}
+  )
+  SELECT chain.manager_user_id
+    FROM chain
+    JOIN users u ON u.id = chain.manager_user_id AND u.is_active = 1`;
 
 export class ApproverResolutionService {
   private responsibilitySvc: ResponsibilityRuleService;
@@ -94,17 +112,21 @@ export class ApproverResolutionService {
   }
 
   private async findUnitManager(orgUnitId: number, db: Pool | PoolConnection): Promise<number | null> {
-    const [rows] = await db.execute<RowDataPacket[]>(
-      'SELECT manager_user_id FROM org_units WHERE id = ? LIMIT 1',
-      [orgUnitId]
-    );
-    return rows.length === 0 ? null : ((rows[0].manager_user_id as number | null) ?? null);
+    const [rows] = await db.execute<RowDataPacket[]>(`${activeManagersAbove('id = ?')} WHERE chain.depth = 0`, [orgUnitId]);
+    return rows.length === 0 ? null : (rows[0].manager_user_id as number);
+  }
+
+  private async findActiveUser(userId: number | null | undefined, db: Pool | PoolConnection): Promise<number | null> {
+    if (!userId) return null;
+    const [rows] = await db.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ? AND is_active = 1', [userId]);
+    return rows.length === 0 ? null : (rows[0].id as number);
   }
 
   /**
    * Resolves the approver for one step given its scope. A `unit_structure`
    * step belongs to the whole unit but starts with its head, who alone can
-   * hand it on, so a unit without a head resolves to nobody.
+   * hand it on, so a unit without a head resolves to nobody. A deactivated
+   * account is never the answer: nobody could decide the step.
    */
   async resolveStepApprover(
     step: ApprovalStep,
@@ -113,7 +135,7 @@ export class ApproverResolutionService {
   ): Promise<number | null> {
     switch (step.approverScope as ApproverScope) {
       case 'policy_owner':
-        return ctx.policyOwnerId ?? null;
+        return this.findActiveUser(ctx.policyOwnerId, db);
       case 'unit_manager':
       case 'unit_structure':
         return ctx.orgUnitId ? this.findUnitManager(ctx.orgUnitId, db) : null;
@@ -122,7 +144,7 @@ export class ApproverResolutionService {
       case 'company_role':
         return step.approverRoleId ? this.findFirstActiveByRoleId(step.approverRoleId, db) : null;
       case 'company_user':
-        return step.approverUserId;
+        return this.findActiveUser(step.approverUserId, db);
       case 'responsibility_rule': {
         if (!step.approverPermissionCode) return null;
         const ids = await this.responsibilitySvc.resolveResponsibleUsers({
@@ -139,24 +161,8 @@ export class ApproverResolutionService {
   }
 
   private async findUnitManagerChain(orgUnitId: number, db: Pool | PoolConnection): Promise<number | null> {
-    // Walk the entire ancestor chain in one recursive CTE query and return the
-    // first manager found (closest ancestor with a non-null manager_user_id).
     const [rows] = await db.execute<RowDataPacket[]>(
-      `WITH RECURSIVE chain AS (
-         SELECT id, manager_user_id, parent_id, 0 AS depth
-           FROM org_units
-          WHERE id = ?
-         UNION ALL
-         SELECT o.id, o.manager_user_id, o.parent_id, c.depth + 1
-           FROM org_units o
-           JOIN chain c ON o.id = c.parent_id
-          WHERE c.depth < ${MAX_ORG_DEPTH}
-       )
-       SELECT manager_user_id
-         FROM chain
-        WHERE manager_user_id IS NOT NULL
-        ORDER BY depth ASC
-        LIMIT 1`,
+      `${activeManagersAbove('id = ?')} ORDER BY chain.depth LIMIT 1`,
       [orgUnitId]
     );
     return rows.length === 0 ? null : (rows[0].manager_user_id as number);

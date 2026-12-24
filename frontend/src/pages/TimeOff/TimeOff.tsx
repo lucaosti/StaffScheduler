@@ -29,6 +29,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createTimeOffBody } from '@staff-scheduler/shared';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import DecisionButtons from '../../components/DecisionButtons';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
@@ -78,9 +79,11 @@ const TimeOff: React.FC = () => {
   const [approved, setApproved] = useState<TimeOffRequest | null>(null);
 
   const people = usePeopleQuery({ enabled: canRecord });
-  const mine = useTimeOffQuery(user?.id ? { userId: Number(user.id) } : {});
+  const [range, setRange] = useState<DateRange>({ startDate: todayIso(-30) });
+  const mine = useTimeOffQuery({ ...(user?.id ? { userId: Number(user.id) } : {}), ...range });
   // Only asked for by someone who can act on it: a queue nobody may decide is
-  // a list of other people's private business.
+  // a list of other people's private business. Without dates: a request that
+  // waits must show however old it is.
   const queue = useTimeOffQuery({ status: 'pending' }, canApprove);
   const usesLeave = type === 'vacation' && startDate !== '' && startDate <= endDate;
   const leave = useLeaveUsageQuery({ userId, startDate, endDate, partOfDay }, usesLeave);
@@ -120,7 +123,11 @@ const TimeOff: React.FC = () => {
     <div className="container-fluid py-3 timeoff-page">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h4 mb-0">{t('timeOff.title')}</h1>
-        <ExportCsvLink path="/time-off/export" disabled={(mine.data?.length ?? 0) === 0} />
+        <ExportCsvLink
+          path="/time-off/export"
+          params={{ ...range }}
+          disabled={!canApprove && (mine.data?.length ?? 0) === 0}
+        />
       </div>
 
       {message && (
@@ -150,7 +157,7 @@ const TimeOff: React.FC = () => {
         </div>
       )}
 
-      <form className="row g-2 align-items-end mb-4" onSubmit={submit}>
+      <form className="row g-2 align-items-end mb-4" aria-label={t('timeOff.request')} onSubmit={submit}>
         {canRecord && (
           <div className="col-auto">
             <label className="form-label" htmlFor="timeoff-person">{t('timeOff.person')}</label>
@@ -262,6 +269,9 @@ const TimeOff: React.FC = () => {
       </form>
 
       <h2 className="h6">{t('timeOff.myRequests')}</h2>
+      <div className="mb-3">
+        <DateRangeFields value={range} onChange={setRange} />
+      </div>
       <QueryState
         isLoading={mine.isLoading}
         isError={mine.isError}

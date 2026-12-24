@@ -126,6 +126,16 @@ describe('<Delegations />', () => {
     expect(screen.queryByRole('button', { name: /revoke delegation to luca verdi/i })).not.toBeInTheDocument();
   });
 
+  it('does not offer to revoke a delegation the person received', async () => {
+    mockList.mockResolvedValue(
+      makeResponse([{ ...ACTIVE, delegatorId: 7, delegatorName: 'Anna Rossi', delegateeId: 5, delegateeName: 'Sara Conti' }])
+    );
+    render(<Delegations />);
+    await screen.findByText('Anna Rossi');
+
+    expect(screen.queryByRole('button', { name: /revoke/i })).not.toBeInTheDocument();
+  });
+
   it('shows Active/Inactive status badges', async () => {
     render(<Delegations />);
     await screen.findByText('Anna Rossi');

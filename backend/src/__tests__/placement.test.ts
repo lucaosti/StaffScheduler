@@ -171,6 +171,41 @@ describe('findUnplaceable', () => {
     expect(refusals.map((r) => [r.userId, r.violations[0].code])).toEqual([[2, 'SHIFT_FULL']]);
   });
 
+  it('judges choices for one place apart from each other, with the same reads for any number', async () => {
+    const { db, execute } = dbWith({ shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)] });
+    await expect(findUnplaceable(db, [on(10, 1), on(10, 2)], { choices: true })).resolves.toEqual([]);
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(resolve).toHaveBeenCalledTimes(1);
+
+    const { db: full } = dbWith({
+      shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],
+      seats: [{ id: 5, shift_id: 10, user_id: 8, status: 'confirmed' }],
+    });
+    const refusals = await findUnplaceable(full, [on(10, 1), on(10, 2)], { choices: true });
+    expect(refusals.map((r) => [r.userId, r.violations[0].code])).toEqual([[1, 'SHIFT_FULL'], [2, 'SHIFT_FULL']]);
+  });
+
+  it('judges choices of shifts for one person apart from each other', async () => {
+    const { db } = dbWith({ shifts: [MORNING, { ...MORNING, id: 11 }] });
+    await expect(findUnplaceable(db, [on(10), on(11)], { choices: true })).resolves.toEqual([]);
+  });
+
+  it('accepts a shift that fits once the person gives one of their own back, and no other', async () => {
+    const fixture = {
+      shifts: [MORNING, shift(11, '2026-05-02', '08:00', '16:00')],
+      work: [
+        { ...work(1, '2026-05-01', '10:00', '18:00'), id: 5 },
+        { ...work(1, '2026-05-02', '07:00', '11:00'), id: 6 },
+        { ...work(1, '2026-05-02', '12:00', '15:00'), id: 7 },
+      ],
+    };
+    const refusedGiving = async (givesBack: number[]) =>
+      codes(await findUnplaceable(dbWith(fixture).db, [on(10), on(11)], { choices: true, givesBack })).map(([id]) => id);
+    expect(await refusedGiving([])).toEqual([10, 11]);
+    expect(await refusedGiving([6])).toEqual([10, 11]);
+    expect(await refusedGiving([5, 6, 7])).toEqual([11]);
+  });
+
   it('takes no new seat for assignments it moves, and leaves them out of the work', async () => {
     const { db, callTo } = dbWith({
       shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],

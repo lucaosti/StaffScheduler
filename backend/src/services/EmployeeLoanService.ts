@@ -220,7 +220,7 @@ export class EmployeeLoanService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC ${UNPAGINATED_LIMIT}`,
+      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC, id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
     assertNotCut(rows, 'loans');

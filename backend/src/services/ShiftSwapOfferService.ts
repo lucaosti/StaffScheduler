@@ -14,7 +14,7 @@
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { withTransaction } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
@@ -26,6 +26,7 @@ import { AuditLogService } from './AuditLogService';
 import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { findUnplaceable } from './placement';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
 import { describeSwap } from './requestDescriptions';
 
@@ -165,7 +166,8 @@ export class ShiftSwapOfferService {
    * `SwapCandidateService` uses; an empty array means nothing visible. `mine`,
    * when true, restricts to the caller's own offers, in any unit, instead of
    * excluding them (there is no reason to show someone their own offer as
-   * something to claim).
+   * something to claim). Of the others it lists those the caller can take for
+   * one of their own shifts, judged as the approval of the swap judges them.
    */
   async listOpenOffers(
     callerId: number,
@@ -186,7 +188,8 @@ export class ShiftSwapOfferService {
       [...board.params, callerId]
     );
     assertNotCut(rows, 'open shifts');
-    return rows.map((row) => ({
+    const takeable = mine ? rows : await this.takeableBy(callerId, rows);
+    return takeable.map((row) => ({
       ...mapOfferRow(row),
       userName: row.user_name as string,
       shiftId: row.shift_id as number,
@@ -195,6 +198,29 @@ export class ShiftSwapOfferService {
       endTime: row.end_time as string,
       departmentName: row.department_name as string,
     }));
+  }
+
+  private async takeableBy(userId: number, offers: RowDataPacket[]): Promise<RowDataPacket[]> {
+    if (offers.length === 0) return [];
+    const [own] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT sa.id
+         FROM shift_assignments sa
+         JOIN shifts s ON s.id = sa.shift_id
+        WHERE sa.user_id = ? AND sa.status IN ('pending', 'confirmed')
+          AND s.date >= CURDATE() AND ${visibleSchedule([])}`,
+      [userId]
+    );
+    const refusals = await findUnplaceable(
+      this.pool,
+      offers.map((offer) => ({ userId, shiftId: offer.shift_id as number })),
+      {
+        moving: offers.map((offer) => offer.assignment_id as number),
+        choices: true,
+        givesBack: own.map((assignment) => assignment.id as number),
+      }
+    );
+    const refused = new Set(refusals.map((refusal) => refusal.shiftId));
+    return offers.filter((offer) => !refused.has(offer.shift_id as number));
   }
 
   async cancelOpenOffer(id: number, userId: number): Promise<ShiftSwapOffer> {
@@ -270,83 +296,48 @@ export class ShiftSwapOfferService {
       throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill that it or a policy requires');
     }
 
-    // Resolve the approval gate BEFORE creating the swap request — same dry
-    // run reasoning as ShiftSwapService.create(). Resolved from the offer
-    // owner's org unit since they are the requester of record; reused after
-    // commit instead of re-fetched, since nothing changes between resolving
-    // it here and using it a few lines later within the same call.
     const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
-    const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(offer.userId);
-    const workflowCtx = { actorUserId: offer.userId, orgUnitId: orgUnitId ?? undefined };
-    if (workflow && workflow.steps.length > 0) {
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
+    // The swap, the offer and the approval step are saved together: without an
+    // approver the offer stays open. Approvers come from the owner's unit, since
+    // the owner is the requester of record.
+    const { swapId, autoApprove } = await withTransaction(this.pool, async (conn) => {
+      // Read again under a lock: of two people claiming the same offer, one gets it.
+      const [locked] = await conn.execute<RowDataPacket[]>(
+        `SELECT status FROM shift_swap_offers WHERE id = ? FOR UPDATE`,
+        [offerId]
+      );
+      if (locked.length === 0) throw new NotFoundError('Open shift offer not found');
+      if (locked[0].status !== 'open') throw new ConflictError(`Cannot claim offer in status '${locked[0].status}'`);
+
+      const [insert] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO shift_swap_requests
+            (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, notes, status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`,
+        [offer.userId, offer.assignmentId, claimerUserId, claimerAssignmentId, notes ?? null]
+      );
+      await conn.execute(`UPDATE shift_swap_offers SET status = 'claimed', claimed_by_swap_request_id = ? WHERE id = ?`, [
+        insert.insertId,
+        offerId,
+      ]);
+      if (!workflow || workflow.steps.length === 0) return { swapId: insert.insertId, autoApprove: false };
+
+      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(offer.userId, conn);
+      const step = await this.decisions.createPendingApprovalForStep(
+        workflow.id,
+        workflow.steps[0],
+        { shiftSwapRequestId: insert.insertId },
+        { actorUserId: offer.userId, orgUnitId: orgUnitId ?? undefined },
+        conn
+      );
+      if (!step) {
         throw new ConflictError(
           'No approver could be resolved for this shift swap — the offer owner has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
         );
       }
-    }
-
-    const created = await usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
-
-        // Re-lock and re-check under the transaction: two people racing to
-        // claim the same open offer must not both succeed.
-        const [lockedRows] = await conn.execute<RowDataPacket[]>(
-          `SELECT status FROM shift_swap_offers WHERE id = ? FOR UPDATE`,
-          [offerId]
-        );
-        if (lockedRows.length === 0) throw new NotFoundError('Open shift offer not found');
-        if (lockedRows[0].status !== 'open') {
-          throw new ConflictError(`Cannot claim offer in status '${lockedRows[0].status}'`);
-        }
-
-        const [insert] = await conn.execute<ResultSetHeader>(
-          `INSERT INTO shift_swap_requests
-              (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, notes, status)
-           VALUES (?, ?, ?, ?, ?, 'pending')`,
-          [offer.userId, offer.assignmentId, claimerUserId, claimerAssignmentId, notes ?? null]
-        );
-        await conn.execute(
-          `UPDATE shift_swap_offers SET status = 'claimed', claimed_by_swap_request_id = ? WHERE id = ?`,
-          [insert.insertId, offerId]
-        );
-
-        await conn.commit();
-        const row = await this.swaps.getById(insert.insertId);
-        if (!row) throw new Error('Failed to retrieve created swap request');
-        return row;
-      } catch (err) {
-        await conn.rollback();
-        throw err;
-      }
+      return { swapId: insert.insertId, autoApprove: step.autoApprove };
     });
-
-    let autoApprove: boolean | undefined;
-    if (workflow && workflow.steps.length > 0) {
-      const pa = await this.decisions.createPendingApprovalForStep(
-        workflow.id,
-        workflow.steps[0],
-        { shiftSwapRequestId: created.id },
-        workflowCtx
-      );
-      if (!pa) {
-        // Resolution changed underneath us since the check above (e.g. a
-        // concurrent org-unit membership removal). Undo the whole claim
-        // rather than leaving a 'pending' swap with no pending_approvals row
-        // and nobody able to act on it — the offer goes back to 'open' so
-        // it can be claimed again once the underlying issue is fixed.
-        await this.pool.execute(`UPDATE shift_swap_requests SET status = 'cancelled' WHERE id = ?`, [created.id]);
-        await this.pool.execute(
-          `UPDATE shift_swap_offers SET status = 'open', claimed_by_swap_request_id = NULL WHERE id = ?`,
-          [offerId]
-        );
-        throw new ConflictError(
-          'No approver could be resolved for this shift swap — approver resolution changed since the offer was posted. Ask an administrator to fix the assignment, then try claiming again.'
-        );
-      }
-      autoApprove = pa.autoApprove;
-    }
+    const created = await this.swaps.getById(swapId);
+    if (!created) throw new Error('Failed to retrieve created swap request');
 
     logger.info(`Open shift offer claimed: offer=${offerId} swap=${created.id} claimer=${claimerUserId}`);
     await this.audit.write({
