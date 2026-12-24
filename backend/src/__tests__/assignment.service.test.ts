@@ -45,18 +45,31 @@ const makePool = () => {
 };
 
 describe('AssignmentService.confirmAssignment', () => {
-  it('rolls back when the assignment is not pending', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+  it('refuses an assignment that is not pending', async () => {
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[buildAssignmentRow({ status: 'cancelled' })], null]);
     const service = new AssignmentService(pool);
-    await expect(service.confirmAssignment(1)).rejects.toThrow(/already confirmed/);
+    await expect(service.confirmAssignment(1)).rejects.toThrow(/Cannot confirm an assignment that is cancelled/);
+    expect(conn.execute).not.toHaveBeenCalled();
+  });
+
+  it('rolls back with a conflict when the status changed since it was read', async () => {
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(new AssignmentService(pool).confirmAssignment(1)).rejects.toMatchObject({
+      status: 409,
+      message: 'The assignment is no longer pending',
+    });
     expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('marks pending → confirmed and returns the row', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    execute.mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]);
+    execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null])
+      .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]);
     const service = new AssignmentService(pool);
     const out = await service.confirmAssignment(1);
     expect(out.status).toBe('confirmed');
@@ -67,6 +80,7 @@ describe('AssignmentService.confirmAssignment', () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
@@ -87,6 +101,7 @@ describe('AssignmentService.confirmAssignment', () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
@@ -101,12 +116,11 @@ describe('AssignmentService.confirmAssignment', () => {
 });
 
 describe('AssignmentService.cancelAssignment', () => {
-  it('rolls back when not in pending/confirmed', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValue([[buildAssignmentRow()], null]); // snapshot + fetchById
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+  it('refuses an assignment that is not pending or confirmed', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValue([[buildAssignmentRow({ status: 'cancelled' })], null]); // snapshot + fetchById
     const service = new AssignmentService(pool);
-    await expect(service.cancelAssignment(1)).rejects.toThrow(/already cancelled/);
+    await expect(service.cancelAssignment(1)).rejects.toThrow(/Cannot cancel an assignment that is cancelled/);
   });
 
   it('cancels a confirmed assignment', async () => {

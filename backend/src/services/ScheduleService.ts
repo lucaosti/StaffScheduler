@@ -404,9 +404,7 @@ export class ScheduleService {
         if (existingRows.length === 0) throw new NotFoundError('Schedule not found');
 
         const existing = existingRows[0];
-        if (existing.status === 'archived' && scheduleData.status !== 'archived') {
-          throw new ConflictError('Cannot modify archived schedule');
-        }
+        if (existing.status === 'archived') throw new ConflictError('Cannot modify archived schedule');
 
         const period = {
           departmentId: existing.department_id as number,
@@ -423,11 +421,6 @@ export class ScheduleService {
         if (scheduleData.name !== undefined) { updates.push('name = ?'); values.push(scheduleData.name); }
         if (scheduleData.startDate !== undefined) { updates.push('start_date = ?'); values.push(scheduleData.startDate); }
         if (scheduleData.endDate !== undefined) { updates.push('end_date = ?'); values.push(scheduleData.endDate); }
-        if (scheduleData.status !== undefined) {
-          updates.push('status = ?');
-          values.push(scheduleData.status);
-          if (scheduleData.status === 'published') updates.push('published_at = CURRENT_TIMESTAMP');
-        }
         if (scheduleData.notes !== undefined) { updates.push('notes = ?'); values.push(scheduleData.notes); }
         if (scheduleData.previousScheduleId !== undefined) {
           // Explicit null is meaningful: it restores the default resolution
@@ -615,12 +608,13 @@ export class ScheduleService {
         );
         if (shiftRows[0].shift_count === 0) throw new ConflictError('Cannot publish schedule with no shifts');
 
-        await connection.execute(
+        const [published] = await connection.execute<ResultSetHeader>(
           `UPDATE schedules
           SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND status = 'draft'`,
           [id]
         );
+        if (published.affectedRows === 0) throw new ConflictError('Only a draft schedule can be published');
 
         // Publishing is what turns an assignment into a COMMITMENT: it is the
         // moment people are told, and from here a re-solve must plan around it

@@ -8,9 +8,13 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { ShiftAssignment } from '../types';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { NotificationService } from './NotificationService';
+
+const describeTime = (date: string | Date, start: string, end: string): string =>
+  `${DateUtils.toDateString(date)} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
 
 interface AssignedShift {
   userId: number;
@@ -38,7 +42,7 @@ const publishedAssignments = async (
       `${r.id}:${r.user_id}`,
       {
         userId: r.user_id as number,
-        when: `${DateUtils.toDateString(r.date)} ${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)}`,
+        when: describeTime(r.date, r.start_time, r.end_time),
       },
     ])
   );
@@ -90,4 +94,24 @@ export const withShiftNotices = async <T>(
     });
   }
   return result;
+};
+
+/** Tells the department's manager that confirmed work was declined, unless they did it themselves. */
+export const noticeDeclined = async (
+  pool: Pool,
+  conn: PoolConnection,
+  { departmentId, userName, shiftDate, startTime, endTime }: ShiftAssignment,
+  actorId: number | null | undefined
+): Promise<void> => {
+  const [[department]] = await conn.execute<RowDataPacket[]>('SELECT manager_id FROM departments WHERE id = ?', [
+    departmentId!,
+  ]);
+  if (!department?.manager_id || department.manager_id === actorId) return;
+  await new NotificationService(pool).notifyWithin(conn, {
+    userId: department.manager_id,
+    type: 'assignment.declined',
+    title: 'A confirmed shift was declined',
+    body: `${userName}, ${describeTime(shiftDate!, startTime!, endTime!)}.`,
+    link: '/schedule',
+  });
 };

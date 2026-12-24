@@ -6,7 +6,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { withShiftNotices } from '../services/shiftNotices';
+import { noticeDeclined, withShiftNotices } from '../services/shiftNotices';
 import { driverDate } from './helpers/driverDate';
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -79,6 +79,30 @@ describe('withShiftNotices', () => {
     const execute = jest.fn();
     await expect(withShiftNotices({} as never, { execute } as never, [], ACTOR, async () => 1)).resolves.toBe(1);
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('noticeDeclined', () => {
+  const declined = {
+    departmentId: 2,
+    userName: 'Ada Lovelace',
+    shiftDate: driverDate('2033-04-01'),
+    startTime: '09:00:00',
+    endTime: '17:00:00',
+  };
+
+  it.each([
+    ['tells the department manager', 9, 1],
+    ['says nothing when the manager declined it themselves', ACTOR, 0],
+    ['says nothing when the department has no manager', null, 0],
+  ])('%s', async (_name, managerId, notified) => {
+    const execute = jest.fn(async (sql: string, _params?: unknown[]) =>
+      sql.includes('FROM departments') ? [[{ manager_id: managerId }], null] : [{ insertId: 1 }, null]
+    );
+    await noticeDeclined({} as never, { execute } as never, declined as never, ACTOR);
+    const written = execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO notifications'));
+    expect(written).toHaveLength(notified);
+    if (notified) expect(written[0][1]).toContain('Ada Lovelace, 2033-04-01 09:00–17:00.');
   });
 });
 

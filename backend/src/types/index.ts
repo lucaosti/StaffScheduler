@@ -243,7 +243,6 @@ export interface UpdateScheduleRequest {
   name?: string;
   startDate?: string;
   endDate?: string;
-  status?: 'draft' | 'published' | 'archived';
   departmentId?: number;
   notes?: string;
   /** Schedule this one continues from; null restores the default. */

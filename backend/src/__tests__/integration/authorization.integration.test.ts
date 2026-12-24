@@ -1024,7 +1024,7 @@ describe('scope follows the grant that carries the permission (#926)', () => {
     await admin.query('INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES (?, ?, ?)', [id, reader, f.unitB]);
     const cookie = await login('authz-two-roles@example.com');
     const read = (schedule: number) => request(app).get(`${API}/schedules/${schedule}`).set('Cookie', cookie);
-    const write = (schedule: number) => request(app).put(`${API}/schedules/${schedule}`).set('Cookie', cookie).send({ description: 'x' });
+    const write = (schedule: number) => request(app).put(`${API}/schedules/${schedule}`).set('Cookie', cookie).send({ notes: 'x' });
 
     expect((await read(f.schedA)).status).toBe(200);
     expect((await write(f.schedA)).status).toBe(200);

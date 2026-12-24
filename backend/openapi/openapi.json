@@ -2828,7 +2828,8 @@
         "tags": [
           "Assignments"
         ],
-        "summary": "Update assignment status or notes",
+        "summary": "Update assignment notes",
+        "description": "The status changes only through `confirm`, `decline` and `complete`; sending one is refused.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -2841,15 +2842,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "pending",
-                      "confirmed",
-                      "completed",
-                      "cancelled"
-                    ]
-                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000
@@ -2858,7 +2850,8 @@
                     "type": "string",
                     "maxLength": 2000
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -2968,13 +2961,16 @@
             "description": "Completed."
           },
           "400": {
-            "description": "Assignment is not confirmed."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Assignment is neither confirmed nor completed."
           }
         }
       }
@@ -2996,13 +2992,16 @@
             "description": "Confirmed."
           },
           "400": {
-            "description": "Not in pending status."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not in pending status."
           }
         }
       }
@@ -3028,6 +3027,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not in pending or confirmed status."
           }
         }
       }
@@ -9796,7 +9798,7 @@
           "Schedules"
         ],
         "summary": "Update schedule",
-        "description": "Updates name, dates, notes, or status. Requires `schedule.manage`. Archived schedules cannot be modified.",
+        "description": "Updates name, dates or notes. The status changes only through `publish` and `archive`; sending one is refused. Requires `schedule.manage`. Archived schedules cannot be modified.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9824,14 +9826,6 @@
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "draft",
-                      "published",
-                      "archived"
-                    ]
-                  },
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -9853,7 +9847,8 @@
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -10276,7 +10271,7 @@
             "description": "Published."
           },
           "400": {
-            "description": "No shifts or wrong status."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10286,6 +10281,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule has no shifts or is not a draft."
           }
         },
         "requestBody": {

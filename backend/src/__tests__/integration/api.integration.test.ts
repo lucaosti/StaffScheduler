@@ -828,7 +828,7 @@ describe('path-parameter mutations run against the real schema', () => {
     { name: 'PUT /shifts/templates/:id', method: 'put', setup: async () => ({ path: `/shifts/templates/${await make.template()}`, body: { minStaff: 2 } }) },
     { name: 'DELETE /shifts/templates/:id', method: 'delete', setup: async () => ({ path: `/shifts/templates/${await make.template()}` }) },
     // Assignments
-    { name: 'PUT /assignments/:id', method: 'put', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}`, body: { status: 'confirmed' } }; } },
+    { name: 'PUT /assignments/:id', method: 'put', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}`, body: { notes: 'Bring keys' } }; } },
     { name: 'PATCH /assignments/:id/confirm', method: 'patch', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}/confirm` }; } },
     { name: 'PATCH /assignments/:id/decline', method: 'patch', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}/decline` }; } },
     { name: 'PATCH /assignments/:id/complete', method: 'patch', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}/complete` }; } },
@@ -4710,6 +4710,112 @@ describe('password links (#732)', () => {
   });
 });
 
+/** Only the confirm, decline, complete, publish and archive actions change a status. */
+describe('status changes (#986)', () => {
+  let cookie: string;
+  let manager: number;
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    manager = await insertUser();
+  });
+
+  const insertUser = async (): Promise<number> => {
+    const [r] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Status', 'Person', 1)`,
+      [`status-${Date.now()}-${Math.random()}@example.com`]
+    );
+    return r.insertId;
+  };
+
+  /** One person on one shift of a schedule in its own department. */
+  const makeAssignment = async (schedule: string, assignment: string) => {
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO departments (name, manager_id) VALUES (?, ?)',
+      [`status-${Date.now()}-${Math.random()}`, manager]
+    );
+    const [sc] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Status', '2046-01-01', '2046-01-01', ?, ?, ?)`,
+      [dept.insertId, schedule, userId]
+    );
+    const [sh] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, '2046-01-01', '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [sc.insertId, dept.insertId]
+    );
+    const person = await insertUser();
+    const [sa] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)',
+      [sh.insertId, person, assignment]
+    );
+    return { scheduleId: sc.insertId, assignmentId: sa.insertId, person };
+  };
+
+  const send = (method: 'put' | 'patch', path: string, body: object = {}) =>
+    request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
+  const statusOf = async (table: 'schedules' | 'shift_assignments', id: number) =>
+    (await admin.query<mysql.RowDataPacket[]>(`SELECT status FROM ${table} WHERE id = ?`, [id]))[0][0].status;
+  const noticesOf = async (user: number) =>
+    (await admin.query<mysql.RowDataPacket[]>('SELECT type, body FROM notifications WHERE user_id = ?', [user]))[0];
+
+  it('refuses a status in an edit', async () => {
+    const { scheduleId, assignmentId } = await makeAssignment('published', 'cancelled');
+
+    expect((await send('put', `/assignments/${assignmentId}`, { status: 'completed' })).status).toBe(400);
+    expect((await send('put', `/schedules/${scheduleId}`, { status: 'draft' })).status).toBe(400);
+
+    expect(await statusOf('shift_assignments', assignmentId)).toBe('cancelled');
+    expect(await statusOf('schedules', scheduleId)).toBe('published');
+  });
+
+  it('answers 409 to a change the current status does not allow', async () => {
+    const { assignmentId } = await makeAssignment('published', 'cancelled');
+    for (const action of ['confirm', 'decline', 'complete']) {
+      expect((await send('patch', `/assignments/${assignmentId}/${action}`)).status).toBe(409);
+    }
+    expect(await statusOf('shift_assignments', assignmentId)).toBe('cancelled');
+  });
+
+  it('completing does not overwrite a cancellation that commits first', async () => {
+    const { assignmentId } = await makeAssignment('published', 'confirmed');
+    const conn = await mysql.createConnection(DB);
+    try {
+      await conn.beginTransaction();
+      await conn.query(`UPDATE shift_assignments SET status = 'cancelled' WHERE id = ?`, [assignmentId]);
+      // Reads "confirmed", then waits for the row.
+      const completing = send('patch', `/assignments/${assignmentId}/complete`).then((res) => res.status);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await conn.commit();
+      expect(await completing).toBe(409);
+    } finally {
+      await conn.end();
+    }
+    expect(await statusOf('shift_assignments', assignmentId)).toBe('cancelled');
+  });
+
+  it('publishes once, and announces it once', async () => {
+    const { scheduleId, person } = await makeAssignment('draft', 'pending');
+    expect((await send('patch', `/schedules/${scheduleId}/publish`)).status).toBe(200);
+    expect((await send('patch', `/schedules/${scheduleId}/publish`)).status).toBe(409);
+    // The announcement is sent after the response.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await noticesOf(person)).map((n) => n.type)).toEqual(['schedule.published']);
+  });
+
+  it('tells the manager when confirmed work is declined, not when an invitation is', async () => {
+    const invited = await makeAssignment('published', 'pending');
+    await send('patch', `/assignments/${invited.assignmentId}/decline`);
+    expect(await noticesOf(manager)).toEqual([]);
+
+    const confirmed = await makeAssignment('published', 'confirmed');
+    await send('patch', `/assignments/${confirmed.assignmentId}/decline`);
+    expect(await noticesOf(manager)).toEqual([
+      { type: 'assignment.declined', body: 'Status Person, 2046-01-01 09:00–17:00.' },
+    ]);
+  });
+});
+
 /** Who hears about a change to a shift, through the real routes. */
 describe('notices about published shifts (#1031)', () => {
   const PERSON_PASSWORD = 'notice-password-1';
@@ -4783,7 +4889,7 @@ describe('notices about published shifts (#1031)', () => {
     const endings: Array<(shift: number, assignment: number) => Promise<unknown>> = [
       (shift) => send('delete', `/shifts/${shift}`),
       (shift) => send('put', `/shifts/${shift}`, { status: 'cancelled' }),
-      (_shift, assignment) => send('put', `/assignments/${assignment}`, { status: 'cancelled' }),
+
       (_shift, assignment) => send('patch', `/assignments/${assignment}/decline`),
     ];
     for (const end of endings) {

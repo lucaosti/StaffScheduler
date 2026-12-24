@@ -975,7 +975,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PATCH /assignments/{id}/decline | undocumented-status | 400': 903,
   'PATCH /assignments/{id}/decline | undocumented-status | 403': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 400': 903,
-  'PATCH /schedules/{id}/publish | undocumented-status | 409': 903,
   'POST /approval-workflows | undocumented-status | 400': 903,
   'POST /approval-workflows | undocumented-status | 409': 903,
   'POST /assignments | undocumented-status | 404': 903,
