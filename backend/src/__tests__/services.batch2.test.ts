@@ -15,6 +15,7 @@
 
 // ── AuditLogService ───────────────────────────────────────────────────────────
 
+import { stubCancel } from './helpers/stubCancel';
 import { AuditLogService } from '../services/AuditLogService';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -104,7 +105,7 @@ describe('OrgUnitService.create — null after insert', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple) // INSERT
-      .mockResolvedValueOnce([[], null] as Tuple);              // getById → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new OrgUnitService(pool);
     await expect(svc.create({ name: 'Root' })).rejects.toThrow('Failed to create org unit');
   });
@@ -224,7 +225,7 @@ describe('ShiftSwapService.decline — null refresh', () => {
     execute
       .mockResolvedValueOnce([[swapRow], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     conn.execute
       .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
@@ -238,9 +239,8 @@ describe('ShiftSwapService.decline — null refresh', () => {
 describe('ShiftSwapService.cancel — null refresh', () => {
   it('throws Failed to retrieve cancelled swap when getById returns null after UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new ShiftSwapService(pool);
     await expect(svc.cancel(1, 10)).rejects.toThrow('Failed to retrieve cancelled swap');
   });

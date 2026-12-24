@@ -476,6 +476,7 @@
   "approvals.status.approved": "موافَق عليه",
   "approvals.status.rejected": "مرفوض",
   "approvals.status.escalated": "مصعَّد",
+  "approvals.status.skipped": "أُلغي الطلب",
   "approvals.reassignment.kept": "احتفظ به",
   "approvals.reassignment.delegatedToPerson": "فوّضه إلى",
   "approvals.reassignment.openedToStructure": "فتحه للفريق",

@@ -15,17 +15,17 @@
  * ConflictError instead of returning a state. The SQL `WHERE status = ?` guard
  * remains as the concurrency backstop; this adds the declarative rule on top.
  *
- * States: pending (open), approved / rejected / escalated (terminal for this
- * row — an escalation opens a NEW pending row for the next approver, it does not
- * re-open this one).
+ * States: pending (open), approved / rejected / escalated / skipped (terminal
+ * for this row — an escalation opens a NEW pending row for the next approver, it
+ * does not re-open this one; skipped means the request was cancelled first).
  *
  * @author Luca Ostinelli
  */
 
 import { ConflictError } from '../errors';
 
-export type ApprovalState = 'pending' | 'approved' | 'rejected' | 'escalated';
-export type ApprovalAction = 'approve' | 'reject' | 'escalate';
+export type ApprovalState = 'pending' | 'approved' | 'rejected' | 'escalated' | 'skipped';
+export type ApprovalAction = 'approve' | 'reject' | 'escalate' | 'skip';
 
 /**
  * The only legal transitions. A missing (state, action) pair is illegal by
@@ -33,13 +33,14 @@ export type ApprovalAction = 'approve' | 'reject' | 'escalate';
  * transitions makes every action on it fail closed.
  */
 const TRANSITIONS: Record<ApprovalState, Partial<Record<ApprovalAction, ApprovalState>>> = {
-  pending: { approve: 'approved', reject: 'rejected', escalate: 'escalated' },
+  pending: { approve: 'approved', reject: 'rejected', escalate: 'escalated', skip: 'skipped' },
   approved: {},
   rejected: {},
   escalated: {},
+  skipped: {},
 };
 
-/** True when no action can leave this state (approved/rejected/escalated). */
+/** True when no action can leave this state (all but pending). */
 export function isTerminal(state: ApprovalState): boolean {
   return Object.keys(TRANSITIONS[state]).length === 0;
 }

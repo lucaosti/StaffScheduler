@@ -10,6 +10,7 @@
  * approvalEngine.service.test.ts for that engine's own unit tests.
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import * as Compliance from '../services/ComplianceEngine';
 
@@ -295,9 +296,8 @@ describe('ShiftSwapService.decline', () => {
 describe('ShiftSwapService.cancel', () => {
   it('only the requester may cancel', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null])
-      .mockResolvedValueOnce([[buildSwap({ requester_user_id: 7 })], null]);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[buildSwap({ requester_user_id: 7 })], null]);
 
     const service = new ShiftSwapService(pool);
     await expect(service.cancel(1, 999)).rejects.toThrow(/Forbidden/);
@@ -305,15 +305,14 @@ describe('ShiftSwapService.cancel', () => {
 
   it('is available while still awaiting the target, not just while awaiting the manager (#522)', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE
-      .mockResolvedValueOnce([[buildSwap({ status: 'cancelled' })], null]); // getById after
+    const cancel = stubCancel(true);
+    execute.mockResolvedValueOnce([[buildSwap({ status: 'cancelled' })], null]); // getById after
 
     const service = new ShiftSwapService(pool);
     const result = await service.cancel(1, 7);
 
     expect(result.status).toBe('cancelled');
-    expect(execute.mock.calls[0][0]).toContain(`IN ('pending_target', 'pending')`);
+    expect(cancel).toHaveBeenLastCalledWith({ shiftSwapRequestId: 1 }, expect.stringContaining(`IN ('pending_target', 'pending')`), [1, 7]);
   });
 });
 

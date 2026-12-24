@@ -407,13 +407,14 @@ export class EmployeeLoanService {
   }
 
   async cancel(id: number, requesterId: number): Promise<EmployeeLoan> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
+    const cancelled = await this.decisions.cancelRequest(
+      { employeeLoanId: id },
       `UPDATE employee_loans
           SET status = 'cancelled'
         WHERE id = ? AND requested_by = ? AND status IN ('pending', 'approved')`,
       [id, requesterId]
     );
-    if (res.affectedRows === 0) {
+    if (!cancelled) {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Loan not found');
       if (existing.requestedBy !== requesterId) throw new ForbiddenError('Forbidden');

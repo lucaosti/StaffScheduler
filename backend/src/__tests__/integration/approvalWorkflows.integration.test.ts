@@ -149,7 +149,7 @@ const fileSwap = async () => {
 };
 
 /** Each request type, filed by the person its first step resolves to. */
-const requestTypes: Array<[string, () => Promise<{ status: string }>]> = [
+const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>]> = [
   ['TimeOff.Request', () => fileTimeOff()],
   [
     'Loan.Request',
@@ -418,6 +418,46 @@ describe('deciding in someone\'s place', () => {
     await delegate(standIn, unit);
     await narrow.timeOff.approve(request.id, standIn);
     expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
+  });
+});
+
+describe('cancelling a request', () => {
+  const cancel: Record<string, (id: number) => Promise<{ status: string }>> = {
+    'TimeOff.Request': (id) => services.timeOff.cancel(id, manager),
+    'Loan.Request': (id) => services.loans.cancel(id, manager),
+    'Policy.Exception': (id) => services.exceptions.cancel(id, manager),
+    'ShiftSwap.Request': (id) => services.swaps.cancel(id, manager),
+  };
+
+  it.each(requestTypes)('%s: takes it out of the approver\'s inbox', async (changeType, file) => {
+    await setApprovers(manager);
+    await setAutoApprove(changeType, false);
+    const { id } = await file();
+    expect(await services.inbox.countForUser(manager)).toBe(1);
+    expect((await cancel[changeType](id)).status).toBe('cancelled');
+    expect(await services.inbox.countForUser(manager)).toBe(0);
+    expect((await services.inbox.listForUser(manager)).map((item) => item.status)).toEqual(['skipped']);
+  });
+
+  it('leaves the step open when someone else tries', async () => {
+    await setApprovers(manager);
+    const request = await fileTimeOff(nextDate(), employee);
+    await expect(services.timeOff.cancel(request.id, colleague)).rejects.toThrow(/Forbidden/);
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending' })]);
+  });
+
+  it('leaves no step open when a step is approved at the same moment', async () => {
+    await setApprovers(manager, colleague);
+    const request = await fileTimeOff(nextDate(), employee);
+    const [approved, cancelled] = await Promise.allSettled([
+      services.timeOff.approve(request.id, manager),
+      services.timeOff.cancel(request.id, employee),
+    ]);
+    // Approving the first step leaves the request pending, so cancelling always succeeds.
+    expect(cancelled.status).toBe('fulfilled');
+    expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(
+      approved.status === 'fulfilled' ? ['approved', 'skipped'] : ['skipped']
+    );
   });
 });
 

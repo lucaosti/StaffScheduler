@@ -9,6 +9,7 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
@@ -640,9 +641,8 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel succeeds when affectedRows>0', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[exceptionRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[exceptionRow({ id: 1, status: 'cancelled' })], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
     const r = await svc.cancel(1, 7);
     expect(r.status).toBe('cancelled');
@@ -650,18 +650,16 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel raises when not found', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow(/not found/);
   });
 
   it('cancel Forbidden when not requester', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([
+    stubCancel(false);
+    execute.mockResolvedValueOnce([
         [exceptionRow({ id: 1, requested_by_user_id: 8 })],
         null,
       ] as Tuple);
@@ -671,9 +669,8 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel raises when wrong status', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([
+    stubCancel(false);
+    execute.mockResolvedValueOnce([
         [exceptionRow({ id: 1, requested_by_user_id: 7, status: 'approved' })],
         null,
       ] as Tuple);
@@ -1061,9 +1058,8 @@ describe('EmployeeLoanService extended', () => {
 
   it('cancel succeeds', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
     const svc = new EmployeeLoanService(pool);
     const r = await svc.cancel(1, 99);
     expect(r.status).toBe('cancelled');
@@ -1073,18 +1069,17 @@ describe('EmployeeLoanService extended', () => {
     const { pool, execute } = makePool();
     const svc = new EmployeeLoanService(pool);
 
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Loan not found/);
 
+    stubCancel(false);
     execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([[loanRow({ id: 1, requested_by: 5 })], null] as Tuple);
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Forbidden/);
 
+    stubCancel(false);
     execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([
         [loanRow({ id: 1, requested_by: 99, status: 'rejected' })],
         null,

@@ -319,13 +319,14 @@ export class PolicyExceptionService {
   }
 
   async cancel(id: number, requesterId: number): Promise<PolicyExceptionRequest> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
+    const cancelled = await this.decisions.cancelRequest(
+      { policyExceptionId: id },
       `UPDATE policy_exception_requests
           SET status = 'cancelled'
         WHERE id = ? AND requested_by_user_id = ? AND status = 'pending'`,
       [id, requesterId]
     );
-    if (res.affectedRows === 0) {
+    if (!cancelled) {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Exception request not found');
       if (existing.requestedByUserId !== requesterId) throw new ForbiddenError('Forbidden');

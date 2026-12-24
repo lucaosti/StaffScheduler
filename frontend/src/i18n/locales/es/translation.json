@@ -476,6 +476,7 @@
   "approvals.status.approved": "aprobada",
   "approvals.status.rejected": "rechazada",
   "approvals.status.escalated": "escalada",
+  "approvals.status.skipped": "solicitud cancelada",
   "approvals.reassignment.kept": "la mantuvo",
   "approvals.reassignment.delegatedToPerson": "la delegó en",
   "approvals.reassignment.openedToStructure": "la abrió al equipo",

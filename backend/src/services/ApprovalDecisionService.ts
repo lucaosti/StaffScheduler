@@ -51,6 +51,13 @@ const REQUEST_NAMES: Record<keyof PendingApprovalEntityRef, string> = {
   policyExceptionId: 'Policy exception request',
 };
 
+const REQUEST_COLUMNS: Record<keyof PendingApprovalEntityRef, string> = {
+  timeOffRequestId: 'time_off_request_id',
+  employeeLoanId: 'employee_loan_id',
+  shiftSwapRequestId: 'shift_swap_request_id',
+  policyExceptionId: 'policy_exception_id',
+};
+
 const mapPendingApprovalRow = (r: any): PendingApproval => ({
   id: r.id,
   timeOffRequestId: r.time_off_request_id ?? null,
@@ -349,6 +356,27 @@ export class ApprovalDecisionService {
     }
     const updated = await this.getPendingApprovalById(pendingApprovalId, conn);
     return { pendingApproval: updated!, decision: 'approved', isFinalStep: false, autoApproveNext: next.autoApprove };
+  }
+
+  /**
+   * Cancels a request together with its open step. `cancelSql` is the guarded
+   * update of the request itself; when it matches no row nothing changes and
+   * the answer is false. The steps are locked first, in the order a decision
+   * locks, so that the two wait for each other instead of deadlocking.
+   */
+  async cancelRequest(entityRef: PendingApprovalEntityRef, cancelSql: string, params: number[]): Promise<boolean> {
+    const [[key, entityId]] = Object.entries(entityRef) as Array<[keyof PendingApprovalEntityRef, number]>;
+    const ofRequest = `${REQUEST_COLUMNS[key]} = ?`;
+    return withTransaction(this.pool, async (conn) => {
+      await conn.execute(`SELECT id FROM pending_approvals WHERE ${ofRequest} FOR UPDATE`, [entityId]);
+      const [cancelled] = await conn.execute<ResultSetHeader>(cancelSql, params);
+      if (cancelled.affectedRows === 0) return false;
+      await conn.execute(`UPDATE pending_approvals SET status = ? WHERE ${ofRequest} AND status = 'pending'`, [
+        nextState('pending', 'skip'),
+        entityId,
+      ]);
+      return true;
+    });
   }
 
   /** Verifies `headUserId` really is the head of the structure this decision is assigned to. */

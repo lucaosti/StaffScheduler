@@ -9,6 +9,7 @@
  * real audit_logs table INSERT in the mock pool.
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { AuditLogService } from '../services/AuditLogService';
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -208,9 +209,8 @@ describe('TimeOffService — audit log', () => {
 
   it('cancel writes time_off.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[timeOffRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[timeOffRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new TimeOffService(pool);
     await service.cancel(1, 7);
@@ -307,9 +307,8 @@ describe('ShiftSwapService — audit log', () => {
 
   it('cancel writes shift_swap.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[swapRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[swapRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new ShiftSwapService(pool);
     await service.cancel(1, 7);
@@ -335,9 +334,8 @@ describe('EmployeeLoanService — audit log', () => {
 
   it('cancel writes loan.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new EmployeeLoanService(pool);
     await service.cancel(1, 99);

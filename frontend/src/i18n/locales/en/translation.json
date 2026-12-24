@@ -476,6 +476,7 @@
   "approvals.status.approved": "approved",
   "approvals.status.rejected": "rejected",
   "approvals.status.escalated": "escalated",
+  "approvals.status.skipped": "request cancelled",
   "approvals.reassignment.kept": "kept it",
   "approvals.reassignment.delegatedToPerson": "delegated it to",
   "approvals.reassignment.openedToStructure": "opened it to the team",

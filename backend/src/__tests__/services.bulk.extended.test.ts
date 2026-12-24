@@ -8,6 +8,7 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -633,15 +634,13 @@ describe('ShiftSwapService', () => {
   it('cancel covers happy/forbidden/missing/already-decided branches', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[{ ...swap, status: 'cancelled' }], null] as Tuple)
       .mockResolvedValueOnce([{ insertId: 2 }, null] as Tuple) // audit INSERT for cancel#1
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([[{ ...swap, requester_user_id: 999 }], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([[{ ...swap, status: 'declined' }], null] as Tuple);
+    stubCancel(true);
+    stubCancel(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     const svc = new ShiftSwapService(pool, noopNotifications);
     expect((await svc.cancel(1, 1)).status).toBe('cancelled');
     await expect(svc.cancel(1, 1)).rejects.toThrow(/not found/);

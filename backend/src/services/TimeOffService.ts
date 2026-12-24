@@ -502,13 +502,14 @@ export class TimeOffService {
    * orphan the unavailability row).
    */
   async cancel(id: number, requesterId: number): Promise<TimeOffRequest> {
-    const [result] = await this.pool.execute<ResultSetHeader>(
+    const cancelled = await this.decisions.cancelRequest(
+      { timeOffRequestId: id },
       `UPDATE time_off_requests
           SET status = 'cancelled'
         WHERE id = ? AND user_id = ? AND status = 'pending'`,
       [id, requesterId]
     );
-    if (result.affectedRows === 0) {
+    if (!cancelled) {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Time-off request not found');
       if (existing.userId !== requesterId) throw new ForbiddenError('Forbidden');

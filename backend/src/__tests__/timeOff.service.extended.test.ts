@@ -10,6 +10,7 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
 import { driverDate } from './helpers/driverDate';
 
@@ -171,18 +172,16 @@ describe('TimeOffService.reject extra paths', () => {
 describe('TimeOffService.cancel extra paths', () => {
   it('throws when the request does not exist', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new TimeOffService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow(/Time-off request not found/);
   });
 
   it('throws when status is not pending', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([
+    stubCancel(false);
+    execute.mockResolvedValueOnce([
         [buildRow({ user_id: 7, status: 'approved' })],
         null,
       ] as Tuple);
@@ -192,9 +191,8 @@ describe('TimeOffService.cancel extra paths', () => {
 
   it('returns cancelled request on success', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[buildRow({ status: 'cancelled' })], null] as Tuple);
     const svc = new TimeOffService(pool);
     const out = await svc.cancel(1, 7);
     expect(out.status).toBe('cancelled');
@@ -202,9 +200,8 @@ describe('TimeOffService.cancel extra paths', () => {
 
   it('throws when post-update refresh fails', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new TimeOffService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow(/Failed to retrieve cancelled request/);
   });

@@ -13,6 +13,7 @@
  * the workflow-creation path don't need to mock its extra queries.
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
 
 type Tuple = [unknown, unknown];
@@ -222,9 +223,8 @@ describe('TimeOffService.reject', () => {
 describe('TimeOffService.cancel', () => {
   it('forbids cancelling a request belonging to a different user', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ user_id: 7, status: 'pending' })], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[buildRow({ user_id: 7, status: 'pending' })], null] as Tuple);
 
     const service = new TimeOffService(pool);
     await expect(service.cancel(1, 999)).rejects.toThrow(/Forbidden/);
