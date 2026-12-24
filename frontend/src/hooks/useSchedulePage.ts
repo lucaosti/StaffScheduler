@@ -23,9 +23,9 @@
  *
  * WHY THE MUTATIONS LIVE HERE (#844)
  * ----------------------------------
- * The page's create/generate/publish/archive actions used to call the services
- * directly with hand-kept loading flags, re-invoke a manual reload, and
- * invalidate only this page's key — leaving the Shifts page, the assignment
+ * The page's actions used to call the services directly with hand-kept
+ * loading flags, re-invoke a manual reload, and invalidate only this page's
+ * key — leaving the Shifts page, the assignment
  * screens and the dashboard stale after, say, a generate that created
  * assignments. They are now mutations that invalidate every view a schedule
  * change affects (`SCHEDULE_DEPENDENT_KEYS`). The generate mutation polls the
@@ -210,7 +210,7 @@ const ensureSuccess = async <R extends { success: boolean; error?: { message?: s
   return response;
 };
 
-/** Create / generate / publish / archive, each refreshing every dependent view. */
+/** Every change to a schedule, each refreshing every dependent view. */
 export function useScheduleMutations() {
   const queryClient = useQueryClient();
   const onSuccess = () => invalidateScheduleDependents(queryClient);
@@ -219,6 +219,20 @@ export function useScheduleMutations() {
     create: useMutation({
       mutationFn: (params: Parameters<typeof scheduleService.createSchedule>[0]) =>
         ensureSuccess(scheduleService.createSchedule(params)),
+      onSuccess,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, ...params }: { id: string | number } & Parameters<typeof scheduleService.updateSchedule>[1]) =>
+        ensureSuccess(scheduleService.updateSchedule(id, params)),
+      onSuccess,
+    }),
+    duplicate: useMutation({
+      mutationFn: ({ id, ...body }: { id: string | number } & Parameters<typeof scheduleService.duplicateSchedule>[1]) =>
+        ensureSuccess(scheduleService.duplicateSchedule(id, body)),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string | number) => ensureSuccess(scheduleService.deleteSchedule(id)),
       onSuccess,
     }),
     publish: useMutation({

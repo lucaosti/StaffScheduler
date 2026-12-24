@@ -29,6 +29,7 @@ import {
   useOrgUnitMembersQuery,
   useOrgLoansQuery,
 } from '../../hooks/useOrg';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
 import DepartmentsTab from './DepartmentsTab';
@@ -72,6 +73,7 @@ const OrgManagement: React.FC = () => {
   const unitsQuery = useOrgUnitsQuery();
   const loansQuery = useOrgLoansQuery();
   const membersQuery = useOrgUnitMembersQuery(selectedUnitId);
+  const people = usePeopleQuery().data ?? [];
 
   const units = unitsQuery.data?.units ?? [];
   const tree = unitsQuery.data?.tree ?? [];
@@ -163,6 +165,7 @@ const OrgManagement: React.FC = () => {
           units={units}
           selectedUnitId={selectedUnitId}
           members={members}
+          people={people}
           busy={memberActions.busy}
           canManage={canManageMembers}
           memberForm={memberActions.memberForm}
@@ -178,6 +181,7 @@ const OrgManagement: React.FC = () => {
         <LoansTab
           units={units}
           loans={loans}
+          people={people}
           refreshLoans={refreshLoans}
           setError={setError}
         />

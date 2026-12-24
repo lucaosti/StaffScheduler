@@ -24,6 +24,7 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 const getShiftTemplates = jest.fn();
 const createShiftTemplate = jest.fn();
+const updateShiftTemplate = jest.fn();
 const deleteShiftTemplate = jest.fn();
 
 jest.mock('../../services/shiftService', () => ({
@@ -31,7 +32,7 @@ jest.mock('../../services/shiftService', () => ({
   getShiftTemplates: (...a: unknown[]) => getShiftTemplates(...a),
   createShiftTemplate: (...a: unknown[]) => createShiftTemplate(...a),
   deleteShiftTemplate: (...a: unknown[]) => deleteShiftTemplate(...a),
-  updateShiftTemplate: jest.fn(),
+  updateShiftTemplate: (...a: unknown[]) => updateShiftTemplate(...a),
 }));
 
 const getDepartments = jest.fn();
@@ -57,6 +58,7 @@ beforeEach(() => {
   permissions = ['schedule.read', 'shift.manage'];
   getShiftTemplates.mockReset().mockImplementation(() => okResponse([template()]));
   createShiftTemplate.mockReset().mockImplementation(() => okResponse(template({ id: 2 })));
+  updateShiftTemplate.mockReset().mockImplementation(() => okResponse(template()));
   deleteShiftTemplate.mockReset().mockImplementation(() => okResponse(undefined));
   getDepartments.mockReset().mockImplementation(() => okResponse([{ id: 3, name: 'Ward A' }]));
 });
@@ -88,6 +90,23 @@ describe('ShiftTemplates', () => {
         expect.objectContaining({ name: 'Late', departmentId: 3, minStaff: 1, maxStaff: 1 })
       )
     );
+  });
+
+  it('edits a template in the same form, all but its department', async () => {
+    render(<ShiftTemplates />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Department')).toBeDisabled();
+
+    await userEvent.clear(screen.getByLabelText('Name'));
+    await userEvent.type(screen.getByLabelText('Name'), 'Dawn');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateShiftTemplate).toHaveBeenCalledWith(1, {
+        name: 'Dawn', startTime: '07:00', endTime: '15:00', minStaff: 2, maxStaff: 4,
+      })
+    );
+    expect(await screen.findByRole('button', { name: 'Add template' })).toBeInTheDocument();
   });
 
   describe('retiring', () => {
@@ -122,6 +141,7 @@ describe('ShiftTemplates', () => {
       await screen.findByRole('cell', { name: 'Early' });
 
       expect(screen.queryByRole('button', { name: 'Add template' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
     });
 
