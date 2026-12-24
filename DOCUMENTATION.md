@@ -1309,6 +1309,8 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
 
+**Live updates.** Once the transaction of a notification is committed, `notifyWithin()` also publishes a `notification` event for that person on the `EventBus`. A rollback drops the event. The event carries no content. In the web app `useLiveUpdates()` (`frontend/src/hooks/useLiveUpdates.ts`), mounted by the layout, listens on `GET /api/events/stream` and refreshes the data of the open page, after a random wait of up to two seconds, because publishing a schedule reaches everybody at the same moment. Only a visible tab holds a connection. After an interruption the page is refreshed once. The mobile app has no stream: its session travels in a header, which `EventSource` cannot send. There, and while a stream is down, the bell asks every two minutes. A service that commits by hand must end with `commit(connection)` from `utils/transaction.ts`, or its events are not sent.
+
 **Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
 
 **Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. When someone declines a shift they had confirmed, the department manager is told as well. On-call periods follow the same rules in `OnCallService`: a person is told when they are put on call, when the period moves, and when it is deleted or they are taken off it. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
@@ -2161,7 +2163,8 @@ front. Both that load balancer and the frontend's own `/api` proxy resolve the
 `proxy_pass`** — nginx resolves a literal `proxy_pass` hostname only once at
 startup, which would pin every request to a single replica and break when that
 replica is replaced. Both also disable proxy buffering and raise the read timeout
-so the SSE stream (`/api/events`) works through them.
+so the SSE stream (`/api/events`) works through them. On SIGTERM a replica ends
+its streams, and the browsers reconnect to another one.
 
 Rolling deploy:
 
