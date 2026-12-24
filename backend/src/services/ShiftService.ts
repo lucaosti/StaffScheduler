@@ -7,10 +7,9 @@
  * combination and need de-duplication in application code for a result that
  * two indexed round trips already give cleanly.
  *
- * Required skills are always replaced wholesale (delete then re-insert) on
- * update, rather than diffed — the set is small and the caller already sends
- * the complete desired list, so a diff would add complexity without changing
- * what gets written.
+ * Required skills go through `requiredSkills.ts`, which replaces the whole list
+ * on update rather than diffing it: the set is small and the caller already
+ * sends all of it.
  *
  * `createShiftsFromTemplate` fills a draft schedule from a template across a
  * date range and day-of-week filter, copying the template's skill requirements onto every
@@ -29,7 +28,8 @@ import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import {
   Shift,
   CreateShiftRequest,
@@ -115,13 +115,7 @@ export class ShiftService {
 
         const shiftId = result.insertId;
 
-        if (shiftData.requiredSkillIds && shiftData.requiredSkillIds.length > 0) {
-          const ph = shiftData.requiredSkillIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${ph}`,
-            shiftData.requiredSkillIds.flatMap(skillId => [shiftId, skillId])
-          );
-        }
+        await addRequiredSkills(connection, 'shift', shiftId, shiftData.requiredSkills);
 
         await connection.commit();
 
@@ -178,13 +172,7 @@ export class ShiftService {
 
       const row = rows[0];
 
-      const [skillRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT sk.id, sk.name, sk.description, sk.is_active, sk.created_at
-        FROM shift_skills ss
-        JOIN skills sk ON ss.skill_id = sk.id
-        WHERE ss.shift_id = ? AND sk.is_active = 1`,
-        [id]
-      );
+      const requiredSkills = await readRequiredSkills(this.pool, 'shift', [id]);
 
       const [assignmentRows] = await this.pool.execute<RowDataPacket[]>(
         `SELECT 
@@ -210,13 +198,7 @@ export class ShiftService {
         minStaff: row.min_staff,
         maxStaff: row.max_staff,
         assignedStaff: row.assigned_staff || 0,
-        requiredSkills: skillRows.map((sr: any) => ({
-          id: sr.id,
-          name: sr.name,
-          description: sr.description,
-          isActive: Boolean(sr.is_active),
-          createdAt: sr.created_at
-        })),
+        requiredSkills: requiredSkills.get(id) ?? [],
         assignments: assignmentRows.map((ar: any) => ({
           id: ar.id,
           shiftId: ar.shift_id,
@@ -254,6 +236,7 @@ export class ShiftService {
     endDate?: string;
     status?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<Shift[]> {
     try {
       let query = `
@@ -301,6 +284,7 @@ export class ShiftService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
       if (conditions.length > 0) {
         query += ' WHERE ' + conditions.join(' AND ');
@@ -350,6 +334,7 @@ export class ShiftService {
     endDate?: string;
     status?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }): Promise<number> {
     try {
       let query = `SELECT COUNT(DISTINCT s.id) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
@@ -364,6 +349,7 @@ export class ShiftService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
       if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
 
@@ -437,16 +423,7 @@ export class ShiftService {
           );
         }
 
-        if (shiftData.requiredSkillIds !== undefined) {
-          await connection.execute('DELETE FROM shift_skills WHERE shift_id = ?', [id]);
-          if (shiftData.requiredSkillIds.length > 0) {
-            const ph = shiftData.requiredSkillIds.map(() => '(?, ?)').join(', ');
-            await connection.execute(
-              `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${ph}`,
-              shiftData.requiredSkillIds.flatMap(skillId => [id, skillId])
-            );
-          }
-        }
+        await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
 
         await connection.commit();
 
@@ -559,10 +536,7 @@ export class ShiftService {
           throw new ValidationError(`At most ${MAX_SHIFTS_PER_TEMPLATE_RUN} shifts can be created at once`);
         }
 
-        const [skillRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT skill_id FROM shift_template_skills WHERE template_id = ?',
-          [templateId]
-        );
+        const requiredSkills = await readRequiredSkills(connection, 'template', [templateId]);
         const [takenRows] = await connection.execute<RowDataPacket[]>(
           'SELECT date FROM shifts WHERE schedule_id = ? AND template_id = ?',
           [scheduleId, templateId]
@@ -588,13 +562,7 @@ export class ShiftService {
             ]
           );
           shiftIds.push(result.insertId);
-
-          if (skillRows.length > 0) {
-            await connection.execute(
-              `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${skillRows.map(() => '(?, ?)').join(', ')}`,
-              skillRows.flatMap((row) => [result.insertId, row.skill_id])
-            );
-          }
+          await addRequiredSkills(connection, 'shift', result.insertId, requiredSkills.get(templateId));
         }
 
         await connection.commit();
@@ -754,7 +722,7 @@ export class ShiftService {
     return this.getAllShifts({ scheduleId });
   }
 
-  async getShiftsByDepartment(departmentId: number): Promise<Shift[]> {
-    return this.getAllShifts({ departmentId });
+  async getShiftsByDepartment(departmentId: number, draftUnitIds?: number[]): Promise<Shift[]> {
+    return this.getAllShifts({ departmentId, draftUnitIds });
   }
 }

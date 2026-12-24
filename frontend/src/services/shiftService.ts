@@ -29,7 +29,7 @@
  * @author Luca Ostinelli
  */
 
-import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
+import type { CreateShiftsFromTemplateRequest, NamedRequiredSkill } from '@staff-scheduler/shared';
 import type { ApiResponse, Shift } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
@@ -41,6 +41,14 @@ export type UpdateShiftData =
 
 export const getShifts = (filters: ShiftFilters = {}): Promise<ApiResponse<Shift[]>> =>
   apiClient.get<Shift[], '/shifts'>('/shifts', { query: filters });
+
+/** One shift, with the skills it asks for, which the list does not carry. */
+export const getShift = (
+  shiftId: string | number
+): Promise<ApiResponse<Shift & { requiredSkills: NamedRequiredSkill[] }>> =>
+  apiClient.get<Shift & { requiredSkills: NamedRequiredSkill[] }, '/shifts/{id}'>('/shifts/{id}', {
+    params: { id: Number(shiftId) },
+  });
 
 export const createShift = (shiftData: CreateShiftData): Promise<ApiResponse<Shift>> =>
   apiClient.post<Shift, '/shifts'>('/shifts', shiftData);
@@ -87,6 +95,7 @@ export interface ShiftTemplate {
   endTime: string;
   minStaff: number;
   maxStaff: number;
+  requiredSkills: NamedRequiredSkill[];
   isActive?: boolean;
 }
 

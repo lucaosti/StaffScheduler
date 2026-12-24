@@ -22,7 +22,7 @@ export class ApprovalWorkflowService {
   async listWorkflows(): Promise<ApprovalWorkflow[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT
-         w.id, w.change_type, w.require_all, w.description, w.created_at, w.updated_at,
+         w.id, w.change_type, w.description, w.created_at, w.updated_at,
          s.id AS step_id, s.workflow_id AS step_workflow_id, s.step_order,
          s.approver_scope, s.approver_role_id, s.approver_user_id, s.approver_permission_code,
          s.auto_approve_for_owner, s.escalate_after_hours
@@ -36,7 +36,6 @@ export class ApprovalWorkflowService {
         workflowMap.set(row.id, {
           id: row.id,
           changeType: row.change_type,
-          requireAll: Boolean(row.require_all),
           description: row.description ?? null,
           steps: [],
           createdAt: row.created_at,
@@ -62,7 +61,7 @@ export class ApprovalWorkflowService {
 
   async getWorkflowByChangeType(changeType: string): Promise<ApprovalWorkflow | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, change_type, require_all, description, created_at, updated_at
+      `SELECT id, change_type, description, created_at, updated_at
          FROM approval_workflows WHERE change_type = ? LIMIT 1`,
       [changeType]
     );
@@ -72,7 +71,7 @@ export class ApprovalWorkflowService {
 
   async getWorkflowById(id: number): Promise<ApprovalWorkflow | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, change_type, require_all, description, created_at, updated_at
+      `SELECT id, change_type, description, created_at, updated_at
          FROM approval_workflows WHERE id = ? LIMIT 1`,
       [id]
     );
@@ -85,8 +84,8 @@ export class ApprovalWorkflowService {
       try {
         await connection.beginTransaction();
         const [res] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO approval_workflows (change_type, require_all, description) VALUES (?, ?, ?)`,
-          [input.changeType, input.requireAll ?? false, input.description ?? null]
+          `INSERT INTO approval_workflows (change_type, description) VALUES (?, ?)`,
+          [input.changeType, input.description ?? null]
         );
         const workflowId = res.insertId;
         for (const s of input.steps) {
@@ -124,21 +123,13 @@ export class ApprovalWorkflowService {
 
   async updateWorkflow(
     id: number,
-    patch: { requireAll?: boolean; description?: string; steps?: CreateApprovalWorkflowRequest['steps'] }
+    patch: { description?: string; steps?: CreateApprovalWorkflowRequest['steps'] }
   ): Promise<ApprovalWorkflow> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
-        const updates: string[] = [];
-        const vals: any[] = [];
-        if (patch.requireAll !== undefined) { updates.push('require_all = ?'); vals.push(patch.requireAll); }
-        if (patch.description !== undefined) { updates.push('description = ?'); vals.push(patch.description); }
-        if (updates.length > 0) {
-          vals.push(id);
-          await connection.execute(
-            `UPDATE approval_workflows SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            vals
-          );
+        if (patch.description !== undefined) {
+          await connection.execute('UPDATE approval_workflows SET description = ? WHERE id = ?', [patch.description, id]);
         }
         if (patch.steps !== undefined) {
           await connection.execute('DELETE FROM approval_steps WHERE workflow_id = ?', [id]);
@@ -194,7 +185,6 @@ export class ApprovalWorkflowService {
     return {
       id: w.id,
       changeType: w.change_type,
-      requireAll: Boolean(w.require_all),
       description: w.description ?? null,
       steps,
       createdAt: w.created_at,

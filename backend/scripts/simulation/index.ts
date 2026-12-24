@@ -20,8 +20,8 @@
  *     answer   swap targets accept or decline
  *     decide   heads decide/keep/delegate/open; delegates decide; heads mop up;
  *              attendance and policy exceptions; administrator reviews
- *     manage   pairings, preferences, contracts, change requests, delegations,
- *              reports and exports
+ *     manage   pairings, preferences, contracts, delegations, reports and
+ *              exports
  *     probe    heads aim at another department — must be 403/404
  *     verify   every request's outcome against the database
  *     generate heads generate (queued, polled) and publish; compliance check
@@ -283,7 +283,7 @@ async function main(): Promise<void> {
     // FINALLY
     log.section('FINAL STEPS');
     await calendarFeeds(world, dept0.head, dept0.departmentId);
-    await moduleToggle(world, dept0.head, dept0.departmentId, todayUtc(), addDays(todayUtc(), 7 + a.rounds * a.periodDays));
+    await moduleToggle(world, dept0.head, dept0.departmentId);
     const lastSchedule = allRounds[allRounds.length - 1]?.get(dept0.departmentId)?.scheduleId ?? null;
     if (lastSchedule) {
       await replan(world, dept0, lastSchedule);

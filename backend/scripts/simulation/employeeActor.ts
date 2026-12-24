@@ -164,7 +164,6 @@ async function routine(world: World, me: Actor, rng: Rng, ctx: RoundContext, tho
     world.expectOk(me, await c.get('/time-off'), 'time_off.mine');
     world.expectOk(me, await c.get('/org/loans'), 'loans.mine');
     world.expectOk(me, await c.get('/pending-approvals/count'), 'pending.count');
-    world.expectOk(me, await c.get('/policies/approval-matrix'), 'policies.matrix');
     world.expectOk(me, await c.get('/settings/currency'), 'settings.currency');
     world.expectOk(me, await c.get('/settings/time-period'), 'settings.time_period');
     world.expectOk(me, await c.get('/delegations'), 'delegations.mine');

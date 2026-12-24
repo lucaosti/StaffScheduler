@@ -43,6 +43,7 @@ import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { logger } from '../config/logger';
 import { evaluateAssignmentCompliance } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
@@ -51,12 +52,14 @@ import { AssignmentOrchestrator } from './AssignmentOrchestrator';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
   /** The caller's org-unit scope (AccessPolicy.scopeFilter); absent = unrestricted. */
   orgUnitIds?: number[];
+  /** Units whose drafts are included (AccessPolicy.draftUnits); absent = all. */
+  draftUnitIds?: number[];
   shiftId?: number;
   userId?: number;
   scheduleId?: number;
@@ -100,6 +103,7 @@ const buildAssignmentFilters = (
     conditions.push(`s.department_id IN (SELECT id FROM departments WHERE ${scope.sql})`);
     params.push(...scope.params);
   }
+  if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
   return { where: conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '', params };
 };
@@ -184,25 +188,12 @@ export class AssignmentService {
 
         if (!isAvailable) throw new ConflictError('User is not available during this time');
 
-        const [requiredSkills] = await connection.execute<RowDataPacket[]>(
-          'SELECT skill_id FROM shift_skills WHERE shift_id = ?',
-          [assignmentData.shiftId]
+        const [lacking] = await connection.execute<RowDataPacket[]>(
+          `SELECT 1 FROM users u WHERE u.id = ? AND ${LACKS_REQUIRED_SKILL_SQL}`,
+          [assignmentData.userId, assignmentData.shiftId]
         );
-
-        // If the shift requires skills, verify the user holds all of them.
-        // execute() uses prepared statements that do not expand arrays, so
-        // placeholders are built manually. When skillIds is empty the check
-        // is skipped entirely — no skills required means no restriction.
-        const skillIds = requiredSkills.map((rs: any) => rs.skill_id);
-        if (skillIds.length > 0) {
-          const placeholders = skillIds.map(() => '?').join(', ');
-          const [userSkills] = await connection.execute<RowDataPacket[]>(
-            `SELECT skill_id FROM user_skills WHERE user_id = ? AND skill_id IN (${placeholders})`,
-            [assignmentData.userId, ...skillIds]
-          );
-          if ((userSkills as RowDataPacket[]).length < requiredSkills.length) {
-            throw new ConflictError('User does not have all required skills for this shift');
-          }
+        if (lacking.length > 0) {
+          throw new ConflictError('User does not have all required skills for this shift at the required level');
         }
 
         // Block the assignment if it would exceed configured compliance limits.
@@ -495,8 +486,8 @@ export class AssignmentService {
     }
   }
 
-  async getAssignmentsByUser(userId: number, status?: string): Promise<ShiftAssignment[]> {
-    return this.getAllAssignments({ userId, status });
+  async getAssignmentsByUser(userId: number, status?: string, draftUnitIds?: number[]): Promise<ShiftAssignment[]> {
+    return this.getAllAssignments({ userId, status, draftUnitIds });
   }
 
   async getAssignmentsByShift(shiftId: number, status?: string): Promise<ShiftAssignment[]> {

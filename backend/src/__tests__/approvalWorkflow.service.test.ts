@@ -10,11 +10,6 @@
  *   - updateWorkflow: throws when workflow not found after update
  *   - deleteWorkflow: throws when workflow does not exist
  *   - deleteWorkflow: executes DELETE on success
- *   - resolveApprover: policy_owner scope
- *   - resolveApprover: company_user scope
- *   - resolveApprover: unit_manager_chain scope with chain traversal
- *   - resolveApprover: unit_manager_chain — manager found at parent level
- *   - resolveApprover: company_role scope — no active user found (returns null approver)
  *   - processEscalations: uses current time when no arg supplied
  */
 
@@ -44,7 +39,6 @@ const makePool = () => {
 const wfRow = {
   id: 1,
   change_type: 'TimeOff.Request',
-  require_all: 0,
   description: 'Test workflow',
   created_at: new Date('2026-01-01'),
   updated_at: new Date('2026-01-01'),
@@ -97,7 +91,6 @@ describe('ApprovalWorkflowService.listWorkflows', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].changeType).toBe('TimeOff.Request');
-    expect(result[0].requireAll).toBe(false);
     expect(result[0].steps).toHaveLength(1);
     expect(result[0].steps[0].stepOrder).toBe(1);
   });
@@ -152,7 +145,6 @@ describe('ApprovalWorkflowService.createWorkflow', () => {
     const svc = new ApprovalWorkflowService(pool);
     const result = await svc.createWorkflow({
       changeType: 'TimeOff.Request',
-      requireAll: false,
       steps: [{
         stepOrder: 1,
         approverScope: 'unit_manager' as any,
@@ -251,11 +243,6 @@ describe('ApprovalWorkflowService.deleteWorkflow', () => {
     expect(execute.mock.calls[1][0]).toContain('DELETE FROM approval_workflows');
   });
 });
-
-// ──────────────────────────────────────────────────────────────────────────────
-// resolveApprover — additional scopes
-// ──────────────────────────────────────────────────────────────────────────────
-
 
 describe('ApprovalWorkflowService.createWorkflow — duplicate change type', () => {
   it('translates a duplicate change type into a ConflictError', async () => {

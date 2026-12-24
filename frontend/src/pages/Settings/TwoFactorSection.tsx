@@ -35,6 +35,8 @@
  * turning a method off weakens the account exactly as much as signing in
  * with it does, so it takes the same proof of possession (or a recovery
  * code, which proves ownership rather than possession of one method).
+ * Adding a second method asks for a code from the first for the same reason:
+ * whoever holds a stolen session could otherwise add their own (#912).
  *
  * @author Luca Ostinelli
  */
@@ -50,7 +52,7 @@ const AVAILABLE_METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
 const TwoFactorSection: React.FC = () => {
   const methodsQuery = useTwoFactorMethodsQuery();
   const methods = methodsQuery.data ?? null;
-  const enrollment = useTwoFactorEnrollment();
+  const enrollment = useTwoFactorEnrollment(methods ?? []);
 
   if (methods === null) {
     return (
@@ -97,9 +99,9 @@ const TwoFactorSection: React.FC = () => {
           methodType={methodType}
           isEnabled={methods.includes(methodType)}
           isEnrolling={enrollment.enrolling === methodType}
-          isDisabling={enrollment.disabling === methodType}
+          proof={enrollment.proof?.target === methodType ? enrollment.proof : null}
+          proofInputShown={enrollment.proofInputShown}
           step={enrollment.step}
-          disableChallengeRequested={enrollment.disableChallengeRequested}
           code={enrollment.code}
           busy={enrollment.busy}
           onStartEnrollment={(m) => void enrollment.startEnrollment(m)}
@@ -107,12 +109,12 @@ const TwoFactorSection: React.FC = () => {
           onTotpOrEmailSubmit={enrollment.handleTotpOrEmailSubmit}
           onWebAuthnContinue={(data) => void enrollment.handleWebAuthnContinue(data)}
           onStartDisable={enrollment.startDisable}
-          onCancelDisable={enrollment.cancelDisable}
-          onRequestEmailDisableChallenge={() => void enrollment.requestEmailDisableChallenge()}
-          onRunWebAuthnDisable={() => void enrollment.runWebAuthnDisable()}
-          onConfirmDisable={enrollment.confirmDisable}
+          onCancelProof={enrollment.cancelProof}
+          onRequestEmailProof={() => void enrollment.requestEmailProof()}
+          onRunWebAuthnProof={(proof) => void enrollment.runWebAuthnProof(proof)}
+          onSubmitProof={(proof) => void enrollment.submitProof(proof)}
+          onShowProofInput={enrollment.showProofInput}
           onCodeChange={enrollment.setCode}
-          onRequestDisableChallenge={() => enrollment.setDisableChallengeRequested(true)}
         />
       ))}
     </section>

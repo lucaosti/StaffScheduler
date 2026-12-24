@@ -6,11 +6,15 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { Shift, Schedule } from '../../types';
 import type { Department } from '../../services/departmentService';
 import { toLocalDateString, todayIso } from '../../utils/format';
 import { useStaffingSuggestion } from '../../hooks/useStaffingSuggestion';
+import { useShiftRequiredSkills } from '../../hooks/useShifts';
 import ErrorAlert from '../../components/ErrorAlert';
+import QueryState from '../../components/QueryState';
+import RequiredSkillsEditor from './RequiredSkillsEditor';
 
 interface Props {
   editingShift: Shift | null;
@@ -19,7 +23,8 @@ interface Props {
   submitting: boolean;
   formError: string | null;
   onClose: () => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  /** `requiredSkills` is undefined until the user changes them. */
+  onSubmit: (event: React.FormEvent<HTMLFormElement>, requiredSkills?: NamedRequiredSkill[]) => void;
 }
 
 const ShiftModal: React.FC<Props> = ({
@@ -44,6 +49,8 @@ const ShiftModal: React.FC<Props> = ({
   const [startTime, setStartTime] = useState(editingShift?.startTime || '');
   const [endTime, setEndTime] = useState(editingShift?.endTime || '');
 
+  const storedSkills = useShiftRequiredSkills(editingShift?.id);
+  const [changedSkills, setChangedSkills] = useState<NamedRequiredSkill[]>();
   const { data: suggestion, isLoading: suggestionLoading } = useStaffingSuggestion({
     departmentId: departmentId ? Number(departmentId) : undefined,
     date: date || undefined,
@@ -73,7 +80,7 @@ const ShiftModal: React.FC<Props> = ({
               onClick={onClose}
             ></button>
           </div>
-          <form onSubmit={onSubmit}>
+          <form onSubmit={(event) => onSubmit(event, changedSkills)}>
             <div className="modal-body">
               {formError && <ErrorAlert message={formError} />}
               <div className="row">
@@ -235,6 +242,20 @@ const ShiftModal: React.FC<Props> = ({
                     disabled={submitting}
                   />
                 </div>
+              </div>
+
+              <div className="mb-3">
+                <QueryState
+                  isLoading={storedSkills.isLoading}
+                  isError={storedSkills.isError}
+                  error={storedSkills.error}
+                  onRetry={storedSkills.refetch}
+                >
+                  <RequiredSkillsEditor
+                    value={changedSkills ?? storedSkills.data ?? []}
+                    onChange={setChangedSkills}
+                  />
+                </QueryState>
               </div>
 
               <div className="mb-3">

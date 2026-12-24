@@ -2,7 +2,7 @@
  * Extended ShiftService coverage targeting:
  *   - getShiftById row mapping (with skills + assignments)
  *   - getAllShifts mapping
- *   - updateShift dynamic field building (incl. requiredSkillIds)
+ *   - updateShift dynamic field building (incl. requiredSkills)
  *   - deleteShift happy path
  *   - createShiftsFromTemplate (refusals, day filter, skipped days, skill propagation)
  *   - getUnassignedShifts and getShiftsByDateRange
@@ -36,11 +36,12 @@ const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const skillRow = {
-  id: 1,
+  owner_id: 1,
+  skill_id: 4,
   name: 'CPR',
-  description: '',
-  is_active: 1,
-  created_at: 't',
+  min_proficiency: 2,
+  min_qualified_level: 5,
+  min_qualified_staff: 1,
 };
 
 const assignmentRow = {
@@ -92,7 +93,9 @@ describe('ShiftService.getShiftById (full mapping)', () => {
       .mockResolvedValueOnce([[assignmentRow], null] as Tuple);
     const svc = new ShiftService(pool);
     const r = await svc.getShiftById(1);
-    expect(r?.requiredSkills?.length).toBe(1);
+    expect(r?.requiredSkills).toEqual([
+      { skillId: 4, skillName: 'CPR', minProficiency: 2, minQualifiedLevel: 5, minQualifiedStaff: 1 },
+    ]);
     expect(r?.assignments?.length).toBe(1);
   });
 
@@ -152,8 +155,11 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
-    const r = await svc.updateShift(1, { requiredSkillIds: [9] } as never);
+    const r = await svc.updateShift(1, {
+      requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
+    });
     expect(r.id).toBe(1);
+    expect(conn.execute.mock.calls[1][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
   });
 
   it('throws when refresh returns null', async () => {
@@ -209,10 +215,10 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   const mondays = { templateId: 1, startDate: '2026-03-23', endDate: '2026-04-05', daysOfWeek: [1] };
 
   it('creates a shift with its skills on each chosen weekday, both ends included', async () => {
-    const { svc, conn } = poolWith({ skills: [{ skill_id: 1 }] });
+    const { svc, conn } = poolWith({ skills: [skillRow] });
     const result = await svc.createShiftsFromTemplate(5, mondays, 9);
     expect(inserted(conn, 'shifts').map((params) => params[3])).toEqual(['2026-03-23', '2026-03-30']);
-    expect(inserted(conn, 'shift_skills')).toEqual([[11, 1], [11, 1]]);
+    expect(inserted(conn, 'shift_skills')).toEqual([[11, 4, 2, 5, 1], [11, 4, 2, 5, 1]]);
     expect(result).toEqual({ shiftIds: [11, 11], skippedDates: [] });
   });
 

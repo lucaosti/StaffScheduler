@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  useEmployeesQuery,
+  useEmployeesPage,
   usePeopleQuery,
   useDepartmentsQuery,
   useDeleteEmployee,
@@ -40,38 +40,13 @@ describe('usePeopleQuery', () => {
 
   it('asks for the members of one department', async () => {
     (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
-    const { result } = renderHook(() => usePeopleQuery(3), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => usePeopleQuery({ departmentId: 3 }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: '3' });
   });
-});
-
-describe('useEmployeesQuery', () => {
-  it('passes search/department filters and a fixed pageSize', async () => {
-    (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
-    const { result } = renderHook(() => useEmployeesQuery('jane', 'ICU'), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(employeeService.getEmployees).toHaveBeenCalledWith({
-      search: 'jane',
-      department: 'ICU',
-      pageSize: 50,
-    });
-  });
-
-  it('omits empty search/department rather than sending blank strings', async () => {
-    (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
-    renderHook(() => useEmployeesQuery('', ''), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() =>
-      expect(employeeService.getEmployees).toHaveBeenCalledWith({
-        search: undefined,
-        department: undefined,
-        pageSize: 50,
-      })
-    );
-  });
 
   it('does not fetch when explicitly disabled', () => {
-    renderHook(() => useEmployeesQuery('', '', false), { wrapper: makeWrapper(makeClient()) });
+    renderHook(() => usePeopleQuery({ enabled: false }), { wrapper: makeWrapper(makeClient()) });
     expect(employeeService.getEmployees).not.toHaveBeenCalled();
   });
 
@@ -80,9 +55,23 @@ describe('useEmployeesQuery', () => {
       success: false,
       error: { message: 'no access' },
     });
-    const { result } = renderHook(() => useEmployeesQuery('', ''), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as Error).message).toBe('no access');
+  });
+});
+
+describe('useEmployeesPage', () => {
+  it('passes the filters through and returns the page with the total', async () => {
+    (employeeService.getEmployees as jest.Mock).mockResolvedValue({
+      success: true,
+      data: [{ id: 1 }],
+      meta: { total: 80 },
+    });
+    const filters = { search: 'jane', department: '3', page: 2, pageSize: 50 };
+    const { result } = renderHook(() => useEmployeesPage(filters), { wrapper: makeWrapper(makeClient()) });
+    await waitFor(() => expect(result.current.data).toEqual({ employees: [{ id: 1 }], total: 80 }));
+    expect(employeeService.getEmployees).toHaveBeenCalledWith(filters);
   });
 });
 

@@ -17,12 +17,15 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useShiftTemplatesQuery, useShiftTemplateMutations } from '../../hooks/useShiftTemplates';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import { formatTime } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import RequiredSkillsEditor from './RequiredSkillsEditor';
 
 /** The shared formatter, with the dash these tables use for an absent time. */
 const shiftTime = (value?: string): string => formatTime(value) || '—';
@@ -32,7 +35,7 @@ const ShiftTemplates: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const canManage = (user?.permissions ?? []).includes('shift.manage');
+  const canManage = can(user, 'shift.manage');
 
   const [name, setName] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -40,6 +43,7 @@ const ShiftTemplates: React.FC = () => {
   const [endTime, setEndTime] = useState('17:00');
   const [minStaff, setMinStaff] = useState('1');
   const [maxStaff, setMaxStaff] = useState('1');
+  const [requiredSkills, setRequiredSkills] = useState<NamedRequiredSkill[]>([]);
 
   const templates = useShiftTemplatesQuery();
   // Only a manager picks a department here, so the list is not fetched for a
@@ -59,8 +63,12 @@ const ShiftTemplates: React.FC = () => {
           endTime,
           minStaff: Number(minStaff),
           maxStaff: Number(maxStaff),
+          requiredSkills,
         })
-        .then(() => setName(''))
+        .then(() => {
+          setName('');
+          setRequiredSkills([]);
+        })
     );
   };
 
@@ -148,6 +156,9 @@ const ShiftTemplates: React.FC = () => {
               onChange={(e) => setMaxStaff(e.target.value)}
             />
           </div>
+          <div className="col-12">
+            <RequiredSkillsEditor value={requiredSkills} onChange={setRequiredSkills} />
+          </div>
           <div className="col-auto">
             <button type="submit" className="btn btn-primary" disabled={create.isPending}>
               {t('shiftTemplates.form.addTemplate')}
@@ -172,6 +183,7 @@ const ShiftTemplates: React.FC = () => {
               <th>{t('shiftTemplates.columns.department')}</th>
               <th>{t('shiftTemplates.columns.hours')}</th>
               <th>{t('shiftTemplates.columns.staffing')}</th>
+              <th>{t('shifts.skills.title')}</th>
               {canManage && <th />}
             </tr>
           </thead>
@@ -186,6 +198,7 @@ const ShiftTemplates: React.FC = () => {
                 <td>
                   {t('shiftTemplates.staffingRange', { min: t2.minStaff, max: t2.maxStaff })}
                 </td>
+                <td>{t2.requiredSkills.map((skill) => skill.skillName).join(', ')}</td>
                 {canManage && (
                   <td className="text-end">
                     <button
