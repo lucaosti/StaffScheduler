@@ -10,6 +10,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { swapParties } from './helpers/swapParties';
 import { AuditLogService } from '../services/AuditLogService';
 import { TimeOffService } from '../services/TimeOffService';
@@ -175,8 +176,8 @@ describe('TimeOffService — audit log', () => {
 
   it('create writes time_off.create audit', async () => {
     const { pool, execute } = makeSimplePool();
+    stubWorkflow();
     execute
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found (checked before insert)
       .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[timeOffRow({ id: 42 })], null] as Tuple); // getById
 
@@ -273,10 +274,10 @@ describe('ShiftSwapService — audit log', () => {
 
   it('create writes shift_swap.create audit', async () => {
     const { pool, execute } = makeSimplePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
       .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple)
       .mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
 

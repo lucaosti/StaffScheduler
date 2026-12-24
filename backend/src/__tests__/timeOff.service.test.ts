@@ -8,12 +8,12 @@
  *
  * create()/approve()/reject() now also drive the shared
  * ApprovalDecisionService (pending_approvals) — see approvalDecision.service.test.ts
- * for that engine's own unit tests. Here, `getWorkflowByChangeType` is left
- * to resolve "not found" (empty rows) by default so tests that aren't about
- * the workflow-creation path don't need to mock its extra queries.
+ * for that engine's own unit tests. `stubWorkflow` stands in for the workflow
+ * in tests that are not about it.
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { TimeOffService } from '../services/TimeOffService';
 import { contextOf } from './helpers/approvalContext';
 
@@ -81,10 +81,18 @@ describe('TimeOffService.create', () => {
     ).rejects.toThrow(/endDate must be on or after/);
   });
 
-  it('inserts a pending request and skips pending_approval creation when no workflow is configured', async () => {
+  it('is refused, and saves nothing, while the type has no workflow', async () => {
+    const { pool, execute } = makePool(); // every read is empty
+    await expect(
+      new TimeOffService(pool).create({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15' })
+    ).rejects.toThrow(/No approval workflow configured/);
+    expect(execute).not.toHaveBeenCalledWith(expect.stringContaining('INSERT'), expect.anything());
+  });
+
+  it('inserts a pending request', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType('TimeOff.Request') -> not found (checked before insert)
       .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT time_off_requests
       .mockResolvedValueOnce([[buildRow({ id: 42 })], null] as Tuple) // getById
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null] as Tuple); // audit insert
@@ -100,7 +108,7 @@ describe('TimeOffService.create', () => {
 
     expect(created.id).toBe(42);
     expect(created.status).toBe('pending');
-    expect(execute.mock.calls[1][0]).toMatch(/INSERT INTO time_off_requests/);
+    expect(execute.mock.calls[0][0]).toMatch(/INSERT INTO time_off_requests/);
   });
 
   it('rejects creation when the workflow exists but no approver can be resolved', async () => {

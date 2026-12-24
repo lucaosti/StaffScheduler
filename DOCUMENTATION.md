@@ -1755,7 +1755,7 @@ The steps can be changed, and a workflow deleted, at any time. A request is deci
 
 Whoever a step is assigned to gets one `approval.requested` notification linking to `/approvals/pending`, written with the step in one transaction: when a request is filed, when an earlier step is approved, when a step escalates and when the head of a unit hands it to a member. The notification says who asks and for what: the dates of an absence, or the date, hours and department of both shifts of a swap (`describeRequest` in `requestDescriptions.ts`, which also words the swap notifications). A requester who is their own approver is not told. Opening a step to a whole unit tells nobody.
 
-Change types: `TimeOff.Request`, `Loan.Request`, `ShiftSwap.Request` and `Policy.Exception`, each used by the feature of that name. Each has one workflow, and any other type answers `400`.
+Change types: `TimeOff.Request`, `Loan.Request`, `ShiftSwap.Request` and `Policy.Exception`, each used by the feature of that name. Each has one workflow, and any other type answers `400`. While a type has none, a new request of it is refused with `409`, as is accepting a swap or claiming an offer: nobody could ever decide it (`ApprovalWorkflowService.requireWorkflow`).
 
 Valid `approverScope` values for `approval_steps`:
 - `policy_owner` — the user who owns the policy being acted on

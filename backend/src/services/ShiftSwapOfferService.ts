@@ -268,7 +268,7 @@ export class ShiftSwapOfferService {
       throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
     }
 
-    const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
+    const workflow = await this.workflows.requireWorkflow('ShiftSwap.Request');
     // The swap, the offer and the approval step are saved together: without an
     // approver the offer stays open. Approvers come from the owner's unit, since
     // the owner is the requester of record.
@@ -291,7 +291,6 @@ export class ShiftSwapOfferService {
         insert.insertId,
         offerId,
       ]);
-      if (!workflow || workflow.steps.length === 0) return { swapId: insert.insertId, autoApprove: false };
 
       const step = await this.decisions.createPendingApprovalForStep(
         workflow.id,

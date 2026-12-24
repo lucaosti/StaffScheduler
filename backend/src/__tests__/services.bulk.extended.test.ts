@@ -9,6 +9,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { swapParties } from './helpers/swapParties';
 import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
@@ -488,10 +489,10 @@ describe('ShiftSwapService', () => {
 
   it('create happy path', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
       .mockResolvedValueOnce([{ insertId: 1 }, null])
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null] as Tuple); // audit.write
@@ -507,10 +508,10 @@ describe('ShiftSwapService', () => {
 
   it('create throws when the created row cannot be read back', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
       .mockResolvedValueOnce([{ insertId: 1 }, null])
       .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new ShiftSwapService(pool, noopNotifications);

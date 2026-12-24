@@ -74,6 +74,15 @@ export class ApprovalWorkflowService {
     return this.hydrateWorkflow(rows[0] as any);
   }
 
+  /** The workflow a new request goes through. Without one, nobody could ever decide the request. */
+  async requireWorkflow(changeType: ApprovalChangeType): Promise<ApprovalWorkflow> {
+    const workflow = await this.getWorkflowByChangeType(changeType);
+    if (!workflow || workflow.steps.length === 0) {
+      throw new ConflictError(`No approval workflow configured for change type '${changeType}'`);
+    }
+    return workflow;
+  }
+
   async getWorkflowById(id: number): Promise<ApprovalWorkflow | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, change_type, description, created_at, updated_at

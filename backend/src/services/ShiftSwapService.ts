@@ -148,14 +148,12 @@ export class ShiftSwapService {
     // loudly instead — the actual pending_approvals row isn't created until
     // the target accepts (respondAsTarget), since there is nothing for a
     // manager to decide before that; this is a dry-run check only.
-    const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
-    if (workflow && workflow.steps.length > 0) {
-      const workflowCtx = await this.resolution.subjectContext(input.requesterUserId);
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-        throw new ConflictError(
-          'No approver could be resolved for this shift swap request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
-        );
-      }
+    const workflow = await this.workflows.requireWorkflow('ShiftSwap.Request');
+    const workflowCtx = await this.resolution.subjectContext(input.requesterUserId);
+    if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
+      throw new ConflictError(
+        'No approver could be resolved for this shift swap request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
+      );
     }
 
     const [insert] = await this.pool.execute<ResultSetHeader>(
@@ -250,7 +248,7 @@ export class ShiftSwapService {
     // workflow may have changed since. The new state and the step are saved
     // together, so without an approver the swap still waits for the target, who
     // can accept again once the unit is fixed.
-    const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
+    const workflow = await this.workflows.requireWorkflow('ShiftSwap.Request');
     const autoApprove = await withTransaction(this.pool, async (conn) => {
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE shift_swap_requests SET status = 'pending' WHERE id = ? AND status = 'pending_target'`,
@@ -260,7 +258,6 @@ export class ShiftSwapService {
         const current = await this.getById(id, conn);
         throw new ConflictError(`Cannot respond to swap in status '${current?.status ?? 'unknown'}'`);
       }
-      if (!workflow || workflow.steps.length === 0) return false;
       const step = await this.decisions.createPendingApprovalForStep(
         workflow.id,
         workflow.steps[0],

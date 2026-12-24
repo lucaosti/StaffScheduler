@@ -74,10 +74,7 @@ export class ApproverResolutionService {
     changeType: ApprovalChangeType,
     ctx: ResolveContext
   ): Promise<{ workflow: ApprovalWorkflow; approverUserId: number | null }> {
-    const workflow = await this.workflows.getWorkflowByChangeType(changeType);
-    if (!workflow || workflow.steps.length === 0) {
-      throw new ConflictError(`No approval workflow configured for change type '${changeType}'`);
-    }
+    const workflow = await this.workflows.requireWorkflow(changeType);
     return { workflow, approverUserId: await this.resolveStepApprover(workflow.steps[0], ctx) };
   }
 

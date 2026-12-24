@@ -11,6 +11,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import * as Compliance from '../services/ComplianceEngine';
@@ -116,12 +117,12 @@ describe('ShiftSwapService.create', () => {
     ).rejects.toThrow(/different user/);
   });
 
-  it('inserts the swap as pending_target and returns the persisted row (no workflow configured)', async () => {
+  it('inserts the swap as pending_target and returns the persisted row', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null])
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null])
-      .mockResolvedValueOnce([[], null]) // getWorkflowByChangeType('ShiftSwap.Request') -> not found
       .mockResolvedValueOnce([{ insertId: 42 }, null])
       .mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
 
@@ -142,7 +143,7 @@ describe('ShiftSwapService.create', () => {
     expect(created.id).toBe(42);
     expect(created.targetUserId).toBe(8);
     expect(created.status).toBe('pending_target');
-    expect(execute.mock.calls[3][0]).toContain(`'pending_target'`);
+    expect(execute.mock.calls[2][0]).toContain(`'pending_target'`);
   });
 
   it('rejects creation when the workflow exists but the requester has no primary org unit', async () => {
@@ -450,7 +451,7 @@ describe('ShiftSwapService.respondAsTarget', () => {
       .mockResolvedValueOnce([[buildSwap({ status: 'cancelled', target_user_id: 8 })], null]); // re-fetch
 
     const service = new ShiftSwapService(pool);
-    jest.spyOn(engineOf(service).workflows, 'getWorkflowByChangeType').mockResolvedValue(null as never);
+    stubWorkflow();
     await expect(service.respondAsTarget(1, 8, true)).rejects.toThrow(/Cannot respond to swap in status 'cancelled'/);
   });
 
@@ -520,23 +521,14 @@ describe('ShiftSwapService.respondAsTarget', () => {
     expect(conn.commit).not.toHaveBeenCalled();
   });
 
-  it('accepting with no workflow configured routes straight to pending, with no pending approval to attach', async () => {
+  it('stays with the target while the type has no workflow', async () => {
     const { pool, execute, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE -> pending
-    execute
-      .mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]) // getById
-      .mockResolvedValueOnce([[buildSwap({ status: 'pending', target_user_id: 8 })], null]) // getById after
-      .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null]); // audit.write
-
+    execute.mockResolvedValueOnce([[buildSwap({ status: 'pending_target', target_user_id: 8 })], null]); // getById
     const service = new ShiftSwapService(pool);
-    const engine = engineOf(service);
-    jest.spyOn(engine.workflows, 'getWorkflowByChangeType').mockResolvedValue(null as never);
-    const createPa = jest.spyOn(engine.decisions, 'createPendingApprovalForStep');
+    jest.spyOn(engineOf(service).workflows, 'getWorkflowByChangeType').mockResolvedValue(null as never);
 
-    const result = await service.respondAsTarget(1, 8, true);
-
-    expect(result.status).toBe('pending');
-    expect(createPa).not.toHaveBeenCalled();
+    await expect(service.respondAsTarget(1, 8, true)).rejects.toThrow(/No approval workflow configured/);
+    expect(conn.execute).not.toHaveBeenCalled();
   });
 });
 

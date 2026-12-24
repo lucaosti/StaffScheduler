@@ -1106,6 +1106,29 @@ describe('changing a workflow that has requests (#901)', () => {
     ]);
   });
 
+  it('refuses new absences and swaps while their type has no workflow, and keeps a claimed offer open', async () => {
+    const swap = await askColleague();
+    const offer = await services.offers.createOpenOffer(manager, await makeAssignment(manager));
+    const offered = await makeAssignment(colleague);
+    const [timeOff, swaps] = await Promise.all([
+      services.workflows.getWorkflowByChangeType('TimeOff.Request'),
+      services.workflows.getWorkflowByChangeType('ShiftSwap.Request'),
+    ]);
+    const refused = { status: 409, message: expect.stringContaining('No approval workflow configured') };
+    await services.workflows.deleteWorkflow(timeOff!.id);
+    await services.workflows.deleteWorkflow(swaps!.id);
+
+    await expect(fileTimeOff()).rejects.toMatchObject(refused);
+    await expect(askColleague()).rejects.toMatchObject(refused);
+    await expect(services.swaps.respondAsTarget(swap.id, colleague, true)).rejects.toMatchObject(refused);
+    await expect(services.offers.claimOpenOffer(offer.id, colleague, offered, [unit])).rejects.toMatchObject(refused);
+
+    await services.workflows.createWorkflow({ changeType: 'TimeOff.Request', steps: timeOff!.steps });
+    await services.workflows.createWorkflow({ changeType: 'ShiftSwap.Request', steps: swaps!.steps });
+    await services.swaps.respondAsTarget(swap.id, colleague, true);
+    expect((await services.offers.claimOpenOffer(offer.id, colleague, offered, [unit])).id).toBeGreaterThan(swap.id);
+  });
+
   it('can be deleted and created again; the open request is still decided and the decided one stays', async () => {
     const before = (await services.workflows.getWorkflowByChangeType('Policy.Exception'))!;
     const decided = await fileException();

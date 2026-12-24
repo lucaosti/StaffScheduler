@@ -34,7 +34,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
-import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
+import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { DateUtils } from '../utils';
@@ -151,15 +151,12 @@ export class TimeOffService {
     // requester has no primary org unit for a unit-scoped step) would
     // otherwise be inserted 'pending' with no pending_approvals row —
     // permanently undecidable by anyone. Fail loudly instead.
-    const workflow = await this.workflows.getWorkflowByChangeType('TimeOff.Request');
-    let workflowCtx: ResolveContext | null = null;
-    if (workflow && workflow.steps.length > 0) {
-      workflowCtx = await this.resolution.subjectContext(input.userId);
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-        throw new ConflictError(
-          'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
-        );
-      }
+    const workflow = await this.workflows.requireWorkflow('TimeOff.Request');
+    const workflowCtx = await this.resolution.subjectContext(input.userId);
+    if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
+      throw new ConflictError(
+        'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
+      );
     }
 
     const created = await this.getById(await this.insertRequest(this.pool, input));
@@ -175,24 +172,20 @@ export class TimeOffService {
       after: { id: created.id, status: created.status, startDate: created.startDate, endDate: created.endDate },
     });
 
-    if (workflow && workflow.steps.length > 0 && workflowCtx) {
-      const pa = await this.decisions.createPendingApprovalForStep(
-        workflow.id,
-        workflow.steps[0],
-        { timeOffRequestId: created.id },
-        workflowCtx
-      );
-      if (!pa) {
-        // The pre-insert check passed but resolution changed underneath us
-        // (e.g. a concurrent membership removal). Never leave a stranded,
-        // undecidable request behind.
-        await this.pool.execute(`DELETE FROM time_off_requests WHERE id = ?`, [created.id]);
-        throw new ConflictError('No approver could be resolved for this time-off request — approver resolution changed during creation. Please retry.');
-      }
-      return this.decisions.approveOwnStep(pa.autoApprove, created, (note) => this.approve(created.id, input.userId, note));
+    const pa = await this.decisions.createPendingApprovalForStep(
+      workflow.id,
+      workflow.steps[0],
+      { timeOffRequestId: created.id },
+      workflowCtx
+    );
+    if (!pa) {
+      // The pre-insert check passed but resolution changed underneath us
+      // (e.g. a concurrent membership removal). Never leave a stranded,
+      // undecidable request behind.
+      await this.pool.execute(`DELETE FROM time_off_requests WHERE id = ?`, [created.id]);
+      throw new ConflictError('No approver could be resolved for this time-off request — approver resolution changed during creation. Please retry.');
     }
-
-    return created;
+    return this.decisions.approveOwnStep(pa.autoApprove, created, (note) => this.approve(created.id, input.userId, note));
   }
 
   /** Records an absence of someone else as already approved by `recorderId`. */
