@@ -235,8 +235,7 @@ export class PolicyExceptionService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -254,8 +253,7 @@ export class PolicyExceptionService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -271,7 +269,7 @@ export class PolicyExceptionService {
     if (!refreshed) throw new Error('Failed to refresh exception');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedByUserId, note, organizationName)
+        this.approve(id, existing.requestedByUserId, note)
       );
     }
     await this.audit.write({
@@ -295,8 +293,7 @@ export class PolicyExceptionService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -314,8 +311,7 @@ export class PolicyExceptionService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE policy_exception_requests

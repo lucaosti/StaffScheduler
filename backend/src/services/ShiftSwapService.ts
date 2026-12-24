@@ -391,8 +391,7 @@ export class ShiftSwapService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<ShiftSwapRequest> {
     const existingForAuth = await this.getById(id);
     if (!existingForAuth) throw new NotFoundError('Shift swap request not found');
@@ -419,8 +418,7 @@ export class ShiftSwapService {
         async (db) => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existingForAuth.requesterUserId, db);
           return { actorUserId: existingForAuth.requesterUserId, orgUnitId: orgUnitId ?? undefined };
-        },
-        organizationName
+        }
       );
       if (!result.isFinalStep) return result;
 
@@ -463,7 +461,7 @@ export class ShiftSwapService {
     if (!refreshed) throw new Error('Failed to retrieve approved swap');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existingForAuth.requesterUserId, note, organizationName)
+        this.approve(id, existingForAuth.requesterUserId, note)
       );
     }
     logger.info(`Shift swap approved: id=${id} reviewer=${reviewerId}`);
@@ -496,8 +494,7 @@ export class ShiftSwapService {
   async decline(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<ShiftSwapRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Shift swap request not found');
@@ -513,8 +510,7 @@ export class ShiftSwapService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requesterUserId }),
-        organizationName
+        async () => ({ actorUserId: existing.requesterUserId })
       );
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE shift_swap_requests

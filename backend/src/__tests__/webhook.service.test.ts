@@ -8,7 +8,6 @@ type Tuple = [unknown, unknown];
 
 const buildRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
-  organization_name: 'Acme',
   url: 'https://example.com/hook',
   event_types: 'schedule.published,assignment.confirmed',
   is_active: 1,
@@ -21,16 +20,15 @@ const makePool = () => {
   return { pool: { execute } as never, execute };
 };
 
-describe('WebhookService.listForOrganization', () => {
+describe('WebhookService.list', () => {
   it('maps rows into WebhookSubscription objects', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildRow()], null] as Tuple);
 
-    const [sub] = await new WebhookService(pool).listForOrganization('Acme');
+    const [sub] = await new WebhookService(pool).list();
 
     expect(sub).toEqual({
       id: 1,
-      organizationName: 'Acme',
       url: 'https://example.com/hook',
       eventTypes: ['schedule.published', 'assignment.confirmed'],
       isActive: true,
@@ -47,7 +45,6 @@ describe('WebhookService.create', () => {
       .mockResolvedValueOnce([[buildRow({ id: 5 })], null] as Tuple);
 
     const { subscription, secret } = await new WebhookService(pool).create(
-      'Acme',
       { url: 'https://example.com/hook', eventTypes: ['schedule.published'] },
       1
     );
@@ -55,11 +52,10 @@ describe('WebhookService.create', () => {
     expect(subscription.id).toBe(5);
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     const insertParams = execute.mock.calls[0][1];
-    expect(insertParams[0]).toBe('Acme');
-    expect(insertParams[1]).toBe('https://example.com/hook');
-    expect(insertParams[2]).toBe(secret); // stored raw, not hashed — see the service header
-    expect(insertParams[3]).toBe('schedule.published');
-    expect(insertParams[4]).toBe(1);
+    expect(insertParams[0]).toBe('https://example.com/hook');
+    expect(insertParams[1]).toBe(secret); // stored raw, not hashed — see the service header
+    expect(insertParams[2]).toBe('schedule.published');
+    expect(insertParams[3]).toBe(1);
   });
 
   it('throws if the row cannot be re-read right after insert', async () => {
@@ -69,7 +65,7 @@ describe('WebhookService.create', () => {
       .mockResolvedValueOnce([[], null] as Tuple); // getById finds nothing
 
     await expect(
-      new WebhookService(pool).create('Acme', { url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, 1)
+      new WebhookService(pool).create({ url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, 1)
     ).rejects.toThrow('Failed to retrieve created webhook subscription');
   });
 });
@@ -132,7 +128,7 @@ describe('WebhookService.delete', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
-    await new WebhookService(pool).delete(7);
+    expect(await new WebhookService(pool).delete(7)).toBe(true);
 
     expect(execute.mock.calls[0][1]).toEqual([7]);
   });
@@ -171,7 +167,7 @@ describe('WebhookService.dispatch', () => {
       ] as Tuple)
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple);
 
-    await new WebhookService(pool).dispatch('Acme', 'schedule.published', { scheduleId: 1 });
+    await new WebhookService(pool).dispatch('schedule.published', { scheduleId: 1 });
 
     // Only subscription 1 matches 'schedule.published'.
     expect(execute).toHaveBeenCalledTimes(2);
@@ -185,19 +181,18 @@ describe('WebhookService.dispatch', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ id: 2, event_types: 'assignment.confirmed' }], null] as Tuple);
 
-    await new WebhookService(pool).dispatch('Acme', 'schedule.published', {});
+    await new WebhookService(pool).dispatch('schedule.published', {});
 
     expect(execute).toHaveBeenCalledTimes(1); // only the SELECT — no INSERT
   });
 
-  it('only looks up subscriptions for the given organization', async () => {
+  it('looks up only active subscriptions, and none while the module is off', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
 
-    await new WebhookService(pool).dispatch('Acme', 'schedule.published', {});
+    await new WebhookService(pool).dispatch('schedule.published', {});
 
-    expect(execute.mock.calls[0][1]).toEqual(['Acme']);
-    expect(execute.mock.calls[0][0]).toMatch(/is_active = TRUE/);
+    expect(execute.mock.calls[0][0]).toMatch(/is_active = TRUE AND EXISTS \(SELECT 1 FROM modules/);
   });
 });
 

@@ -1,14 +1,14 @@
 /**
  * Shared machinery for the outbox-style delivery workers (email, web push,
- * native push, webhooks, payroll export).
+ * native push, webhooks).
  *
- * All five follow the identical shape independently documented in each of
+ * All of them follow the identical shape independently documented in each of
  * their own files: poll on an interval, claim a disjoint batch with
  * `FOR UPDATE SKIP LOCKED` inside one transaction, attempt delivery per row,
  * commit, and expose start/stop with a singleton unref'd timer so replicas
  * can run the same worker without duplicating deliveries and a bare process
  * never gets kept alive by a timer alone (#394). That shape was previously
- * hand-copied five times — this module is the one implementation; each
+ * copied into each of them — this module is the one implementation; each
  * worker file supplies only what's actually different: the claim query, how
  * to deliver one row, and how a delivery's outcome gets written back.
  *

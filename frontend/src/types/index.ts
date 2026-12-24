@@ -287,8 +287,3 @@ export interface Module {
   isEnabled: boolean;
   updatedAt: string;
 }
-
-export interface ModuleWithOrgOverride extends Module {
-  effectiveEnabled: boolean;
-  orgOverride: boolean | null;
-}

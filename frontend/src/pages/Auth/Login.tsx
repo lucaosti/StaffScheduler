@@ -16,6 +16,7 @@
  * - Loading states during authentication
  * - Error message display
  * - Automatic redirect after successful login
+ * - One button per single sign-on provider
  * - Responsive design with Bootstrap styling
  * - Integration with AuthContext for state management
  *
@@ -35,6 +36,8 @@ import ErrorAlert from '../../components/ErrorAlert';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import ButtonSpinner from '../../components/ButtonSpinner';
 import { usePasswordResetAvailable } from '../../hooks/usePasswordReset';
+import { useSsoSignInOptions } from '../../hooks/useSsoProviders';
+import { ssoLoginUrl } from '../../services/ssoProviderService';
 
 /**
  * Interface for location state with redirect information
@@ -65,7 +68,6 @@ const Login: React.FC = () => {
     code: '',
   });
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
   const [availableMethods, setAvailableMethods] = useState<TwoFactorMethodType[] | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<TwoFactorMethodType | null>(null);
   const [challengeRequested, setChallengeRequested] = useState(false);
@@ -74,7 +76,13 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  // A single sign-on that failed comes back here with a code.
+  const ssoError = new URLSearchParams(location.search).get('ssoError');
+  const [error, setError] = useState(() =>
+    ssoError ? t([`auth.sso.errors.${ssoError}`, 'auth.sso.errors.SSO_FAILED']) : ''
+  );
   const resetAvailable = usePasswordResetAvailable();
+  const ssoOptions = useSsoSignInOptions();
 
   // The path the visitor originally asked for, which reached router state
   // from the URL, so it is input and is validated before navigating to it.
@@ -300,6 +308,11 @@ const Login: React.FC = () => {
           </button>
         )}
       </form>
+      {ssoOptions.map(({ id, name }) => (
+        <a key={id} href={ssoLoginUrl(id)} className="btn btn-outline-primary w-100 mt-3">
+          {t('auth.sso.signInWith', { name })}
+        </a>
+      ))}
       {resetAvailable && (
         <div className="text-center mt-3">
           <Link to="/forgot-password">{t('auth.forgotPassword')}</Link>

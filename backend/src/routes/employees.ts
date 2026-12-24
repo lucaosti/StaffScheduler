@@ -57,24 +57,20 @@ export const createEmployeesRouter = (pool: Pool) => {
   const scope = accessScope(pool);
 
 /**
- * The per-organization field rules, applied AFTER the Zod schema.
+ * The field rules, applied AFTER the Zod schema.
  *
  * The two answer different questions and must stay separate: Zod says what the
  * API accepts and is the published contract, while a policy says what this
  * organization requires and is configuration. Folding the second into the first
  * would publish one customer's rules in the OpenAPI document as though they
  * were the API's.
- *
- * The organization is the ACTOR's, not a value from the payload — otherwise a
- * caller could pick which organization's rules to be judged by, which is the
- * whole ruleset defeated by one field.
  */
 const enforceFieldPolicy = async (
   req: Request,
   payload: Record<string, unknown>,
   isPartial: boolean
 ): Promise<void> => {
-  const policies = await fieldPolicies.listForOrganization(req.user?.organizationName ?? null);
+  const policies = await fieldPolicies.list();
   if (policies.length === 0) return;
   assertPolicies(
     checkAgainstPolicies(payload, policies, {

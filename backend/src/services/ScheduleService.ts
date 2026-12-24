@@ -52,22 +52,6 @@ export class ScheduleService {
     this.webhooks = new WebhookService(pool);
   }
 
-  /**
-   * Resolves the acting user's `organization_name` — the tag webhook
-   * subscriptions are scoped by. Best-effort: a missing/unresolvable actor
-   * means no organization to dispatch against, not an error, since these
-   * dispatch calls sit alongside a notification loop that is itself
-   * best-effort (notifyAsync swallows its own failures).
-   */
-  private async resolveOrganization(actorId?: number | null): Promise<string | null> {
-    if (!actorId) return null;
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT organization_name FROM users WHERE id = ? LIMIT 1`,
-      [actorId]
-    );
-    return (rows[0]?.organization_name as string | null) ?? null;
-  }
-
   async createSchedule(scheduleData: CreateScheduleRequest): Promise<Schedule> {
     try {
       const scheduleId = await withTransaction(this.pool, (connection) => this.insertDraft(connection, scheduleData));
@@ -669,18 +653,15 @@ export class ScheduleService {
       }
 
       // Best-effort, same as the notification loop above: a webhook
-      // subscriber (if the acting organization has any) hears about the
-      // publish as one event, not once per assigned employee.
-      const organizationName = await this.resolveOrganization(actorId);
-      if (organizationName) {
-        this.webhooks
-          .dispatch(organizationName, 'schedule.published', {
-            scheduleId: id,
-            name: publishedSchedule.name,
-            publishedAt: publishedSchedule.publishedAt,
-          })
-          .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
-      }
+      // subscriber hears about the publish as one event, not once per
+      // assigned employee.
+      this.webhooks
+        .dispatch('schedule.published', {
+          scheduleId: id,
+          name: publishedSchedule.name,
+          publishedAt: publishedSchedule.publishedAt,
+        })
+        .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
 
       return publishedSchedule;
     } catch (error) {

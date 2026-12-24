@@ -26,6 +26,8 @@ applyTestEnvDefault('REDIS_ENABLED', 'false');
 applyTestEnvDefault('EMAIL_USER', '');
 applyTestEnvDefault('EMAIL_PASSWORD', '');
 
+// Single sign-on needs a key; a test of its absence sets `config.sso.secretKey` to null.
+applyTestEnvDefault('SSO_SECRET_KEY', '0'.repeat(64));
 
 export const mockDatabase = {
   query: jest.fn(),

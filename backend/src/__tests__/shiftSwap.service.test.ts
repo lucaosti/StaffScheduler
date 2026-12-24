@@ -13,6 +13,12 @@ import { stubCancel } from './helpers/stubCancel';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { assertPlaceable, lockPersons, lockShifts } from '../services/placement';
 import { PlacementRefusedError } from '../errors';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
 jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
@@ -531,7 +537,7 @@ describe('ShiftSwapService.approve — non-final step', () => {
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute).not.toHaveBeenCalled();
     // Shifts, then people, then anything that reads.
     expect(lockShifts).toHaveBeenCalledWith(conn, [71, 72]);

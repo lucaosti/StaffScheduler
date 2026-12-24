@@ -373,7 +373,6 @@ export const updateUserBody = z.object({
   hourlyRate: money.nullable().optional(),
   departmentIds: idList.optional(),
   isActive: z.boolean().optional(),
-  organizationName: z.string().max(120).nullable().optional(),
 });
 
 /** Strict: a `status` is refused, because only publish and archive change it. */
@@ -577,7 +576,6 @@ export const calendarAggregateQuery = z.object({
  * custom keys an organization uses — a small disclosure with no upside.
  */
 export const employeeFieldPolicyBody = z.object({
-  organizationName: z.string().min(1).max(120).nullable().optional(),
   fieldKey: z.string().min(1).max(80),
   isRequired: z.boolean().optional(),
   visiblePermission: z.string().min(1).max(64).nullable().optional(),
@@ -593,12 +591,7 @@ export const employeeFieldPolicyBody = z.object({
   helpText: z.string().min(1).max(255).nullable().optional(),
 });
 
-export const employeeFieldPolicyQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
-});
-
 export const employeeFieldPolicyDeleteQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
   fieldKey: z.string().min(1).max(80),
 });
 
@@ -614,7 +607,7 @@ export const onCallMineQuery = z.object({
 
 export const onCallPeriodListQuery = z.object({
   departmentId: positiveInt.optional(),
-  status: shortString.optional(),
+  status: z.enum(['open', 'assigned']).optional(),
   start: dateString.optional(),
   end: dateString.optional(),
 });
@@ -738,7 +731,8 @@ export const deactivateDeviceTokenBody = z.object({
 
 // ── Outbound webhooks (#315) ─────────────────────────────────────────────────
 
-const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
+/** Every event a webhook can be told about. */
+export const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
 
 export const createWebhookSubscriptionBody = z.object({
   url,
@@ -964,7 +958,7 @@ export const createOnCallPeriodBody = z.object({
   startTime: timeString,
   endTime: timeString,
   scheduleId: id.nullable().optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
@@ -973,10 +967,9 @@ export const updateOnCallPeriodBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.nullable().optional(),
-  status: z.enum(['open', 'assigned', 'cancelled']).optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const onCallAssignBody = z.object({
@@ -1265,23 +1258,6 @@ export const importVcardPreviewBody = z.object({
 // here so the generator (backend/scripts/generate-openapi.ts) and both apps
 // read one truth. Route files import them, optionally under local aliases.
 
-export const codeOrgParams = z.object({
-  code: z.string().min(1).max(60),
-  org: z.string().min(1).max(120),
-});
-
-// Same length bound as codeOrgParams.org: org names are URL identifiers,
-// validated declaratively like every other param (a hand-rolled length check
-// drifted from the schema once already).
-export const orgParam = z.object({
-  org: z.string().min(1).max(120),
-});
-
-export const moduleOrgOverrideBody = z.object({
-  isEnabled: z.boolean(),
-  justification: note.nullable().optional(),
-});
-
 export const assignRoleBody = z.object({
   roleId: id,
   scopeOrgUnitId: id.nullable().optional(),
@@ -1453,19 +1429,6 @@ export const assignEmploymentContractBody = z.object({
   effectiveTo: dateString.nullable().optional(),
 });
 
-/**
- * Triggers a payroll export job for a pay period. `provider` defaults to the
- * only one implemented today (`gusto`) but is not hardcoded to it — the
- * provider abstraction is additive, and a caller naming a provider with no
- * registered implementation gets a clear error from the worker rather than
- * the option not existing at the API layer.
- */
-export const createPayrollExportBody = z.object({
-  startDate: dateString,
-  endDate: dateString,
-  provider: z.string().min(1).max(40).optional(),
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
-
 // ── SSO providers ────────────────────────────────────────────────────────────
 
 /**
@@ -1475,15 +1438,17 @@ export const createPayrollExportBody = z.object({
  * time.
  */
 const ssoProviderFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   name: shortString,
-  issuer: z.string().max(255),
+  // Never empty: token verification skips the issuer check without one.
+  issuer: z.string().min(1).max(255),
   clientId: z.string().min(1).max(255),
   clientSecret: z.string().min(1).max(255),
   authorizationUrl: url,
   tokenUrl: url,
   jwksUrl: url,
   jitProvisioningEnabled: z.boolean().optional(),
+  /** Accept an address the provider says nothing about; one it calls unverified is still refused. */
+  trustsEmails: z.boolean().optional(),
   defaultRoleId: id.nullable().optional(),
 };
 
@@ -1492,7 +1457,7 @@ export const createSsoProviderBody = z.object(ssoProviderFields);
 export const updateSsoProviderBody = z.object({
   ...ssoProviderFields,
   name: shortString.optional(),
-  issuer: z.string().max(255).optional(),
+  issuer: z.string().min(1).max(255).optional(),
   clientId: z.string().min(1).max(255).optional(),
   clientSecret: z.string().min(1).max(255).optional(),
   authorizationUrl: url.optional(),
@@ -1501,16 +1466,11 @@ export const updateSsoProviderBody = z.object({
   isActive: z.boolean().optional(),
 });
 
-/** Narrows the public provider list to one organization's own login page. */
-export const ssoProvidersPublicQuery = z.object({
-  organizationName: z.string().max(255).optional(),
-});
-
 /**
  * The identity provider's own redirect back to the callback endpoint.
  * Both are genuinely optional at the schema level — an IdP can redirect back
  * with neither (a user cancelling consent) or with `error`/`error_description`
- * instead, and the route itself is what turns "missing" into a 400.
+ * instead, and the route itself is what refuses a missing one.
  */
 export const ssoCallbackQuery = z.object({
   code: z.string().max(2048).optional(),
@@ -1542,16 +1502,15 @@ export const costPlanListQuery = z.object({
   departmentId: positiveInt.optional(),
 });
 
-// ── Organization translation overrides ──────────────────────────────────────
+// ── Translation overrides ───────────────────────────────────────────────────
 
 /**
  * A translation-override row's own fields. `overrides` is the whole
- * `Record<string, string>` map for one organization+locale in a single JSON
+ * `Record<string, string>` map for one locale in a single JSON
  * column — matching the frontend's `applyOrganizationOverrides(locale,
  * overrides)` signature exactly, rather than one row per key.
  */
 const translationOverrideFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   locale: z.string().min(2).max(10),
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 };
@@ -1562,12 +1521,6 @@ export const updateTranslationOverrideBody = z.object({
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 });
 
-/**
- * The caller's own org+locale lookup — `GET /api/i18n/overrides`. No
- * `organizationName`: the caller's own is read from `req.user`, never
- * accepted from the client, so nobody can ask for another organization's
- * strings by naming it.
- */
 export const translationOverrideQuery = z.object({
   locale: z.string().min(2).max(10),
 });

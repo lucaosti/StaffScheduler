@@ -149,7 +149,7 @@ describe('ScheduleService.publishSchedule', () => {
     expect(conn.commit).toHaveBeenCalled();
   });
 
-  it('dispatches a schedule.published webhook event when the actor resolves to an organization (#315)', async () => {
+  it('dispatches a schedule.published webhook event (#315)', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
@@ -158,7 +158,6 @@ describe('ScheduleService.publishSchedule', () => {
       .mockResolvedValueOnce([[buildScheduleRow({ status: 'published' })], null])
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[], null]) // assigned users for the publish notification fan-out
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockResolvedValueOnce([[{ id: 1, event_types: 'schedule.published' }], null]) // WebhookService.dispatch: matching subscriptions
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // INSERT webhook_deliveries
 
@@ -182,7 +181,6 @@ describe('ScheduleService.publishSchedule', () => {
       .mockResolvedValueOnce([[buildScheduleRow({ status: 'published' })], null])
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[], null]) // assigned users for the publish notification fan-out
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockRejectedValueOnce(new Error('subscriptions table unavailable')); // WebhookService.dispatch's own SELECT
 
     const result = await new ScheduleService(pool).publishSchedule(1, 9);
