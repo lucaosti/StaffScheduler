@@ -23,6 +23,8 @@ export const WEEKDAY_KEYS = [
   'schedule.weekdays.sat',
 ];
 
+const isLive = (shift: Shift) => shift.status !== 'cancelled';
+
 interface Props {
   isNarrow: boolean;
   monthLoading: boolean;
@@ -47,6 +49,9 @@ const MonthView: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
 
+  /** What stands beside the time of a shift. */
+  const whatOf = (shift: Shift) => (isLive(shift) ? shift.departmentName ?? '' : t('shifts.table.cancelled'));
+
   const loadingBanner = monthLoading && (
     <div className="d-flex align-items-center justify-content-center py-2 border-bottom small text-muted">
       <span className="spinner-border spinner-border-sm me-2" role="status" aria-label={t('schedule.loadingMonthAriaLabel')}></span>
@@ -65,18 +70,19 @@ const MonthView: React.FC<Props> = ({
               .map((date) => {
                 const dateKey = toLocalDateString(date);
                 const dayShifts = shiftsByDate.get(dateKey) ?? [];
+                const liveCount = dayShifts.filter(isLive).length;
                 const isToday = dateKey === todayKey;
                 return (
                   <div className={`card ${isToday ? 'border-primary' : ''}`} key={dateKey}>
                     <div className="card-body py-2">
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <span className="fw-semibold">{formatDate(date)}</span>
-                        {dayShifts.length > 0 && (
+                        {liveCount > 0 && (
                           <span
                             className="badge bg-secondary"
-                            aria-label={t('schedule.shiftsCountAriaLabel', { count: dayShifts.length })}
+                            aria-label={t('schedule.shiftsCountAriaLabel', { count: liveCount })}
                           >
-                            {dayShifts.length}
+                            {liveCount}
                           </span>
                         )}
                       </div>
@@ -90,7 +96,7 @@ const MonthView: React.FC<Props> = ({
                               <span className="badge bg-primary-subtle text-primary-emphasis">
                                 {t('common.timeRange', { start: formatTime(shift.startTime), end: formatTime(shift.endTime) })}
                               </span>{' '}
-                              {shift.departmentName ?? ''}
+                              {whatOf(shift)}
                             </div>
                           ))}
                         </div>
@@ -126,6 +132,7 @@ const MonthView: React.FC<Props> = ({
                   {monthGridDates.slice(week * 7, week * 7 + 7).map((date) => {
                     const dateKey = toLocalDateString(date);
                     const dayShifts = shiftsByDate.get(dateKey) ?? [];
+                    const liveCount = dayShifts.filter(isLive).length;
                     const isCurrentMonth = date.getMonth() === selectedMonth.getMonth();
                     const isToday = dateKey === todayKey;
                     return (
@@ -141,12 +148,12 @@ const MonthView: React.FC<Props> = ({
                           >
                             {date.getDate()}
                           </span>
-                          {dayShifts.length > 0 && (
+                          {liveCount > 0 && (
                             <span
                               className="badge bg-secondary"
-                              aria-label={t('schedule.shiftsCountAriaLabel', { count: dayShifts.length })}
+                              aria-label={t('schedule.shiftsCountAriaLabel', { count: liveCount })}
                             >
-                              {dayShifts.length}
+                              {liveCount}
                             </span>
                           )}
                         </div>
@@ -168,7 +175,7 @@ const MonthView: React.FC<Props> = ({
                                   : t('common.timeRange', { start: formatTime(shift.startTime), end: formatTime(shift.endTime) })
                               }
                             >
-                              {formatTime(shift.startTime)} {shift.departmentName ?? ''}
+                              {formatTime(shift.startTime)} {whatOf(shift)}
                             </span>
                           ))}
                           {dayShifts.length > 3 && (

@@ -17,13 +17,14 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import bcrypt from 'bcrypt';
 import { z, ZodSafeParseResult } from 'zod';
 import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { EmployeeFieldPolicyService, FIELD_POLICY_VIOLATION, accountViolations, describeViolations } from './EmployeeFieldPolicyService';
 import { grantRoles } from './RbacService';
+import { AuditLogService, WriteAuditLogInput } from './AuditLogService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
 import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
@@ -186,12 +187,17 @@ const rowError = (row: number, err: unknown): ImportRowError => {
 /* ------------------------------------------------------------------ */
 
 export class BulkImportService {
-  constructor(private pool: Pool) {}
+  private audit: AuditLogService;
 
-  /** Writes every row in one transaction, or none when any is refused. */
+  constructor(private pool: Pool) {
+    this.audit = new AuditLogService(pool);
+  }
+
+  /** Writes every row and one audit entry in one transaction, or nothing when any row is refused. */
   private async writeAll<T extends { row: number }>(
     rows: T[],
-    write: (conn: PoolConnection, row: T) => Promise<void>
+    write: (conn: PoolConnection, row: T) => Promise<void>,
+    entry: WriteAuditLogInput
   ): Promise<ImportResult> {
     return usingConnection(this.pool, async (conn) => {
       try {
@@ -200,9 +206,13 @@ export class BulkImportService {
         for (const row of rows) {
           await write(conn, row).catch((err) => errors.push(rowError(row.row, err)));
         }
-        if (errors.length > 0) await conn.rollback();
-        else await conn.commit();
-        return { inserted: errors.length > 0 ? 0 : rows.length, errors };
+        if (errors.length > 0) {
+          await conn.rollback();
+          return { inserted: 0, errors };
+        }
+        await this.audit.write({ ...entry, throwOnFailure: true }, conn);
+        await commit(conn);
+        return { inserted: rows.length, errors };
       } catch (err) {
         await conn.rollback();
         throw err;
@@ -235,6 +245,13 @@ export class BulkImportService {
     const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
     const invitations = new PasswordTokenService(this.pool);
     const invitationLinks: InvitationLink[] = [];
+    const entry = {
+      actorId: actor.id,
+      action: 'user.import',
+      entityType: 'user',
+      description: `${rows.length} account(s) imported`,
+      after: { created: rows.length, orgUnitId, roles: [...new Set(rows.flatMap((r) => r.role ?? []))] },
+    };
     const result = await this.writeAll(rows, async (conn, r) => {
       const [existing] = await conn.execute<RowDataPacket[]>(
         `SELECT id FROM users WHERE email = ? OR employee_id = ? LIMIT 1`,
@@ -267,7 +284,7 @@ export class BulkImportService {
         const link = await invitations.sendLink(userId, 'invitation', conn);
         if (link) invitationLinks.push({ email: r.email, link });
       }
-    });
+    }, entry);
     return { ...result, invitationLinks };
   }
 
@@ -286,6 +303,13 @@ export class BulkImportService {
     await policy.assertReach(actor, 'shift.manage', 'schedule', rows.map((r) => r.scheduleId));
     await policy.assertReach(actor, 'shift.manage', 'department', rows.map((r) => r.departmentId));
 
+    const entry = {
+      actorId: actor.id,
+      action: 'shift.import',
+      entityType: 'shift',
+      description: `${rows.length} shift(s) imported`,
+      after: { created: rows.length, scheduleIds: [...new Set(rows.map((r) => r.scheduleId))] },
+    };
     return this.writeAll(rows, async (conn, r) => {
       await assertFitsSchedule(conn, r.scheduleId, r);
       await assertActiveDepartment(conn, r.departmentId);
@@ -294,6 +318,6 @@ export class BulkImportService {
          VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
         [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.minStaff, r.maxStaff]
       );
-    });
+    }, entry);
   }
 }

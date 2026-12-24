@@ -8,7 +8,6 @@
 import type { Pool } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { TimesheetService } from '../services/TimesheetService';
-import { driverDate } from './helpers/driverDate';
 
 const PERIOD = { orgUnitId: 3, startDate: '2026-07-06', endDate: '2026-07-12' };
 
@@ -29,8 +28,8 @@ const periodRow = {
   id: 5,
   org_unit_id: 3,
   org_unit_name: 'Emergency',
-  start_date: driverDate('2026-07-06'),
-  end_date: driverDate('2026-07-12'),
+  start_date: '2026-07-06',
+  end_date: '2026-07-12',
   closed_by: 9,
   closed_at: 'x',
 };

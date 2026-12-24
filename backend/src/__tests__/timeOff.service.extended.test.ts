@@ -11,8 +11,8 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { TimeOffService } from '../services/TimeOffService';
-import { driverDate } from './helpers/driverDate';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -86,10 +86,10 @@ describe('TimeOffService.create extra branches', () => {
   });
 
   it('throws when post-insert fetch fails', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    stubWorkflow();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
     execute
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found (checked before insert)
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT time_off_requests
       .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new TimeOffService(pool);
     await expect(
@@ -104,7 +104,7 @@ describe('TimeOffService.getById', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([
-        [buildRow({ start_date: driverDate('2026-05-10'), end_date: driverDate('2026-05-15') })],
+        [buildRow({ start_date: '2026-05-10', end_date: '2026-05-15' })],
         null,
       ] as Tuple);
     const svc = new TimeOffService(pool);
@@ -161,6 +161,7 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
       .mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
@@ -194,15 +195,53 @@ describe('TimeOffService.cancel extra paths', () => {
     await expect(svc.cancel(1, 7)).rejects.toThrow(/Time-off request not found/);
   });
 
-  it('throws when status is not pending', async () => {
+  it('throws when the request is already refused', async () => {
     const { pool, execute } = makePool();
     stubCancel(false);
     execute.mockResolvedValueOnce([
-        [buildRow({ user_id: 7, status: 'approved' })],
+        [buildRow({ user_id: 7, status: 'rejected' })],
         null,
       ] as Tuple);
     const svc = new TimeOffService(pool);
-    await expect(svc.cancel(1, 7)).rejects.toThrow(/Cannot cancel request in status 'approved'/);
+    await expect(svc.cancel(1, 7)).rejects.toThrow(/Cannot cancel request in status 'rejected'/);
+  });
+
+  /** Withdraws approved time off of person 7; `withdrawable` is false once it has started. */
+  const withdraw = async (reviewer: number | null, withdrawable = true) => {
+    const { pool, execute, conn } = makePool();
+    stubCancel(false);
+    const approved = buildRow({ status: 'approved', reviewer_id: reviewer, unavailability_id: 88 });
+    execute
+      .mockResolvedValueOnce([[approved], null] as Tuple)
+      .mockResolvedValueOnce([[buildRow({ status: 'cancelled' })], null] as Tuple);
+    conn.execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE time_off_requests')) return [{ affectedRows: withdrawable ? 1 : 0 }, null];
+      if (sql.includes('FROM users')) return [[{ name: 'Ada Byron' }], null];
+      return [{ insertId: 1 }, null];
+    });
+    const statements = (text: string) => conn.execute.mock.calls.filter(([sql]) => sql.includes(text));
+    return { result: new TimeOffService(pool).cancel(1, 7), statements };
+  };
+
+  it('withdraws approved time off, frees its days and tells whoever approved it', async () => {
+    const { result, statements } = await withdraw(99);
+    expect((await result).status).toBe('cancelled');
+    expect(statements('DELETE FROM user_unavailability')).toEqual([[expect.any(String), [88]]]);
+    expect(statements('INSERT INTO notifications')[0][1]).toEqual(
+      expect.arrayContaining([99, 'Ada Byron withdrew the time off from 2026-05-10 to 2026-05-15 and can work then.'])
+    );
+  });
+
+  it.each([[null], [7]])('tells nobody when the reviewer is %s', async (reviewer) => {
+    const { result, statements } = await withdraw(reviewer);
+    await result;
+    expect(statements('INSERT INTO notifications')).toEqual([]);
+  });
+
+  it('refuses to withdraw time off that has started', async () => {
+    const { result, statements } = await withdraw(99, false);
+    await expect(result).rejects.toThrow('Approved time off can be withdrawn only before it starts');
+    expect(statements('DELETE FROM user_unavailability')).toEqual([]);
   });
 
   it('returns cancelled request on success', async () => {

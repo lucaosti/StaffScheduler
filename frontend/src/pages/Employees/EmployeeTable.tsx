@@ -141,7 +141,7 @@ const EmployeeTable: React.FC<Props> = ({
           </p>
           {canManage && !searchTerm && !selectedDepartment && (
             <button className="btn btn-primary" onClick={onAddFirst}>
-              <i className="bi bi-plus-lg me-2"></i>
+              <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
               {t('employees.addFirstEmployee')}
             </button>
           )}

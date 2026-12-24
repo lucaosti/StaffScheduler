@@ -16,7 +16,7 @@
  */
 
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 
 /**
@@ -75,7 +75,7 @@ export async function runPollingBatch<Row extends RowDataPacket, Result = void>(
         }
       }
 
-      await conn.commit();
+      await commit(conn);
       return rows.length;
     } catch (err) {
       // Guarded: a poll fails mostly because the connection or the server

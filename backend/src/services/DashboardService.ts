@@ -17,8 +17,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { ACTIVE_ASSIGNMENT, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
-import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT, liveShift, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { PendingApprovalService } from './PendingApprovalService';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -131,7 +130,7 @@ export class DashboardService {
     const todayShiftsQuery = `
         SELECT COUNT(*) as count
         FROM shifts s
-        WHERE s.date = CURDATE() AND s.status IN ('open', 'assigned', 'confirmed') AND ${shown}
+        WHERE s.date = CURDATE() AND ${liveShift()} AND ${shown}
       `;
 
     const monthlyHoursQuery = `
@@ -181,7 +180,7 @@ export class DashboardService {
         FROM shifts s
         WHERE ${MONTH_WINDOW}
           AND ${shown}
-          AND s.status <> 'cancelled'
+          AND ${liveShift()}
       `;
 
     // The aggregates are independent, so run them concurrently.
@@ -261,7 +260,7 @@ export class DashboardService {
            ON sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.date >= CURDATE()
           AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
-          AND s.status IN ('open', 'assigned', 'confirmed')
+          AND ${liveShift()}
           AND ${visibleSchedule(draftUnitIds)}${units ? ` AND ${units.sql}` : ''}
         GROUP BY s.id, s.date, s.start_time, s.end_time, s.min_staff, d.name
        HAVING assigned_staff < s.min_staff
@@ -283,7 +282,7 @@ export class DashboardService {
         truncated: understaffedRows.length > MAX_ATTENTION_ITEMS,
         items: understaffedRows.slice(0, MAX_ATTENTION_ITEMS).map((row) => ({
           id: row.id,
-          date: DateUtils.toDateString(row.date),
+          date: row.date,
           startTime: row.start_time,
           endTime: row.end_time,
           departmentName: row.department_name,

@@ -38,6 +38,7 @@ const DB = {
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
+  dateStrings: ['DATE' as const], // as the app's own pool reads them
 };
 
 const ADMIN_EMAIL = 'ctest-admin@example.com';
@@ -462,6 +463,27 @@ describe('placing people without POST /assignments (#987)', () => {
     }
   }, 60_000);
 
+  it('refuses an open shift whose schedule is archived while someone takes it (#1034)', async () => {
+    const department = await insert(`INSERT INTO departments (name, is_active) VALUES ('Archived meanwhile', 1)`, []);
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [adminId, department]);
+    const live = { departmentId: department, scheduleId: await createSchedule(department, 'published') };
+    const shift = await createShift(day, '09:00:00', '17:00:00', live);
+
+    const archiver = await mysql.createConnection({ ...DB, database: CTEST_DB });
+    try {
+      await archiver.beginTransaction();
+      await archiver.query(`UPDATE schedules SET status = 'archived' WHERE id = ?`, [live.scheduleId]);
+      // The shift is still offered to everyone else.
+      const taken = Promise.resolve(post(`/shifts/${shift}/take`));
+      await lockWaitedFor('schedules');
+      await archiver.commit();
+      expect((await taken).status).toBe(409);
+    } finally {
+      await archiver.end();
+    }
+    expect(await shiftsOf(adminId)).not.toContain(shift);
+  }, 60_000);
+
   it('a replan approved days later is refused whole when one of its people has been booked since', async () => {
     const [booked, free] = await createUsers('replan-person', 2);
     const live = { departmentId, scheduleId: await createSchedule(departmentId, 'published') };
@@ -552,3 +574,45 @@ describe('placing people without POST /assignments (#987)', () => {
     expect(await hours()).toEqual({ start_time: '08:00:00', end_time: '11:00:00', notes: 'bring keys' });
   });
 });
+
+// ── #1034: people taking an open shift ───────────────────────────────────────
+
+it('two people take the last place of a shift at once: one gets it, confirmed, and the other 409', async () => {
+  const people = await createUsers('taker', 2);
+  const [manager] = await createUsers('taker-manager', 1);
+  await admin.query('UPDATE users SET password_hash = ? WHERE id IN (?)', [await bcrypt.hash(ADMIN_PASSWORD, 4), people]);
+  const insert = async (sql: string, params: unknown[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+  const department = await insert(`INSERT INTO departments (name, manager_id, is_active) VALUES ('Takers', ?, 1)`, [manager]);
+  await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES ?', [people.map((id) => [id, department])]);
+  const schedule = await insert(
+    `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+     VALUES ('Takers', CURDATE(), CURDATE() + INTERVAL 30 DAY, ?, 'published', ?)`,
+    [department, manager]
+  );
+  const cookies = await Promise.all(
+    people.map(async (_id, i) => {
+      const login = await request(server).post('/api/v1/auth/login').send({ email: `taker-${i}@example.com`, password: ADMIN_PASSWORD });
+      return (login.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    })
+  );
+
+  for (let round = 0; round < 8; round++) {
+    // Room for both, so only the number of people the shift needs decides.
+    const shift = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [schedule, department, 3 + round * 2]
+    );
+    const taken = await Promise.all(cookies.map((c) => request(server).post(`/api/v1/shifts/${shift}/take`).set('Cookie', c)));
+
+    expect(taken.map((r) => r.status).sort()).toEqual([201, 409]);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT status FROM shift_assignments WHERE shift_id = ?', [shift]);
+    expect(rows).toEqual([{ status: 'confirmed' }]);
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND type = 'assignment.taken'`,
+      [manager]
+    );
+    expect(Number(notices[0].n)).toBe(round + 1);
+  }
+}, 60_000);

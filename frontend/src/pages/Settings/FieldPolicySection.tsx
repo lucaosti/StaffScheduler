@@ -26,6 +26,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import QueryState from '../../components/QueryState';
 import {
   useDeleteFieldPolicy,
@@ -37,6 +38,7 @@ import FieldPolicyForm from './FieldPolicyForm';
 import { type Draft, toDraft, fromDraft } from './fieldPolicyDraft';
 
 const FieldPolicySection: React.FC = () => {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,34 +67,33 @@ const FieldPolicySection: React.FC = () => {
     setError(null);
     try {
       await save.mutateAsync(fromDraft(editing));
-      setMessage(`Saved the rule for ${editing.fieldKey}.`);
+      setMessage(t('settings.fields.saved', { field: editing.fieldKey }));
       setEditing(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Failed to save the policy');
+      setError(caught instanceof Error ? caught.message : t('settings.fields.saveFailed'));
     }
   };
 
   const handleDelete = async (fieldKey: string) => {
-    if (!window.confirm(`Remove the rule for ${fieldKey}?`)) return;
+    if (!window.confirm(t('settings.fields.confirmRemove', { field: fieldKey }))) return;
     setError(null);
     try {
       await remove.mutateAsync(fieldKey);
-      setMessage(`Removed the rule for ${fieldKey}.`);
+      setMessage(t('settings.fields.removed', { field: fieldKey }));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Failed to remove the policy');
+      setError(caught instanceof Error ? caught.message : t('settings.fields.removeFailed'));
     }
   };
 
   return (
     <div className="card">
       <div className="card-header">
-        <h5 className="mb-0">Employee field rules</h5>
+        <h5 className="mb-0">{t('settings.fields.title')}</h5>
       </div>
 
       <div className="card-body">
         <p className="text-muted small">
-          What an employee record must contain here. Checked when a record is <strong>saved</strong>,
-          never when one is read — turning a field on does not break the records that predate it.
+          {t('settings.fields.intro')}
         </p>
 
         {message && (
@@ -111,7 +112,7 @@ const FieldPolicySection: React.FC = () => {
           isError={query.isError}
           error={query.error}
           onRetry={query.refetch}
-          loadingMessage="Loading the field rules…"
+          loadingMessage={t('settings.fields.loading')}
         >
           <FieldPolicyTable fields={fields} byKey={byKey} onEdit={startEditing} onDelete={handleDelete} />
         </QueryState>

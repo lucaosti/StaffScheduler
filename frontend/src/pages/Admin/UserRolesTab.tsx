@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Employee, UserRoleAssignment } from '../../types';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
@@ -322,46 +323,33 @@ const UserRolesTab: React.FC<Props> = ({ selectedUser, onSelectUser, onClearUser
 
       {/* ---- Revoke confirm modal ---- */}
       {revokeTarget && (
-        <div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="revokeModalLabel">
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title" id="revokeModalLabel">{t('admin.rbac.revokeModal.title')}</h5>
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setRevokeTarget(null)}
-                  aria-label={t('admin.rbac.closeDialogAriaLabel')}
-                ></button>
-              </div>
-              <div className="modal-body">
-                <p>
-                  {t('admin.rbac.revokeModal.prefix')} <strong>{revokeTarget.roleName}</strong> {t('admin.rbac.revokeModal.from')} <strong>{selectedUser?.firstName} {selectedUser?.lastName}</strong>?
-                </p>
-                <label htmlFor="revokeJustificationInput" className="form-label">{t('admin.rbac.userRoles.justificationLabel')} <span className="text-muted">{t('admin.rbac.userRoles.optional')}</span></label>
-                <textarea
-                  id="revokeJustificationInput"
-                  className="form-control"
-                  rows={2}
-                  value={revokeJustification}
-                  onChange={(e) => setRevokeJustification(e.target.value)}
-                  maxLength={1000}
-                />
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setRevokeTarget(null)}>{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => void confirmRevoke()}
-                  disabled={revoking}
-                >
-                  {revoking ? <><ButtonSpinner />{t('admin.rbac.revokeModal.revoking')}</> : t('admin.rbac.userRoles.revokeButton')}
-                </button>
-              </div>
-            </div>
+        <Modal title={t('admin.rbac.revokeModal.title')} onClose={() => setRevokeTarget(null)} busy={revoking}>
+          <div className="modal-body">
+            <p>
+              {t('admin.rbac.revokeModal.prefix')} <strong>{revokeTarget.roleName}</strong> {t('admin.rbac.revokeModal.from')} <strong>{selectedUser?.firstName} {selectedUser?.lastName}</strong>?
+            </p>
+            <label htmlFor="revokeJustificationInput" className="form-label">{t('admin.rbac.userRoles.justificationLabel')} <span className="text-muted">{t('admin.rbac.userRoles.optional')}</span></label>
+            <textarea
+              id="revokeJustificationInput"
+              className="form-control"
+              rows={2}
+              value={revokeJustification}
+              onChange={(e) => setRevokeJustification(e.target.value)}
+              maxLength={1000}
+            />
           </div>
-        </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setRevokeTarget(null)} disabled={revoking}>{t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void confirmRevoke()}
+              disabled={revoking}
+            >
+              {revoking ? <><ButtonSpinner />{t('admin.rbac.revokeModal.revoking')}</> : t('admin.rbac.userRoles.revokeButton')}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

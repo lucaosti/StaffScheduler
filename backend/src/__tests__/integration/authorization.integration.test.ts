@@ -84,6 +84,8 @@ interface Fixtures {
   deptA1: number;
   fenceB: number; kioskB: number; pairingA: number; exceptionA: number;
   attA: number; loanA: number; cpA: number; policyId: number;
+  /** Days declared unavailable by `empA` and `empB`. */
+  unavailableA: number; unavailableB: number;
   /** Rows of `empB`: a second assignment, an open offer of it, a notification, a feed token, a decision to take. */
   asgBSoon: number; offerB: number; noticeB: number; tokenB: number; approvalB: number;
   /** A revoked delegation given by the unscoped manager. */
@@ -264,6 +266,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     ],
     'GET /time-off/leave': [{ query: { userId: f.empB, startDate: D1, endDate: D1 } }],
     'GET /time-off/{id}': [{ params: { id: f.toB } }],
+    'DELETE /time-off/unavailability/{id}': [{ params: { id: f.unavailableB } }],
     'POST /time-off/{id}/approve': [{ params: { id: f.toB }, body: {} }],
     'POST /time-off/{id}/reject': [{ params: { id: f.toB }, body: {} }],
 
@@ -431,6 +434,7 @@ const foreignOwnerProbes = (f: Fixtures): Record<string, Probe> => {
     'POST /shift-swap/{id}/respond': { params: { id: f.swapAB }, body: { accepted: true } },
     'POST /shift-swap/open': { body: { assignmentId: f.asgB }, status: 409 },
     'POST /shift-swap/open/{id}/cancel': { params: { id: f.offerB } },
+    'POST /shifts/{id}/take': { params: { id: f.shiftB }, status: 404 },
     'POST /time-off/{id}/cancel': { params: { id: f.toB } },
   };
 };
@@ -483,6 +487,7 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'GET /time-off/leave': { query: { userId: f.empA, startDate: D1, endDate: D1 } },
     'GET /time-off/{id}': { params: { id: f.toA } },
     'GET /directory/users/{id}/vcard': { params: { id: f.empA } },
+    'DELETE /time-off/unavailability/{id}': { params: { id: f.unavailableA } },
     'GET /users/{id}': { params: { id: f.empA } },
     'PUT /users/{id}': { params: { id: f.empA }, body: { firstName: 'Moved' } },
     'DELETE /users/{id}': { params: { id: f.empA } },
@@ -580,6 +585,10 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     'GET /employees': [{ leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) }],
     'GET /employees/export': [{ leaks: textLeaks, has: (r) => r.text.includes('authz-emp-a') }],
     'GET /time-off': [{ leaks: (r) => idsOf(r).includes(f.toB), has: (r) => idsOf(r).includes(f.toA) }, NOBODY],
+    'GET /time-off/unavailability': [
+      { leaks: (r) => idsOf(r).includes(f.unavailableB), has: (r) => idsOf(r).includes(f.unavailableA) },
+      NOBODY,
+    ],
     'GET /shift-swap': [
       { leaks: (r) => idsOf(r).includes(f.swapAB), has: (r) => idsOf(r).includes(f.swapA) },
       // A party keeps seeing their own swap across units.
@@ -850,6 +859,12 @@ beforeAll(async () => {
   const offerB = await insert(`INSERT INTO shift_swap_offers (assignment_id, user_id) VALUES (?, ?)`, [asgBSoon, empB]);
   const noticeB = await insert(`INSERT INTO notifications (user_id, type, title) VALUES (?, 'authz', 'B')`, [empB]);
   const tokenB = await insert(`INSERT INTO calendar_tokens (user_id, label, token_hash) VALUES (?, 'B', ?)`, [empB, 'c'.repeat(64)]);
+  const declareDays = (user: number) => insert(
+    `INSERT INTO user_unavailability (user_id, start_date, end_date) VALUES (?, ?, ?)`,
+    [user, '2032-03-01', '2032-03-01']
+  );
+  const unavailableA = await declareDays(empA);
+  const unavailableB = await declareDays(empB);
   await admin.query('UPDATE org_units SET manager_user_id = ? WHERE id = ?', [empB, unitB]);
   const approvalB = await insert(
     `INSERT INTO pending_approvals (time_off_request_id, workflow_id, step_id, step_order, assigned_to_user_id, assigned_to_org_unit_id)
@@ -887,7 +902,7 @@ beforeAll(async () => {
     empA, empB, unassigned, toA, toB, attB, periodA, periodB, loanB, cpB, skill, swapA, swapAB,
     onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, contractB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
-    attA, loanA, cpA, policyId, asgBSoon, offerB, noticeB, tokenB, approvalB, revokedDelegation,
+    attA, loanA, cpA, policyId, asgBSoon, offerB, noticeB, tokenB, unavailableA, unavailableB, approvalB, revokedDelegation,
   };
 
   const { database } = require('../../config/database');

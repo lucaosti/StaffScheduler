@@ -10,7 +10,6 @@ import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { LeaveYear } from '@staff-scheduler/shared';
 import { NotFoundError } from '../errors';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
-import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 
 export interface LeavePeriod {
@@ -82,11 +81,11 @@ export class LeaveService {
 
     return periods.map((period) => {
       const own = (row: RowDataPacket): boolean => row.user_id === period.userId;
-      const free = holidays.filter(own).map((h) => DateUtils.toDateString(h.date));
+      const free = holidays.filter(own).map((h) => h.date);
       const approved = taken.filter(own).map((r) => ({
         userId: period.userId,
-        startDate: DateUtils.toDateString(r.start_date),
-        endDate: DateUtils.toDateString(r.end_date),
+        startDate: r.start_date,
+        endDate: r.end_date,
         partOfDay: r.start_time !== null,
       }));
       const years: LeaveYear[] = [];
@@ -138,7 +137,7 @@ export class LeaveService {
       id: r.id as number,
       orgUnitId: r.org_unit_id as number,
       orgUnitName: r.org_unit_name as string,
-      date: DateUtils.toDateString(r.date),
+      date: r.date,
       name: r.name as string,
     }));
   }

@@ -20,6 +20,7 @@ jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() })
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
   noticeDeclined: async () => undefined,
+  noticeTaken: jest.fn(),
 }));
 
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
@@ -41,6 +42,7 @@ import { recordComplianceViolations } from '../services/ComplianceEngine';
 import { findUnplaceable, lockPersons } from '../services/placement';
 import { lockOpenShifts } from '../services/archivedSchedules';
 import { PolicyValidator } from '../services/PolicyValidator';
+import { noticeTaken } from '../services/shiftNotices';
 
 type Tuple = [unknown, unknown];
 
@@ -117,7 +119,48 @@ describe('AssignmentService.createAssignment pinning', () => {
     // published between the read and the write would produce an unpinned
     // commitment.
     expect(sql).toContain("sc.status = 'published'");
-    expect(params).toEqual([10, 7, null, 10]);
+    expect(params).toEqual([10, 7, 'pending', null, 10]);
+  });
+});
+
+describe('AssignmentService.createAssignment for someone taking an open shift', () => {
+  const take = (stillShort = true) => {
+    const { pool, execute, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([stillShort ? [{ 1: 1 }] : [], null] as Tuple)
+      .mockResolvedValueOnce([{ insertId: 55, affectedRows: 1 }, null] as Tuple)
+      .mockResolvedValueOnce([[assignmentRow({ id: 55, status: 'confirmed' })], null] as Tuple);
+    execute.mockResolvedValueOnce([[assignmentRow({ id: 55, status: 'confirmed' })], null] as Tuple).mockResolvedValue([[], null]);
+    const result = new AssignmentService(pool).createAssignment({ shiftId: 10, userId: 7, actorId: 7 }, true);
+    return { result, conn };
+  };
+
+  it('confirms it and tells the manager before the commit', async () => {
+    const { result, conn } = take();
+    expect((await result).status).toBe('confirmed');
+    expect(conn.execute.mock.calls[1][1]).toEqual([10, 7, 'confirmed', null, 10]);
+    expect(noticeTaken).toHaveBeenCalledWith(expect.anything(), conn, expect.objectContaining({ id: 55 }), 7);
+    expect((noticeTaken as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(conn.commit.mock.invocationCallOrder[0]);
+  });
+
+  it('takes it back when the manager cannot be told', async () => {
+    (noticeTaken as jest.Mock).mockRejectedValueOnce(new Error('boom'));
+    const { result, conn } = take();
+    await expect(result).rejects.toThrow('boom');
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
+  });
+
+  // Asked before the locks, it could miss the person who took the last place while this one waited.
+  it('refuses a shift that no longer needs people, asking once both rows are locked', async () => {
+    const { result, conn } = take(false);
+    await expect(result).rejects.toThrow('This shift no longer needs people');
+    expect(conn.execute.mock.calls[0][0]).toContain("s.status <> 'cancelled'");
+    const lastLock = (lockPersons as jest.Mock).mock.invocationCallOrder[0];
+    expect((lockOpenShifts as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(lastLock);
+    expect(conn.execute.mock.invocationCallOrder[0]).toBeGreaterThan(lastLock);
+    expect(findUnplaceable).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalled();
   });
 });
 
@@ -246,7 +289,7 @@ describe('AssignmentService.createAssignment guards', () => {
   it('reopens the cancelled row of a person assigned again (#1169)', async () => {
     const { svc, conn, execute } = rowExists({ insertId: 42, affectedRows: 1 });
     await svc.createAssignment({ shiftId: 10, userId: 7, notes: 'back', actorId: 3 });
-    expect(conn.execute.mock.calls[1][1]).toEqual([3, 'back', 10, 7]);
+    expect(conn.execute.mock.calls[1][1]).toEqual(['pending', 3, 'back', 10, 7]);
     expect(execute.mock.calls[0][1]).toEqual([42]);
     expect(conn.commit).toHaveBeenCalled();
   });

@@ -33,8 +33,10 @@ const day = (column: string): string => `DATE_FORMAT(${column}, '%Y-%m-%d')`;
 export const SECTIONS = {
   customFields: 'SELECT field_key AS `key`, field_value AS value, is_public AS isPublic FROM user_custom_fields WHERE user_id = ?',
   preferences: `SELECT max_hours_per_week AS maxHoursPerWeek, min_hours_per_week AS minHoursPerWeek,
-      max_consecutive_days AS maxConsecutiveDays, preferred_shifts AS preferredShifts, avoid_shifts AS avoidShifts, notes
+      max_consecutive_days AS maxConsecutiveDays, notes
     FROM user_preferences WHERE user_id = ?`,
+  shiftPreferences: `SELECT weekday, time_of_day AS timeOfDay, wish FROM user_shift_preferences
+    WHERE user_id = ? ORDER BY weekday, time_of_day`,
   departments: 'SELECT d.name FROM user_departments ud JOIN departments d ON d.id = ud.department_id WHERE ud.user_id = ?',
   orgUnits: 'SELECT o.name, uo.is_primary AS isPrimary FROM user_org_units uo JOIN org_units o ON o.id = uo.org_unit_id WHERE uo.user_id = ?',
   roles: 'SELECT r.name, ur.scope_org_unit_id AS scopeOrgUnitId, ur.expires_at AS expiresAt FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?',
@@ -92,7 +94,7 @@ export type PersonalDataExport = Sections & {
 export const DELETED_FROM = [
   'refresh_tokens', 'password_tokens', 'two_factor_methods', 'sso_identities', 'calendar_tokens',
   'push_subscriptions', 'device_push_tokens', 'notifications', 'user_custom_fields', 'user_preferences',
-  'user_skills', 'user_roles', 'employee_pairings', 'leave_entitlements',
+  'user_shift_preferences', 'user_skills', 'user_roles', 'employee_pairings', 'leave_entitlements',
 ];
 
 /** Free text about the person in records that stay. */

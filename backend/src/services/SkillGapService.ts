@@ -12,6 +12,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
+import { liveShift } from '../utils/sql';
 
 interface SkillGapEntry {
   skillId: number;
@@ -53,12 +54,14 @@ export class SkillGapService {
               FROM shifts s
               JOIN shift_skills ss ON s.id = ss.shift_id
              WHERE s.department_id = ?
+               AND ${liveShift()}
                AND s.date BETWEEN ? AND ?
             UNION
             SELECT s.id AS shift_id, sts.skill_id
               FROM shifts s
               JOIN shift_template_skills sts ON s.template_id = sts.template_id
              WHERE s.department_id = ?
+               AND ${liveShift()}
                AND s.date BETWEEN ? AND ?
          ) AS shift_skill_pair
          JOIN skills sk ON sk.id = shift_skill_pair.skill_id

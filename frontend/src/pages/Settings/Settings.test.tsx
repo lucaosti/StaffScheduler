@@ -31,6 +31,7 @@ const mockUpdatePreferences = jest.fn();
 jest.mock('../../services/preferencesService', () => ({
   getMyWorkingTimeLimits: (...args: unknown[]) => mockGetLimits(...args),
   updateMyPreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
+  getMyShiftPreferences: jest.fn().mockResolvedValue({ success: true, data: { preferences: [] } }),
 }));
 
 jest.mock('../../services/calendarService', () => ({
@@ -169,14 +170,10 @@ describe('<Settings />', () => {
   });
 
   /**
-   * Neither tab writes preferences any more (#843). The Personal tab used to
-   * serialise theme/language/timezone/notifications as JSON into the
-   * scheduling-notes field — overwriting the user's notes, and never read
-   * back — and the Work tab's Save did nothing yet reported success. Earlier
-   * still, the Work tab sent the working-time limits through the
-   * self-service endpoint, letting any employee raise their own.
+   * The theme stays in the browser, and the working-time limits are read-only
+   * here: no person may raise their own (#843).
    */
-  it('writes nothing to the preferences endpoint from either tab', async () => {
+  it('sends neither the theme nor the limits to the server', async () => {
     mockUseAuth.mockReturnValue({
       user: { id: 1, email: 'admin@x', permissions: [] },
     });
@@ -186,7 +183,6 @@ describe('<Settings />', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Work Preferences$/ }));
     await screen.findByLabelText(/max hours per week/i);
 
-    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
     expect(mockUpdatePreferences).not.toHaveBeenCalled();
   });
 

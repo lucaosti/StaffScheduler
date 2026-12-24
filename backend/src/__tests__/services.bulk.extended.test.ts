@@ -9,12 +9,12 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { swapParties } from './helpers/swapParties';
 import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { NotificationService } from '../services/NotificationService';
-import { driverDate } from './helpers/driverDate';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -381,10 +381,10 @@ describe('ShiftSwapService', () => {
 
   it('create happy path', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
       .mockResolvedValueOnce([{ insertId: 1 }, null])
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null] as Tuple); // audit.write
@@ -400,10 +400,10 @@ describe('ShiftSwapService', () => {
 
   it('create throws when the created row cannot be read back', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
       .mockResolvedValueOnce([{ insertId: 1 }, null])
       .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new ShiftSwapService(pool, noopNotifications);
@@ -448,14 +448,14 @@ describe('ShiftSwapService', () => {
       {
         assignment_id: 10,
         user_id: 1,
-        date: driverDate('2026-05-10'),
+        date: '2026-05-10',
         start_time: '08',
         end_time: '16',
       },
       {
         assignment_id: 20,
         user_id: 2,
-        date: driverDate('2026-05-11'),
+        date: '2026-05-11',
         start_time: '08',
         end_time: '16',
       },

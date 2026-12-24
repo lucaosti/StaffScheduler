@@ -18,17 +18,16 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { describeRequest, withNote } from './requestDescriptions';
 import { AuditLogService } from './AuditLogService';
-import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 
 type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -74,10 +73,8 @@ const mapRow = (row: RowDataPacket): EmployeeLoan => ({
   userId: row.user_id as number,
   fromOrgUnitId: row.from_org_unit_id as number,
   toOrgUnitId: row.to_org_unit_id as number,
-  startDate:
-    typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
-  endDate:
-    typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startDate: row.start_date as string,
+  endDate: row.end_date as string,
   reason: (row.reason as string | null) ?? null,
   status: row.status as LoanStatus,
   requestedBy: row.requested_by as number,
@@ -101,6 +98,14 @@ export class EmployeeLoanService {
     this.audit = new AuditLogService(pool);
   }
 
+  /** The receiving unit decides, while rules match on whoever asks for the loan. */
+  private async routingContext(
+    loan: { requestedBy: number; toOrgUnitId: number },
+    db: Pool | PoolConnection = this.pool
+  ): Promise<ResolveContext> {
+    return { ...(await this.resolution.subjectContext(loan.requestedBy, db)), requestUnitId: loan.toOrgUnitId };
+  }
+
   /** Creates a loan request and opens the first step of its workflow. */
   async create(input: CreateLoanInput): Promise<EmployeeLoan> {
     if (!input.startDate || !input.endDate) throw new ConflictError('startDate/endDate required');
@@ -119,37 +124,34 @@ export class EmployeeLoanService {
       throw new ValidationError('The person does not belong to the lending org unit');
     }
 
-    const workflowCtx = { actorUserId: input.requestedBy, orgUnitId: input.toOrgUnitId };
+    const workflowCtx = await this.routingContext(input);
     const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Loan.Request', workflowCtx);
-    const [step] = workflow.steps;
-
-    // Checked BEFORE inserting the loan: a pending loan whose configured
-    // workflow cannot attach an approver (e.g. the target unit has no manager
-    // for a unit-scoped step) would otherwise be inserted with no
-    // pending_approvals row — permanently undecidable by anyone.
-    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
-      throw new ConflictError(
-        'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
-      );
-    }
-
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO employee_loans
-         (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, reason,
-          status, requested_by, approver_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      [
-        input.userId,
-        input.fromOrgUnitId,
-        input.toOrgUnitId,
-        input.startDate,
-        input.endDate,
-        input.reason ?? null,
-        input.requestedBy,
-        approverUserId,
-      ]
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      workflowCtx,
+      async (conn) => {
+        const [res] = await conn.execute<ResultSetHeader>(
+          `INSERT INTO employee_loans
+             (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, reason,
+              status, requested_by, approver_user_id)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          [
+            input.userId,
+            input.fromOrgUnitId,
+            input.toOrgUnitId,
+            input.startDate,
+            input.endDate,
+            input.reason ?? null,
+            input.requestedBy,
+            approverUserId,
+          ]
+        );
+        return res.insertId;
+      },
+      (employeeLoanId) => ({ employeeLoanId }),
+      'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
     );
-    const created = await this.getById(res.insertId);
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to create loan');
     logger.info(
       `Loan created: id=${created.id} user=${input.userId} from=${input.fromOrgUnitId} to=${input.toOrgUnitId}`
@@ -164,21 +166,7 @@ export class EmployeeLoanService {
       after: { id: created.id, status: created.status, fromOrgUnitId: input.fromOrgUnitId, toOrgUnitId: input.toOrgUnitId },
     });
 
-    const pa = await this.decisions.createPendingApprovalForStep(
-      workflow.id,
-      step,
-      { employeeLoanId: created.id },
-      workflowCtx
-    );
-    if (!pa) {
-      // The pre-insert check passed but resolution changed underneath us
-      // (e.g. the target unit's manager was concurrently removed). Never
-      // leave a stranded, undecidable request behind.
-      await this.pool.execute(`DELETE FROM employee_loans WHERE id = ?`, [created.id]);
-      throw new ConflictError('No approver could be resolved for this loan request — approver resolution changed during creation. Please retry.');
-    }
-
-    const loan = await this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+    const loan = await this.decisions.approveOwnStep(autoApprove, created, (note) =>
       this.approve(created.id, input.requestedBy, note)
     );
     await this.fanOutNotifications(loan);
@@ -220,7 +208,7 @@ export class EmployeeLoanService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC ${UNPAGINATED_LIMIT}`,
+      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC, id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
     assertNotCut(rows, 'loans');
@@ -243,8 +231,8 @@ export class EmployeeLoanService {
     );
     return rows.map((r) => ({
       userId: r.user_id as number,
-      startDate: DateUtils.toDateString(r.start_date),
-      endDate: DateUtils.toDateString(r.end_date),
+      startDate: r.start_date,
+      endDate: r.end_date,
     }));
   }
 
@@ -275,7 +263,7 @@ export class EmployeeLoanService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
+        (db) => this.routingContext(existing, db)
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -335,7 +323,7 @@ export class EmployeeLoanService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
+        (db) => this.routingContext(existing, db)
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE employee_loans

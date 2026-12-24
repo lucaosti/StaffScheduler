@@ -7,7 +7,6 @@
  */
 
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import type { PendingApprovalEntityRef } from '../types';
 
 interface SwapShift {
@@ -42,7 +41,7 @@ export const SWAP_FROM = `FROM shift_swap_requests r
   JOIN departments td ON td.id = ts.department_id`;
 
 const mapShift = (row: RowDataPacket, side: 'requester' | 'target' | 'shift'): SwapShift => ({
-  date: DateUtils.toDateString(row[`${side}_date`]),
+  date: row[`${side}_date`],
   startTime: row[`${side}_start`] as string,
   endTime: row[`${side}_end`] as string,
   departmentName: row[`${side}_department`] as string,
@@ -73,8 +72,8 @@ export const describeAbsence = (a: Absence): string => {
 
 const describePeriod = (row: RowDataPacket): string =>
   `from ${describeAbsence({
-    startDate: DateUtils.toDateString(row.start_date),
-    endDate: DateUtils.toDateString(row.end_date),
+    startDate: row.start_date,
+    endDate: row.end_date,
     startTime: row.start_time,
     endTime: row.end_time,
   })}`;

@@ -1,11 +1,11 @@
 /**
  * The authority profile.
  *
- * The property worth testing is not the shape of the response — it is that this
+ * The property worth testing is not the shape of the response: it is that this
  * service DELEGATES. A panel that names an approver by its own reasoning is
  * worse than no panel, because it is confidently wrong at exactly the moment
  * someone is relying on it. So the cases assert that the engine's own resolver
- * is what was called, and with the subject's real context.
+ * is what was called, with the context a real request gets.
  *
  * The other half is the gaps: a step nobody can decide must be visible as such,
  * since that is a broken configuration and the only place it would ever show.
@@ -14,8 +14,7 @@
  */
 
 import { AuthorityService } from '../services/AuthorityService';
-
-export {};
+import { contextOf } from './helpers/approvalContext';
 
 const getManagerChain = jest.fn();
 jest.mock('../services/OrgUnitService', () => ({
@@ -27,48 +26,23 @@ jest.mock('../services/ApprovalWorkflowService', () => ({
   ApprovalWorkflowService: jest.fn().mockImplementation(() => ({ listWorkflows })),
 }));
 
-const resolveAllApproversForStep = jest.fn();
+const resolveStepApprover = jest.fn();
+const subjectContext = jest.fn();
 jest.mock('../services/ApproverResolutionService', () => ({
-  ApproverResolutionService: jest.fn().mockImplementation(() => ({ resolveAllApproversForStep })),
+  ApproverResolutionService: jest.fn().mockImplementation(() => ({ resolveStepApprover, subjectContext })),
 }));
 
-const resolveResponsibleUsers = jest.fn();
-jest.mock('../services/ResponsibilityRuleService', () => ({
-  ResponsibilityRuleService: jest.fn().mockImplementation(() => ({ resolveResponsibleUsers })),
-}));
+const row = (id: number) => ({ id, first_name: `First${id}`, last_name: `Last${id}`, email: `u${id}@x.y` });
+const person = (id: number) => ({ id, firstName: `First${id}`, lastName: `Last${id}`, email: `u${id}@x.y` });
 
-const person = (id: number) => ({
-  id,
-  first_name: `First${id}`,
-  last_name: `Last${id}`,
-  email: `u${id}@x.y`,
-});
-
-/**
- * The pool double dispatches on a distinctive fragment of each statement.
- * Sequence-based doubles broke every time a query was added or reordered; a
- * statement this does not recognise throws rather than returning an empty set,
- * so a new query cannot silently look like "no results".
- */
-const makePool = (over: Partial<Record<string, unknown[]>> = {}) => {
-  const rows: Record<string, unknown[]> = {
-    users: [person(1)],
-    memberships: [{ org_unit_id: 10 }],
-    departments: [{ department_id: 3 }],
-    roles: [{ role_id: 7 }],
-    roleAdmins: [],
-    ...over,
-  };
-  const dispatch = (sql: string) => {
-    if (sql.includes('FROM users WHERE id IN')) return rows.users;
-    if (sql.includes('FROM user_org_units')) return rows.memberships;
-    if (sql.includes('FROM user_departments')) return rows.departments;
-    if (sql.includes('FROM user_roles ur')) return rows.roleAdmins;
-    if (sql.includes('FROM user_roles')) return rows.roles;
+/** Knows people 1 to 9; `admins` hold the permission to manage roles. */
+const makePool = (admins: number[] = []) => {
+  const execute = jest.fn(async (sql: string, params: unknown[]) => {
+    if (sql.includes('FROM users WHERE id = ?')) return [(params[0] as number) < 10 ? [row(params[0] as number)] : [], null];
+    if (sql.includes('FROM user_roles ur')) return [admins.map(row), null];
     throw new Error(`Unexpected query: ${sql.slice(0, 90)}`);
-  };
-  const handler = jest.fn(async (sql: string) => [dispatch(sql), []]);
-  return { query: handler, execute: handler, _handler: handler } as never;
+  });
+  return { pool: { execute } as never, execute };
 };
 
 const step = (over: Record<string, unknown> = {}) => ({
@@ -84,165 +58,81 @@ const step = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const context = contextOf(1, { orgUnitId: 10, departmentIds: [3], roleIds: [7] });
+
 beforeEach(() => {
   jest.clearAllMocks();
   getManagerChain.mockResolvedValue([{ unitId: 10, unitName: 'Ward A', manager: null }]);
   listWorkflows.mockResolvedValue([]);
-  resolveAllApproversForStep.mockResolvedValue([]);
-  resolveResponsibleUsers.mockResolvedValue([]);
+  subjectContext.mockResolvedValue(context);
+  resolveStepApprover.mockResolvedValue(null);
 });
+
+const profileOf = async (admins: number[] = []) => (await new AuthorityService(makePool(admins).pool).getAuthorityProfile(1))!;
+
+/** The steps the page shows for a workflow of these steps. */
+const stepsOf = async (changeType: string, ...steps: Array<Record<string, unknown>>) => {
+  listWorkflows.mockResolvedValue([{ id: 1, changeType, description: null, steps: steps.map(step) }]);
+  return (await profileOf()).approvals[0].steps;
+};
 
 describe('getAuthorityProfile', () => {
   it('returns null for a user who does not exist', async () => {
-    const pool = makePool({ users: [] });
-    expect(await new AuthorityService(pool).getAuthorityProfile(1)).toBeNull();
+    expect(await new AuthorityService(makePool().pool).getAuthorityProfile(99)).toBeNull();
   });
 
   it('reports the manager chain from the org-unit service, not its own walk', async () => {
-    const profile = await new AuthorityService(makePool()).getAuthorityProfile(1);
+    const profile = await profileOf();
     expect(getManagerChain).toHaveBeenCalledWith(1);
-    expect(profile!.managerChain).toEqual([{ unitId: 10, unitName: 'Ward A', manager: null }]);
+    expect(profile.managerChain).toEqual([{ unitId: 10, unitName: 'Ward A', manager: null }]);
   });
 });
 
 describe('who would decide this person\'s requests', () => {
-  it('asks the approval engine, with the subject\'s own context', async () => {
-    listWorkflows.mockResolvedValue([
-      { id: 1, changeType: 'time_off', description: 'Leave', steps: [step()] },
-    ]);
-    resolveAllApproversForStep.mockResolvedValue([2]);
+  it('asks the approval engine, with the context it builds for a request', async () => {
+    resolveStepApprover.mockResolvedValue(2);
 
-    const pool = makePool({ users: [person(1), person(2)] });
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
+    const [shown] = await stepsOf('TimeOff.Request', { approverScope: 'responsibility_rule', approverPermissionCode: 'timeoff.approve' });
 
-    // The context is what routes the decision; resolving it differently here is
-    // exactly how the panel would come to disagree with reality.
-    expect(resolveAllApproversForStep).toHaveBeenCalledWith(
-      expect.objectContaining({ stepOrder: 1 }),
-      expect.objectContaining({
-        actorUserId: 1,
-        orgUnitId: 10,
-        subjectDepartmentIds: [3],
-        subjectRoleIds: [7],
-      })
-    );
-    expect(profile!.approvals[0].steps[0].approvers).toEqual([
-      { id: 2, firstName: 'First2', lastName: 'Last2', email: 'u2@x.y' },
+    expect(subjectContext).toHaveBeenCalledWith(1);
+    expect(resolveStepApprover).toHaveBeenCalledWith(expect.objectContaining({ stepOrder: 1 }), context);
+    expect(shown).toMatchObject({ approver: person(2), permissionCode: 'timeoff.approve', dependsOnRequest: false });
+  });
+
+  it('shows a step nobody can decide instead of dropping it', async () => {
+    expect(await stepsOf('TimeOff.Request', {})).toEqual([
+      { stepOrder: 1, approverScope: 'unit_manager', permissionCode: null, approver: null, dependsOnRequest: false },
     ]);
   });
 
-  it('marks a step nobody can decide as unresolved instead of dropping it', async () => {
-    listWorkflows.mockResolvedValue([
-      { id: 1, changeType: 'time_off', description: null, steps: [step()] },
+  it.each([
+    ['Policy.Exception', 'policy_owner', true],
+    ['Loan.Request', 'unit_manager', true],
+    ['Loan.Request', 'unit_structure', true],
+    ['Loan.Request', 'responsibility_rule', false],
+    ['Policy.Exception', 'unit_manager', false],
+  ])('says whether a %s step decided by %s depends on the request', async (changeType, approverScope, depends) => {
+    resolveStepApprover.mockResolvedValue(2);
+    expect(await stepsOf(changeType, { approverScope })).toMatchObject([
+      { dependsOnRequest: depends, approver: depends ? null : person(2) },
     ]);
-    resolveAllApproversForStep.mockResolvedValue([]);
-
-    const profile = await new AuthorityService(makePool()).getAuthorityProfile(1);
-
-    // An org unit with no manager means time-off requests have no one to decide
-    // them. Omitting the row would make that look like a working configuration.
-    expect(profile!.approvals[0].steps[0]).toMatchObject({
-      unresolved: true,
-      approverScope: 'unit_manager',
-      approvers: [],
-    });
-  });
-
-  it('names every approver when a step resolves to several', async () => {
-    listWorkflows.mockResolvedValue([
-      {
-        id: 1,
-        changeType: 'TimeOff.Request',
-        description: null,
-        steps: [step({ approverScope: 'responsibility_rule', approverPermissionCode: 'change.approve' })],
-      },
-    ]);
-    resolveAllApproversForStep.mockResolvedValue([2, 3]);
-
-    const pool = makePool({ users: [person(1), person(2), person(3)] });
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
-
-    // "Either of these two" is the honest answer for a responsibility rule; the
-    // engine picks one at filing time, but both are genuinely able to decide.
-    expect(profile!.approvals[0].steps[0].approvers.map((p) => p.id)).toEqual([2, 3]);
-    expect(profile!.approvals[0].steps[0].permissionCode).toBe('change.approve');
   });
 
   it('orders the steps as they will be taken', async () => {
-    listWorkflows.mockResolvedValue([
-      {
-        id: 1,
-        changeType: 'time_off',
-        description: null,
-        steps: [step({ id: 2, stepOrder: 2 }), step({ id: 1, stepOrder: 1 })],
-      },
-    ]);
-
-    const profile = await new AuthorityService(makePool()).getAuthorityProfile(1);
-    expect(profile!.approvals[0].steps.map((s) => s.stepOrder)).toEqual([1, 2]);
+    const steps = await stepsOf('TimeOff.Request', { id: 2, stepOrder: 2 }, { id: 1, stepOrder: 1 });
+    expect(steps.map((s) => s.stepOrder)).toEqual([1, 2]);
   });
 });
 
 describe('who can change this person\'s roles', () => {
-  it('resolves responsibility rules against the subject, not globally', async () => {
-    resolveResponsibleUsers.mockResolvedValue([2]);
-    const pool = makePool({ users: [person(1), person(2)] });
+  it('is whoever holds the permission that gates it, except the person', async () => {
+    const { pool, execute } = makePool([4, 5]);
 
     const profile = await new AuthorityService(pool).getAuthorityProfile(1);
 
-    expect(resolveResponsibleUsers).toHaveBeenCalledWith({
-      permissionCode: 'role.manage',
-      orgUnitId: 10,
-      departmentIds: [3],
-      roleIds: [7],
-    });
-    expect(profile!.roleAdministrators).toEqual([
-      expect.objectContaining({ id: 2, via: 'responsibility_rule' }),
-    ]);
-  });
-
-  it('also names plain permission holders, labelled differently', async () => {
-    resolveResponsibleUsers.mockResolvedValue([]);
-    const pool = makePool({ users: [person(1), person(4)], roleAdmins: [{ user_id: 4 }] });
-
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
-
-    // True but a different statement: they can do it everywhere, rather than
-    // having been made responsible for this person.
-    expect(profile!.roleAdministrators).toEqual([expect.objectContaining({ id: 4, via: 'permission' })]);
-  });
-
-  it('lists someone named by both sources once, as the more specific one', async () => {
-    resolveResponsibleUsers.mockResolvedValue([2]);
-    const pool = makePool({ users: [person(1), person(2)], roleAdmins: [{ user_id: 2 }] });
-
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
-
-    expect(profile!.roleAdministrators).toHaveLength(1);
-    expect(profile!.roleAdministrators[0].via).toBe('responsibility_rule');
-  });
-
-  it('never answers with the subject themselves', async () => {
-    resolveResponsibleUsers.mockResolvedValue([1]);
-    const pool = makePool({ users: [person(1)], roleAdmins: [{ user_id: 1 }] });
-
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
-
-    // Someone administering their own roles restates the question rather than
-    // answering it.
-    expect(profile!.roleAdministrators).toEqual([]);
-  });
-});
-
-describe('a person with no org unit', () => {
-  it('still produces a profile, with no unit context to resolve against', async () => {
-    const pool = makePool({ memberships: [] });
-    const profile = await new AuthorityService(pool).getAuthorityProfile(1);
-
-    expect(profile).not.toBeNull();
-    expect(resolveResponsibleUsers).toHaveBeenCalledWith(expect.objectContaining({ orgUnitId: null }));
-    // `orgUnitId` is omitted rather than passed as null: the engine's context
-    // treats an absent unit and a null one differently.
-    expect(resolveAllApproversForStep).not.toHaveBeenCalled();
+    expect(profile!.roleAdministrators).toEqual([person(4), person(5)]);
+    const [sql, params] = execute.mock.calls.find(([statement]) => statement.includes('FROM user_roles ur'))!;
+    expect(sql).toContain('u.id <> ?');
+    expect(params).toEqual(['role.manage', 1]);
   });
 });

@@ -130,7 +130,7 @@ describe('ShiftTemplateService templates', () => {
   it('updateShiftTemplate persists each provided field', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    execute.mockResolvedValueOnce([[templateRow], null] as Tuple);
+    execute.mockResolvedValue([[templateRow], null] as Tuple);
     const svc = new ShiftTemplateService(pool);
     const r = await svc.updateShiftTemplate(1, {
       name: 'New',
@@ -145,14 +145,21 @@ describe('ShiftTemplateService templates', () => {
 
   it('updateShiftTemplate skips UPDATE when no fields', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[templateRow], null] as Tuple);
+    execute.mockResolvedValue([[templateRow], null] as Tuple);
     const svc = new ShiftTemplateService(pool);
     const r = await svc.updateShiftTemplate(1, {});
     expect(r!.id).toBe(1);
   });
 
-  it('updateShiftTemplate rolls back on error', async () => {
+  it('updateShiftTemplate writes nothing for a template that does not exist', async () => {
     const { pool, conn } = makePool();
+    expect(await new ShiftTemplateService(pool).updateShiftTemplate(9, { name: 'X' })).toBeNull();
+    expect(conn.execute).not.toHaveBeenCalled();
+  });
+
+  it('updateShiftTemplate rolls back on error', async () => {
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValue([[templateRow], null] as Tuple);
     conn.execute.mockRejectedValueOnce(new Error('boom'));
     const svc = new ShiftTemplateService(pool);
     await expect(svc.updateShiftTemplate(1, { name: 'X' })).rejects.toThrow(/boom/);
@@ -178,6 +185,7 @@ describe('ShiftTemplateService templates', () => {
     // exist reported "deleted successfully" and the route's 404 branch could
     // never be taken.
     expect(await svc.deleteShiftTemplate(99)).toBe(false);
+    expect(conn.execute).toHaveBeenCalledTimes(1); // and leaves no audit entry
   });
 
   it('deleteShiftTemplate rolls back on error', async () => {

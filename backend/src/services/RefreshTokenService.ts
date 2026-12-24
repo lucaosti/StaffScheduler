@@ -60,7 +60,7 @@ import { createHash, randomBytes } from 'crypto';
 import { randomUUID } from 'crypto';
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { config } from '../config';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 
 type SqlExecutor = Pick<Pool, 'execute'>;
 
@@ -187,7 +187,7 @@ export class RefreshTokenService {
           await this.revokeFamily(row.family_id, connection);
           result = { status: 'invalid' };
         }
-        await connection.commit();
+        await commit(connection);
         return result;
       } catch (error) {
         await connection.rollback();

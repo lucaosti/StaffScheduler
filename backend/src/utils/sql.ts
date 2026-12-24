@@ -65,6 +65,12 @@ export const UNPUBLISHED_SQL =
   "(sc.status = 'draft' OR (sc.status = 'archived' AND sc.published_at IS NULL))";
 
 /**
+ * True for a shift that is still to be worked. Only a query that starts from the
+ * shifts needs it: cancelling a shift cancels the assignments on it.
+ */
+export const liveShift = (shift = 's'): string => `${shift}.status <> 'cancelled'`;
+
+/**
  * A safe `IN (...)` list from ids that must be integers.
  *
  * WHY INTERPOLATION AT ALL. An `IN` list cannot be one bound parameter — the
@@ -212,3 +218,7 @@ export const SHIFT_OVERLAP_SQL = `(
  */
 export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
 export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";
+
+/** Whether the shift `s` still has fewer people than it needs. */
+export const SHORT_OF_PEOPLE_SQL = `s.min_staff > (
+            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT})`;

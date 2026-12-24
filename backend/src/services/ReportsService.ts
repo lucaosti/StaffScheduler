@@ -18,7 +18,6 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ACTIVE_ASSIGNMENT, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
-import { DateUtils } from '../utils';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 export interface HoursWorkedRow {
@@ -193,9 +192,7 @@ export class ReportsService {
       [rangeStart, rangeEnd, ...(scope?.params ?? [])]
     );
     return rows.map((r: any) => ({
-      // `DATE(...)` comes back as a Date at LOCAL midnight; `toISOString()`
-      // would shift every bucket to the previous day east of UTC.
-      date: DateUtils.toDateString(r.date as string | Date),
+      date: r.date as string,
       code: r.code,
       count: Number(r.count) || 0,
     }));

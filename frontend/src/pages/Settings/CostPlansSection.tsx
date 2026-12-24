@@ -12,6 +12,7 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import QueryState from '../../components/QueryState';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import {
@@ -34,6 +35,7 @@ interface Draft {
 const EMPTY_DRAFT: Draft = { departmentId: '', startDate: '', endDate: '', targetAmount: '' };
 
 const CostPlansSection: React.FC = () => {
+  const { t } = useTranslation();
   const formatCurrency = useFormatCurrency();
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -81,26 +83,25 @@ const CostPlansSection: React.FC = () => {
               endDate: draft.endDate,
               targetAmount,
             }),
-      editingId !== null ? 'Cost plan updated.' : 'Cost plan created.',
-      'Failed to save the cost plan'
+      editingId !== null ? t('settings.costPlans.updated') : t('settings.costPlans.created'),
+      t('settings.costPlans.saveFailed')
     );
     if (ok) resetForm();
   };
 
   const handleDelete = async (plan: CostPlan) => {
-    if (!window.confirm(`Remove the cost plan for ${departmentName(plan.departmentId)}?`)) return;
-    await run(() => remove.mutateAsync(plan.id), 'Cost plan removed.', 'Failed to remove the cost plan');
+    if (!window.confirm(t('settings.costPlans.confirmRemove', { department: departmentName(plan.departmentId) }))) return;
+    await run(() => remove.mutateAsync(plan.id), t('settings.costPlans.removed'), t('settings.costPlans.removeFailed'));
   };
 
   return (
     <div className="card">
       <div className="card-header">
-        <h5 className="mb-0">Cost plans</h5>
+        <h5 className="mb-0">{t('settings.costPlans.title')}</h5>
       </div>
       <div className="card-body">
         <p className="text-muted small">
-          A fixed labor-cost target per department per period, set by hand — not derived from
-          headcount or contracted hours. Compared against actual cost on the Dashboard.
+          {t('settings.costPlans.intro')}
         </p>
 
         {message && (
@@ -119,15 +120,15 @@ const CostPlansSection: React.FC = () => {
           isError={plansQuery.isError}
           error={plansQuery.error}
           onRetry={plansQuery.refetch}
-          loadingMessage="Loading cost plans…"
+          loadingMessage={t('settings.costPlans.loading')}
         >
           <div className="table-responsive">
             <table className="table table-sm align-middle">
               <thead>
                 <tr>
-                  <th scope="col">Department</th>
-                  <th scope="col">Period</th>
-                  <th scope="col">Target</th>
+                  <th scope="col">{t('settings.costPlans.department')}</th>
+                  <th scope="col">{t('settings.costPlans.period')}</th>
+                  <th scope="col">{t('settings.costPlans.target')}</th>
                   <th scope="col"></th>
                 </tr>
               </thead>
@@ -135,7 +136,7 @@ const CostPlansSection: React.FC = () => {
                 {plans.length === 0 && (
                   <tr>
                     <td colSpan={4} className="text-muted text-center">
-                      No cost plans set yet.
+                      {t('settings.costPlans.none')}
                     </td>
                   </tr>
                 )}
@@ -152,14 +153,14 @@ const CostPlansSection: React.FC = () => {
                         className="btn btn-sm btn-outline-secondary me-2"
                         onClick={() => startEditing(plan)}
                       >
-                        Edit
+                        {t('common.edit')}
                       </button>
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-danger"
                         onClick={() => handleDelete(plan)}
                       >
-                        Remove
+                        {t('common.remove')}
                       </button>
                     </td>
                   </tr>
@@ -170,11 +171,11 @@ const CostPlansSection: React.FC = () => {
         </QueryState>
 
         <form className="border rounded p-3 mt-3" onSubmit={handleSubmit}>
-          <h6 className="mb-3">{editingId !== null ? 'Edit cost plan' : 'New cost plan'}</h6>
+          <h6 className="mb-3">{editingId !== null ? t('settings.costPlans.edit') : t('settings.costPlans.new')}</h6>
           <div className="row g-3">
             <div className="col-md-3">
               <label className="form-label" htmlFor="cost-plan-department">
-                Department
+                {t('settings.costPlans.department')}
               </label>
               <select
                 id="cost-plan-department"
@@ -185,7 +186,7 @@ const CostPlansSection: React.FC = () => {
                 onChange={(e) => setDraft({ ...draft, departmentId: e.target.value })}
               >
                 <option value="" disabled>
-                  Select…
+                  {t('settings.costPlans.select')}
                 </option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -196,7 +197,7 @@ const CostPlansSection: React.FC = () => {
             </div>
             <div className="col-md-3">
               <label className="form-label" htmlFor="cost-plan-start">
-                Start date
+                {t('settings.costPlans.startDate')}
               </label>
               <input
                 id="cost-plan-start"
@@ -210,7 +211,7 @@ const CostPlansSection: React.FC = () => {
             </div>
             <div className="col-md-3">
               <label className="form-label" htmlFor="cost-plan-end">
-                End date
+                {t('settings.costPlans.endDate')}
               </label>
               <input
                 id="cost-plan-end"
@@ -224,7 +225,7 @@ const CostPlansSection: React.FC = () => {
             </div>
             <div className="col-md-3">
               <label className="form-label" htmlFor="cost-plan-amount">
-                Target amount
+                {t('settings.costPlans.targetAmount')}
               </label>
               <input
                 id="cost-plan-amount"
@@ -244,11 +245,11 @@ const CostPlansSection: React.FC = () => {
               className="btn btn-primary"
               disabled={create.isPending || update.isPending}
             >
-              {create.isPending || update.isPending ? 'Saving…' : editingId !== null ? 'Save' : 'Create'}
+              {create.isPending || update.isPending ? t('common.saving') : editingId !== null ? t('common.save') : t('common.create')}
             </button>
             {editingId !== null && (
               <button type="button" className="btn btn-link" onClick={resetForm}>
-                Cancel
+                {t('common.cancel')}
               </button>
             )}
           </div>

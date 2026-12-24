@@ -114,7 +114,8 @@ describe('<Delegations />', () => {
   it('shows error alert on load failure', async () => {
     mockList.mockRejectedValue(new Error('Unauthorized'));
     render(<Delegations />);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unauthorized');
+    expect(screen.queryByText(/no delegations found/i)).not.toBeInTheDocument();
   });
 
   it('shows Revoke button only for active delegations', async () => {
@@ -123,6 +124,16 @@ describe('<Delegations />', () => {
 
     expect(screen.getByRole('button', { name: /revoke delegation to anna rossi/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /revoke delegation to luca verdi/i })).not.toBeInTheDocument();
+  });
+
+  it('does not offer to revoke a delegation the person received', async () => {
+    mockList.mockResolvedValue(
+      makeResponse([{ ...ACTIVE, delegatorId: 7, delegatorName: 'Anna Rossi', delegateeId: 5, delegateeName: 'Sara Conti' }])
+    );
+    render(<Delegations />);
+    await screen.findByText('Anna Rossi');
+
+    expect(screen.queryByRole('button', { name: /revoke/i })).not.toBeInTheDocument();
   });
 
   it('shows Active/Inactive status badges', async () => {

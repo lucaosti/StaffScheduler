@@ -12,7 +12,6 @@
 
 import { TimelineService, TIMELINE_SOURCE_KEYS } from '../services/TimelineService';
 import { ValidationError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 export {};
 
@@ -66,7 +65,7 @@ describe('building a timeline', () => {
   it('formats a date the driver hands back as a Date', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[shiftRow({ date: driverDate('2033-04-01') })], []])
+      .mockResolvedValueOnce([[shiftRow({ date: '2033-04-01' })], []])
       .mockResolvedValueOnce([[], []]);
 
     const out = await new TimelineService(pool).build({ ...range, orgUnitIds: null });

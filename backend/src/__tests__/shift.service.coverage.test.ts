@@ -10,7 +10,6 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
-import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -61,7 +60,7 @@ describe('ShiftService.createShift post-insert empty', () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([
-        [{ department_id: 3, status: 'draft', start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') }],
+        [{ department_id: 3, status: 'draft', start_date: '2026-05-01', end_date: '2026-05-31' }],
         null,
       ]) // schedule check
       .mockResolvedValueOnce([[{ id: 1 }], null])     // dept check
@@ -198,6 +197,7 @@ describe('ShiftService.deleteShift affectedRows 0', () => {
     conn.execute
       .mockResolvedValueOnce([[], null])                    // the shift's lock
       .mockResolvedValueOnce([[], null])                    // no records
+      .mockResolvedValueOnce([[shiftRow], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_skills
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]); // DELETE shifts — 0 rows

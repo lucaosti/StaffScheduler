@@ -11,7 +11,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AvailableEmployee, ShiftAssignment } from '../types';
+import type { AvailableEmployee, OpenShifts, ShiftAssignment } from '../types';
 import type { DateRange } from '../components/DateRangeFields';
 import { invalidateScheduleDependents } from './useSchedulePage';
 import {
@@ -24,12 +24,15 @@ import {
   getAssignments,
   getAvailableEmployees,
   getMyAssignments,
+  getOpenShifts,
+  takeShift,
 } from '../services/assignmentService';
 
 const assignmentKeys = {
   mine: (userId: number, range?: DateRange) => ['assignments', 'mine', userId, range] as const,
   list: (filters: AssignmentFilters) => ['assignments', filters] as const,
   available: (shiftId: number) => ['assignments', 'available', shiftId] as const,
+  open: ['assignments', 'open'] as const,
 };
 
 export function useAssignmentsQuery(filters: AssignmentFilters, enabled = true) {
@@ -73,6 +76,22 @@ export function useAvailableEmployeesQuery(shiftId: number | null) {
     enabled: shiftId !== null,
     // The answer disables people, and a limit, an absence or a skill changed on another page alters it.
     staleTime: 0,
+  });
+}
+
+export function useOpenShiftsQuery() {
+  return useQuery({
+    queryKey: assignmentKeys.open,
+    queryFn: async (): Promise<OpenShifts> => (await getOpenShifts()).data ?? { shifts: [], truncated: false },
+  });
+}
+
+/** Takes an open shift; a refusal reloads the list too, since the shift may be gone. */
+export function useTakeShift() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => takeShift(id),
+    onSettled: () => invalidateScheduleDependents(queryClient),
   });
 }
 

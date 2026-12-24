@@ -25,6 +25,7 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../services/apiUtils';
 
 interface ExportCsvLinkProps {
@@ -42,10 +43,11 @@ interface ExportCsvLinkProps {
 const ExportCsvLink: React.FC<ExportCsvLinkProps> = ({
   path,
   params = {},
-  label = 'Export CSV',
+  label,
   className = 'btn btn-outline-secondary btn-sm',
   disabled = false,
 }) => {
+  const { t } = useTranslation();
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
@@ -59,7 +61,7 @@ const ExportCsvLink: React.FC<ExportCsvLinkProps> = ({
     return (
       <button type="button" className={className} disabled>
         <i className="bi bi-download me-1" aria-hidden="true"></i>
-        {label}
+        {label ?? t('common.exportCsv')}
       </button>
     );
   }
@@ -67,7 +69,7 @@ const ExportCsvLink: React.FC<ExportCsvLinkProps> = ({
   return (
     <a className={className} href={href} download>
       <i className="bi bi-download me-1" aria-hidden="true"></i>
-      {label}
+      {label ?? t('common.exportCsv')}
     </a>
   );
 };

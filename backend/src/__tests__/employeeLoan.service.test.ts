@@ -9,9 +9,11 @@
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { NotificationService } from '../services/NotificationService';
 import * as requestDescriptions from '../services/requestDescriptions';
-import { driverDate } from './helpers/driverDate';
 import { stubCancel } from './helpers/stubCancel';
+import { contextOf } from './helpers/approvalContext';
 import { WebhookService } from '../services/WebhookService';
+
+const requester = contextOf(5);
 
 // Webhooks have their own tests; their query would shift the queued answers here.
 beforeEach(() => {
@@ -41,7 +43,7 @@ const loanRow = (overrides: Record<string, unknown> = {}) => ({
 const makePool = () => {
   const execute = jest.fn();
   const conn = { execute, beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
-  return { pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never, execute };
+  return { pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never, execute, conn };
 };
 
 describe('EmployeeLoanService.create', () => {
@@ -79,7 +81,7 @@ describe('EmployeeLoanService.listLoansInto', () => {
   ])('returns the approved loans of %s with their days', async (_name, days, bound) => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
-      [{ user_id: 9, start_date: driverDate('2026-08-01'), end_date: driverDate('2026-08-14') }],
+      [{ user_id: 9, start_date: '2026-08-01', end_date: '2026-08-14' }],
       null,
     ] as Tuple);
     const loans = await new EmployeeLoanService(pool).listLoansInto(2, days[0], days[1]);
@@ -100,8 +102,8 @@ describe('EmployeeLoanService.listLoansInto', () => {
 const internalsOf = (service: EmployeeLoanService) =>
   service as unknown as {
     resolution: {
+      subjectContext: (u: number) => unknown;
       resolveFirstStep: (t: string, c: unknown) => unknown;
-      canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
@@ -118,10 +120,10 @@ const loanWorkflow = {
 
 const spyLoanCreation = (service: EmployeeLoanService) => {
   const internals = internalsOf(service);
+  jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
   jest
     .spyOn(internals.resolution, 'resolveFirstStep')
     .mockResolvedValue({ workflow: loanWorkflow, approverUserId: 99 } as never);
-  jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return internals;
 };
 
@@ -136,18 +138,6 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
       // to a permissive default.
       .mockResolvedValue([[], null]);
   };
-
-  it('refuses upfront when the first step cannot resolve an approver', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ 1: 1 }], null]); // the person belongs to the lending unit
-    const service = new EmployeeLoanService(pool);
-    const internals = spyLoanCreation(service);
-    (internals.resolution.canCreatePendingApprovalForStep as jest.Mock).mockResolvedValue(false);
-
-    await expect(
-      service.create({ userId: 7, fromOrgUnitId: 1, toOrgUnitId: 2, startDate: '2026-05-10', endDate: '2026-05-15', requestedBy: 5 })
-    ).rejects.toThrow(/target organizational unit has no manager/);
-  });
 
   it('attaches the first-step pending approval', async () => {
     const { pool, execute } = makePool();
@@ -168,7 +158,8 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
       10,
       loanWorkflow.steps[0],
       { employeeLoanId: 42 },
-      { actorUserId: 5, orgUnitId: 2 }
+      { ...requester, requestUnitId: 2 },
+      expect.anything()
     );
   });
 
@@ -189,31 +180,34 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
     expect(approve).toHaveBeenCalledWith(42, 5, expect.stringContaining('auto-approved'));
   });
 
-  it('deletes the stranded loan when approver resolution changes mid-flight', async () => {
-    const { pool, execute } = makePool();
-    queueCreate(execute); // the permissive default also serves the cleanup DELETE
+  it('keeps no loan when the first step finds no approver', async () => {
+    const { pool, execute, conn } = makePool();
+    queueCreate(execute);
     const service = new EmployeeLoanService(pool);
     const internals = spyLoanCreation(service);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
     await expect(
       service.create({ userId: 7, fromOrgUnitId: 1, toOrgUnitId: 2, startDate: '2026-05-10', endDate: '2026-05-15', requestedBy: 5 })
-    ).rejects.toThrow(/approver resolution changed during creation/);
+    ).rejects.toThrow(/target organizational unit has no manager/);
 
-    const deleteCall = execute.mock.calls.find((c) => String(c[0]).includes('DELETE FROM employee_loans'));
-    expect(deleteCall?.[1]).toEqual([42]);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 });
 
 describe('EmployeeLoanService.approve/reject — decision arms', () => {
-  const spyDecide = (service: EmployeeLoanService, result: unknown) =>
-    jest
-      .spyOn(internalsOf(service).decisions, 'decidePendingApproval')
+  const spyDecide = (service: EmployeeLoanService, result: unknown) => {
+    const internals = internalsOf(service);
+    jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
+    return jest
+      .spyOn(internals.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[5] as () => Promise<{ orgUnitId: number }>)();
-        expect(ctx.orgUnitId).toBe(2); // decisions are scoped to the receiving unit
+        const ctx = await (args[5] as () => Promise<{ requestUnitId: number }>)();
+        expect(ctx.requestUnitId).toBe(2); // the receiving unit decides
         return result as never;
       });
+  };
 
   it('approve refuses when no pending approval row exists', async () => {
     const { pool, execute } = makePool();

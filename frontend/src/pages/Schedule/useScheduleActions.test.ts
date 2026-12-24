@@ -419,9 +419,9 @@ describe('useScheduleActions', () => {
       const { result } = renderActions();
       act(() => result.current.openReplanReview(5));
 
-      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision }));
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision, reason: 'Too disruptive' }));
 
-      expect(endpoint).toHaveBeenCalledWith(5, 8);
+      expect(endpoint).toHaveBeenCalledWith(5, 8, 'Too disruptive');
       expect(result.current.reviewedScheduleId).toBeNull();
       expect(result.current.info).toBe(message);
       expect(loadData).toHaveBeenCalled();

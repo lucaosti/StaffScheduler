@@ -44,6 +44,17 @@ module.exports = [
     },
   },
   {
+    // A plain `connection.commit()` drops what the transaction registered with `afterCommit`.
+    files: ['src/**/*.ts'],
+    ignores: ['src/__tests__/**', 'src/utils/transaction.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { property: 'commit', message: 'End the transaction with commit(connection) from src/utils/transaction.ts.' },
+      ],
+    },
+  },
+  {
     // Routes must dispatch on typed AppError subtypes, never on message
     // substrings: the central error middleware owns status-code mapping.
     files: ['src/routes/**/*.ts'],

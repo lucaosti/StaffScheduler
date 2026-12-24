@@ -118,6 +118,11 @@ describe('<CalendarSection />', () => {
     mockList.mockRejectedValue(new Error('boom'));
     render(<CalendarSection />);
     expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+    expect(screen.queryByText(/no feed urls yet|create a feed url above first/i)).not.toBeInTheDocument();
+
+    mockList.mockResolvedValue([token()]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByRole('cell', { name: 'Phone' })).toBeInTheDocument();
   });
 
   it('renders all four client instruction sections', async () => {

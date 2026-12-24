@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { queryClient } from './queryClient';
 
 describe('queryClient', () => {
@@ -24,5 +24,21 @@ describe('queryClient', () => {
     expect(defaults.queries?.staleTime).toBe(30_000);
     expect(defaults.queries?.retry).toBe(1);
     expect(defaults.queries?.refetchOnWindowFocus).toBe(false);
+  });
+
+  it('fails a request made offline instead of leaving it paused', async () => {
+    onlineManager.setOnline(false);
+    try {
+      const offline = () => Promise.reject(new Error('unreachable'));
+      await expect(
+        queryClient.fetchQuery({ queryKey: ['offline'], queryFn: offline, retry: false })
+      ).rejects.toThrow('unreachable');
+      await expect(
+        queryClient.getMutationCache().build(queryClient, { mutationFn: offline }).execute(undefined)
+      ).rejects.toThrow('unreachable');
+    } finally {
+      onlineManager.setOnline(true);
+      queryClient.clear();
+    }
   });
 });

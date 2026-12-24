@@ -26,7 +26,7 @@ import {
   updateUnit,
   deleteUnit,
   type AddHolidayInput,
-  type CreateUnitInput,
+  type UnitInput,
   type OrgUnit,
   type OrgUnitNode,
   type ManagerChainLink,
@@ -109,7 +109,7 @@ export function useOrgUnitsQuery() {
 export function useSaveUnit(id?: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (unit: CreateUnitInput) => (id === undefined ? createUnit(unit) : updateUnit(id, unit)),
+    mutationFn: (unit: UnitInput) => (id === undefined ? createUnit(unit) : updateUnit(id, unit)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: orgKeys.all }),
   });
 }

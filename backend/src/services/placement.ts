@@ -30,7 +30,6 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
@@ -48,6 +47,7 @@ type Violation =
   | {
       code:
         | 'SHIFT_GONE'
+        | 'SHIFT_CANCELLED'
         | 'NOT_ACTIVE'
         | 'ALREADY_ASSIGNED'
         | 'SHIFT_FULL'
@@ -88,7 +88,7 @@ const WINDOW_DAYS = 14;
 const keyOf = (p: Placement): string => `${p.shiftId}:${p.userId}`;
 
 const timesOf = (row: RowDataPacket): ShiftTimes => ({
-  date: DateUtils.toDateString(row.date),
+  date: row.date,
   start_time: row.start_time,
   end_time: row.end_time,
 });
@@ -110,11 +110,11 @@ export const lockPersons = async (conn: PoolConnection, userIds: number[]): Prom
 
 const readShifts = async (db: Pool | PoolConnection, shiftIds: number[]) => {
   const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT id, date, start_time, end_time, max_staff
+    `SELECT id, date, start_time, end_time, max_staff, status
        -- placement: the shifts
        FROM shifts WHERE id IN (${inClause(shiftIds)})`
   );
-  return new Map(rows.map((row) => [Number(row.id), { ...timesOf(row), maxStaff: Number(row.max_staff) }]));
+  return new Map(rows.map((row) => [Number(row.id), { ...timesOf(row), maxStaff: Number(row.max_staff), cancelled: row.status === 'cancelled' }]));
 };
 
 /** The active people among `placements` with what keeps each from their shift, by `keyOf`. */
@@ -274,6 +274,7 @@ export const findUnplaceable = async (
   const violationsOf = ({ userId, shiftId, shift }: (typeof candidates)[number], held: Held[]): Violation[] => {
     const person = people.get(keyOf({ userId, shiftId }));
     if (!person) return [{ code: 'NOT_ACTIVE', message: 'the account is not active' }];
+    if (shift.cancelled) return [{ code: 'SHIFT_CANCELLED', message: 'it is cancelled' }];
     const taken = seats.get(shiftId) ?? [];
     const own = taken.find((row) => row.user_id === userId);
     if (own) return [{ code: 'ALREADY_ASSIGNED', message: `there is already a ${own.status} assignment for them on it` }];

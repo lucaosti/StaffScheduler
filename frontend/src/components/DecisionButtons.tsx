@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { usePendingApprovalMutations } from '../hooks/usePendingApprovals';
 import DecisionModal, { type DecisionMode } from './DecisionModal';
 
+const DECISIONS = [['approve', 'success'], ['reject', 'danger']] as const;
+
 interface Props {
   pendingApprovalId: number;
   /** What is decided, named on the buttons and in the dialog. */
@@ -35,22 +37,17 @@ const DecisionButtons: React.FC<Props> = ({ pendingApprovalId, subject, onDecide
   return (
     <>
       <div className="d-flex flex-wrap justify-content-end gap-2">
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-success"
-          onClick={() => setMode('approve')}
-          aria-label={label('approve')}
-        >
-          {t('approvals.approve')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-danger"
-          onClick={() => setMode('reject')}
-          aria-label={label('reject')}
-        >
-          {t('approvals.reject')}
-        </button>
+        {DECISIONS.map(([action, colour]) => (
+          <button
+            key={action}
+            type="button"
+            className={`btn btn-sm btn-outline-${colour}`}
+            onClick={() => setMode(action)}
+            aria-label={label(action)}
+          >
+            {t(`approvals.${action}`)}
+          </button>
+        ))}
       </div>
       {mode && (
         <DecisionModal

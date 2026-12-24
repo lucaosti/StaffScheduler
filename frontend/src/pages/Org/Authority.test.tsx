@@ -44,7 +44,7 @@ const person = (id: number, first = 'Anna', last = 'Rossi') => ({
 const profile = (over: Record<string, unknown> = {}) => ({
   subject: person(9, 'Mario', 'Bianchi'),
   managerChain: [{ unitId: 10, unitName: 'Ward A', manager: person(2) }],
-  roleAdministrators: [{ ...person(3, 'Carla', 'Neri'), via: 'responsibility_rule' }],
+  roleAdministrators: [person(3, 'Carla', 'Neri')],
   approvals: [
     {
       changeType: 'TimeOff.Request',
@@ -54,8 +54,8 @@ const profile = (over: Record<string, unknown> = {}) => ({
           stepOrder: 1,
           approverScope: 'unit_manager',
           permissionCode: null,
-          approvers: [person(2)],
-          unresolved: false,
+          approver: person(2),
+          dependsOnRequest: false,
         },
       ],
     },
@@ -122,21 +122,30 @@ describe('<Authority />', () => {
     expect(screen.getByText(/no org-unit membership/i)).toBeInTheDocument();
   });
 
-  it('distinguishes a responsibility rule from a blanket permission', () => {
-    mockQuery.mockReturnValue(
-      result(
-        profile({
-          roleAdministrators: [
-            { ...person(3, 'Carla', 'Neri'), via: 'responsibility_rule' },
-            { ...person(5, 'Dario', 'Blu'), via: 'permission' },
-          ],
-        })
-      )
-    );
+  it('names who can change the role, and why', () => {
+    render(<Authority />);
+    expect(screen.getByText('Carla Neri')).toBeInTheDocument();
+    expect(screen.getByText(/manages roles across the organization/i)).toBeInTheDocument();
+  });
+
+  it('says when nobody can change the role', () => {
+    mockQuery.mockReturnValue(result(profile({ roleAdministrators: [] })));
+    render(<Authority />);
+    expect(screen.getByText('Nobody holds the permission to manage roles.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Loan.Request', 'unit_manager', 'manages the unit that receives the person'],
+    ['Policy.Exception', 'policy_owner', 'owns the policy in question'],
+  ])('does not call a %s step undecidable when the request says who decides', (changeType, approverScope, because) => {
+    const step = { stepOrder: 1, approverScope, permissionCode: null, approver: null, dependsOnRequest: true };
+    mockQuery.mockReturnValue(result(profile({ approvals: [{ changeType, description: null, steps: [step] }] })));
     render(<Authority />);
 
-    expect(screen.getByText(/made responsible for you by a rule/i)).toBeInTheDocument();
-    expect(screen.getByText(/manages roles across the organization/i)).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Depends on the request' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: because })).toBeInTheDocument();
+    expect(screen.queryByText('Nobody')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cannot be decided at all/i)).not.toBeInTheDocument();
   });
 
   it('names the approver and why they are the approver', () => {
@@ -160,8 +169,8 @@ describe('<Authority />', () => {
                   stepOrder: 1,
                   approverScope: 'responsibility_rule',
                   permissionCode: 'timeoff.approve',
-                  approvers: [person(2)],
-                  unresolved: false,
+                  approver: person(2),
+                  dependsOnRequest: false,
                 },
               ],
             },
@@ -186,8 +195,8 @@ describe('<Authority />', () => {
                   stepOrder: 1,
                   approverScope: 'unit_manager',
                   permissionCode: null,
-                  approvers: [],
-                  unresolved: true,
+                  approver: null,
+                  dependsOnRequest: false,
                 },
               ],
             },

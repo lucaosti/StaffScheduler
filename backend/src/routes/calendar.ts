@@ -19,7 +19,7 @@ import { Router, Request, Response } from 'express';
 import { authenticate } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import { idParam, calendarFeedQuery, calendarAggregateQuery, createCalendarTokenBody } from '../schemas';
-import { NotFoundError } from '../errors';
+import { ForbiddenError, NotFoundError, UnauthorizedError } from '../errors';
 import { CalendarService } from '../services/CalendarService';
 import { RbacService } from '../services/RbacService';
 import { resolveVisibleOrgUnits } from '../services/orgScope';
@@ -78,17 +78,15 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
     res.json({ success: true, message: 'Token revoked' });
   });
 
+  /** The person a feed address belongs to. */
+  const tokenOwner = async (token?: string): Promise<number> => {
+    const userId = token && (await service.resolveToken(token));
+    if (!userId) throw new UnauthorizedError('The calendar address is not valid');
+    return userId;
+  };
+
   router.get('/feed.ics', validateQuery(calendarFeedQuery), async (req: Request, res: Response) => {
-    const { token } = res.locals.query;
-    if (!token) {
-      res.status(401).type('text/plain').send('token query parameter required');
-      return;
-    }
-    const userId = await service.resolveToken(token);
-    if (!userId) {
-      res.status(401).type('text/plain').send('invalid token');
-      return;
-    }
+    const userId = await tokenOwner(res.locals.query.token);
     const { body, etag } = await service.buildUserFeed(userId);
     writeIcsResponse(res, body, etag, req.headers['if-none-match'] as string | undefined);
   });
@@ -112,22 +110,11 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
    * so existing subscriptions keep working; this endpoint is the general form.
    */
   router.get('/aggregate.ics', validateQuery(calendarAggregateQuery), async (req: Request, res: Response) => {
-    const { token, departmentId, roleId, userId, pastDays, futureDays } = res.locals.query;
-    if (!token) {
-      res.status(401).type('text/plain').send('token query parameter required');
-      return;
-    }
-    const ownerId = await service.resolveToken(token);
-    if (!ownerId) {
-      res.status(401).type('text/plain').send('invalid token');
-      return;
-    }
+    const { departmentId, roleId, userId, pastDays, futureDays } = res.locals.query;
+    const ownerId = await tokenOwner(res.locals.query.token);
 
     const permissions = await rbac.getEffectivePermissions(ownerId);
-    if (!permissions.includes('timeline.read') && !permissions.includes('timeline.read_all')) {
-      res.status(403).type('text/plain').send('forbidden');
-      return;
-    }
+    if (!permissions.includes('timeline.read') && !permissions.includes('timeline.read_all')) throw new ForbiddenError();
 
     // The owner's authority, resolved exactly as `authenticate` resolves a
     // session's — delegation scopes included — so a delegated read_all for one
@@ -153,16 +140,7 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
   });
 
   router.get('/department/:id.ics', validateParams(idParam), validateQuery(calendarFeedQuery), async (req: Request, res: Response) => {
-      const { token } = res.locals.query;
-      if (!token) {
-        res.status(401).type('text/plain').send('token query parameter required');
-        return;
-      }
-      const userId = await service.resolveToken(token);
-      if (!userId) {
-        res.status(401).type('text/plain').send('invalid token');
-        return;
-      }
+      const userId = await tokenOwner(res.locals.query.token);
 
       // Authorisation: the token's user must be a full administrator (holds the
       // `settings.manage` permission, resolved the same way as every other
@@ -180,10 +158,7 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
         );
         allowed = deptRows.length > 0 && deptRows[0].manager_id === userId;
       }
-      if (!allowed) {
-        res.status(403).type('text/plain').send('forbidden');
-        return;
-      }
+      if (!allowed) throw new ForbiddenError();
 
       const { body, etag } = await service.buildDepartmentFeed(departmentId);
       writeIcsResponse(res, body, etag, req.headers['if-none-match'] as string | undefined);

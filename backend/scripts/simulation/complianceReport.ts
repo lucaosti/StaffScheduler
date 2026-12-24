@@ -12,7 +12,6 @@
 
 import { RowDataPacket } from 'mysql2/promise';
 import { findUnplaceable } from '../../src/services/placement';
-import { DateUtils } from '../../src/utils';
 import { World } from './world';
 
 export async function verifyComplianceForSchedule(world: World, scheduleId: number, label: string): Promise<void> {
@@ -51,7 +50,7 @@ export async function verifyComplianceForSchedule(world: World, scheduleId: numb
           [row.user_id, row.date, row.date]
         );
         week = ` | week: ${around
-          .map((a) => `s${a.schedule_id} ${typeof a.date === 'string' ? a.date : DateUtils.fromMySQLDate(a.date as Date)} ${a.start_time}-${a.end_time}`)
+          .map((a) => `s${a.schedule_id} ${a.date} ${a.start_time}-${a.end_time}`)
           .join(', ')}`;
       }
       world.dbFinding(

@@ -21,15 +21,14 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
-import { usingConnection, withTransaction } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
   CreateScheduleRequest,
   UpdateScheduleRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
@@ -53,17 +52,28 @@ export class ScheduleService {
   }
 
   async createSchedule(scheduleData: CreateScheduleRequest): Promise<Schedule> {
-    try {
-      const scheduleId = await withTransaction(this.pool, (connection) => this.insertDraft(connection, scheduleData));
-      logger.info(`Schedule created successfully: ${scheduleId}`);
+    const scheduleId = await withTransaction(this.pool, async (connection) => {
+      const id = await this.insertDraft(connection, scheduleData);
+      const { createdBy, ...after } = scheduleData;
+      await this.audit.write(
+        {
+          actorId: createdBy ?? null,
+          action: 'schedule.create',
+          entityType: 'schedule',
+          entityId: id,
+          description: `Schedule created: ${scheduleData.name}`,
+          after,
+          throwOnFailure: true,
+        },
+        connection
+      );
+      return id;
+    });
+    logger.info(`Schedule created successfully: ${scheduleId}`);
 
-      const newSchedule = await this.getScheduleById(scheduleId);
-      if (!newSchedule) throw new Error('Failed to retrieve created schedule');
-      return newSchedule;
-    } catch (error) {
-      logger.error('Failed to create schedule:', error);
-      throw error;
-    }
+    const newSchedule = await this.getScheduleById(scheduleId);
+    if (!newSchedule) throw new Error('Failed to retrieve created schedule');
+    return newSchedule;
   }
 
   /** Every rule a new schedule must satisfy, then the row itself. */
@@ -131,50 +141,45 @@ export class ScheduleService {
   }
 
   async getScheduleById(id: number): Promise<Schedule | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          s.id, s.name, s.department_id, s.start_date, s.end_date,
-          s.status, s.published_at, s.notes, s.created_at, s.updated_at,
-          s.previous_schedule_id,
-          d.name as department_name,
-          d.org_unit_id as department_org_unit_id,
-          COUNT(DISTINCT sh.id) as total_shifts,
-          COUNT(DISTINCT sa.id) as total_assignments
-        FROM schedules s
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-        WHERE s.id = ?
-        GROUP BY s.id`,
-        [id]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        s.id, s.name, s.department_id, s.start_date, s.end_date,
+        s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+        s.previous_schedule_id,
+        d.name as department_name,
+        d.org_unit_id as department_org_unit_id,
+        COUNT(DISTINCT sh.id) as total_shifts,
+        COUNT(DISTINCT sa.id) as total_assignments
+      FROM schedules s
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
+      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+      WHERE s.id = ?
+      GROUP BY s.id`,
+      [id]
+    );
 
-      if (rows.length === 0) return null;
+    if (rows.length === 0) return null;
 
-      const row = rows[0];
-      const schedule: Schedule = {
-        id: row.id,
-        name: row.name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        departmentOrgUnitId: row.department_org_unit_id ?? null,
-        startDate: row.start_date,
-        endDate: row.end_date,
-        status: row.status,
-        publishedAt: row.published_at,
-        totalShifts: row.total_shifts || 0,
-        totalAssignments: row.total_assignments || 0,
-        notes: row.notes,
-        previousScheduleId: row.previous_schedule_id ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      };
-      return schedule;
-    } catch (error) {
-      logger.error('Failed to get schedule by ID:', error);
-      throw error;
-    }
+    const row = rows[0];
+    const schedule: Schedule = {
+      id: row.id,
+      name: row.name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      departmentOrgUnitId: row.department_org_unit_id ?? null,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      status: row.status,
+      publishedAt: row.published_at,
+      totalShifts: row.total_shifts || 0,
+      totalAssignments: row.total_assignments || 0,
+      notes: row.notes,
+      previousScheduleId: row.previous_schedule_id ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+    return schedule;
   }
 
   async getAllSchedules(filters?: {
@@ -185,62 +190,57 @@ export class ScheduleService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<Schedule[]> {
-    try {
-      let query = `
-        SELECT
-          s.id, s.name, s.department_id, s.start_date, s.end_date,
-          s.status, s.published_at, s.notes, s.created_at, s.updated_at,
-          s.previous_schedule_id,
-          d.name as department_name,
-          COUNT(DISTINCT sh.id) as total_shifts,
-          COUNT(DISTINCT sa.id) as total_assignments
-        FROM schedules s
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      `;
+    let query = `
+      SELECT
+        s.id, s.name, s.department_id, s.start_date, s.end_date,
+        s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+        s.previous_schedule_id,
+        d.name as department_name,
+        COUNT(DISTINCT sh.id) as total_shifts,
+        COUNT(DISTINCT sa.id) as total_assignments
+      FROM schedules s
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
+      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+    `;
 
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
 
-      if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
-      if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
-      if (filters?.startDate) { conditions.push('s.end_date >= ?'); params.push(filters.startDate); }
-      if (filters?.endDate) { conditions.push('s.start_date <= ?'); params.push(filters.endDate); }
-      // An empty scope matches nothing — never everything (see AccessPolicy).
-      const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
+    if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
+    if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
+    if (filters?.startDate) { conditions.push('s.end_date >= ?'); params.push(filters.startDate); }
+    if (filters?.endDate) { conditions.push('s.start_date <= ?'); params.push(filters.endDate); }
+    // An empty scope matches nothing — never everything (see AccessPolicy).
+    const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
 
-      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
-      // `s.id` breaks start-date ties, so a page boundary never repeats or
-      // skips a schedule.
-      query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
-      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
+    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+    // `s.id` breaks start-date ties, so a page boundary never repeats or
+    // skips a schedule.
+    query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
+    query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      if (!pagination) assertNotCut(rows, 'schedules');
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    if (!pagination) assertNotCut(rows, 'schedules');
 
-      return rows.map((row: any) => ({
-        id: row.id,
-        name: row.name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        startDate: row.start_date,
-        endDate: row.end_date,
-        status: row.status,
-        publishedAt: row.published_at,
-        totalShifts: row.total_shifts || 0,
-        totalAssignments: row.total_assignments || 0,
-        notes: row.notes,
-        previousScheduleId: row.previous_schedule_id ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-    } catch (error) {
-      logger.error('Failed to get all schedules:', error);
-      throw error;
-    }
+    return rows.map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      status: row.status,
+      publishedAt: row.published_at,
+      totalShifts: row.total_shifts || 0,
+      totalAssignments: row.total_assignments || 0,
+      notes: row.notes,
+      previousScheduleId: row.previous_schedule_id ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   async countSchedules(filters?: {
@@ -251,28 +251,23 @@ export class ScheduleService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }): Promise<number> {
-    try {
-      let query = `SELECT COUNT(DISTINCT s.id) AS total FROM schedules s LEFT JOIN departments d ON s.department_id = d.id`;
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
+    let query = `SELECT COUNT(DISTINCT s.id) AS total FROM schedules s LEFT JOIN departments d ON s.department_id = d.id`;
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
 
-      if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
-      if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
-      if (filters?.startDate) { conditions.push('s.end_date >= ?'); params.push(filters.startDate); }
-      if (filters?.endDate) { conditions.push('s.start_date <= ?'); params.push(filters.endDate); }
-      // An empty scope matches nothing — never everything (see AccessPolicy).
-      const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
+    if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
+    if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
+    if (filters?.startDate) { conditions.push('s.end_date >= ?'); params.push(filters.startDate); }
+    if (filters?.endDate) { conditions.push('s.start_date <= ?'); params.push(filters.endDate); }
+    // An empty scope matches nothing — never everything (see AccessPolicy).
+    const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
 
-      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
 
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      return Number(rows[0]?.total ?? 0);
-    } catch (error) {
-      logger.error('Failed to count schedules:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    return Number(rows[0]?.total ?? 0);
   }
 
   /**
@@ -285,158 +280,172 @@ export class ScheduleService {
     copy: Pick<CreateScheduleRequest, 'name' | 'startDate' | 'endDate'>,
     createdBy: number
   ): Promise<Schedule & { skippedShifts: number }> {
-    try {
-      const { newScheduleId, skippedShifts } = await withTransaction(this.pool, async (connection) => {
-        const [sourceRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT name, department_id, start_date FROM schedules WHERE id = ? LIMIT 1',
-          [sourceId]
-        );
-        if (sourceRows.length === 0) throw new NotFoundError('Source schedule not found');
+    const { newScheduleId, skippedShifts } = await withTransaction(this.pool, async (connection) => {
+      const [sourceRows] = await connection.execute<RowDataPacket[]>(
+        'SELECT name, department_id, start_date FROM schedules WHERE id = ? LIMIT 1',
+        [sourceId]
+      );
+      if (sourceRows.length === 0) throw new NotFoundError('Source schedule not found');
 
-        const source = sourceRows[0];
-        const newScheduleId = await this.insertDraft(connection, {
-          ...copy,
-          departmentId: source.department_id,
-          createdBy,
-          notes: `Cloned from ${source.name}`,
-        });
-
-        // Whole calendar days between the two period starts, computed on
-        // "YYYY-MM-DD" strings anchored to UTC. The previous arithmetic
-        // subtracted the driver's LOCAL-midnight Date from a UTC-midnight one
-        // and rendered the result with `toISOString()`: west of UTC the
-        // offset floored one day short, east of UTC the rendering rolled back
-        // a day, so every cloned shift landed a day early on any server not
-        // running in UTC — and a 23-hour DST day could do the same on its own.
-        const dayOffset = Math.round(
-          (dateToMs(copy.startDate) - dateToMs(DateUtils.toDateString(source.start_date))) / DAY_MS
-        );
-
-        const [shifts] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM shifts WHERE schedule_id = ?',
-          [sourceId]
-        );
-
-        // Build old->new shift ID map and insert all shifts.
-        const oldToNewShiftId = new Map<number, number>();
-        for (const shift of shifts) {
-          const shiftDate = new Date(
-            dateToMs(DateUtils.toDateString(shift.date)) + dayOffset * DAY_MS
-          )
-            .toISOString()
-            .slice(0, 10);
-          if (shiftDate < copy.startDate || shiftDate > copy.endDate) continue;
-          const [shiftResult] = await connection.execute<ResultSetHeader>(
-            `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
-            [newScheduleId, shift.department_id, shift.template_id, shiftDate, shift.start_time, shift.end_time, shift.min_staff, shift.max_staff, shift.notes]
-          );
-          oldToNewShiftId.set(shift.id as number, shiftResult.insertId);
-        }
-
-        // Bulk-fetch all skills for the original shifts, then bulk-insert for the clones.
-        if (oldToNewShiftId.size > 0) {
-          const oldIds = [...oldToNewShiftId.keys()];
-          const placeholders = oldIds.map(() => '?').join(', ');
-          const [allSkills] = await connection.execute<RowDataPacket[]>(
-            `SELECT shift_id, skill_id, min_proficiency, min_qualified_level, min_qualified_staff
-            FROM shift_skills WHERE shift_id IN (${placeholders})`,
-            oldIds
-          );
-          if (allSkills.length > 0) {
-            const skillValues = allSkills.map((s) => [
-              oldToNewShiftId.get(s.shift_id as number),
-              s.skill_id,
-              s.min_proficiency,
-              s.min_qualified_level,
-              s.min_qualified_staff,
-            ]);
-            const skillPlaceholders = skillValues.map(() => '(?, ?, ?, ?, ?)').join(', ');
-            await connection.execute(
-              `INSERT INTO shift_skills (shift_id, skill_id, min_proficiency, min_qualified_level, min_qualified_staff)
-              VALUES ${skillPlaceholders}`,
-              skillValues.flat()
-            );
-          }
-        }
-
-        return { newScheduleId, skippedShifts: shifts.length - oldToNewShiftId.size };
+      const source = sourceRows[0];
+      const newScheduleId = await this.insertDraft(connection, {
+        ...copy,
+        departmentId: source.department_id,
+        createdBy,
+        notes: `Cloned from ${source.name}`,
       });
-      logger.info(`Schedule cloned: ${sourceId} -> ${newScheduleId}`);
 
-      const cloned = await this.getScheduleById(newScheduleId);
-      if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-      return { ...cloned, skippedShifts };
-    } catch (error) {
-      logger.error('Failed to clone schedule:', error);
-      throw error;
-    }
+      // Whole calendar days between the two period starts, computed on
+      // "YYYY-MM-DD" strings anchored to UTC.
+      const dayOffset = (dateToMs(copy.startDate) - dateToMs(source.start_date)) / DAY_MS;
+
+      const [shifts] = await connection.execute<RowDataPacket[]>(
+        `SELECT * FROM shifts s WHERE schedule_id = ? AND ${liveShift()}`,
+        [sourceId]
+      );
+
+      // Build old->new shift ID map and insert all shifts.
+      const oldToNewShiftId = new Map<number, number>();
+      for (const shift of shifts) {
+        const shiftDate = new Date(dateToMs(shift.date) + dayOffset * DAY_MS).toISOString().slice(0, 10);
+        if (shiftDate < copy.startDate || shiftDate > copy.endDate) continue;
+        const [shiftResult] = await connection.execute<ResultSetHeader>(
+          `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+          [newScheduleId, shift.department_id, shift.template_id, shiftDate, shift.start_time, shift.end_time, shift.min_staff, shift.max_staff, shift.notes]
+        );
+        oldToNewShiftId.set(shift.id as number, shiftResult.insertId);
+      }
+
+      // Bulk-fetch all skills for the original shifts, then bulk-insert for the clones.
+      if (oldToNewShiftId.size > 0) {
+        const oldIds = [...oldToNewShiftId.keys()];
+        const placeholders = oldIds.map(() => '?').join(', ');
+        const [allSkills] = await connection.execute<RowDataPacket[]>(
+          `SELECT shift_id, skill_id, min_proficiency, min_qualified_level, min_qualified_staff
+          FROM shift_skills WHERE shift_id IN (${placeholders})`,
+          oldIds
+        );
+        if (allSkills.length > 0) {
+          const skillValues = allSkills.map((s) => [
+            oldToNewShiftId.get(s.shift_id as number),
+            s.skill_id,
+            s.min_proficiency,
+            s.min_qualified_level,
+            s.min_qualified_staff,
+          ]);
+          const skillPlaceholders = skillValues.map(() => '(?, ?, ?, ?, ?)').join(', ');
+          await connection.execute(
+            `INSERT INTO shift_skills (shift_id, skill_id, min_proficiency, min_qualified_level, min_qualified_staff)
+            VALUES ${skillPlaceholders}`,
+            skillValues.flat()
+          );
+        }
+      }
+
+      const skippedShifts = shifts.length - oldToNewShiftId.size;
+      await this.audit.write(
+        {
+          actorId: createdBy,
+          action: 'schedule.duplicate',
+          entityType: 'schedule',
+          entityId: newScheduleId,
+          description: `Schedule ${source.name} duplicated as ${copy.name}`,
+          after: { sourceId, ...copy, createdShifts: oldToNewShiftId.size, skippedShifts },
+          throwOnFailure: true,
+        },
+        connection
+      );
+      return { newScheduleId, skippedShifts };
+    });
+    logger.info(`Schedule cloned: ${sourceId} -> ${newScheduleId}`);
+
+    const cloned = await this.getScheduleById(newScheduleId);
+    if (!cloned) throw new Error('Failed to retrieve cloned schedule');
+    return { ...cloned, skippedShifts };
   }
 
-  async updateSchedule(id: number, scheduleData: UpdateScheduleRequest): Promise<Schedule> {
-    try {
-      await withTransaction(this.pool, async (connection) => {
-        const [existingRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status, department_id, start_date, end_date FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
-          [id]
+  async updateSchedule(id: number, scheduleData: UpdateScheduleRequest, actorId?: number): Promise<Schedule> {
+    await withTransaction(this.pool, async (connection) => {
+      const [existingRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT status, department_id, name, start_date, end_date, notes, previous_schedule_id
+           FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE`,
+        [id]
+      );
+      if (existingRows.length === 0) throw new NotFoundError('Schedule not found');
+
+      const existing = existingRows[0];
+      if (existing.status === 'archived') throw new ConflictError('Cannot modify archived schedule');
+
+      const [startDate, endDate] = [existing.start_date as string, existing.end_date as string];
+      const period = {
+        departmentId: existing.department_id as number,
+        startDate: scheduleData.startDate ?? startDate,
+        endDate: scheduleData.endDate ?? endDate,
+      };
+      // The edit form always sends both dates; an old schedule that breaks these rules can still be renamed.
+      if (period.startDate !== startDate || period.endDate !== endDate) {
+        await this.assertPeriodFree(connection, period, id);
+        await this.assertHoldsItsShifts(connection, id, period);
+      }
+
+      const updates: string[] = [];
+      const values: SqlParam[] = [];
+
+      if (scheduleData.name !== undefined) { updates.push('name = ?'); values.push(scheduleData.name); }
+      if (scheduleData.startDate !== undefined) { updates.push('start_date = ?'); values.push(scheduleData.startDate); }
+      if (scheduleData.endDate !== undefined) { updates.push('end_date = ?'); values.push(scheduleData.endDate); }
+      if (scheduleData.notes !== undefined) { updates.push('notes = ?'); values.push(scheduleData.notes); }
+      if (scheduleData.previousScheduleId !== undefined) {
+        // Explicit null is meaningful: it restores the default resolution
+        // rather than saying there is no predecessor, so it must be told apart
+        // from the field being absent.
+        if (scheduleData.previousScheduleId !== null) {
+          await this.assertUsablePredecessor(connection, {
+            predecessorId: scheduleData.previousScheduleId,
+            departmentId: period.departmentId,
+            startDate: period.startDate,
+            selfId: id,
+          });
+        }
+        updates.push('previous_schedule_id = ?');
+        values.push(scheduleData.previousScheduleId);
+      }
+
+      if (updates.length > 0) {
+        values.push(id);
+        await connection.execute(
+          `UPDATE schedules SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          values
         );
-        if (existingRows.length === 0) throw new NotFoundError('Schedule not found');
+      }
 
-        const existing = existingRows[0];
-        if (existing.status === 'archived') throw new ConflictError('Cannot modify archived schedule');
+      const before = {
+        name: existing.name,
+        startDate,
+        endDate,
+        notes: existing.notes,
+        previousScheduleId: existing.previous_schedule_id,
+      };
+      await this.audit.write(
+        {
+          actorId: actorId ?? null,
+          action: 'schedule.update',
+          entityType: 'schedule',
+          entityId: id,
+          description: `Schedule updated: ${existing.name}`,
+          before,
+          after: { ...before, ...scheduleData },
+          throwOnFailure: true,
+        },
+        connection
+      );
+    });
+    logger.info(`Schedule updated successfully: ${id}`);
 
-        const [startDate, endDate] = [existing.start_date, existing.end_date].map(DateUtils.toDateString);
-        const period = {
-          departmentId: existing.department_id as number,
-          startDate: scheduleData.startDate ?? startDate,
-          endDate: scheduleData.endDate ?? endDate,
-        };
-        // The edit form always sends both dates; an old schedule that breaks these rules can still be renamed.
-        if (period.startDate !== startDate || period.endDate !== endDate) {
-          await this.assertPeriodFree(connection, period, id);
-          await this.assertHoldsItsShifts(connection, id, period);
-        }
-
-        const updates: string[] = [];
-        const values: SqlParam[] = [];
-
-        if (scheduleData.name !== undefined) { updates.push('name = ?'); values.push(scheduleData.name); }
-        if (scheduleData.startDate !== undefined) { updates.push('start_date = ?'); values.push(scheduleData.startDate); }
-        if (scheduleData.endDate !== undefined) { updates.push('end_date = ?'); values.push(scheduleData.endDate); }
-        if (scheduleData.notes !== undefined) { updates.push('notes = ?'); values.push(scheduleData.notes); }
-        if (scheduleData.previousScheduleId !== undefined) {
-          // Explicit null is meaningful: it restores the default resolution
-          // rather than saying there is no predecessor, so it must be told apart
-          // from the field being absent.
-          if (scheduleData.previousScheduleId !== null) {
-            await this.assertUsablePredecessor(connection, {
-              predecessorId: scheduleData.previousScheduleId,
-              departmentId: period.departmentId,
-              startDate: period.startDate,
-              selfId: id,
-            });
-          }
-          updates.push('previous_schedule_id = ?');
-          values.push(scheduleData.previousScheduleId);
-        }
-
-        if (updates.length > 0) {
-          values.push(id);
-          await connection.execute(
-            `UPDATE schedules SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            values
-          );
-        }
-      });
-      logger.info(`Schedule updated successfully: ${id}`);
-
-      const updatedSchedule = await this.getScheduleById(id);
-      if (!updatedSchedule) throw new NotFoundError('Schedule not found after update');
-      return updatedSchedule;
-    } catch (error) {
-      logger.error('Failed to update schedule:', error);
-      throw error;
-    }
+    const updatedSchedule = await this.getScheduleById(id);
+    if (!updatedSchedule) throw new NotFoundError('Schedule not found after update');
+    return updatedSchedule;
   }
 
   /** The other half of `assertFitsSchedule`: a schedule may not move away from its shifts. */
@@ -454,50 +463,63 @@ export class ScheduleService {
     }
   }
 
-  async deleteSchedule(id: number): Promise<boolean> {
-    try {
-      // Read ahead of the transaction: a plain read inside it would fix its view before the locks are held.
-      const [shifts] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM shifts WHERE schedule_id = ?', [id]);
-      await withTransaction(this.pool, async (connection) => {
-        if (shifts.length > 0) await lockOpenShifts(connection, shifts.map((shift) => shift.id as number), 'UPDATE');
-        const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
-          [id]
-        );
-        if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
+  async deleteSchedule(id: number, actorId?: number): Promise<boolean> {
+    // Read ahead of the transaction: a plain read inside it would fix its view before the locks are held.
+    const [shifts] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM shifts WHERE schedule_id = ?', [id]);
+    await withTransaction(this.pool, async (connection) => {
+      if (shifts.length > 0) await lockOpenShifts(connection, shifts.map((shift) => shift.id as number), 'UPDATE');
+      const [scheduleRows] = await connection.execute<RowDataPacket[]>(
+        'SELECT status, name, department_id, start_date, end_date FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
+        [id]
+      );
+      if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
 
-        const status = scheduleRows[0].status;
-        if (status !== 'draft') {
-          throw new ConflictError('Only draft schedules can be deleted. Archive published schedules instead.');
-        }
-        await assertNoRecords(connection, 's.schedule_id', id);
+      const schedule = scheduleRows[0];
+      if (schedule.status !== 'draft') {
+        throw new ConflictError('Only draft schedules can be deleted. Archive published schedules instead.');
+      }
+      await assertNoRecords(connection, 's.schedule_id', id);
 
-        await connection.execute(
-          `DELETE sa FROM shift_assignments sa
-          JOIN shifts sh ON sa.shift_id = sh.id
-          WHERE sh.schedule_id = ?`,
-          [id]
-        );
-        await connection.execute(
-          `DELETE ss FROM shift_skills ss
-          JOIN shifts sh ON ss.shift_id = sh.id
-          WHERE sh.schedule_id = ?`,
-          [id]
-        );
-        await connection.execute('DELETE FROM shifts WHERE schedule_id = ?', [id]);
+      await connection.execute(
+        `DELETE sa FROM shift_assignments sa
+        JOIN shifts sh ON sa.shift_id = sh.id
+        WHERE sh.schedule_id = ?`,
+        [id]
+      );
+      await connection.execute(
+        `DELETE ss FROM shift_skills ss
+        JOIN shifts sh ON ss.shift_id = sh.id
+        WHERE sh.schedule_id = ?`,
+        [id]
+      );
+      await connection.execute('DELETE FROM shifts WHERE schedule_id = ?', [id]);
 
-        const [result] = await connection.execute<ResultSetHeader>(
-          'DELETE FROM schedules WHERE id = ?',
-          [id]
-        );
-        if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
-      });
-      logger.info(`Schedule deleted successfully: ${id}`);
-      return true;
-    } catch (error) {
-      logger.error('Failed to delete schedule:', error);
-      throw error;
-    }
+      const [result] = await connection.execute<ResultSetHeader>(
+        'DELETE FROM schedules WHERE id = ?',
+        [id]
+      );
+      if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
+
+      await this.audit.write(
+        {
+          actorId: actorId ?? null,
+          action: 'schedule.delete',
+          entityType: 'schedule',
+          entityId: id,
+          description: `Schedule deleted: ${schedule.name}`,
+          before: {
+            name: schedule.name,
+            departmentId: schedule.department_id,
+            startDate: schedule.start_date,
+            endDate: schedule.end_date,
+          },
+          throwOnFailure: true,
+        },
+        connection
+      );
+    });
+    logger.info(`Schedule deleted successfully: ${id}`);
+    return true;
   }
 
   /**
@@ -528,7 +550,7 @@ export class ScheduleService {
     if ((rows[0].department_id as number) !== input.departmentId) {
       throw new ConflictError('The previous schedule must belong to the same department');
     }
-    if (DateUtils.toDateString(rows[0].start_date) > input.startDate) {
+    if (rows[0].start_date > input.startDate) {
       throw new ConflictError('The previous schedule cannot start after this one');
     }
   }
@@ -575,14 +597,14 @@ export class ScheduleService {
     // the same rule the optimizer applies, stated in one place here and read
     // from the same ordering.
     const defaultId = rows.find(
-      (r) => r.status === 'published' && DateUtils.toDateString(r.end_date) < DateUtils.toDateString(self.start_date)
+      (r) => r.status === 'published' && r.end_date < self.start_date
     )?.id as number | undefined;
 
     return rows.map((r) => ({
       id: r.id as number,
       name: r.name as string,
-      startDate: DateUtils.toDateString(r.start_date),
-      endDate: DateUtils.toDateString(r.end_date),
+      startDate: r.start_date,
+      endDate: r.end_date,
       status: r.status as string,
       isCurrent: (self.previous_schedule_id as number | null) === r.id,
       isDefault: (self.previous_schedule_id as number | null) === null && r.id === defaultId,
@@ -590,106 +612,101 @@ export class ScheduleService {
   }
 
   async publishSchedule(id: number, actorId?: number | null, reason?: string): Promise<Schedule> {
-    try {
-      await withTransaction(this.pool, async (connection) => {
-        const [published] = await connection.execute<ResultSetHeader>(
-          `UPDATE schedules
-          SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND status = 'draft'`,
-          [id]
-        );
-        if (published.affectedRows === 0) throw new ConflictError('Only a draft schedule can be published');
-
-        // Read once the schedule is locked, so it holds every booking made
-        // before; a later one waits and pins itself.
-        const [shifts] = await connection.execute<RowDataPacket[]>(
-          `SELECT sa.id AS assignment_id
-             FROM shifts s
-             LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
-            WHERE s.schedule_id = ?`,
-          [id]
-        );
-        if (shifts.length === 0) throw new ConflictError('Cannot publish schedule with no shifts');
-        const assignmentIds = shifts.flatMap((shift) => shift.assignment_id ?? []);
-        if (assignmentIds.length === 0) return;
-
-        // Publishing is what turns an assignment into a COMMITMENT: it is the
-        // moment people are told, and from here a re-solve must plan around it
-        // rather than reconsider it.
-        //
-        // This is the write the pin column was added for and never got — the
-        // migration backfilled schedules that were already published, so the
-        // machinery worked exactly once, for rows that existed before it. Every
-        // schedule published afterwards handed the optimizer an empty pinned set,
-        // leaving the disruption objective nothing to charge and the re-solve
-        // diff permanently empty.
-        //
-        // In the same transaction as the status change, because "published" and
-        // "committed" are one fact; a crash between them would leave a live
-        // schedule the optimizer is free to reshuffle.
-        //
-        // Only `pending` and `confirmed`: a declined or cancelled assignment is
-        // not something anyone is relying on, and pinning it would ask the
-        // optimizer to preserve work nobody is doing.
-        //
-        // By id: a JOIN would lock the shifts too, against the order in placement.ts.
-        await connection.execute(
-          `UPDATE shift_assignments SET is_pinned = TRUE
-            WHERE id IN (${inClause(assignmentIds)}) AND status IN ('pending', 'confirmed')`
-        );
-      });
-      logger.info(`Schedule published successfully: ${id}`);
-
-      const publishedSchedule = await this.getScheduleById(id);
-      if (!publishedSchedule) throw new NotFoundError('Schedule not found after publishing');
-
-      await this.audit.write({
-        actorId: actorId ?? null,
-        action: 'schedule.publish',
-        entityType: 'schedule',
-        entityId: id,
-        description: `Schedule published: ${publishedSchedule.name}`,
-        justification: reason ?? null,
-        after: { id, status: 'published' },
-      });
-
-      // One notification per employee actually on the roster — this is the
-      // signal that "the schedule is available", not just an audit entry.
-      // In the simulation harness this same event is what an employee
-      // thread waits on before checking its own assignments for errors.
-      const [assignedRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT DISTINCT sa.user_id
-           FROM shift_assignments sa
-           JOIN shifts s ON s.id = sa.shift_id
-          WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
+    await withTransaction(this.pool, async (connection) => {
+      const [published] = await connection.execute<ResultSetHeader>(
+        `UPDATE schedules
+        SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND status = 'draft'`,
         [id]
       );
-      for (const row of assignedRows) {
-        this.notifications.notifyAsync({
-          userId: row.user_id as number,
-          type: 'schedule.published',
-          title: 'Schedule published',
-          body: `"${publishedSchedule.name}" is now available — check your assigned shifts.`,
-          link: '/my-shifts',
-        });
-      }
+      if (published.affectedRows === 0) throw new ConflictError('Only a draft schedule can be published');
 
-      // Best-effort, same as the notification loop above: a webhook
-      // subscriber hears about the publish as one event, not once per
-      // assigned employee.
-      this.webhooks
-        .dispatch('schedule.published', {
-          scheduleId: id,
-          name: publishedSchedule.name,
-          publishedAt: publishedSchedule.publishedAt,
-        })
-        .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
+      // Read once the schedule is locked, so it holds every booking made
+      // before; a later one waits and pins itself.
+      const [shifts] = await connection.execute<RowDataPacket[]>(
+        `SELECT sa.id AS assignment_id
+           FROM shifts s
+           LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
+          WHERE s.schedule_id = ? AND ${liveShift()}`,
+        [id]
+      );
+      if (shifts.length === 0) throw new ConflictError('Cannot publish schedule with no shifts');
+      const assignmentIds = shifts.flatMap((shift) => shift.assignment_id ?? []);
+      if (assignmentIds.length === 0) return;
 
-      return publishedSchedule;
-    } catch (error) {
-      logger.error('Failed to publish schedule:', error);
-      throw error;
+      // Publishing is what turns an assignment into a COMMITMENT: it is the
+      // moment people are told, and from here a re-solve must plan around it
+      // rather than reconsider it.
+      //
+      // This is the write the pin column was added for and never got — the
+      // migration backfilled schedules that were already published, so the
+      // machinery worked exactly once, for rows that existed before it. Every
+      // schedule published afterwards handed the optimizer an empty pinned set,
+      // leaving the disruption objective nothing to charge and the re-solve
+      // diff permanently empty.
+      //
+      // In the same transaction as the status change, because "published" and
+      // "committed" are one fact; a crash between them would leave a live
+      // schedule the optimizer is free to reshuffle.
+      //
+      // Only `pending` and `confirmed`: a declined or cancelled assignment is
+      // not something anyone is relying on, and pinning it would ask the
+      // optimizer to preserve work nobody is doing.
+      //
+      // By id: a JOIN would lock the shifts too, against the order in placement.ts.
+      await connection.execute(
+        `UPDATE shift_assignments SET is_pinned = TRUE
+          WHERE id IN (${inClause(assignmentIds)}) AND status IN ('pending', 'confirmed')`
+      );
+    });
+    logger.info(`Schedule published successfully: ${id}`);
+
+    const publishedSchedule = await this.getScheduleById(id);
+    if (!publishedSchedule) throw new NotFoundError('Schedule not found after publishing');
+
+    await this.audit.write({
+      actorId: actorId ?? null,
+      action: 'schedule.publish',
+      entityType: 'schedule',
+      entityId: id,
+      description: `Schedule published: ${publishedSchedule.name}`,
+      justification: reason ?? null,
+      after: { id, status: 'published' },
+    });
+
+    // One notification per employee actually on the roster — this is the
+    // signal that "the schedule is available", not just an audit entry.
+    // In the simulation harness this same event is what an employee
+    // thread waits on before checking its own assignments for errors.
+    const [assignedRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT DISTINCT sa.user_id
+         FROM shift_assignments sa
+         JOIN shifts s ON s.id = sa.shift_id
+        WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
+      [id]
+    );
+    for (const row of assignedRows) {
+      this.notifications.notifyAsync({
+        userId: row.user_id as number,
+        type: 'schedule.published',
+        title: 'Schedule published',
+        body: `"${publishedSchedule.name}" is now available — check your assigned shifts.`,
+        link: '/my-shifts',
+      });
     }
+
+    // Best-effort, same as the notification loop above: a webhook
+    // subscriber hears about the publish as one event, not once per
+    // assigned employee.
+    this.webhooks
+      .dispatch('schedule.published', {
+        scheduleId: id,
+        name: publishedSchedule.name,
+        publishedAt: publishedSchedule.publishedAt,
+      })
+      .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
+
+    return publishedSchedule;
   }
 
   async archiveSchedule(id: number, actorId?: number | null): Promise<Schedule> {
@@ -739,7 +756,7 @@ export class ScheduleService {
         );
         if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
 
-        await connection.commit();
+        await commit(connection);
         logger.info(`Schedule archived successfully: ${id}`);
 
         const archivedSchedule = await this.getScheduleById(id);
@@ -758,7 +775,6 @@ export class ScheduleService {
         return archivedSchedule;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to archive schedule:', error);
         throw error;
       }
     });

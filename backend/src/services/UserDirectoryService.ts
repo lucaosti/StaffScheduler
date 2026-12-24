@@ -11,7 +11,7 @@
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
 import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
@@ -154,7 +154,7 @@ export class UserDirectoryService {
             [userId, f.key, f.value, f.isPublic ? 1 : 0]
           );
         }
-        await conn.commit();
+        await commit(conn);
         logger.info(`Custom fields upserted for user ${userId}: ${fields.length} keys`);
       } catch (err) {
         await conn.rollback();
@@ -315,7 +315,7 @@ export class UserDirectoryService {
           [userId, options.orgUnitId]
         );
         const link = options.sendInvitations ? await invitations.sendLink(userId, 'invitation', conn) : null;
-        await conn.commit();
+        await commit(conn);
         inserted++;
         if (link) invitationLinks.push({ email: card.email, link });
       } catch (err) {

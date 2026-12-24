@@ -55,7 +55,7 @@ describe('<MemberList />', () => {
 
   it('renders a unit selector', () => {
     render(<MemberList {...defaultProps} />);
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Org unit' })).toBeInTheDocument();
   });
 
   it('renders options for each unit', () => {

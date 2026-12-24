@@ -13,10 +13,8 @@
  * backend receives `Date` objects from mysql2, the frontend receives ISO
  * strings over JSON. Rather than pick one and force casts on the other side (or
  * introduce a generic that infects every consumer), the shared type admits
- * both. This is not a new compromise: `Schedule.startDate` was already declared
- * `string | Date` in *both* copies, so this simply makes the existing,
- * pragmatic convention explicit and uniform. Consumers that need a concrete
- * type narrow at the point of use.
+ * both. Consumers that need a concrete type narrow at the point of use. A
+ * calendar day is not a moment: it is a `YYYY-MM-DD` string on both sides.
  *
  * Both `types/index.ts` barrels re-export these, so no call site had to change
  * when they moved here.
@@ -123,7 +121,7 @@ export const shiftSchema = z.object({
   templateId: z.number().int().optional(),
   templateName: z.string().optional(),
   /** Calendar date, `YYYY-MM-DD`. */
-  date: timestamp,
+  date: z.string(),
   /** `HH:MM` (24h). */
   startTime: z.string(),
   /** `HH:MM` (24h). */
@@ -149,8 +147,10 @@ export type Shift = z.infer<typeof shiftSchema>;
 export const scheduleSchema = z.object({
   id: z.number().int(),
   name: z.string(),
-  startDate: timestamp,
-  endDate: timestamp,
+  /** Calendar date, `YYYY-MM-DD`. */
+  startDate: z.string(),
+  /** Calendar date, `YYYY-MM-DD`. */
+  endDate: z.string(),
   status: z.enum(['draft', 'published', 'archived']),
   departmentId: z.number().int().optional(),
   departmentName: z.string().optional(),
@@ -379,6 +379,17 @@ export const timeOffRequestSchema = z.object({
 });
 export type TimeOffRequest = z.infer<typeof timeOffRequestSchema>;
 
+/** Days a person declared they cannot work. */
+export const unavailabilitySchema = z.object({
+  id: z.number().int(),
+  userId: z.number().int(),
+  userName: z.string(),
+  startDate: z.string(),
+  endDate: z.string(),
+  reason: z.string().nullable(),
+});
+export type Unavailability = z.infer<typeof unavailabilitySchema>;
+
 /**
  * A node in the organisational tree.
  *
@@ -488,7 +499,8 @@ export const shiftAssignmentSchema = z.object({
   userId: z.number().int(),
   userName: z.string().optional(),
   userEmail: z.string().optional(),
-  shiftDate: timestamp.optional(),
+  /** Calendar date, `YYYY-MM-DD`. */
+  shiftDate: z.string().optional(),
   startTime: z.string().optional(),
   endTime: z.string().optional(),
   departmentId: z.number().int().optional(),
@@ -562,6 +574,22 @@ export const availableEmployeeSchema = z.object({
   unavailableReason: z.string().nullable(),
 });
 export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
+
+/** A shift still short of people that the caller can take. */
+export const openShiftSchema = z.object({
+  id: z.number().int(),
+  date: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+  departmentName: z.string(),
+});
+export type OpenShift = z.infer<typeof openShiftSchema>;
+
+export interface OpenShifts {
+  shifts: OpenShift[];
+  /** True when there were more than were checked, so the list is a prefix. */
+  truncated: boolean;
+}
 
 /** What a generation run did, and how good its schedule is. */
 export const generationResultSchema = z.object({

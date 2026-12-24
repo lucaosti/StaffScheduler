@@ -42,12 +42,11 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { ReplanProposal } from '@staff-scheduler/shared';
 import { ValidationUtils } from '../utils';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
-import { DateUtils } from '../utils';
 import { lockOpenSchedule, lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { assertPlaceable, lockPersons } from './placement';
@@ -113,7 +112,19 @@ export class ReplanProposalService {
            VALUES (?, ?, ?, ?)`,
           [input.scheduleId, input.proposedBy, input.engine, JSON.stringify(input.payload)]
         );
-        await conn.commit();
+        await this.audit.write(
+          {
+            actorId: input.proposedBy,
+            action: 'schedule.replan_propose',
+            entityType: 'schedule',
+            entityId: input.scheduleId,
+            description: `Re-plan #${res.insertId} proposed`,
+            after: { proposalId: res.insertId, assignments: input.payload.assignments.length, engine: input.engine },
+            throwOnFailure: true,
+          },
+          conn
+        );
+        await commit(conn);
         if (superseded.affectedRows > 0) {
           logger.info(
             `Replan proposal for schedule=${input.scheduleId} superseded ` +
@@ -152,14 +163,29 @@ export class ReplanProposalService {
   }
 
   async reject(id: number, decidedBy: number, reason?: string | null): Promise<ReplanProposal> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE schedule_replan_proposals
-          SET status = 'rejected', decided_by = ?, decided_at = CURRENT_TIMESTAMP,
-              decision_reason = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND status = 'pending'`,
-      [decidedBy, reason ?? null, id]
-    );
-    if (res.affectedRows === 0) await this.explainUndecidable(id);
+    const { scheduleId } = await this.getById(id);
+    await withTransaction(this.pool, async (conn) => {
+      const [res] = await conn.execute<ResultSetHeader>(
+        `UPDATE schedule_replan_proposals
+            SET status = 'rejected', decided_by = ?, decided_at = CURRENT_TIMESTAMP,
+                decision_reason = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'pending'`,
+        [decidedBy, reason ?? null, id]
+      );
+      if (res.affectedRows === 0) await this.explainUndecidable(id);
+      await this.audit.write(
+        {
+          actorId: decidedBy,
+          action: 'schedule.replan_reject',
+          entityType: 'schedule',
+          entityId: scheduleId,
+          description: `Re-plan #${id} rejected`,
+          justification: reason,
+          throwOnFailure: true,
+        },
+        conn
+      );
+    });
     logger.info(`Replan proposal ${id} rejected by user=${decidedBy}`);
     return this.getById(id);
   }
@@ -186,7 +212,7 @@ export class ReplanProposalService {
 
     const { assignments } = proposal.payload;
     const keep = new Set(assignments.map((a) => `${a.shiftId}:${a.userId}`));
-    const { losses, inserted, removed } = await withTransaction(this.pool, async (conn) => {
+    const { inserted, removed } = await withTransaction(this.pool, async (conn) => {
       const shiftIds = await this.lockPlan(conn, proposal);
 
       // The status guard is the concurrency backstop: two approvers clicking at
@@ -251,10 +277,23 @@ export class ReplanProposalService {
           }
         }
       });
-      return { losses: lost, inserted: insertedRows, removed: removedRows };
+      await this.auditLosses(conn, proposal, lost, decidedBy);
+      await this.audit.write(
+        {
+          actorId: decidedBy,
+          action: 'schedule.replan_apply',
+          entityType: 'schedule',
+          entityId: proposal.scheduleId,
+          description: `Re-plan #${id} applied`,
+          justification: reason,
+          after: { proposalId: id, inserted: insertedRows, removed: removedRows },
+          throwOnFailure: true,
+        },
+        conn
+      );
+      return { inserted: insertedRows, removed: removedRows };
     });
 
-    await this.auditLosses(proposal, losses, decidedBy);
     logger.info(
       `Replan proposal ${id} applied by user=${decidedBy}: ` +
         `+${inserted} assignment(s), -${removed}`
@@ -266,7 +305,12 @@ export class ReplanProposalService {
    * Records each published commitment the plan broke. `withShiftNotices` has
    * already told the people concerned, in the same transaction.
    */
-  private async auditLosses(proposal: ReplanProposal, losses: RowDataPacket[], decidedBy: number): Promise<void> {
+  private async auditLosses(
+    conn: PoolConnection,
+    proposal: ReplanProposal,
+    losses: RowDataPacket[],
+    decidedBy: number
+  ): Promise<void> {
     const broken = losses.filter((r) => Boolean(r.is_pinned));
     if (broken.length === 0) return;
 
@@ -278,16 +322,20 @@ export class ReplanProposalService {
     // proposal step. Attributing it to a machine would now be the synthetic
     // attribution, hiding a real decision behind one.
     for (const row of broken) {
-      await this.audit.write({
-        actorId: decidedBy,
-        action: 'schedule.commitment_broken',
-        entityType: 'shift_assignment',
-        entityId: row.id as number,
-        description:
-          `Commitment broken by replan proposal #${proposal.id}: user ${row.user_id} ` +
-          `removed from shift ${row.shift_id} on ${DateUtils.toDateString(row.date)}`,
-        before: { userId: row.user_id, shiftId: row.shift_id, isPinned: true },
-      });
+      await this.audit.write(
+        {
+          actorId: decidedBy,
+          action: 'schedule.commitment_broken',
+          entityType: 'shift_assignment',
+          entityId: row.id as number,
+          description:
+            `Commitment broken by replan proposal #${proposal.id}: user ${row.user_id} ` +
+            `removed from shift ${row.shift_id} on ${row.date}`,
+          before: { userId: row.user_id, shiftId: row.shift_id, isPinned: true },
+          throwOnFailure: true,
+        },
+        conn
+      );
     }
 
     logger.warn(`Replan proposal ${proposal.id} broke ${broken.length} commitment(s)`);

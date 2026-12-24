@@ -42,32 +42,47 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
+import QueryState from '../../components/QueryState';
 import { useTwoFactorMethodsQuery } from '../../hooks/useTwoFactorMethods';
 import { TwoFactorMethodType } from '../../services/twoFactorService';
 import MethodRow from './MethodRow';
 import { useTwoFactorEnrollment } from './useTwoFactorEnrollment';
 
-const AVAILABLE_METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
+/** In the order they are shown. */
+const METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
 
 const TwoFactorSection: React.FC = () => {
+  const { t } = useTranslation();
   const methodsQuery = useTwoFactorMethodsQuery();
-  const methods = methodsQuery.data ?? null;
-  const enrollment = useTwoFactorEnrollment(methods ?? []);
+  const enrollment = useTwoFactorEnrollment(methodsQuery.data?.methods ?? []);
 
-  if (methods === null) {
+  if (!methodsQuery.data) {
     return (
       <section className="mb-4">
-        <h2 className="h5">Two-factor authentication</h2>
-        <p className="text-muted">Loading…</p>
+        <h2 className="h5">{t('settings.twoFactor.title')}</h2>
+        <QueryState
+          isLoading={methodsQuery.isLoading}
+          isError={methodsQuery.isError}
+          error={methodsQuery.error}
+          onRetry={() => methodsQuery.refetch()}
+          loadingMessage={t('common.loading')}
+        >
+          {null}
+        </QueryState>
       </section>
     );
   }
 
+  const { methods, available } = methodsQuery.data;
+  // One that is enabled stays, available or not: it can still be turned off.
+  const shown = METHODS.filter((methodType) => available.includes(methodType) || methods.includes(methodType));
+
   return (
     <section className="mb-4">
-      <h2 className="h5">Two-factor authentication</h2>
+      <h2 className="h5">{t('settings.twoFactor.title')}</h2>
       <p className="text-muted">
-        An extra proof of identity, in addition to your password. Enable as many methods as you like.
+        {t('settings.twoFactor.intro')}
       </p>
 
       {enrollment.message && (
@@ -79,8 +94,7 @@ const TwoFactorSection: React.FC = () => {
       {enrollment.recoveryCodes && (
         <div className="alert alert-info">
           <p>
-            <strong>Save these recovery codes now.</strong> Each one signs you in once if you lose
-            access to every enrolled method. They are shown only here and cannot be retrieved later.
+            <strong>{t('settings.twoFactor.saveCodes')}</strong> {t('settings.twoFactor.saveCodesHelp')}
           </p>
           <ul className="list-unstyled font-monospace mb-3">
             {enrollment.recoveryCodes.map((c) => (
@@ -88,12 +102,12 @@ const TwoFactorSection: React.FC = () => {
             ))}
           </ul>
           <button type="button" className="btn btn-sm btn-primary" onClick={() => enrollment.setRecoveryCodes(null)}>
-            I have saved them
+            {t('settings.twoFactor.codesSaved')}
           </button>
         </div>
       )}
 
-      {AVAILABLE_METHODS.map((methodType) => (
+      {shown.map((methodType) => (
         <MethodRow
           key={methodType}
           methodType={methodType}

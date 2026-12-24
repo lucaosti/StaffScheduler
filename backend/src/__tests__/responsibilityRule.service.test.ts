@@ -559,18 +559,14 @@ describe('ResponsibilityRuleService.resolveResponsibleUsers', () => {
     expect(ids).toEqual([]);
   });
 
-  it('de-duplicates user IDs (DISTINCT in SQL)', async () => {
+  it('names each person once, those of the rule with the highest precedence first', async () => {
     const { pool, execute } = makePool();
-    // The DISTINCT is in SQL; mock returns unique ids already
-    execute.mockResolvedValueOnce([[{ user_id: 5 }, { user_id: 5 }], null]);
+    execute.mockResolvedValueOnce([[{ user_id: 8 }, { user_id: 5 }, { user_id: 8 }], null]);
 
-    const svc = new ResponsibilityRuleService(pool);
-    const ids = await svc.resolveResponsibleUsers({ permissionCode: 'schedule.manage' });
+    const ids = await new ResponsibilityRuleService(pool).resolveResponsibleUsers({ permissionCode: 'schedule.manage' });
 
-    const [sql] = execute.mock.calls[0];
-    expect(sql).toContain('DISTINCT');
-    // Raw result from mock is [5,5]; DISTINCT is enforced by SQL — map returns what the mock gives
-    expect(ids).toHaveLength(2); // raw mock result; DISTINCT enforced by DB in production
+    expect(ids).toEqual([8, 5]);
+    expect(execute.mock.calls[0][0]).toContain("ORDER BY FIELD(rr.subject_type, 'org_unit', 'department', 'role', 'all')");
   });
 
   it('filters by delegated_to_role_id when set (LEFT JOIN + null check in SQL)', async () => {

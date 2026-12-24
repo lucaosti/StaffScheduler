@@ -14,14 +14,13 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
-import { DateUtils } from '../utils';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
 import { logger } from '../config/logger';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
@@ -79,7 +78,7 @@ const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
   targetId: row.target_id as number,
   shift: row.shift_date
     ? {
-        date: DateUtils.toDateString(row.shift_date),
+        date: row.shift_date,
         startTime: row.start_time as string,
         endTime: row.end_time as string,
         departmentName: row.department_name as string,
@@ -126,6 +125,14 @@ export class PolicyExceptionService {
     this.audit = new AuditLogService(pool);
   }
 
+  private async routingContext(
+    requesterId: number,
+    policyOwnerId: number,
+    db: Pool | PoolConnection = this.pool
+  ): Promise<ResolveContext> {
+    return { ...(await this.resolution.subjectContext(requesterId, db)), policyOwnerId };
+  }
+
   /** Creates an exception request and opens the first step of its workflow. */
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
@@ -147,31 +154,30 @@ export class PolicyExceptionService {
       throw new ConflictError('This policy does not stop this person from working this shift, so no exception is needed.');
     }
 
-    const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
+    const workflowCtx = await this.routingContext(input.requestedByUserId, policy.imposedByUserId);
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
-    const [step] = workflow.steps;
-
-    // Checked BEFORE inserting the request, as in EmployeeLoanService.create: a
-    // request whose workflow cannot attach an approver would be undecidable.
-    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
-      throw new ConflictError(
-        'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
-      );
-    }
-
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO policy_exception_requests
-         (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-       VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
-      [
-        input.policyId,
-        input.shiftId,
-        input.userId,
-        input.reason ?? null,
-        input.requestedByUserId,
-      ]
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      workflowCtx,
+      async (conn) => {
+        const [res] = await conn.execute<ResultSetHeader>(
+          `INSERT INTO policy_exception_requests
+             (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
+           VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
+          [
+            input.policyId,
+            input.shiftId,
+            input.userId,
+            input.reason ?? null,
+            input.requestedByUserId,
+          ]
+        );
+        return res.insertId;
+      },
+      (policyExceptionId) => ({ policyExceptionId }),
+      'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
     );
-    const created = await this.getById(res.insertId);
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to create exception request');
     logger.info(`Policy exception created: id=${created.id} policy=${input.policyId}`);
     await this.audit.write({
@@ -184,21 +190,7 @@ export class PolicyExceptionService {
       after: { id: created.id, status: created.status, policyId: input.policyId },
     });
 
-    const pa = await this.decisions.createPendingApprovalForStep(
-      workflow.id,
-      step,
-      { policyExceptionId: created.id },
-      workflowCtx
-    );
-    if (!pa) {
-      // The pre-insert check passed but resolution changed underneath us
-      // (e.g. the policy's owner was concurrently changed). Never leave a
-      // stranded, undecidable request behind.
-      await this.pool.execute(`DELETE FROM policy_exception_requests WHERE id = ?`, [created.id]);
-      throw new ConflictError('No approver could be resolved for this exception request — approver resolution changed during creation. Please retry.');
-    }
-
-    return this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+    return this.decisions.approveOwnStep(autoApprove, created, (note) =>
       this.approve(created.id, input.requestedByUserId, note)
     );
   }
@@ -283,7 +275,7 @@ export class PolicyExceptionService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db)
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -341,7 +333,7 @@ export class PolicyExceptionService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db)
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE policy_exception_requests

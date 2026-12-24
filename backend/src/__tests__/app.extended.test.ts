@@ -4,7 +4,7 @@
  *     configured CORS_ORIGIN is allowed, any other origin is rejected.
  *   - CORS origin list: every listed origin (the Capacitor shells among
  *     them) passes a preflight carrying X-Client-Type; an unlisted one does not.
- *   - Non-silent build: rate-limiter and morgan are applied when
+ *   - Non-silent build: the rate limiter is applied when
  *     `options.silent` is false/omitted.
  */
 
@@ -23,25 +23,8 @@ jest.mock('../config/database', () => ({
   },
 }));
 
-import { buildApp, redactTokenFromUrl } from '../app';
+import { buildApp } from '../app';
 import { config } from '../config';
-import { logger } from '../config/logger';
-
-describe('redactTokenFromUrl', () => {
-  it('redacts a token query value', () => {
-    expect(redactTokenFromUrl('/calendar/feed?token=abc123&format=ics')).toBe(
-      '/calendar/feed?token=[REDACTED]&format=ics'
-    );
-  });
-
-  it('leaves a URL with no token untouched', () => {
-    expect(redactTokenFromUrl('/api/v1/health')).toBe('/api/v1/health');
-  });
-
-  it('returns an empty string when the URL is undefined', () => {
-    expect(redactTokenFromUrl(undefined)).toBe('');
-  });
-});
 
 const fakePool = {
   execute: jest.fn().mockResolvedValue([[], null]),
@@ -256,25 +239,9 @@ describe('buildApp behind a plain-HTTP proxy', () => {
 describe('buildApp non-silent mode', () => {
   it('builds the app without throwing when silent is false', async () => {
     // Simply constructing the app and making one request should succeed —
-    // this exercises the limiter + morgan setup paths.
+    // this exercises the limiter setup.
     const app = buildApp(fakePool, { silent: false });
     const res = await request(app).get('/api/v1/health');
     expect([200, 503]).toContain(res.status);
   });
-
-  it('redacts a ?token= query parameter from the access log', async () => {
-    const infoSpy = jest.spyOn(logger, 'info').mockImplementation(() => logger);
-    try {
-      const app = buildApp(fakePool, { silent: false });
-      await request(app).get('/api/v1/health?token=super-secret');
-
-      const loggedLine = infoSpy.mock.calls.map((call) => String(call[0])).find((line) => line.includes('/api/v1/health'));
-      expect(loggedLine).toBeDefined();
-      expect(loggedLine).not.toContain('super-secret');
-      expect(loggedLine).toContain('token=[REDACTED]');
-    } finally {
-      infoSpy.mockRestore();
-    }
-  });
 });
-

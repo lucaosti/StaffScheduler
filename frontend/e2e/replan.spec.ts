@@ -21,7 +21,7 @@ const dataOf = async (response: APIResponse) => {
   return (await response.json()).data;
 };
 
-test('a planner re-plans a published schedule and applies the proposal', async ({ page }) => {
+test('a planner rejects a re-plan with a reason, then applies the next one', async ({ page }) => {
   // One week per browser project and per retry: they share a database.
   const { project, retry } = test.info();
   const start = new Date();
@@ -47,15 +47,23 @@ test('a planner re-plans a published schedule and applies the proposal', async (
 
   await page.reload();
   const card = page.locator('.card', { has: page.getByRole('heading', { name }) });
-  await card.getByRole('button', { name: 'Generate' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Generate' }).click();
+  const generate = async () => {
+    await card.getByRole('button', { name: 'Generate' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Generate' }).click();
+  };
+  await generate();
 
   const review = page.getByRole('dialog', { name: 'Proposed re-plan' });
   await expect(review.getByText('Added (1)')).toBeVisible({ timeout: 45_000 });
   await expect(review.getByText('Removed (0)')).toBeVisible();
   await expect(review.getByRole('listitem')).toHaveText(/ Demo, .* 08:00 to 16:00$/);
+  await review.getByLabel(/^Reason/).fill(`Too late for ${name}`);
+  await review.getByRole('button', { name: 'Reject plan' }).click();
+  await expect(page.getByText('Re-plan rejected.')).toBeVisible();
   expect(await assignments()).toHaveLength(0);
 
+  await generate();
+  await expect(review.getByText('Added (1)')).toBeVisible({ timeout: 45_000 });
   await review.getByRole('button', { name: 'Apply plan' }).click();
   await expect(review).toBeHidden();
   await expect(page.getByText('Re-plan applied.')).toBeVisible();
@@ -63,4 +71,11 @@ test('a planner re-plans a published schedule and applies the proposal', async (
 
   await card.getByRole('button', { name: 'Review re-plan' }).click();
   await expect(review.getByText(/no re-plan is waiting/i)).toBeVisible();
+
+  await page.goto('/admin/audit-logs');
+  await page.getByLabel('Action', { exact: true }).fill('schedule.replan_reject');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  const entry = page.getByRole('row', { name: new RegExp(`schedule #${scheduleId}\\b`) });
+  await entry.getByRole('button', { name: /^Expand entry/ }).click();
+  await expect(page.getByText(`Too late for ${name}`)).toBeVisible();
 });

@@ -1,15 +1,17 @@
 /**
  * Self-service preferences (F07).
  *
- * Thin CRUD over `user_preferences`. The compliance engine reads the same
- * row at assignment time, so a user can tighten their own working-time
- * rules just by saving stricter preferences.
+ * Thin CRUD over `user_preferences`, whose limits the compliance engine reads
+ * at assignment time, and `user_shift_preferences`, which only steer the
+ * generated schedules.
  *
  * @author Luca Ostinelli
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { DateUtils, ValidationUtils } from '../utils';
+import type { ShiftPreference, ShiftPreferences } from '../schemas';
+import { DateUtils } from '../utils';
+import { withTransaction } from '../utils/transaction';
 import { ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { WorkingTimeLimitsService, type ExplainedLimits } from './WorkingTimeLimitsService';
@@ -19,8 +21,6 @@ interface UserPreferences {
   maxHoursPerWeek: number;
   minHoursPerWeek: number;
   maxConsecutiveDays: number;
-  preferredShifts: number[];
-  avoidShifts: number[];
   notes: string | null;
   updatedAt: string;
 }
@@ -29,27 +29,14 @@ interface UpsertPreferencesInput {
   maxHoursPerWeek?: number;
   minHoursPerWeek?: number;
   maxConsecutiveDays?: number;
-  preferredShifts?: number[];
-  avoidShifts?: number[];
   notes?: string | null;
 }
-
-const parseJsonArray = (value: unknown): number[] => {
-  if (Array.isArray(value)) return value as number[];
-  if (typeof value === 'string' && value.length > 0) {
-    const parsed = ValidationUtils.parseJsonColumn<unknown>(value, [], 'user_preferences JSON array');
-    return Array.isArray(parsed) ? (parsed as number[]) : [];
-  }
-  return [];
-};
 
 const mapRow = (row: RowDataPacket): UserPreferences => ({
   userId: row.user_id as number,
   maxHoursPerWeek: row.max_hours_per_week as number,
   minHoursPerWeek: row.min_hours_per_week as number,
   maxConsecutiveDays: row.max_consecutive_days as number,
-  preferredShifts: parseJsonArray(row.preferred_shifts),
-  avoidShifts: parseJsonArray(row.avoid_shifts),
   notes: (row.notes as string | null) ?? null,
   updatedAt: row.updated_at as string,
 });
@@ -89,7 +76,7 @@ export class PreferencesService {
 
   /** What is stored for the person, and the limits that apply to them today with where each comes from. */
   async getWithLimits(userId: number): Promise<{ preferences: UserPreferences | null; limits: ExplainedLimits }> {
-    const today = DateUtils.toDateString(new Date());
+    const today = DateUtils.toLocalDateString(new Date());
     const { explained } = await new WorkingTimeLimitsService(this.pool).resolve([userId], today, today);
     return { preferences: await this.getByUserId(userId), limits: explained.get(userId)! };
   }
@@ -104,21 +91,16 @@ export class PreferencesService {
         max_hours_per_week: input.maxHoursPerWeek ?? existing.maxHoursPerWeek,
         min_hours_per_week: input.minHoursPerWeek ?? existing.minHoursPerWeek,
         max_consecutive_days: input.maxConsecutiveDays ?? existing.maxConsecutiveDays,
-        preferred_shifts: JSON.stringify(input.preferredShifts ?? existing.preferredShifts),
-        avoid_shifts: JSON.stringify(input.avoidShifts ?? existing.avoidShifts),
         notes: input.notes !== undefined ? input.notes : existing.notes,
       };
       await this.pool.execute<ResultSetHeader>(
         `UPDATE user_preferences
-            SET max_hours_per_week = ?, min_hours_per_week = ?, max_consecutive_days = ?,
-                preferred_shifts = ?, avoid_shifts = ?, notes = ?
+            SET max_hours_per_week = ?, min_hours_per_week = ?, max_consecutive_days = ?, notes = ?
           WHERE user_id = ?`,
         [
           next.max_hours_per_week,
           next.min_hours_per_week,
           next.max_consecutive_days,
-          next.preferred_shifts,
-          next.avoid_shifts,
           next.notes,
           userId,
         ]
@@ -127,16 +109,13 @@ export class PreferencesService {
     } else {
       await this.pool.execute<ResultSetHeader>(
         `INSERT INTO user_preferences
-            (user_id, max_hours_per_week, min_hours_per_week, max_consecutive_days,
-             preferred_shifts, avoid_shifts, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            (user_id, max_hours_per_week, min_hours_per_week, max_consecutive_days, notes)
+         VALUES (?, ?, ?, ?, ?)`,
         [
           userId,
           input.maxHoursPerWeek ?? 40,
           input.minHoursPerWeek ?? 0,
           input.maxConsecutiveDays ?? 5,
-          JSON.stringify(input.preferredShifts ?? []),
-          JSON.stringify(input.avoidShifts ?? []),
           input.notes ?? null,
         ]
       );
@@ -146,5 +125,29 @@ export class PreferencesService {
     const refreshed = await this.getByUserId(userId);
     if (!refreshed) throw new Error('Failed to retrieve preferences after upsert');
     return refreshed;
+  }
+
+  /** When the person would rather work, or rather not. */
+  async getShiftPreferences(userId: number): Promise<ShiftPreferences> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT weekday, time_of_day AS timeOfDay, wish FROM user_shift_preferences
+        WHERE user_id = ? ORDER BY weekday, time_of_day`,
+      [userId]
+    );
+    return { preferences: rows as ShiftPreference[] };
+  }
+
+  async replaceShiftPreferences(userId: number, { preferences }: ShiftPreferences): Promise<void> {
+    await withTransaction(this.pool, async (conn) => {
+      // Two saves of the same person take turns, so their rows never mix.
+      await conn.execute(`SELECT id FROM users WHERE id = ? FOR UPDATE`, [userId]);
+      await conn.execute(`DELETE FROM user_shift_preferences WHERE user_id = ?`, [userId]);
+      if (preferences.length === 0) return;
+      await conn.query(
+        `INSERT INTO user_shift_preferences (user_id, weekday, time_of_day, wish) VALUES ?`,
+        [preferences.map((p) => [userId, p.weekday, p.timeOfDay, p.wish])]
+      );
+    });
+    logger.info(`Shift preferences saved for user ${userId}`);
   }
 }

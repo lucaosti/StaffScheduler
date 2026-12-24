@@ -13,14 +13,17 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TimeOffRequest } from '../types';
+import type { TimeOffRequest, Unavailability } from '../types';
 import { invalidateScheduleDependents } from './useSchedulePage';
 import {
   cancelTimeOff,
   createTimeOffRequest,
+  declareUnavailability,
   getLeaveUsage,
   getTimeOffRequests,
+  getUnavailability,
   LeaveUsageQuery,
+  removeUnavailability,
   TimeOffFilters,
 } from '../services/timeOffService';
 
@@ -57,6 +60,35 @@ export function useTimeOffMutations() {
         createTimeOffRequest(body),
       onSuccess: () => Promise.all([invalidate(), invalidateScheduleDependents(queryClient)]),
     }),
-    cancel: useMutation({ mutationFn: (id: number) => cancelTimeOff(id), onSuccess: invalidate }),
+    cancel: useMutation({
+      mutationFn: (id: number) => cancelTimeOff(id),
+      // Withdrawn leave makes the person available again.
+      onSuccess: () => Promise.all([invalidate(), invalidateScheduleDependents(queryClient)]),
+    }),
+  };
+}
+
+/** Under the time-off key, because an approved request may take a declaration over. */
+export function useUnavailabilityQuery() {
+  return useQuery({
+    queryKey: [...timeOffKeys.all, 'unavailability'] as const,
+    queryFn: async (): Promise<Unavailability[]> => (await getUnavailability()).data ?? [],
+  });
+}
+
+export function useUnavailabilityMutations() {
+  const queryClient = useQueryClient();
+  const onSuccess = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: timeOffKeys.all }),
+      invalidateScheduleDependents(queryClient),
+    ]);
+
+  return {
+    declare: useMutation({
+      mutationFn: (body: Parameters<typeof declareUnavailability>[0]) => declareUnavailability(body),
+      onSuccess,
+    }),
+    remove: useMutation({ mutationFn: (id: number) => removeUnavailability(id), onSuccess }),
   };
 }

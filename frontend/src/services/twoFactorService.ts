@@ -27,6 +27,13 @@ export type TwoFactorMethodType = 'totp' | 'webauthn' | 'email';
 /** Provider-specific setup data. TOTP: `{ secret, otpauthUri }`. WebAuthn: `PublicKeyCredentialCreationOptionsJSON`. Email: `{}` (nothing to show — it sends the code directly). */
 export type TwoFactorSetup = Record<string, unknown>;
 
+export interface TwoFactorMethods {
+  /** Enabled for the caller. */
+  methods: TwoFactorMethodType[];
+  /** Can be set up on this server. */
+  available: TwoFactorMethodType[];
+}
+
 export interface TwoFactorEnabled {
   /** Non-empty only the first time ANY method is enabled for the account. */
   recoveryCodes: string[];
@@ -35,8 +42,8 @@ export interface TwoFactorEnabled {
 /** Provider-specific challenge payload. WebAuthn: `PublicKeyCredentialRequestOptionsJSON`. Email: `null` (delivered out of band). */
 export type TwoFactorChallenge = Record<string, unknown> | null;
 
-export const listTwoFactorMethods = (): Promise<ApiResponse<{ methods: TwoFactorMethodType[] }>> =>
-  apiClient.get<{ methods: TwoFactorMethodType[] }, '/auth/2fa/methods'>('/auth/2fa/methods');
+export const listTwoFactorMethods = (): Promise<ApiResponse<TwoFactorMethods>> =>
+  apiClient.get<TwoFactorMethods, '/auth/2fa/methods'>('/auth/2fa/methods');
 
 /** `proof` is a code from an enabled method, or a recovery code: required once the account has one. */
 export const beginTwoFactorSetup = (

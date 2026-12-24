@@ -15,7 +15,8 @@
  *      rejects it. Approval inserts a row into `user_unavailability` and
  *      links it back via `unavailability_id`.
  *   3. Rejected and cancelled requests stay in the table for the audit trail
- *      but never produce an unavailability block.
+ *      and block no day. Approved leave can be withdrawn until it starts,
+ *      which removes its block again.
  *
  * A planner can also record an absence for someone in their scope (a sick
  * call): nothing is left to decide, so it is approved as it is saved.
@@ -41,7 +42,6 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { LeaveService } from './LeaveService';
 import { NotificationService } from './NotificationService';
 import { OnCallService } from './OnCallService';
-import { DateUtils } from '../utils';
 import { assertNotCut, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { memberCondition } from './access/AccessPolicy';
 import { DecisionAuthority } from './access/DecisionAuthority';
@@ -110,10 +110,8 @@ const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   id: row.id as number,
   userId: row.user_id as number,
   userName: row.user_name as string,
-  startDate:
-    typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
-  endDate:
-    typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startDate: row.start_date as string,
+  endDate: row.end_date as string,
   startTime: (row.start_time as string | null) ?? null,
   endTime: (row.end_time as string | null) ?? null,
   type: row.type as TimeOffType,
@@ -164,24 +162,16 @@ export class TimeOffService {
       throw new ConflictError('endDate must be on or after startDate');
     }
 
-    // Resolve the approval gate BEFORE inserting the request. A request
-    // whose configured workflow cannot attach an approver (e.g. the
-    // requester has no primary org unit for a unit-scoped step) would
-    // otherwise be inserted 'pending' with no pending_approvals row —
-    // permanently undecidable by anyone. Fail loudly instead.
-    const workflow = await this.workflows.getWorkflowByChangeType('TimeOff.Request');
-    let workflowCtx: { actorUserId: number; orgUnitId: number | undefined } | null = null;
-    if (workflow && workflow.steps.length > 0) {
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(input.userId);
-      workflowCtx = { actorUserId: input.userId, orgUnitId: orgUnitId ?? undefined };
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-        throw new ConflictError(
-          'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
-        );
-      }
-    }
+    const workflow = await this.workflows.requireWorkflow('TimeOff.Request');
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      await this.resolution.subjectContext(input.userId),
+      (conn) => this.insertRequest(conn, input),
+      (timeOffRequestId) => ({ timeOffRequestId }),
+      'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
+    );
 
-    const created = await this.getById(await this.insertRequest(this.pool, input));
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to retrieve created time-off request');
     logger.info(`Time-off request created: id=${created.id} user=${input.userId}`);
     await this.audit.write({
@@ -194,24 +184,7 @@ export class TimeOffService {
       after: { id: created.id, status: created.status, startDate: created.startDate, endDate: created.endDate },
     });
 
-    if (workflow && workflow.steps.length > 0 && workflowCtx) {
-      const pa = await this.decisions.createPendingApprovalForStep(
-        workflow.id,
-        workflow.steps[0],
-        { timeOffRequestId: created.id },
-        workflowCtx
-      );
-      if (!pa) {
-        // The pre-insert check passed but resolution changed underneath us
-        // (e.g. a concurrent membership removal). Never leave a stranded,
-        // undecidable request behind.
-        await this.pool.execute(`DELETE FROM time_off_requests WHERE id = ?`, [created.id]);
-        throw new ConflictError('No approver could be resolved for this time-off request — approver resolution changed during creation. Please retry.');
-      }
-      return this.decisions.approveOwnStep(pa.autoApprove, created, (note) => this.approve(created.id, input.userId, note));
-    }
-
-    return created;
+    return this.decisions.approveOwnStep(autoApprove, created, (note) => this.approve(created.id, input.userId, note));
   }
 
   /** Records an absence of someone else as already approved by `recorderId`. */
@@ -256,8 +229,8 @@ export class TimeOffService {
     return { ...recorded, uncoveredShifts };
   }
 
-  private async insertRequest(db: Pool | PoolConnection, input: CreateTimeOffInput): Promise<number> {
-    const [result] = await db.execute<ResultSetHeader>(
+  private async insertRequest(conn: PoolConnection, input: CreateTimeOffInput): Promise<number> {
+    const [result] = await conn.execute<ResultSetHeader>(
       `INSERT INTO time_off_requests (user_id, start_date, end_date, start_time, end_time, type, reason, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
       [
@@ -311,7 +284,7 @@ export class TimeOffService {
     const step = filters.callerId && (await this.authority.openStep('time_off_request_id', filters.callerId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT ${REQUEST_COLUMNS}, ${step ? step.sql : 'NULL'} AS pending_approval_id
-         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC ${UNPAGINATED_LIMIT}`,
+         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC, r.id DESC ${UNPAGINATED_LIMIT}`,
       [...(step ? step.params : []), ...params]
     );
     assertNotCut(rows, 'time-off requests');
@@ -332,8 +305,9 @@ export class TimeOffService {
   }
 
   /**
-   * Throws if `userId` already has a `user_unavailability` row for the exact
-   * same range (the table's unique constraint).
+   * Throws if `userId` already has an absence for the exact same range. A
+   * declared unavailability of that range is not one: the absence takes it over.
+   * The lock keeps two approvals of the same days from sharing one row.
    */
   private async checkNoDuplicateUnavailability(
     conn: PoolConnection,
@@ -342,7 +316,11 @@ export class TimeOffService {
     endDate: string
   ): Promise<void> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT id FROM user_unavailability WHERE user_id = ? AND start_date = ? AND end_date = ? LIMIT 1`,
+      `SELECT un.id
+         FROM user_unavailability un
+         JOIN time_off_requests r ON r.unavailability_id = un.id
+        WHERE un.user_id = ? AND un.start_date = ? AND un.end_date = ?
+        LIMIT 1 FOR UPDATE`,
       [userId, startDate, endDate]
     );
     if (rows.length > 0) {
@@ -366,8 +344,10 @@ export class TimeOffService {
     await this.checkNoDuplicateUnavailability(conn, userId, startDate, endDate);
 
     const [unavailRes] = await conn.execute<ResultSetHeader>(
+      // Hours over a day the person declared leave it whole: they cannot work the rest of it either.
       `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time, reason)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?) AS absence
+       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(user_unavailability.id), reason = absence.reason`,
       [userId, startDate, endDate, startTime, endTime, `[time-off-request:${id}] ${request.reason ?? request.type}`]
     );
     await conn.execute(
@@ -402,7 +382,7 @@ export class TimeOffService {
     );
     const uncovered = rows.map((r) => ({
       shiftId: r.shift_id as number,
-      date: DateUtils.toDateString(r.date),
+      date: r.date,
       startTime: r.start_time as string,
       endTime: r.end_time as string,
       departmentName: r.department_name as string,
@@ -444,16 +424,15 @@ export class TimeOffService {
 
     let uncoveredShifts: UncoveredShift[] = [];
     const decision = await withTransaction(this.pool, async (conn) => {
+      // First of all, as in `record`: of two absences for one person, the second sees the first.
+      await conn.execute(`SELECT 1 FROM users WHERE id = ? FOR UPDATE`, [existing.userId]);
       const result = await this.decisions.decidePendingApproval(
         conn,
         pendingApprovalId,
         reviewerId,
         'approved',
         notes,
-        async (db) => {
-          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
-          return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
-        }
+        (db) => this.resolution.subjectContext(existing.userId, db)
       );
       if (!result.isFinalStep) return result;
 
@@ -520,7 +499,7 @@ export class TimeOffService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.userId })
+        (db) => this.resolution.subjectContext(existing.userId, db)
       );
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE time_off_requests
@@ -557,9 +536,8 @@ export class TimeOffService {
   }
 
   /**
-   * Cancellation by the requesting user. Only allowed while still pending,
-   * to avoid unilaterally undoing an already-approved time off (which would
-   * orphan the unavailability row).
+   * Cancellation by the requesting user: of a pending request, or of approved
+   * time off that has not started.
    */
   async cancel(id: number, requesterId: number): Promise<TimeOffRequest> {
     const cancelled = await this.decisions.cancelRequest(
@@ -573,7 +551,8 @@ export class TimeOffService {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Time-off request not found');
       if (existing.userId !== requesterId) throw new ForbiddenError('Forbidden');
-      throw new ConflictError(`Cannot cancel request in status '${existing.status}'`);
+      if (existing.status !== 'approved') throw new ConflictError(`Cannot cancel request in status '${existing.status}'`);
+      await this.withdraw(existing);
     }
     logger.info(`Time-off request cancelled: id=${id} user=${requesterId}`);
     const refreshed = await this.getById(id);
@@ -583,9 +562,38 @@ export class TimeOffService {
       action: 'time_off.cancel',
       entityType: 'time_off_request',
       entityId: id,
-      description: `Time-off request cancelled`,
+      description: cancelled ? 'Time-off request cancelled' : 'Approved time off withdrawn',
       after: { status: 'cancelled' },
     });
     return refreshed;
+  }
+
+  /**
+   * Makes the days of approved time off workable again and tells whoever
+   * approved it. The shifts it cost stay open: someone else may have them.
+   */
+  private async withdraw(request: TimeOffRequest): Promise<void> {
+    const { id, userId, reviewerId, unavailabilityId } = request;
+    await withTransaction(this.pool, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE time_off_requests
+            SET status = 'cancelled'
+          WHERE id = ? AND status = 'approved' AND start_date > CURDATE()`,
+        [id]
+      );
+      if (result.affectedRows === 0) throw new ConflictError('Approved time off can be withdrawn only before it starts');
+      await conn.execute(`DELETE FROM user_unavailability WHERE id = ?`, [unavailabilityId]);
+      if (!reviewerId || reviewerId === userId) return;
+      const [[person]] = await conn.execute<RowDataPacket[]>(
+        `SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id = ?`,
+        [userId]
+      );
+      await this.notifications.notifyWithin(conn, {
+        userId: reviewerId,
+        type: 'time_off.withdrawn',
+        title: 'Time off withdrawn',
+        body: `${person.name} withdrew the time off from ${describeAbsence(request)} and can work then.`,
+      });
+    });
   }
 }

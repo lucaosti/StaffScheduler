@@ -61,6 +61,8 @@ describe('useTimeOffMutations', () => {
 
     result.current.cancel.mutate(1);
     await waitFor(() => expect(result.current.cancel.isSuccess).toBe(true));
+    // Withdrawn leave makes the person available again.
+    expect(client.getQueryState(['shifts-page'])?.isInvalidated).toBe(true);
 
     const invalidatedKeys = spy.mock.calls.map((c) => c[0]?.queryKey).filter(Boolean);
     expect(invalidatedKeys).toEqual([['time-off'], ['time-off']]);

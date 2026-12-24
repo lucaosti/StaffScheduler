@@ -52,6 +52,7 @@ import type { OptimizationProblem, ScheduleAssignment } from '../optimization/ty
 import { logger } from '../config/logger';
 import { config } from '../config';
 import { ConflictError, OptimizationFailedError } from '../errors';
+import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { lockOpenShifts } from './archivedSchedules';
 import { ReplanProposalService } from './ReplanProposalService';
@@ -110,9 +111,11 @@ const outcome = (
 
 export class AutoScheduleService {
   private loader: AutoScheduleInputLoader;
+  private audit: AuditLogService;
 
   constructor(private pool: Pool) {
     this.loader = new AutoScheduleInputLoader(pool);
+    this.audit = new AuditLogService(pool);
   }
 
   /**
@@ -401,6 +404,18 @@ export class AutoScheduleService {
         );
         if (result.affectedRows < chunk.length) await reopenCancelled(conn, chunk, createdBy);
       }
+      await this.audit.write(
+        {
+          actorId: createdBy,
+          action: 'schedule.generate',
+          entityType: 'schedule',
+          entityId: Number(inputs.schedule.id),
+          description: `Draft generated with ${checked.kept.length} assignment(s)`,
+          after: { created: checked.kept.length, withheld: checked.withheld.length },
+          throwOnFailure: true,
+        },
+        conn
+      );
       return checked;
     });
   }

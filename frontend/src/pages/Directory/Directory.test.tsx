@@ -109,7 +109,7 @@ describe('custom fields', () => {
     render(<Directory />);
     // A field filled in without knowing who reads it is how a private note
     // becomes a published one.
-    expect(await screen.findByText('Visible to colleagues')).toBeInTheDocument();
+    expect(await screen.findByText('In the vCard')).toBeInTheDocument();
   });
 
   it('distinguishes a private field', async () => {
@@ -117,7 +117,7 @@ describe('custom fields', () => {
       okResponse(profile({ fields: [{ key: 'Note', value: 'x', isPublic: false }] }))
     );
     render(<Directory />);
-    expect(await screen.findByText('Private')).toBeInTheDocument();
+    expect(await screen.findByText('Not in the vCard')).toBeInTheDocument();
   });
 
   it('says so plainly when there are none', async () => {
@@ -147,7 +147,7 @@ describe('custom fields', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Field')).toHaveValue(''));
     await userEvent.type(screen.getByLabelText('Field'), 'Desk');
-    await userEvent.click(screen.getByLabelText('Visible to colleagues'));
+    await userEvent.click(screen.getByLabelText('In the vCard'));
     await userEvent.click(screen.getByRole('button', { name: 'Save field' }));
     await waitFor(() =>
       expect(saveProfileFields).toHaveBeenLastCalledWith(5, [{ key: 'Desk', value: '', isPublic: true }])

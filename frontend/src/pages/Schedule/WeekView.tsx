@@ -51,6 +51,7 @@ const WeekView: React.FC<Props> = ({
               </div>
               <ul className="list-group list-group-flush">
                 {weekShifts.filter(({ day }) => day === toLocalDateString(date)).map(({ shift }) => {
+                  const isCancelled = shift.status === 'cancelled';
                   const shortBy = shift.minStaff - shift.assignments.length;
                   return (
                     <li className="list-group-item" key={shift.id}>
@@ -58,7 +59,9 @@ const WeekView: React.FC<Props> = ({
                         <small className="text-muted">{`${formatTime(shift.startTime)} - ${formatTime(shift.endTime)}`}</small>
                         {shift.departmentName && <span className="badge bg-primary">{shift.departmentName}</span>}
                       </div>
-                      {shift.assignments.length > 0 ? (
+                      {isCancelled ? (
+                        <span className="badge bg-secondary">{t('shifts.table.cancelled')}</span>
+                      ) : shift.assignments.length > 0 ? (
                         <div className="d-flex flex-wrap gap-1 mt-2">
                           {shift.assignments.map((assignment) => (
                             <span key={assignment.id} className="badge bg-success">
@@ -72,7 +75,7 @@ const WeekView: React.FC<Props> = ({
                           {t('schedule.assignStaff')}
                         </button>
                       )}
-                      {shortBy > 0 && (
+                      {!isCancelled && shortBy > 0 && (
                         <div className="small text-danger mt-1">
                           {t('schedule.needMore', { count: shortBy })}
                         </div>
@@ -125,7 +128,9 @@ const WeekView: React.FC<Props> = ({
                     </td>
                     {weekDates.map((date) => (
                       <td key={date.toISOString()} className="align-middle text-center">
-                        {toLocalDateString(date) !== day ? null : shift.assignments.length > 0 ? (
+                        {toLocalDateString(date) !== day ? null : shift.status === 'cancelled' ? (
+                          <span className="badge bg-secondary">{t('shifts.table.cancelled')}</span>
+                        ) : shift.assignments.length > 0 ? (
                           <div className="d-flex flex-column gap-1">
                             {shift.assignments.map((assignment) => (
                               <div

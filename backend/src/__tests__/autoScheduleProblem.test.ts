@@ -70,6 +70,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   unavailableByUser: new Map(),
   barredShiftsByUser: new Map(),
   unavailableShiftsByUser: new Map(),
+  shiftPreferences: [],
   externalAssignmentsByUser: new Map(),
   carried: new Map(),
   rotationHistory: new Map(),
@@ -376,16 +377,6 @@ describe('buildOptimizationProblem', () => {
       expect(problem.employees[0].id).toBe('7');
     });
 
-    it('normalises a shift date arriving as a Date, the way mysql2 sends it', () => {
-      // Same failure mode as #716: `shifts.date` is a DATE column, so the
-      // driver materialises it as a Date and a naive stringify would put
-      // "Fri May 01" on the wire to the solver.
-      const problem = buildOptimizationProblem(
-        inputs({ shifts: [{ ...SHIFT, date: new Date(2026, 4, 1) }] })
-      );
-      expect(problem.shifts[0].date).toBe('2026-05-01');
-    });
-
     it('passes a date already in YYYY-MM-DD through unchanged', () => {
       expect(buildOptimizationProblem(inputs()).shifts[0].date).toBe('2026-05-01');
       expect(buildOptimizationProblem(inputs()).period).toEqual({ start: '2026-05-01', end: '2026-05-31' });
@@ -449,6 +440,45 @@ describe('buildOptimizationProblem', () => {
       const preferences = buildOptimizationProblem(inputs()).preferences;
       expect(Array.isArray(preferences)).toBe(false);
       expect(preferences).toEqual({});
+    });
+
+    it.each([
+      ['03:59', 'night'],
+      ['04:00', 'morning'],
+      ['11:59', 'morning'],
+      ['12:00', 'afternoon'],
+      ['17:59', 'afternoon'],
+      ['18:00', 'night'],
+      ['00:00', 'night'],
+    ] as const)('counts a shift that starts at %s as a %s', (start_time, timeOfDay) => {
+      // 2026-05-01 is a Friday.
+      const slots = (['morning', 'afternoon', 'night'] as const).map((time) => ({
+        userId: 1,
+        weekday: 5,
+        timeOfDay: time,
+        wish: time === timeOfDay ? ('preferred' as const) : ('avoided' as const),
+      }));
+      const problem = buildOptimizationProblem(
+        inputs({ shifts: [{ ...SHIFT, date: '2026-05-01', start_time }], shiftPreferences: slots })
+      );
+      expect(problem.preferences).toEqual({
+        '1': { employee_id: '1', preferred_shifts: ['10'], avoid_shifts: [] },
+      });
+    });
+
+    it('applies a preference to every shift of that weekday and time, and to no other', () => {
+      const shifts = ['2026-05-01', '2026-05-02', '2026-05-08'].map((date, i) => ({
+        ...SHIFT,
+        id: 10 + i,
+        date,
+        start_time: '08:00',
+      }));
+      const problem = buildOptimizationProblem(
+        inputs({ shifts, shiftPreferences: [{ userId: 1, weekday: 5, timeOfDay: 'morning', wish: 'avoided' }] })
+      );
+      expect(problem.preferences).toEqual({
+        '1': { employee_id: '1', preferred_shifts: [], avoid_shifts: ['10', '12'] },
+      });
     });
 
     it('states no problem-wide limit: every employee carries their own', () => {

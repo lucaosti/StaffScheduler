@@ -9,13 +9,12 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { ShiftAssignment } from '../types';
-import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { lockOpenShifts } from './archivedSchedules';
 import { NotificationService } from './NotificationService';
 
-const describeTime = (date: string | Date, start: string, end: string): string =>
-  `${DateUtils.toDateString(date)} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
+const describeTime = (date: string, start: string, end: string): string =>
+  `${date} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
 
 interface AssignedShift {
   userId: number;
@@ -34,7 +33,6 @@ const publishedAssignments = async (
        JOIN schedules sc ON sc.id = s.schedule_id
       WHERE s.id IN (${inClause(shiftIds)})
         AND sc.status = 'published'
-        AND s.status <> 'cancelled'
         AND sa.status IN ('pending', 'confirmed')
       ORDER BY s.date, s.start_time`
   );
@@ -98,14 +96,15 @@ export const withShiftNotices = async <T>(
 };
 
 /**
- * Tells who plans a published shift that it was declined, unless they did it
- * themselves: the department's manager or, without one, the schedule's author.
+ * Tells who plans a published shift what somebody did with it, unless they did
+ * it themselves: the department's manager or, without one, the schedule's author.
  */
-export const noticeDeclined = async (
+const noticePlanner = async (
   pool: Pool,
   conn: PoolConnection,
   { shiftId, userName, shiftDate, startTime, endTime }: ShiftAssignment,
-  actorId: number | null | undefined
+  actorId: number | null | undefined,
+  notice: { type: string; title: string }
 ): Promise<void> => {
   const [[published]] = await conn.execute<RowDataPacket[]>(
     `SELECT COALESCE(d.manager_id, sc.created_by) AS planner_id
@@ -118,9 +117,24 @@ export const noticeDeclined = async (
   if (!published?.planner_id || published.planner_id === actorId) return;
   await new NotificationService(pool).notifyWithin(conn, {
     userId: published.planner_id,
-    type: 'assignment.declined',
-    title: 'A shift was declined',
+    ...notice,
     body: `${userName}, ${describeTime(shiftDate!, startTime!, endTime!)}.`,
     link: `/shifts?staff=${shiftId}`,
   });
 };
+
+export const noticeDeclined = (
+  pool: Pool,
+  conn: PoolConnection,
+  assignment: ShiftAssignment,
+  actorId: number | null | undefined
+): Promise<void> =>
+  noticePlanner(pool, conn, assignment, actorId, { type: 'assignment.declined', title: 'A shift was declined' });
+
+export const noticeTaken = (
+  pool: Pool,
+  conn: PoolConnection,
+  assignment: ShiftAssignment,
+  actorId: number
+): Promise<void> =>
+  noticePlanner(pool, conn, assignment, actorId, { type: 'assignment.taken', title: 'An open shift was taken' });

@@ -134,12 +134,9 @@ services:
       # address and the IP-keyed login limiter (10 per 15 min) would refuse
       # all but the first ten logins.
       TRUST_PROXY_HOPS: "2"
-      # The organization budget (default 2000/min) caps the whole demo tenant
-      # at ~33 req/s — a capacity ceiling worth knowing (methodology.md) but
-      # not what this harness measures. Raised so the handlers are measured;
-      # set LOAD_RATE_LIMIT_ORG_MAX=2000 to measure the limiter instead.
+      # Raised so the handlers are measured; set LOAD_RATE_LIMIT_MAX=200 to
+      # measure the limiter instead.
       RATE_LIMIT_MAX_REQUESTS: ${LOAD_RATE_LIMIT_MAX:-1000000}
-      RATE_LIMIT_ORG_MAX_REQUESTS: ${LOAD_RATE_LIMIT_ORG_MAX:-1000000}
     mem_limit: ${LOAD_BACKEND_MEM:-1g}
     cpus: ${LOAD_BACKEND_CPUS:-0.5}
     healthcheck:

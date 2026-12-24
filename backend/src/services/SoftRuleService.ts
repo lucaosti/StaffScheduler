@@ -17,7 +17,6 @@ import {
   shiftRotationViolations,
 } from '../optimization/constraintValidator';
 import { DAY_MS, dateToMs, formatHours, shiftMinutes } from '../optimization/shiftTime';
-import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, type ScheduleInputs } from './autoScheduleProblem';
@@ -30,9 +29,9 @@ type Finding = Omit<SoftRuleBreach, 'userName'>;
  * contract: part of one says nothing. Work on other schedules counts.
  */
 const weeklyHoursShortfalls = (inputs: ScheduleInputs): Finding[] => {
-  const shifts = new Map(inputs.shifts.map((s) => [String(s.id), { ...s, date: DateUtils.toDateString(s.date) }]));
-  const first = dateToMs(DateUtils.toDateString(inputs.schedule.start_date));
-  const last = dateToMs(DateUtils.toDateString(inputs.schedule.end_date));
+  const shifts = new Map(inputs.shifts.map((s) => [String(s.id), s]));
+  const first = dateToMs(inputs.schedule.start_date);
+  const last = dateToMs(inputs.schedule.end_date);
   const weeks: number[] = [];
   const firstMonday = first + ((8 - new Date(first).getUTCDay()) % 7) * DAY_MS;
   for (let monday = firstMonday; monday + 6 * DAY_MS <= last; monday += 7 * DAY_MS) weeks.push(monday);

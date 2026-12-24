@@ -13,6 +13,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import ErrorAlert from '../../components/ErrorAlert';
+import Modal from '../../components/Modal';
 import PersonOptions from '../../components/PersonOptions';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useAuth } from '../../contexts/AuthContext';
@@ -65,52 +66,38 @@ const RecordModal: React.FC<Props> = ({ record, isSaving, error, onClose, onSubm
   );
 
   return (
-    <div
-      className="modal show d-block"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="record-title"
-      style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-    >
-      <div className="modal-dialog">
-        <form className="modal-content" onSubmit={submit}>
-          <div className="modal-header">
-            <h5 className="modal-title" id="record-title">
-              {t(record ? 'attendance.correctTitle' : 'attendance.addRecord')}
-            </h5>
-            <button type="button" className="btn-close" aria-label={t('common.close')} onClick={onClose}></button>
-          </div>
-          <div className="modal-body">
-            {Boolean(error || people.error) && <ErrorAlert error={error || people.error} />}
-            {!record && (
-              <div className="mb-3">
-                <label htmlFor="record-person" className="form-label">{t('attendance.person')}</label>
-                <select id="record-person" className="form-select" required {...register('userId')}>
-                  <option value="">{t('departments.choosePerson')}</option>
-                  <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
-                </select>
-              </div>
-            )}
+    <Modal title={t(record ? 'attendance.correctTitle' : 'attendance.addRecord')} onClose={onClose} busy={isSaving}>
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          {Boolean(error || people.error) && <ErrorAlert error={error || people.error} />}
+          {!record && (
             <div className="mb-3">
-              <label htmlFor="record-clock-in" className="form-label">{t('attendance.columns.clockIn')}</label>
-              <input id="record-clock-in" type="datetime-local" className="form-control" required {...register('clockIn')} />
+              <label htmlFor="record-person" className="form-label">{t('attendance.person')}</label>
+              <select id="record-person" className="form-select" required {...register('userId')}>
+                <option value="">{t('departments.choosePerson')}</option>
+                <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
+              </select>
             </div>
-            <div className="mb-3">
-              <label htmlFor="record-clock-out" className="form-label">{t('attendance.columns.clockOut')}</label>
-              <input id="record-clock-out" type="datetime-local" className="form-control" required {...register('clockOut')} />
-            </div>
-            <div>
-              <label htmlFor="record-reason" className="form-label">{t('attendance.correctReason')}</label>
-              <textarea id="record-reason" className="form-control" rows={2} maxLength={2000} required {...register('reason')} />
-            </div>
+          )}
+          <div className="mb-3">
+            <label htmlFor="record-clock-in" className="form-label">{t('attendance.columns.clockIn')}</label>
+            <input id="record-clock-in" type="datetime-local" className="form-control" required {...register('clockIn')} />
           </div>
-          <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-            <button type="submit" className="btn btn-primary" disabled={isSaving}>{t('common.save')}</button>
+          <div className="mb-3">
+            <label htmlFor="record-clock-out" className="form-label">{t('attendance.columns.clockOut')}</label>
+            <input id="record-clock-out" type="datetime-local" className="form-control" required {...register('clockOut')} />
           </div>
-        </form>
-      </div>
-    </div>
+          <div>
+            <label htmlFor="record-reason" className="form-label">{t('attendance.correctReason')}</label>
+            <textarea id="record-reason" className="form-control" rows={2} maxLength={2000} required {...register('reason')} />
+          </div>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSaving}>{t('common.cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={isSaving}>{t('common.save')}</button>
+        </div>
+      </form>
+    </Modal>
   );
 };
 

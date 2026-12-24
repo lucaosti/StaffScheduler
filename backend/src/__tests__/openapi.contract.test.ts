@@ -334,6 +334,8 @@ describe('domain components match the shared schemas', () => {
     ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
     GenerationResult: sharedSchemas.generationResultSchema,
     AvailableEmployee: sharedSchemas.availableEmployeeSchema,
+    OpenShift: sharedSchemas.openShiftSchema,
+    Unavailability: sharedSchemas.unavailabilitySchema,
     SoftRuleBreach: sharedSchemas.softRuleBreachSchema,
   } as const;
 
@@ -422,12 +424,14 @@ describe('domain components match the shared schemas', () => {
   });
 
   it('renders timestamps as wire strings, never as an unrepresentable Date', () => {
-    const date = (spec.components?.schemas?.Shift as {
+    const { date, createdAt } = (spec.components?.schemas?.Shift as {
       properties?: Record<string, { type?: string; format?: string; $ref?: string }>;
-    })?.properties?.date;
-    expect(date).toEqual({ type: 'string', format: 'date-time' });
+    }).properties!;
+    expect(createdAt).toEqual({ type: 'string', format: 'date-time' });
+    // A calendar day has no time in it.
+    expect(date).toEqual({ type: 'string' });
     // A $ref here would be a local $defs, which openapi-typescript cannot resolve.
-    expect(date?.$ref).toBeUndefined();
+    expect(createdAt.$ref).toBeUndefined();
   });
 });
 

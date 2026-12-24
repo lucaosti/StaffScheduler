@@ -1,8 +1,8 @@
 /**
  * User preferences service.
  *
- * Wraps `/api/preferences/me` (update), `/api/preferences/me/limits` and, for a
- * manager, `/api/preferences/{userId}`.
+ * Wraps `/api/preferences/me` (update), `/api/preferences/me/limits`,
+ * `/api/preferences/me/shifts` and, for a manager, `/api/preferences/{userId}`.
  *
  * Routed through the generated client so path, method and body are checked
  * against the OpenAPI contract at compile time; the request body is derived
@@ -10,14 +10,12 @@
  *
  * `UserPreferences` stays hand-written: preferences are not among the domain
  * entities declared in `packages/shared/src/domain.ts`, so there is nothing to
- * derive the response shape from yet. Worth noting these fields
- * (`maxHoursPerWeek`, `maxConsecutiveDays`, `preferredShifts`, `avoidShifts`)
- * are the scheduling inputs the optimizer reads, so the distinction between a
- * preference and a hard constraint matters more here than the type suggests.
+ * derive the response shape from yet.
  *
  * @author Luca Ostinelli
  */
 
+import type { ShiftPreferences } from '@staff-scheduler/shared';
 import { ApiResponse } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
@@ -27,8 +25,6 @@ export interface UserPreferences {
   maxHoursPerWeek: number;
   minHoursPerWeek: number;
   maxConsecutiveDays: number;
-  preferredShifts: number[];
-  avoidShifts: number[];
   notes: string | null;
   updatedAt: string;
 }
@@ -76,3 +72,9 @@ export const updateMyPreferences = (
   input: UpsertPreferencesInput
 ): Promise<ApiResponse<UserPreferences>> =>
   apiClient.put<UserPreferences, '/preferences/me'>('/preferences/me', input);
+
+export const getMyShiftPreferences = (): Promise<ApiResponse<ShiftPreferences>> =>
+  apiClient.get<ShiftPreferences, '/preferences/me/shifts'>('/preferences/me/shifts');
+
+export const updateMyShiftPreferences = (body: ShiftPreferences): Promise<ApiResponse<ShiftPreferences>> =>
+  apiClient.put<ShiftPreferences, '/preferences/me/shifts'>('/preferences/me/shifts', body);

@@ -124,11 +124,13 @@ describe('EmployeeLoanService.create — post-insert null', () => {
       .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new EmployeeLoanService(pool);
     // Approver resolution has its own suite; this pins only the post-insert null check.
-    const { resolution } = svc as unknown as {
-      resolution: { resolveFirstStep: () => unknown; canCreatePendingApprovalForStep: () => unknown };
+    const { resolution, decisions } = svc as unknown as {
+      resolution: { subjectContext: () => unknown; resolveFirstStep: () => unknown };
+      decisions: { createPendingApprovalForStep: () => unknown };
     };
+    jest.spyOn(resolution, 'subjectContext').mockResolvedValue({} as never);
     jest.spyOn(resolution, 'resolveFirstStep').mockResolvedValue({ workflow: { id: 1, steps: [{ id: 1 }] }, approverUserId: 8 } as never);
-    jest.spyOn(resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
+    jest.spyOn(decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
     await expect(svc.create({
       userId: 5, fromOrgUnitId: 1, toOrgUnitId: 2,
       startDate: '2026-01-01', endDate: '2026-01-31', requestedBy: 7,

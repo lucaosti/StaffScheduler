@@ -158,17 +158,17 @@ export const getReplanProposals = (id: string | number) =>
     params: { id: Number(id) },
   });
 
-export const applyReplanProposal = (id: string | number, proposalId: number) =>
+export const applyReplanProposal = (id: string | number, proposalId: number, reason?: string) =>
   apiClient.post<unknown, '/schedules/{id}/replan-proposals/{proposalId}/apply'>(
     '/schedules/{id}/replan-proposals/{proposalId}/apply',
-    undefined,
+    { reason },
     { params: { id: Number(id), proposalId } }
   );
 
-export const rejectReplanProposal = (id: string | number, proposalId: number) =>
+export const rejectReplanProposal = (id: string | number, proposalId: number, reason?: string) =>
   apiClient.post<unknown, '/schedules/{id}/replan-proposals/{proposalId}/reject'>(
     '/schedules/{id}/replan-proposals/{proposalId}/reject',
-    undefined,
+    { reason },
     { params: { id: Number(id), proposalId } }
   );
 

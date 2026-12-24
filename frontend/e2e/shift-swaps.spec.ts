@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { todayIso } from '../src/utils/format';
+import { formatDate, todayIso } from '../src/utils/format';
 import { PEDIATRICS, adminPage, inboxRow, rowsOf, sessionPage } from './helpers';
 
 const openSwaps = (page: Page) => page.goto('/shift-swaps');
@@ -28,7 +28,7 @@ async function creates(page: Page, path: RegExp, act: () => Promise<void>): Prom
 
 async function expectMyShifts(page: Page, { has, hasNot }: { has: string; hasNot: string }): Promise<void> {
   const dateCell = (day: string) =>
-    page.getByRole('cell', { name: new Date(day).toLocaleDateString('en-US'), exact: true });
+    page.getByRole('cell', { name: formatDate(day), exact: true });
   await page.goto('/my-shifts');
   await expect(dateCell(has)).toBeVisible();
   await expect(dateCell(hasNot)).toHaveCount(0);

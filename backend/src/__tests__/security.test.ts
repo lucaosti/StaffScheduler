@@ -59,17 +59,13 @@ describe('security headers', () => {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('rate limiter', () => {
-  // These used to configure their own `express-rate-limit` instances, which
-  // tested the library rather than this system — and kept passing after the
-  // limiter was replaced. They now exercise the middleware the app actually
-  // mounts.
-  const appWith = (limit: number) => {
+  const appWith = (max: number) => {
     const testApp = express();
     testApp.use(
       createFixedWindowLimiter({
         windowMs: 60_000,
-        limit: () => limit,
-        key: async () => ({ key: `test:${keyCounter}`, kind: 'ip' }),
+        max,
+        key: () => `test:${keyCounter}`,
         code: 'RATE_LIMIT_EXCEEDED',
         message: 'Too many requests, please try again later.',
       })
@@ -128,8 +124,8 @@ describe('rate limiter', () => {
     testApp.use(
       createFixedWindowLimiter({
         windowMs: 60_000,
-        limit: () => 1,
-        key: async () => {
+        max: 1,
+        key: () => {
           throw new Error('store unavailable');
         },
         code: 'RATE_LIMIT_EXCEEDED',

@@ -9,6 +9,9 @@ import {
   getTimeOffRequests,
   createTimeOffRequest,
   cancelTimeOff,
+  declareUnavailability,
+  getUnavailability,
+  removeUnavailability,
 } from './timeOffService';
 
 const okJson = (body: unknown): Response =>
@@ -65,5 +68,18 @@ describe('cancelTimeOff', () => {
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/time-off\/6\/cancel$/);
     expect(init?.method).toBe('POST');
+  });
+});
+
+describe('unavailability', () => {
+  it.each([
+    ['GET', () => getUnavailability(), /\/time-off\/unavailability$/],
+    ['POST', () => declareUnavailability({ startDate: '2033-06-01', endDate: '2033-06-02' }), /\/time-off\/unavailability$/],
+    ['DELETE', () => removeUnavailability(8), /\/time-off\/unavailability\/8$/],
+  ])('%ss the caller\'s own', async (method, call, path) => {
+    await call();
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(path);
+    expect(init?.method).toBe(method);
   });
 });

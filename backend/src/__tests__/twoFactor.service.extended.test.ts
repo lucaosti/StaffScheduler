@@ -4,8 +4,9 @@
  * the JSON-parse failure path in consumeRecoveryCode.
  */
 
-jest.mock('../services/MailerService', () => ({ isEmailConfigured: () => true }));
+jest.mock('../services/MailerService', () => ({ isEmailConfigured: jest.fn(() => true) }));
 
+import { isEmailConfigured } from '../services/MailerService';
 import { TwoFactorService } from '../services/TwoFactorService';
 
 const makePool = () => {
@@ -101,6 +102,16 @@ describe('TwoFactorService.listEnabledMethods', () => {
 
     const service = new TwoFactorService(pool);
     expect(await service.listEnabledMethods(7)).toEqual(['totp', 'email']);
+  });
+});
+
+describe('TwoFactorService.listAvailableMethods', () => {
+  it.each([
+    ['on', true, ['totp', 'email', 'webauthn']],
+    ['off', false, ['totp', 'webauthn']],
+  ])('with email %s', (_state, configured, available) => {
+    (isEmailConfigured as jest.Mock).mockReturnValueOnce(configured);
+    expect(new TwoFactorService(makePool().pool).listAvailableMethods()).toEqual(available);
   });
 });
 

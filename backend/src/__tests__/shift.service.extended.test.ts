@@ -14,7 +14,6 @@ import { ShiftService } from '../services/ShiftService';
 import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
 import { lockOpenShifts } from '../services/archivedSchedules';
 import { NotFoundError, PlacementRefusedError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -146,8 +145,8 @@ describe('ShiftService.getAllShifts', () => {
 });
 
 describe('ShiftService.updateShift', () => {
-  const STORED = { schedule_id: 1, date: driverDate('2026-05-01'), start_time: '08:00:00', end_time: '16:00:00' };
-  const OPEN_MAY = { status: 'draft', start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+  const STORED = { schedule_id: 1, date: '2026-05-01', start_time: '08:00:00', end_time: '16:00:00' };
+  const OPEN_MAY = { status: 'draft', start_date: '2026-05-01', end_date: '2026-05-31' };
 
   it('updates dynamic fields and refreshes', async () => {
     const { pool, conn, execute } = makePool();
@@ -155,6 +154,7 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([[OPEN_MAY], null])
       .mockResolvedValueOnce([[{ id: 40, user_id: 7 }, { id: 41, user_id: 8 }], null]) // its people
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const before = [{ userId: 7, shiftId: 1, message: 'already absent', violations: [] }];
     (findUnplaceable as jest.Mock).mockResolvedValueOnce(before);
@@ -184,7 +184,7 @@ describe('ShiftService.updateShift', () => {
     ];
     expect(findUnplaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41] });
     expect(assertPlaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41], before });
-    const update = conn.execute.mock.invocationCallOrder[3];
+    const update = conn.execute.mock.invocationCallOrder[4];
     expect((findUnplaceable as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(update);
     expect((assertPlaceable as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(update);
   });
@@ -197,6 +197,7 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
       .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
@@ -213,6 +214,7 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
       .mockResolvedValueOnce([[{ id: 40, user_id: 7 }], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     (assertPlaceable as jest.Mock).mockRejectedValueOnce(new PlacementRefusedError('Ann cannot take it', 7, []));
     await expect(new ShiftService(pool).updateShift(1, { startTime: '09:00' })).rejects.toThrow(/Ann cannot take it/);
@@ -224,6 +226,7 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete existing skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // insert new skill
     execute
@@ -235,7 +238,7 @@ describe('ShiftService.updateShift', () => {
       requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
     });
     expect(r.id).toBe(1);
-    expect(conn.execute.mock.calls[3][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
+    expect(conn.execute.mock.calls[4][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
   });
 
   it('throws when refresh returns null', async () => {
@@ -243,12 +246,35 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
-    await expect(svc.updateShift(1, { status: 'cancelled' } as never)).rejects.toThrow(
+    await expect(svc.updateShift(1, { status: 'open' })).rejects.toThrow(
       /Shift not found after update/
     );
+  });
+
+  it('takes everyone off a shift it cancels, unless it was worked (#1289)', async () => {
+    const { pool, conn, execute } = makePool();
+    const cancel = (worked: unknown[]) => {
+      conn.execute
+        .mockResolvedValueOnce([[STORED], null])
+        .mockResolvedValueOnce([[OPEN_MAY], null])
+        .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
+        .mockResolvedValueOnce([worked, null]);
+      execute.mockResolvedValueOnce([[buildShiftRow({ status: 'cancelled' })], null] as Tuple).mockResolvedValue([[], null] as Tuple);
+      return new ShiftService(pool).updateShift(1, { status: 'cancelled' });
+    };
+    const freed = () => conn.execute.mock.calls.filter(([sql]) => String(sql).startsWith('UPDATE shift_assignments'));
+
+    await expect(cancel([{ 1: 1 }])).rejects.toThrow(/already worked this shift/);
+    expect(freed()).toEqual([]);
+    expect(conn.rollback).toHaveBeenCalled();
+
+    expect((await cancel([])).status).toBe('cancelled');
+    expect(freed()).toHaveLength(1);
+    expect(assertPlaceable).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a shift that is not there', async () => {
@@ -274,6 +300,7 @@ describe('ShiftService.deleteShift happy', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValueOnce([[buildShiftRow()], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // delete shift
@@ -286,8 +313,8 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   const draft = {
     department_id: 3,
     status: 'draft',
-    start_date: driverDate('2026-03-01'),
-    end_date: driverDate('2026-05-31'),
+    start_date: '2026-03-01',
+    end_date: '2026-05-31',
   };
   /** The reads in the order the service makes them, then every write. */
   const poolWith = ({ schedule = {}, template = [templateRow], skills = [], taken = [] }: {
@@ -320,7 +347,7 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   });
 
   it('skips and reports a day that already has a shift of the template', async () => {
-    const { svc, conn } = poolWith({ taken: [{ date: driverDate('2026-03-23') }] });
+    const { svc, conn } = poolWith({ taken: [{ date: '2026-03-23' }] });
     const result = await svc.createShiftsFromTemplate(5, mondays, 9);
     expect(inserted(conn, 'shifts').map((params) => params[3])).toEqual(['2026-03-30']);
     expect(result.skippedDates).toEqual(['2026-03-23']);
@@ -337,8 +364,8 @@ describe('ShiftService.createShiftsFromTemplate', () => {
     ["another department's template", { template: [{ ...templateRow, department_id: 4 }] }, /schedule's department/],
     ['a published schedule', { schedule: { status: 'published' } }, /draft/],
     ['an archived schedule', { schedule: { status: 'archived' } }, /draft/],
-    ['a range starting before the schedule', { schedule: { start_date: driverDate('2026-03-24') } }, /schedule's period/],
-    ['a range ending after the schedule', { schedule: { end_date: driverDate('2026-04-04') } }, /schedule's period/],
+    ['a range starting before the schedule', { schedule: { start_date: '2026-03-24' } }, /schedule's period/],
+    ['a range ending after the schedule', { schedule: { end_date: '2026-04-04' } }, /schedule's period/],
   ])('refuses %s and writes nothing', async (_case, rows, message) => {
     const { svc, conn } = poolWith(rows);
     await expect(svc.createShiftsFromTemplate(5, mondays, 9)).rejects.toThrow(message);
@@ -353,7 +380,7 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   });
 
   it('refuses more shifts than one call may create', async () => {
-    const { svc } = poolWith({ schedule: { end_date: driverDate('2027-12-31') } });
+    const { svc } = poolWith({ schedule: { end_date: '2027-12-31' } });
     const everyDay = { ...mondays, endDate: '2027-12-31', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] };
     await expect(svc.createShiftsFromTemplate(5, everyDay, 9)).rejects.toThrow(/At most 366/);
   });

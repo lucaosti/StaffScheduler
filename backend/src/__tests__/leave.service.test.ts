@@ -6,7 +6,6 @@
  */
 
 import { LeavePeriod, LeaveService } from '../services/LeaveService';
-import { driverDate } from './helpers/driverDate';
 
 const makeService = (...results: unknown[]) => {
   const execute = jest.fn();
@@ -24,13 +23,13 @@ const period = (startDate: string, endDate = startDate, over: Partial<LeavePerio
 
 const taken = (start: string, end: string, over: Record<string, unknown> = {}) => ({
   user_id: 7,
-  start_date: driverDate(start),
-  end_date: driverDate(end),
+  start_date: start,
+  end_date: end,
   start_time: null,
   ...over,
 });
 
-const holiday = (date: string, userId = 7) => ({ user_id: userId, date: driverDate(date) });
+const holiday = (date: string, userId = 7) => ({ user_id: userId, date: date });
 
 const requested = async (p: LeavePeriod, holidays: unknown[] = []) => {
   const [years] = await makeService([], holidays, []).service.usage([p]);
@@ -121,7 +120,7 @@ describe('entitlements', () => {
 describe('public holidays', () => {
   it('lists them with the unit they come from', async () => {
     const { service } = makeService([
-      { id: 1, org_unit_id: 3, org_unit_name: 'Hospital', date: driverDate('2026-12-25'), name: 'Christmas' },
+      { id: 1, org_unit_id: 3, org_unit_name: 'Hospital', date: '2026-12-25', name: 'Christmas' },
     ]);
     expect(await service.holidays(4)).toEqual([
       { id: 1, orgUnitId: 3, orgUnitName: 'Hospital', date: '2026-12-25', name: 'Christmas' },

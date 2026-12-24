@@ -4,7 +4,6 @@
  *   - getAllUsers with departmentName / orgUnitIds filters and pagination
  *   - countUsers (entire method, all filter branches + error)
  *   - updateUser with position / hourlyRate / roleIds (empty + non-empty)
- *   - verifyPassword catch when bcrypt.compare throws
  *   - managerId filter of getAllUsers and countUsers
  *
  * @author Luca Ostinelli
@@ -297,18 +296,6 @@ describe('UserService.updateUser position / hourlyRate / roleIds', () => {
       (c: unknown[]) => typeof c[0] === 'string' && (c[0] as string).includes('INSERT IGNORE INTO user_roles')
     );
     expect(insertCall).toBeUndefined();
-  });
-});
-
-// ─── verifyPassword — bcrypt.compare throws ───────────────────────────────────
-
-describe('UserService.verifyPassword error path', () => {
-  it('returns false when bcrypt.compare throws', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ password_hash: 'h' }], null] as Tuple);
-    (bcrypt.compare as jest.Mock).mockRejectedValueOnce(new Error('bcrypt fail'));
-    const svc = new UserService(pool);
-    expect(await svc.verifyPassword(1, 'pass')).toBe(false);
   });
 });
 

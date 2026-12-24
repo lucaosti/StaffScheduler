@@ -69,7 +69,7 @@ describe('calendar route — resolveToken null', () => {
     const app = mount('/api/calendar', createCalendarRouter(fakePool));
     const res = await request(app).get('/api/calendar/feed.ics?token=badtoken');
     expect(res.status).toBe(401);
-    expect(res.text).toMatch(/invalid token/);
+    expect(res.text).toMatch(/calendar address is not valid/);
   });
 });
 

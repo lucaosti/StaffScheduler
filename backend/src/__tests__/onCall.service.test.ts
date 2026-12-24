@@ -3,7 +3,6 @@
  */
 
 import { OnCallService } from '../services/OnCallService';
-import { driverDate } from './helpers/driverDate';
 
 const buildPeriodRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -141,7 +140,7 @@ describe('OnCallService.getPeriodById', () => {
 
 /** The row of a period as the driver returns it, with times in full. */
 const lockedPeriod = (overrides: Record<string, unknown> = {}) =>
-  buildPeriodRow({ date: driverDate('2026-05-01'), start_time: '20:00:00', end_time: '08:00:00', ...overrides });
+  buildPeriodRow({ date: '2026-05-01', start_time: '20:00:00', end_time: '08:00:00', ...overrides });
 
 const ACTOR = 99;
 
@@ -176,7 +175,7 @@ const transactionOn = (state: State) => {
   return { service: new OnCallService(pool), execute, conn, statement, told };
 };
 
-const CLASH = { shift_date: driverDate('2026-05-02'), start_time: '07:00:00', end_time: '15:00:00' };
+const CLASH = { shift_date: '2026-05-02', start_time: '07:00:00', end_time: '15:00:00' };
 
 describe('OnCallService.assign', () => {
   const saved = [[{ id: 5, period_id: 1, user_id: 7, user_name: 'Ada Lovelace', assigned_at: '2026-04-26', assigned_by: 99, notes: null }], null];
@@ -339,7 +338,7 @@ describe('OnCallService.takeOffForAbsence', () => {
   it('takes them off, and tells the manager of each department and the person', async () => {
     const { statement, told } = await absent([
       covered(),
-      covered({ id: 6, date: driverDate('2026-05-02') }),
+      covered({ id: 6, date: '2026-05-02' }),
       covered({ id: 8, department_name: 'Ward', manager_id: 51 }),
     ]);
     expect(statement('DELETE FROM on_call_assignments')![0]).toContain('IN (5,6,8)');

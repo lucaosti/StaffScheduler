@@ -28,7 +28,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, liveShift } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
@@ -90,7 +90,7 @@ export const buildIcs = (events: CalendarEvent[], calendarName = 'Staff Schedule
 
 /** The moments a shift starts and ends. Its clock times are in the zone of the process (`TZ`). */
 export const shiftToEventTimes = (
-  date: string | Date,
+  date: string,
   startTime: string,
   endTime: string
 ): { start: Date; end: Date } => {
@@ -236,7 +236,7 @@ export class CalendarService {
     const events: CalendarEvent[] = [];
 
     for (const row of shiftRows) {
-      const { start, end } = shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string);
+      const { start, end } = shiftToEventTimes(row.date as string, row.start_time as string, row.end_time as string);
       const colleagues = colleaguesByShift.get(row.shift_id as number) ?? [];
       const description = [
         row.notes || row.schedule_name,
@@ -255,7 +255,7 @@ export class CalendarService {
     }
 
     for (const row of onCallRows) {
-      const { start, end } = shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string);
+      const { start, end } = shiftToEventTimes(row.date as string, row.start_time as string, row.end_time as string);
       events.push({
         uid: `oncall-${row.assignment_id}@staffscheduler`,
         summary: `${row.department_name ?? 'On-call'} (on-call)`,
@@ -387,7 +387,7 @@ export class CalendarService {
          FROM shifts s
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
-        WHERE ${conditions.join(' AND ')}
+        WHERE ${[liveShift(), ...conditions].join(' AND ')}
         ORDER BY s.date ASC, s.start_time ASC, s.id ASC`,
       params
     );
@@ -404,7 +404,7 @@ export class CalendarService {
         ]
           .filter(Boolean)
           .join('\n'),
-        ...shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string),
+        ...shiftToEventTimes(row.date as string, row.start_time as string, row.end_time as string),
         location: (row.department_name as string) || '',
       };
     });

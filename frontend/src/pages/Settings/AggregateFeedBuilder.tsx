@@ -25,6 +25,7 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { buildAggregateFeedUrl } from '../../services/calendarService';
 
 interface Option {
@@ -44,6 +45,7 @@ const selectedIds = (select: HTMLSelectElement): number[] =>
   Array.from(select.selectedOptions).map((option) => Number(option.value));
 
 const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) => {
+  const { t } = useTranslation();
   const live = tokens.filter((token) => token.revokedAt === null);
 
   const [departmentIds, setDepartmentIds] = useState<number[]>([]);
@@ -63,7 +65,7 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
     event.preventDefault();
     setCopied(false);
     if (!token.trim()) {
-      setError('Paste one of your feed tokens — only you have the value.');
+      setError(t('settings.teamCalendar.tokenMissing'));
       setUrl(null);
       return;
     }
@@ -84,25 +86,23 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      setError('Failed to copy — select the URL and copy it manually.');
+      setError(t('settings.teamCalendar.copyFailed'));
     }
   };
 
   return (
     <div className="card">
       <div className="card-header">
-        <h5 className="mb-0">Filtered team calendar</h5>
+        <h5 className="mb-0">{t('settings.teamCalendar.title')}</h5>
       </div>
       <div className="card-body">
         <p className="text-muted small">
-          A calendar of who is on duty, filtered by department or role, reaching back as well as
-          forward. It shows only what you are already allowed to see — the range of the feed
-          follows your permissions as they change, so it narrows by itself if they do.
+          {t('settings.teamCalendar.intro')}
         </p>
 
         {live.length === 0 && (
           <div className="alert alert-warning py-2" role="note">
-            Create a feed URL above first — a filtered calendar needs one of your tokens.
+            {t('settings.teamCalendar.needsToken')}
           </div>
         )}
 
@@ -115,23 +115,23 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
         <form className="row g-3" onSubmit={handleBuild}>
           <div className="col-md-6">
             <label className="form-label" htmlFor="agg-token">
-              Your feed token
+              {t('settings.teamCalendar.token')}
             </label>
             <input
               id="agg-token"
               className="form-control"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste the token from a feed URL you saved"
+              placeholder={t('settings.teamCalendar.tokenExample')}
             />
             <div className="form-text">
-              Only the digest is stored, so the app cannot fill this in for you.
+              {t('settings.teamCalendar.tokenHelp')}
             </div>
           </div>
 
           <div className="col-md-3">
             <label className="form-label" htmlFor="agg-departments">
-              Departments
+              {t('settings.teamCalendar.departments')}
             </label>
             <select
               id="agg-departments"
@@ -152,7 +152,7 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
           {roles.length > 0 && (
             <div className="col-md-3">
               <label className="form-label" htmlFor="agg-roles">
-                Roles
+                {t('settings.teamCalendar.roles')}
               </label>
               <select
                 id="agg-roles"
@@ -173,7 +173,7 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
 
           <div className="col-md-3">
             <label className="form-label" htmlFor="agg-past">
-              Days of history
+              {t('settings.teamCalendar.past')}
             </label>
             <input
               id="agg-past"
@@ -188,7 +188,7 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
 
           <div className="col-md-3">
             <label className="form-label" htmlFor="agg-future">
-              Days ahead
+              {t('settings.teamCalendar.future')}
             </label>
             <input
               id="agg-future"
@@ -203,7 +203,7 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
 
           <div className="col-12">
             <button type="submit" className="btn btn-outline-primary">
-              Build the URL
+              {t('settings.teamCalendar.build')}
             </button>
           </div>
         </form>
@@ -211,17 +211,16 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
         {url && (
           <div className="mt-3">
             <label className="form-label" htmlFor="agg-url">
-              Filtered calendar URL
+              {t('settings.teamCalendar.url')}
             </label>
             <div className="input-group">
               <input id="agg-url" className="form-control" readOnly value={url} />
               <button type="button" className="btn btn-outline-secondary" onClick={handleCopy}>
-                {copied ? 'Copied' : 'Copy URL'}
+                {copied ? t('common.copied') : t('settings.teamCalendar.copyUrl')}
               </button>
             </div>
             <div className="form-text">
-              Subscribe to this in any calendar client. Revoking the token above stops this and
-              every other view built from it, at once.
+              {t('settings.teamCalendar.urlHelp')}
             </div>
           </div>
         )}

@@ -33,8 +33,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 ### Scheduling
 
 - Schedules per department and date range, which move from `draft` to
-  `published` to `archived`. Duplicating a schedule and choosing its
-  predecessor are API only.
+  `published` to `archived`. A schedule can be duplicated onto new dates, and
+  names the one before it so that rest is checked across the boundary.
 - Shifts with a time window, minimum and maximum staffing and required skills,
   including overnight shifts. A skill can ask for a level from everyone, or for
   a number of people at a higher one.
@@ -45,8 +45,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
 - A timeline of shifts, on-call duties and absences across org units.
-- Re-planning of a published schedule as a proposal to review before it is
-  applied (API only).
+- Re-planning of a published schedule as a proposal: the page shows what
+  changes for whom, and a manager applies or rejects it with a reason.
 
 ### Automatic scheduling
 
@@ -66,14 +66,18 @@ Constraints, objective levels and the fallback rules are in
 
 ### Requests and approvals
 
-- Time off: request, approve or reject, cancel while pending. The optimizer and
+- Time off: request, approve or reject, cancel until it starts. The optimizer and
   manual assignment both respect approved absences, of whole days or of some
   hours. The form and the approver see how many days of the year's leave a
-  vacation uses, public holidays left out. A manager can record a sick
+  vacation uses, public holidays left out. People can also declare days they
+  cannot work, which needs no approval; whoever approves their time off sees
+  those days and can remove them. A manager can record a sick
   call for someone else, and the shifts an absence leaves open are listed with a
   link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
   open-shift board lets a shift be offered and claimed.
+- Open shifts: a person takes a published shift of their department that is still
+  short of people, and the manager is told.
 - Multi-step approval workflows, with approvers resolved from the org
   structure, and delegation of decisions. Overdue steps escalate on
   their own to the next manager above.
@@ -81,12 +85,14 @@ Constraints, objective levels and the fallback rules are in
 ### Workforce
 
 - Employees with skills, hourly rate, position and contact data. They are
-  deactivated, never deleted. An administrator sets the field rules.
-- Employment contracts with working-time limits and an effective date. Pairing
-  rules between employees are API only.
+  deactivated, never deleted. An administrator sets the field rules, and can
+  export or erase the personal data of a person.
+- Employment contracts with working-time limits and an effective date.
+- Pairing rules: two people who must not share a shift, or one who works only
+  next to another. Automatic scheduling keeps them.
 - Departments, and an org-unit tree with memberships and an org chart.
 - A directory with custom fields and vCard import and export.
-- A skills catalogue. The skill-gap analysis per department is API only.
+- A skills catalogue, and a report of the skills a department lacks.
 - CSV import of employees and shifts, with a template and the refused rows by
   number.
 - Preferences for shifts, set by the employee. Working-time limits are set by a
@@ -110,13 +116,12 @@ lock its hours, and the records and the hours of a closed period can be exported
 - Configurable roles and permission codes, resolved from the database and
   scoped to org units, and temporary delegations that expire.
 - An audit log of privileged actions, which can be filtered and exported.
-- A rate limit counted once for the whole deployment. Each request counts
-  against one budget: the caller's organization, or else the user, or else the
-  IP address.
+- A rate limit per signed-in person, or per IP address before the sign-in,
+  counted once for the whole deployment.
 
 ### Notifications and calendar
 
-- Notifications in the app. The live Server-Sent Events stream is API only.
+- Notifications in the app, which appear without reloading the page.
 - Email through a transactional outbox and Web Push, each active only when
   configured.
 - Personal, department and aggregate iCal feeds, with named tokens that can be
@@ -125,14 +130,14 @@ lock its hours, and the records and the hours of a closed period can be exported
 ### Reporting
 
 Dashboard figures, and reports on hours, cost and fairness with charts and CSV
-export (XLSX is API only). The compliance-violation trend and the attendance anomalies
-are API only.
+export (XLSX is API only). Further reports list the broken working-time rules
+per day and the attendance records that do not match a shift. The members of an
+org unit at a past date are API only.
 
 ### Optional modules
 
-An administrator turns a module on in Settings → Modules, for everyone or for
-one organization. While it is off, its pages are hidden and its API routes
-answer 404.
+An administrator turns a module on in Settings → Modules. While it is off, its
+pages are hidden and its API routes answer 404.
 
 | Module | What it adds | State |
 |---|---|---|
@@ -427,8 +432,7 @@ Defaults worth knowing:
 | `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
 | `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
-| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
-| `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | request budget of a signed-in person, or of an address without a sign-in |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
 | `SSO_SECRET_KEY` | unset | 64 hexadecimal digits (`openssl rand -hex 32`) that encrypt the client secrets of the identity providers; single sign-on needs it |

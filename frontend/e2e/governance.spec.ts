@@ -11,6 +11,26 @@ import { ADMIN_STATE_FILE } from './helpers';
 
 test.use({ storageState: ADMIN_STATE_FILE });
 
+// The form offers the codes of the approval steps that go by a rule. The seed has none, so one
+// workflow gets such a step after its own for the length of the test.
+const WORKFLOWS = '/api/v1/approval-workflows';
+let workflow: { id: number; steps: object[] };
+
+test.beforeEach(async ({ page }) => {
+  // A page renews a session that has expired; a bare request does not.
+  await page.goto('/governance');
+  await expect(page.getByRole('button', { name: 'Add Rule' })).toBeVisible();
+  workflow = (await (await page.request.get(`${WORKFLOWS}/Policy.Exception`)).json()).data;
+  const byRule = { stepOrder: workflow.steps.length + 1, approverScope: 'responsibility_rule', approverPermissionCode: 'policy.read' };
+  const changed = await page.request.put(`${WORKFLOWS}/${workflow.id}`, { data: { steps: [...workflow.steps, byRule] } });
+  expect(changed.ok()).toBe(true);
+});
+
+test.afterEach(async ({ page }) => {
+  const restored = await page.request.put(`${WORKFLOWS}/${workflow.id}`, { data: { steps: workflow.steps } });
+  expect(restored.ok()).toBe(true);
+});
+
 test('an administrator adds a responsibility rule, finds it in the matrix, turns it off and on and deletes it', async ({ page }) => {
   // The browser projects share a database: the description tells this rule apart.
   const description = `E2E rule ${Date.now().toString(36)}`;

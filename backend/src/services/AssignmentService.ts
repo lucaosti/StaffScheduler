@@ -35,10 +35,10 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
-import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { assertNotCut, limitOffsetClause, liveShift, SHORT_OF_PEOPLE_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { AssignmentRuleViolationError, ConflictError, NotFoundError } from '../errors';
@@ -47,7 +47,7 @@ import { recordComplianceViolations, type ComplianceViolation } from './Complian
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
 import { lockOpenShifts } from './archivedSchedules';
-import { withShiftNotices } from './shiftNotices';
+import { noticeTaken, withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { WebhookService } from './WebhookService';
@@ -132,7 +132,13 @@ export class AssignmentService {
     this.webhooks = new WebhookService(pool);
   }
 
-  async createAssignment(assignmentData: CreateAssignmentRequest): Promise<ShiftAssignment> {
+  /**
+   * `taking`: the person takes an open shift for themselves. It must still be
+   * published and short of people, and it is confirmed and told to the manager
+   * in the same transaction, so neither a race nor a crash can leave it half done.
+   */
+  async createAssignment(assignmentData: CreateAssignmentRequest, taking = false): Promise<ShiftAssignment> {
+    const status = taking ? 'confirmed' : 'pending';
     let refused: ComplianceViolation[] = [];
     try {
       const assignmentId = await withTransaction(this.pool, async (connection) => {
@@ -142,6 +148,15 @@ export class AssignmentService {
         // hold them all.
         await lockOpenShifts(connection, [assignmentData.shiftId]);
         await lockPersons(connection, [assignmentData.userId]);
+        // Before anything else is asked, so whoever comes second for the last place hears that it is gone.
+        if (taking) {
+          const [short] = await connection.execute<RowDataPacket[]>(
+            `SELECT 1 FROM shifts s JOIN schedules sc ON sc.id = s.schedule_id
+              WHERE s.id = ? AND sc.status = 'published' AND ${liveShift()} AND ${SHORT_OF_PEOPLE_SQL}`,
+            [assignmentData.shiftId]
+          );
+          if (short.length === 0) throw new ConflictError('This shift no longer needs people');
+        }
         const [refusal] = await findUnplaceable(connection, [
           { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
         ]);
@@ -180,23 +195,27 @@ export class AssignmentService {
         // matches and only an existing row can keep this one out.
         const written = await withShiftNotices(this.pool, connection, [assignmentData.shiftId], assignmentData.actorId, async () => {
           const [created] = await connection.execute<ResultSetHeader>(
-            `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, notes, is_pinned)
-             SELECT ?, ?, 'pending', ?, sc.status = 'published'
+            `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, confirmed_at, notes, is_pinned)
+             SELECT ?, ?, ?, ${taking ? 'CURRENT_TIMESTAMP' : 'NULL'}, ?, sc.status = 'published'
                FROM shifts s
                JOIN schedules sc ON sc.id = s.schedule_id
               WHERE s.id = ?`,
             [
               assignmentData.shiftId,
               assignmentData.userId,
+              status,
               assignmentData.notes || null,
               assignmentData.shiftId,
             ]
           );
           return created.affectedRows === 0
-            ? reopenCancelled(connection, [assignmentData], assignmentData.actorId ?? null, assignmentData.notes || null)
+            ? reopenCancelled(connection, [assignmentData], assignmentData.actorId ?? null, assignmentData.notes || null, status)
             : created;
         });
         if (written.affectedRows === 0) throw new ConflictError('User has already completed this shift');
+        if (taking) {
+          await noticeTaken(this.pool, connection, (await this.getAssignmentById(written.insertId, connection))!, assignmentData.userId);
+        }
 
         return written.insertId;
       });
@@ -211,56 +230,51 @@ export class AssignmentService {
         entityId: assignmentId,
         description: `Assignment created: user ${assignmentData.userId} on shift ${assignmentData.shiftId}`,
         justification: assignmentData.reason ?? null,
-        after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status: 'pending' },
+        after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status },
       });
+      if (taking) this.announceConfirmed(newAssignment);
       return newAssignment;
     } catch (error) {
       if (refused.length > 0) await recordComplianceViolations(this.pool, assignmentData.userId, refused);
-      logger.error('Failed to create assignment:', error);
       throw error;
     }
   }
 
-  async getAssignmentById(id: number): Promise<ShiftAssignment | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          sa.id, sa.shift_id, sa.user_id, sa.status,
-          sa.assigned_at, sa.confirmed_at, sa.notes,
-          u.first_name, u.last_name, u.email,
-          s.date, s.start_time, s.end_time, s.department_id,
-          d.name as department_name
-        FROM shift_assignments sa
-        JOIN users u ON sa.user_id = u.id
-        JOIN shifts s ON sa.shift_id = s.id
-        JOIN departments d ON s.department_id = d.id
-        WHERE sa.id = ?`,
-        [id]
-      );
+  async getAssignmentById(id: number, db: Pool | PoolConnection = this.pool): Promise<ShiftAssignment | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT
+        sa.id, sa.shift_id, sa.user_id, sa.status,
+        sa.assigned_at, sa.confirmed_at, sa.notes,
+        u.first_name, u.last_name, u.email,
+        s.date, s.start_time, s.end_time, s.department_id,
+        d.name as department_name
+      FROM shift_assignments sa
+      JOIN users u ON sa.user_id = u.id
+      JOIN shifts s ON sa.shift_id = s.id
+      JOIN departments d ON s.department_id = d.id
+      WHERE sa.id = ?`,
+      [id]
+    );
 
-      if (rows.length === 0) return null;
+    if (rows.length === 0) return null;
 
-      const row = rows[0];
-      return {
-        id: row.id,
-        shiftId: row.shift_id,
-        userId: row.user_id,
-        userName: `${row.first_name} ${row.last_name}`,
-        userEmail: row.email,
-        shiftDate: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        status: row.status,
-        assignedAt: row.assigned_at,
-        confirmedAt: row.confirmed_at,
-        notes: row.notes
-      };
-    } catch (error) {
-      logger.error('Failed to get assignment by ID:', error);
-      throw error;
-    }
+    const row = rows[0];
+    return {
+      id: row.id,
+      shiftId: row.shift_id,
+      userId: row.user_id,
+      userName: `${row.first_name} ${row.last_name}`,
+      userEmail: row.email,
+      shiftDate: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      status: row.status,
+      assignedAt: row.assigned_at,
+      confirmedAt: row.confirmed_at,
+      notes: row.notes
+    };
   }
 
   /**
@@ -282,74 +296,64 @@ export class AssignmentService {
     filters?: AssignmentFilters,
     pagination?: { limit: number; offset: number }
   ): Promise<ShiftAssignment[]> {
-    try {
-      let query = `
-        SELECT
-          sa.id, sa.shift_id, sa.user_id, sa.status,
-          sa.assigned_at, sa.confirmed_at, sa.notes,
-          u.first_name, u.last_name, u.email,
-          s.date, s.start_time, s.end_time, s.department_id, s.schedule_id,
-          d.name as department_name
-        FROM shift_assignments sa
-        JOIN users u ON sa.user_id = u.id
-        JOIN shifts s ON sa.shift_id = s.id
-        JOIN departments d ON s.department_id = d.id
-      `;
+    let query = `
+      SELECT
+        sa.id, sa.shift_id, sa.user_id, sa.status,
+        sa.assigned_at, sa.confirmed_at, sa.notes,
+        u.first_name, u.last_name, u.email,
+        s.date, s.start_time, s.end_time, s.department_id, s.schedule_id,
+        d.name as department_name
+      FROM shift_assignments sa
+      JOIN users u ON sa.user_id = u.id
+      JOIN shifts s ON sa.shift_id = s.id
+      JOIN departments d ON s.department_id = d.id
+    `;
 
-      const { where, params } = buildAssignmentFilters(filters);
-      query += where;
-      // `sa.id` breaks ties between assignments on the same shift slot, so a
-      // page boundary never repeats or skips a row.
-      query += ' ORDER BY s.date ASC, s.start_time ASC, sa.id ASC';
+    const { where, params } = buildAssignmentFilters(filters);
+    query += where;
+    // `sa.id` breaks ties between assignments on the same shift slot, so a
+    // page boundary never repeats or skips a row.
+    query += ' ORDER BY s.date ASC, s.start_time ASC, sa.id ASC';
 
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ` ${UNPAGINATED_LIMIT}`;
-      }
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-
-      if (!pagination) assertNotCut(rows, 'assignments');
-
-      return rows.map((row: any) => ({
-        id: row.id,
-        shiftId: row.shift_id,
-        userId: row.user_id,
-        userName: `${row.first_name} ${row.last_name}`,
-        userEmail: row.email,
-        shiftDate: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        status: row.status,
-        assignedAt: row.assigned_at,
-        confirmedAt: row.confirmed_at,
-        notes: row.notes
-      }));
-    } catch (error) {
-      logger.error('Failed to get all assignments:', error);
-      throw error;
+    if (pagination) {
+      query += ` ${limitOffsetClause(pagination)}`;
+    } else {
+      query += ` ${UNPAGINATED_LIMIT}`;
     }
+
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+
+    if (!pagination) assertNotCut(rows, 'assignments');
+
+    return rows.map((row: any) => ({
+      id: row.id,
+      shiftId: row.shift_id,
+      userId: row.user_id,
+      userName: `${row.first_name} ${row.last_name}`,
+      userEmail: row.email,
+      shiftDate: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      status: row.status,
+      assignedAt: row.assigned_at,
+      confirmedAt: row.confirmed_at,
+      notes: row.notes
+    }));
   }
 
   /** Total rows matching the same filters, for the pagination envelope. */
   async countAssignments(filters?: AssignmentFilters): Promise<number> {
-    try {
-      const { where, params } = buildAssignmentFilters(filters);
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT COUNT(*) AS total
-         FROM shift_assignments sa
-         JOIN users u ON sa.user_id = u.id
-         JOIN shifts s ON sa.shift_id = s.id${where}`,
-        params
-      );
-      return Number(rows[0]?.total ?? 0);
-    } catch (error) {
-      logger.error('Failed to count assignments:', error);
-      throw error;
-    }
+    const { where, params } = buildAssignmentFilters(filters);
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total
+       FROM shift_assignments sa
+       JOIN users u ON sa.user_id = u.id
+       JOIN shifts s ON sa.shift_id = s.id${where}`,
+      params
+    );
+    return Number(rows[0]?.total ?? 0);
   }
 
   async deleteAssignment(id: number, actorId?: number, reason?: string): Promise<boolean> {
@@ -377,43 +381,37 @@ export class AssignmentService {
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete assignment:', error);
         throw error;
       }
     });
   }
 
   async updateAssignment(id: number, updateData: { notes?: string; actorId?: number; reason?: string }): Promise<ShiftAssignment> {
-    try {
-      const existing = await this.getAssignmentById(id);
-      if (!existing) throw new NotFoundError('Assignment not found');
+    const existing = await this.getAssignmentById(id);
+    if (!existing) throw new NotFoundError('Assignment not found');
 
-      if (updateData.notes === undefined) return existing;
+    if (updateData.notes === undefined) return existing;
 
-      const { notes } = updateData;
-      await withTransaction(this.pool, async (conn) => {
-        await lockOpenShifts(conn, [existing.shiftId]);
-        await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
-      });
+    const { notes } = updateData;
+    await withTransaction(this.pool, async (conn) => {
+      await lockOpenShifts(conn, [existing.shiftId]);
+      await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
+    });
 
-      const updated = await this.getAssignmentById(id);
-      if (!updated) throw new Error('Failed to retrieve updated assignment');
-      logger.info(`Assignment ${id} updated successfully`);
-      await this.audit.write({
-        actorId: updateData.actorId ?? null,
-        action: 'assignment.update',
-        entityType: 'shift_assignment',
-        entityId: id,
-        description: `Assignment updated`,
-        justification: updateData.reason ?? null,
-        before: { notes: existing.notes },
-        after: { notes: updated.notes },
-      });
-      return updated;
-    } catch (error) {
-      logger.error('Error updating assignment:', error);
-      throw error;
-    }
+    const updated = await this.getAssignmentById(id);
+    if (!updated) throw new Error('Failed to retrieve updated assignment');
+    logger.info(`Assignment ${id} updated successfully`);
+    await this.audit.write({
+      actorId: updateData.actorId ?? null,
+      action: 'assignment.update',
+      entityType: 'shift_assignment',
+      entityId: id,
+      description: `Assignment updated`,
+      justification: updateData.reason ?? null,
+      before: { notes: existing.notes },
+      after: { notes: updated.notes },
+    });
+    return updated;
   }
 
   async getAssignmentsByUser(userId: number, filters?: AssignmentFilters): Promise<ShiftAssignment[]> {
@@ -466,14 +464,14 @@ export class AssignmentService {
       description: `Assignment confirmed by user`,
       after: { status: 'confirmed' },
     });
-    this.webhooks
-      .dispatch('assignment.confirmed', {
-        assignmentId: id,
-        shiftId: result.shiftId,
-        userId: result.userId,
-      })
-      .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
+    this.announceConfirmed(result);
     return result;
+  }
+
+  private announceConfirmed({ id, shiftId, userId }: ShiftAssignment): void {
+    this.webhooks
+      .dispatch('assignment.confirmed', { assignmentId: id, shiftId, userId })
+      .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
   }
 
   async cancelAssignment(id: number, actorId?: number, reason?: string): Promise<ShiftAssignment> {
@@ -500,7 +498,7 @@ export class AssignmentService {
       entityType: 'shift_assignment',
       entityId: id,
       description: `Assignment declined by user`,
-      after: { status: 'declined' },
+      after: { status: 'cancelled' },
     });
     return result;
   }

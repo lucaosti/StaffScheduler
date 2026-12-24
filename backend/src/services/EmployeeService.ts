@@ -48,12 +48,7 @@ export class EmployeeService {
     search?: string;
     orgUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<User[]> {
-    try {
-      return await this.userService.getAllUsers({ ...filters }, pagination);
-    } catch (error) {
-      logger.error('Error getting all employees:', error);
-      throw error;
-    }
+    return await this.userService.getAllUsers({ ...filters }, pagination);
   }
 
   async countEmployees(filters?: {
@@ -63,12 +58,7 @@ export class EmployeeService {
     search?: string;
     orgUnitIds?: number[];
   }): Promise<number> {
-    try {
-      return await this.userService.countUsers({ ...filters });
-    } catch (error) {
-      logger.error('Error counting employees:', error);
-      throw error;
-    }
+    return await this.userService.countUsers({ ...filters });
   }
 
   /**
@@ -80,12 +70,7 @@ export class EmployeeService {
    * @returns Promise resolving to employee user or null
    */
   async getEmployeeById(id: number): Promise<User | null> {
-    try {
-      return await this.userService.getUserById(id);
-    } catch (error) {
-      logger.error('Error getting employee by ID:', error);
-      throw error;
-    }
+    return await this.userService.getUserById(id);
   }
 
   /**
@@ -95,12 +80,7 @@ export class EmployeeService {
    * @returns Promise resolving to array of employees
    */
   async getEmployeesByDepartment(departmentId: number): Promise<User[]> {
-    try {
-      return await this.userService.getUsersByDepartment(departmentId);
-    } catch (error) {
-      logger.error('Error getting employees by department:', error);
-      throw error;
-    }
+    return await this.userService.getUsersByDepartment(departmentId);
   }
 
   /**
@@ -113,19 +93,14 @@ export class EmployeeService {
     active: number;
     inactive: number;
   }> {
-    try {
-      // Every user is schedulable staff, so staff headcount equals the
-      // overall user headcount.
-      const stats = await this.userService.getUserStatistics();
-      return {
-        total: stats.total,
-        active: stats.active,
-        inactive: stats.inactive
-      };
-    } catch (error) {
-      logger.error('Error getting employee statistics:', error);
-      throw error;
-    }
+    // Every user is schedulable staff, so staff headcount equals the
+    // overall user headcount.
+    const stats = await this.userService.getUserStatistics();
+    return {
+      total: stats.total,
+      active: stats.active,
+      inactive: stats.inactive
+    };
   }
 
   /**
@@ -136,13 +111,8 @@ export class EmployeeService {
    * @returns Promise resolving to the created employee
    */
   async createEmployee(userData: CreateUserRequest, actor?: User): Promise<CreatedUser> {
-    try {
-      // Roles, if any, are supplied by the caller via `roleIds`.
-      return await this.userService.createUser({ ...userData }, actor);
-    } catch (error) {
-      logger.error('Error creating employee:', error);
-      throw error;
-    }
+    // Roles, if any, are supplied by the caller via `roleIds`.
+    return await this.userService.createUser({ ...userData }, actor);
   }
 
   /**
@@ -154,16 +124,11 @@ export class EmployeeService {
    * @returns Promise resolving to the updated employee
    */
   async updateEmployee(id: number, userData: UpdateUserRequest, actor?: User): Promise<User> {
-    try {
-      const employee = await this.getEmployeeById(id);
-      if (!employee) {
-        throw new NotFoundError('Employee not found');
-      }
-      return await this.userService.updateUser(id, userData, actor);
-    } catch (error) {
-      logger.error('Error updating employee:', error);
-      throw error;
+    const employee = await this.getEmployeeById(id);
+    if (!employee) {
+      throw new NotFoundError('Employee not found');
     }
+    return await this.userService.updateUser(id, userData, actor);
   }
 
   /**
@@ -173,16 +138,11 @@ export class EmployeeService {
    * @returns Promise resolving to success boolean
    */
   async deleteEmployee(id: number, actorId?: number | null): Promise<boolean> {
-    try {
-      const employee = await this.getEmployeeById(id);
-      if (!employee) {
-        throw new NotFoundError('Employee not found');
-      }
-      return await this.userService.deleteUser(id, actorId);
-    } catch (error) {
-      logger.error('Error deleting employee:', error);
-      throw error;
+    const employee = await this.getEmployeeById(id);
+    if (!employee) {
+      throw new NotFoundError('Employee not found');
     }
+    return await this.userService.deleteUser(id, actorId);
   }
 
   /**
@@ -192,26 +152,21 @@ export class EmployeeService {
    * @returns Promise resolving to array of skills
    */
   async getEmployeeSkills(employeeId: number): Promise<EmployeeSkill[]> {
-    try {
-      const [rows] = await this.pool.execute<any[]>(
-        `SELECT 
-          s.id,
-          s.name,
-          s.description,
-          us.proficiency_level AS proficiencyLevel,
-          DATE_FORMAT(us.valid_from, '%Y-%m-%d') AS validFrom,
-          DATE_FORMAT(us.valid_until, '%Y-%m-%d') AS validUntil
-        FROM user_skills us
-        INNER JOIN skills s ON us.skill_id = s.id
-        WHERE us.user_id = ?
-        ORDER BY s.name`,
-        [employeeId]
-      );
-      return rows;
-    } catch (error) {
-      logger.error('Error getting employee skills:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<any[]>(
+      `SELECT 
+        s.id,
+        s.name,
+        s.description,
+        us.proficiency_level AS proficiencyLevel,
+        DATE_FORMAT(us.valid_from, '%Y-%m-%d') AS validFrom,
+        DATE_FORMAT(us.valid_until, '%Y-%m-%d') AS validUntil
+      FROM user_skills us
+      INNER JOIN skills s ON us.skill_id = s.id
+      WHERE us.user_id = ?
+      ORDER BY s.name`,
+      [employeeId]
+    );
+    return rows;
   }
 
   /** Gives a skill to an employee, or replaces the level and the validity of one already held. */
@@ -219,19 +174,14 @@ export class EmployeeService {
     employeeId: number,
     { skillId, proficiencyLevel, validFrom, validUntil }: EmployeeSkillInput
   ): Promise<void> {
-    try {
-      await this.pool.execute(
-        `INSERT INTO user_skills (user_id, skill_id, proficiency_level, valid_from, valid_until)
-        VALUES (?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE proficiency_level = VALUES(proficiency_level),
-          valid_from = VALUES(valid_from), valid_until = VALUES(valid_until)`,
-        [employeeId, skillId, proficiencyLevel, validFrom ?? null, validUntil ?? null]
-      );
-      logger.info(`Skill ${skillId} added to employee ${employeeId}`);
-    } catch (error) {
-      logger.error('Error adding employee skill:', error);
-      throw error;
-    }
+    await this.pool.execute(
+      `INSERT INTO user_skills (user_id, skill_id, proficiency_level, valid_from, valid_until)
+      VALUES (?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE proficiency_level = VALUES(proficiency_level),
+        valid_from = VALUES(valid_from), valid_until = VALUES(valid_until)`,
+      [employeeId, skillId, proficiencyLevel, validFrom ?? null, validUntil ?? null]
+    );
+    logger.info(`Skill ${skillId} added to employee ${employeeId}`);
   }
 
   /**
@@ -242,15 +192,10 @@ export class EmployeeService {
    * @returns Promise resolving when complete
    */
   async removeEmployeeSkill(employeeId: number, skillId: number): Promise<void> {
-    try {
-      await this.pool.execute(
-        'DELETE FROM user_skills WHERE user_id = ? AND skill_id = ?',
-        [employeeId, skillId]
-      );
-      logger.info(`Skill ${skillId} removed from employee ${employeeId}`);
-    } catch (error) {
-      logger.error('Error removing employee skill:', error);
-      throw error;
-    }
+    await this.pool.execute(
+      'DELETE FROM user_skills WHERE user_id = ? AND skill_id = ?',
+      [employeeId, skillId]
+    );
+    logger.info(`Skill ${skillId} removed from employee ${employeeId}`);
   }
 }

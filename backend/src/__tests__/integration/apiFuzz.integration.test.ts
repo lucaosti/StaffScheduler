@@ -564,7 +564,7 @@ const loadFixtures = async (): Promise<void> => {
     }
   };
   await strings('permission', 'SELECT code AS v FROM permissions ORDER BY id');
-  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows');
+  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows WHERE change_type IS NOT NULL');
   await strings('module', 'SELECT code AS v FROM modules ORDER BY id');
   await strings('fieldKey', 'SELECT DISTINCT field_key AS v FROM user_custom_fields');
   await strings('setting', "SELECT CONCAT(category, '/', `key`) AS v FROM system_settings ORDER BY id");
@@ -1066,8 +1066,4 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #940: errors outside the JSON envelope (calendar 401 as text/plain, import errors without error.code).
-  'GET /calendar/aggregate.ics | error-not-json | 401': 940,
-  'GET /calendar/department/{id}.ics | error-not-json | 401': 940,
-  'GET /calendar/feed.ics | error-not-json | 401': 940,
 };

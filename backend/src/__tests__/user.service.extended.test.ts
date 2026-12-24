@@ -423,11 +423,11 @@ describe('UserService.verifyPassword / validatePassword', () => {
     expect(await svc.verifyPassword(1, 'p')).toBe(false);
   });
 
-  it('verifyPassword returns false on DB error (covered by safe fallback)', async () => {
+  it('verifyPassword reports a database fault instead of a wrong password', async () => {
     const { pool, execute } = makePool();
     execute.mockRejectedValueOnce(new Error('boom'));
     const svc = new UserService(pool);
-    expect(await svc.verifyPassword(1, 'p')).toBe(false);
+    await expect(svc.verifyPassword(1, 'p')).rejects.toThrow('boom');
   });
 
   it('validatePassword null when user missing or inactive', async () => {

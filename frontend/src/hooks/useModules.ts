@@ -25,12 +25,15 @@ export function useModulesQuery() {
 
 /** Which optional modules are on for the signed-in user; none while unknown. */
 export function useEnabledModules() {
-  const { data, isPending } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: [...modulesKey, 'enabled'],
     queryFn: async (): Promise<string[]> => (await listEnabledModules()).data ?? [],
   });
   return {
     isPending,
+    /** Why it is unknown, when the first load failed. */
+    loadError: data ? null : error,
+    refetch,
     /** True for the core, which has no module code. */
     isModuleOn: (code?: string): boolean => !code || Boolean(data?.includes(code)),
   };

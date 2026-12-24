@@ -33,50 +33,12 @@ export class DateUtils {
     return date.toISOString().slice(0, 10);
   }
 
-  /**
-   * Extracts "YYYY-MM-DD" from a Date using its *local* calendar
-   * components, not `.toISOString()`. mysql2 materializes a DATE column as
-   * a JS Date at local midnight (not UTC midnight) — `.toISOString()` on
-   * that value converts to UTC and silently rolls back to the previous day
-   * in any positive UTC-offset timezone (e.g. Europe/Rome). Use this for
-   * every DATE column read back from the database; only use
-   * `.toISOString()` for values that are genuinely UTC-anchored.
-   */
-  static fromMySQLDate(date: Date): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
+  /** The calendar day of a moment, in the time zone of the organization (`TZ`). */
+  static toLocalDateString(moment: Date): string {
+    const y = moment.getFullYear();
+    const m = String(moment.getMonth() + 1).padStart(2, '0');
+    const d = String(moment.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
-  }
-
-  /**
-   * "YYYY-MM-DD" from whichever shape the driver hands back for a DATE column.
-   *
-   * WHY THIS EXISTS RATHER THAN EACH READER DECIDING. mysql2 materializes a
-   * DATE as a `Date`, but the same column arrives as a string through a seed,
-   * a JSON payload or a test fixture, so every reader has to handle both. Six
-   * services were each doing that, in TWO SPELLINGS that are not equivalent:
-   *
-   *   `v instanceof Date ? fromMySQLDate(v) : String(v).slice(0, 10)`
-   *   `typeof v === 'string' ? v : fromMySQLDate(v as Date)`
-   *
-   * On anything that is neither, the first returns nonsense ("null" sliced to
-   * a date-shaped string) and the second throws `getFullYear is not a
-   * function`. Both are wrong and they are wrong differently, which is worse
-   * than either — the same value produces a crash in one code path and a
-   * plausible-looking wrong date in another.
-   *
-   * The parameter type is `string | Date` deliberately: a caller holding
-   * something nullable must decide what null means before asking (an absent
-   * `effective_to` means "still in force", not a date), and the compiler now
-   * makes them.
-   *
-   * This rule has already produced two defects — a weekday where a date
-   * belonged, and `Invalid time value` in conflict detection — which is why it
-   * has one home.
-   */
-  static toDateString(value: string | Date): string {
-    return value instanceof Date ? DateUtils.fromMySQLDate(value) : String(value).slice(0, 10);
   }
 
   /**
@@ -133,20 +95,12 @@ export class DateUtils {
    * Tuesday.
    */
   static shiftBounds(
-    date: string | Date,
+    date: string,
     startTime: string,
     endTime: string
   ): [string, string] {
-    // Accepts a Date because mysql2 materializes a DATE column as one, and the
-    // caller usually has the row rather than a formatted string. Taking only a
-    // string put the burden on every call site to remember the conversion, and
-    // exactly one of them forgot: the conflict check passed `shift.date`
-    // straight through and produced `Invalid time value` at runtime, while the
-    // audit path two lines away converted it correctly. Normalising here means
-    // the trap cannot be stepped in again.
-    const day = typeof date === 'string' ? date : DateUtils.fromMySQLDate(date);
-    const start = new Date(`${day}T${DateUtils.padTime(startTime)}Z`);
-    const end = new Date(`${day}T${DateUtils.padTime(endTime)}Z`);
+    const start = new Date(`${date}T${DateUtils.padTime(startTime)}Z`);
+    const end = new Date(`${date}T${DateUtils.padTime(endTime)}Z`);
     // `<=` and not `<`: the request schemas reject equal times, but if one ever
     // appears a full day is the safe reading, since a zero-length shift would
     // conflict with nothing.

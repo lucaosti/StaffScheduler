@@ -128,7 +128,8 @@ describe('<PendingApprovals />', () => {
   it('shows error alert on load failure', async () => {
     mockList.mockRejectedValue(new Error('Unauthorized'));
     render(<PendingApprovals />);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unauthorized');
+    expect(screen.queryByText(/no pending approvals/i)).not.toBeInTheDocument();
   });
 
   it('shows Approve and Reject buttons only for pending items', async () => {

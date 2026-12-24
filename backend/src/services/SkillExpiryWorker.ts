@@ -10,7 +10,6 @@
 
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { NotificationService } from './NotificationService';
 import { createPollingWorker } from './PollingWorker';
@@ -38,7 +37,7 @@ export async function warnOfExpiringSkillsOnce(pool: Pool): Promise<number> {
           FOR UPDATE OF us SKIP LOCKED`
       );
       for (const row of rows) {
-        const lastDay = DateUtils.toDateString(row.valid_until);
+        const lastDay = row.valid_until;
         await notifications.notifyWithin(conn, {
           userId: row.user_id,
           type: 'skill.expiring',

@@ -125,8 +125,11 @@ gate_migrations() {
 }
 
 gate_integration() {
-  step "real-MySQL integration suite"
-  (cd backend && npm run test:integration)
+  local tz=Europe/Rome
+  step "real-MySQL integration suite under $tz"
+  mysql -h"$DB_HOST" -uroot -p"$DB_PASSWORD" -e "SET GLOBAL time_zone = '$tz'"
+  (cd backend && TZ=$tz npm run test:integration)
+  mysql -h"$DB_HOST" -uroot -p"$DB_PASSWORD" -e "SET GLOBAL time_zone = 'SYSTEM'"
 }
 
 seed_demo() {
@@ -156,7 +159,10 @@ trap stop_backend EXIT
 
 start_backend() {
   cd "$ROOT/backend"
-  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 TRUST_PROXY_HOPS=1 nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
+  # CORS_ORIGIN and SSO_SECRET_KEY are for sso.spec.ts, as in ci.yml.
+  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 TRUST_PROXY_HOPS=1 \
+    CORS_ORIGIN=http://127.0.0.1:3000 SSO_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
   BACKEND_PID=$!
   cd "$ROOT"
   local i

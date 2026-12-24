@@ -86,3 +86,12 @@ if (typeof window !== 'undefined' && typeof window.matchMedia === 'undefined') {
       dispatchEvent: () => false,
     }) as MediaQueryList;
 }
+
+// jsdom has `<dialog>` but not its modal methods. Showing and hiding is enough
+// here; what the browser does with the focus is tested by modal-dialogs.spec.ts.
+HTMLDialogElement.prototype.showModal = function showModal() {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function close() {
+  this.open = false;
+};

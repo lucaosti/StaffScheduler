@@ -26,6 +26,7 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface BarDatum {
   label: string;
@@ -50,6 +51,7 @@ interface Props {
 const BAR_FILL = 'var(--chart-bar, #2a78d6)';
 
 const BarChart: React.FC<Props> = ({ data, reference, caption }) => {
+  const { t } = useTranslation();
   if (data.length === 0) return null;
 
   // The scale spans the largest bar AND the reference, so a mean above every
@@ -97,7 +99,7 @@ const BarChart: React.FC<Props> = ({ data, reference, caption }) => {
       </div>
       {reference && (
         <figcaption className="text-muted small mt-1">
-          Vertical line: {reference.label}
+          {t('barChart.reference', { label: reference.label })}
         </figcaption>
       )}
     </figure>

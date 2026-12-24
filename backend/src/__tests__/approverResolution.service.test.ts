@@ -8,14 +8,13 @@
  *   - resolveFirstStep returns first responsible user
  *   - resolveFirstStep returns null when no responsible users found
  *   - resolveFirstStep returns null when approver_permission_code is absent
- *   - resolveAllApproversForStep returns full list for responsibility_rule scope
- *   - resolveAllApproversForStep delegates to single-approver path for other scopes
  *   - subject context (departmentIds, roleIds) is forwarded to the resolver
  *
  * @author Luca Ostinelli
  */
 
 import { ApproverResolutionService } from '../services/ApproverResolutionService';
+import { contextOf } from './helpers/approvalContext';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,7 +61,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[{ user_id: 7 }, { user_id: 8 }, { user_id: 9 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3));
     expect(result.approverUserId).toBe(7);
   });
 
@@ -74,7 +73,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3));
     expect(result.approverUserId).toBeNull();
   });
 
@@ -85,7 +84,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     // resolveResponsibleUsers should NOT be called
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3));
 
     // step has no permission_code → approverUserId null → step returned with null approver
     expect(result.approverUserId).toBeNull();
@@ -100,12 +99,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[{ user_id: 7 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    await svc.resolveFirstStep('TimeOff.Request', {
-      actorUserId: 3,
-      orgUnitId: 5,
-      subjectDepartmentIds: [10, 11],
-      subjectRoleIds: [2],
-    });
+    await svc.resolveFirstStep('TimeOff.Request', contextOf(3, { orgUnitId: 5, departmentIds: [10, 11], roleIds: [2] }));
 
     // Third call = resolveResponsibleUsers SQL
     const [sql, params] = execute.mock.calls[2];
@@ -115,92 +109,6 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     expect(params).toContain(10);  // departmentId
     expect(params).toContain(11);  // departmentId
     expect(params).toContain(2);   // roleId
-  });
-});
-
-// ---------------------------------------------------------------------------
-// resolveAllApproversForStep
-// ---------------------------------------------------------------------------
-
-describe('ApproverResolutionService.resolveAllApproversForStep', () => {
-  it('returns all user IDs for a responsibility_rule step', async () => {
-    const { pool, execute } = makePool();
-    // resolveResponsibleUsers
-    execute.mockResolvedValueOnce([[{ user_id: 5 }, { user_id: 6 }, { user_id: 7 }], null]);
-
-    const svc = new ApproverResolutionService(pool);
-    const step = {
-      id: 1, workflowId: 10, stepOrder: 1,
-      approverScope: 'responsibility_rule' as const,
-      approverRoleId: null, approverUserId: null,
-      approverPermissionCode: 'leave.manage',
-      autoApproveForOwner: true, escalateAfterHours: null,
-    };
-
-    const ids = await svc.resolveAllApproversForStep(step, { actorUserId: 3, orgUnitId: 2 });
-    expect(ids).toEqual([5, 6, 7]);
-  });
-
-  it('returns empty array when approverPermissionCode is absent', async () => {
-    const { pool } = makePool();
-    const svc = new ApproverResolutionService(pool);
-    const step = {
-      id: 1, workflowId: 10, stepOrder: 1,
-      approverScope: 'responsibility_rule' as const,
-      approverRoleId: null, approverUserId: null,
-      approverPermissionCode: null,
-      autoApproveForOwner: true, escalateAfterHours: null,
-    };
-
-    const ids = await svc.resolveAllApproversForStep(step, { actorUserId: 3 });
-    expect(ids).toEqual([]);
-  });
-
-  it('returns single-element array for company_user scope', async () => {
-    const { pool } = makePool();
-    const svc = new ApproverResolutionService(pool);
-    const step = {
-      id: 2, workflowId: 10, stepOrder: 1,
-      approverScope: 'company_user' as const,
-      approverRoleId: null, approverUserId: 42,
-      approverPermissionCode: null,
-      autoApproveForOwner: false, escalateAfterHours: null,
-    };
-
-    const ids = await svc.resolveAllApproversForStep(step, { actorUserId: 3 });
-    expect(ids).toEqual([42]);
-  });
-
-  it('returns empty array when company_user step has no approverUserId', async () => {
-    const { pool } = makePool();
-    const svc = new ApproverResolutionService(pool);
-    const step = {
-      id: 2, workflowId: 10, stepOrder: 1,
-      approverScope: 'company_user' as const,
-      approverRoleId: null, approverUserId: null,
-      approverPermissionCode: null,
-      autoApproveForOwner: false, escalateAfterHours: null,
-    };
-
-    const ids = await svc.resolveAllApproversForStep(step, { actorUserId: 3 });
-    expect(ids).toEqual([]);
-  });
-
-  it('returns empty array for responsibility_rule with no matching users', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-
-    const svc = new ApproverResolutionService(pool);
-    const step = {
-      id: 1, workflowId: 10, stepOrder: 1,
-      approverScope: 'responsibility_rule' as const,
-      approverRoleId: null, approverUserId: null,
-      approverPermissionCode: 'leave.manage',
-      autoApproveForOwner: true, escalateAfterHours: null,
-    };
-
-    const ids = await svc.resolveAllApproversForStep(step, { actorUserId: 3 });
-    expect(ids).toEqual([]);
   });
 });
 
@@ -227,7 +135,7 @@ describe('ApproverResolutionService.resolveFirstStep', () => {
     execute.mockResolvedValueOnce([[{ manager_user_id: 10 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { orgUnitId: 5, actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3, { orgUnitId: 5 }));
     expect(result.approverUserId).toBe(10);
   });
 });
@@ -238,7 +146,7 @@ describe('ApproverResolutionService.resolveFirstStep — unusable workflow', () 
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    await expect(svc.resolveFirstStep('TimeOff.Request', { actorUserId: 1 })).rejects.toThrow(
+    await expect(svc.resolveFirstStep('TimeOff.Request', contextOf(1))).rejects.toThrow(
       /No approval workflow configured/
     );
   });
@@ -249,7 +157,7 @@ describe('ApproverResolutionService.resolveFirstStep — unusable workflow', () 
     execute.mockResolvedValueOnce([[], null]); // no steps
 
     const svc = new ApproverResolutionService(pool);
-    await expect(svc.resolveFirstStep('TimeOff.Request', { actorUserId: 1 })).rejects.toThrow(
+    await expect(svc.resolveFirstStep('TimeOff.Request', contextOf(1))).rejects.toThrow(
       /No approval workflow configured/
     );
   });
@@ -273,16 +181,14 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
       approver_scope: 'policy_owner', approver_role_id: null,
       approver_user_id: null, auto_approve_for_owner: 0, escalate_after_hours: null,
     }], null]);
+    execute.mockResolvedValueOnce([[{ id: 42 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', {
-      actorUserId: 3,
-      policyOwnerId: 42,
-    });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3, { policyOwnerId: 42 }));
     expect(result.approverUserId).toBe(42);
   });
 
-  it('returns approverUserId directly for company_user scope', async () => {
+  it('returns the named person for company_user scope', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[additionalScopesWfRow], null]);
     execute.mockResolvedValueOnce([[{
@@ -290,9 +196,10 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
       approver_scope: 'company_user', approver_role_id: null,
       approver_user_id: 55, auto_approve_for_owner: 0, escalate_after_hours: null,
     }], null]);
+    execute.mockResolvedValueOnce([[{ id: 55 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3));
     expect(result.approverUserId).toBe(55);
   });
 
@@ -308,7 +215,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3));
     expect(result.approverUserId).toBeNull();
   });
 
@@ -324,10 +231,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
     execute.mockResolvedValueOnce([[{ manager_user_id: 30 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', {
-      actorUserId: 3,
-      orgUnitId: 1,
-    });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3, { orgUnitId: 1 }));
     expect(result.approverUserId).toBe(30);
   });
 
@@ -343,10 +247,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', {
-      actorUserId: 3,
-      orgUnitId: 999,
-    });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(3, { orgUnitId: 999 }));
 
     expect(result.approverUserId).toBeNull();
   });
@@ -361,7 +262,57 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
     }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 5 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', contextOf(5));
     expect(result.approverUserId).toBeNull();
+  });
+});
+
+describe('ApproverResolutionService.subjectContext', () => {
+  const contextWith = async (units: unknown[]) => {
+    const execute = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM user_org_units')) return [units, null];
+      if (sql.includes('FROM user_departments')) return [[{ department_id: 3 }, { department_id: 4 }], null];
+      if (sql.includes('FROM user_roles')) return [[{ role_id: 7 }], null];
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const context = await new ApproverResolutionService({ execute } as never).subjectContext(1);
+    return { context, sql: execute.mock.calls.map(([statement]) => statement).join('\n') };
+  };
+
+  it('gives the unit, the departments and the roles of the person', async () => {
+    const { context, sql } = await contextWith([{ org_unit_id: 20 }]);
+
+    expect(context).toEqual({ actorUserId: 1, orgUnitId: 20, departmentIds: [3, 4], roleIds: [7] });
+    // The primary unit first; the lowest id only for data without a primary.
+    expect(sql).toMatch(/ORDER BY is_primary DESC, org_unit_id ASC/);
+    // A lapsed grant must not route a request.
+    expect(sql).toMatch(/expires_at IS NULL OR expires_at > NOW\(\)/);
+  });
+
+  it('has no unit for someone who belongs to none', async () => {
+    expect((await contextWith([])).context.orgUnitId).toBeNull();
+  });
+});
+
+describe('ApproverResolutionService.resolveStepApprover with a unit of the request', () => {
+  const loan = contextOf(3, { orgUnitId: 5, requestUnitId: 9 });
+  const step = {
+    id: 1, workflowId: 10, stepOrder: 1,
+    approverRoleId: null, approverUserId: null, approverPermissionCode: 'loan.approve',
+    autoApproveForOwner: false, escalateAfterHours: null,
+  };
+
+  it.each([
+    ['unit_manager', 9],
+    ['responsibility_rule', 5],
+  ] as const)('resolves a %s step against unit %i', async (approverScope, unitId) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]);
+
+    await new ApproverResolutionService(pool).resolveStepApprover({ ...step, approverScope }, loan);
+
+    const [, params] = execute.mock.calls[0];
+    expect(params).toContain(unitId);
+    expect(params).not.toContain(unitId === 9 ? 5 : 9);
   });
 });

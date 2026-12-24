@@ -12,7 +12,6 @@
 
 import { EmploymentContractService } from '../services/EmploymentContractService';
 import { NotFoundError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 export {};
 
@@ -61,13 +60,13 @@ describe('resolveLimitsForPeriod', () => {
         {
           user_id: 7,
           ...contractRow({ max_hours_per_day: 6 }),
-          assignment_from: driverDate('2033-01-01'),
-          assignment_to: driverDate('2033-04-15'),
+          assignment_from: '2033-01-01',
+          assignment_to: '2033-04-15',
         },
         {
           user_id: 7,
           ...contractRow({ id: 2, max_hours_per_day: null, min_consecutive_days_off: null, min_days_off_per_period: null }),
-          assignment_from: driverDate('2033-04-16'),
+          assignment_from: '2033-04-16',
           assignment_to: null,
         },
       ],

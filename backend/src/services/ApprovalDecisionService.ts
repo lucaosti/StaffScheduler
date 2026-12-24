@@ -18,9 +18,9 @@ import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/pro
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
-import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
+import { ApprovalStep, ApprovalWorkflow, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
-import { ApproverResolutionService, MAX_ORG_DEPTH, ResolveContext } from './ApproverResolutionService';
+import { activeManagersAbove, ApproverResolutionService, decidingUnit, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
 import { describeRequest } from './requestDescriptions';
@@ -119,13 +119,32 @@ export class ApprovalDecisionService {
         stepId: step.id,
         stepOrder: step.stepOrder,
         assignedToUserId,
-        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? ctx.orgUnitId! : null,
+        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? decidingUnit(ctx) : null,
       });
       if (!isRequester) await this.notifyApprover(db, assignedToUserId, entityRef);
       return this.getPendingApprovalById(id, db);
     };
     const created = await (conn ? open(conn) : withTransaction(this.pool, open));
     return created && { ...created, autoApprove: step.autoApproveForOwner && isRequester };
+  }
+
+  /**
+   * Saves a request together with the first step of its workflow. Without an
+   * approver neither is kept, since nobody could ever decide the request.
+   */
+  async fileRequest(
+    { id: workflowId, steps: [firstStep] }: ApprovalWorkflow,
+    ctx: ResolveContext,
+    insert: (conn: PoolConnection) => Promise<number>,
+    entityRef: (id: number) => PendingApprovalEntityRef,
+    refusal: string
+  ): Promise<{ id: number; autoApprove: boolean }> {
+    return withTransaction(this.pool, async (conn) => {
+      const id = await insert(conn);
+      const step = await this.createPendingApprovalForStep(workflowId, firstStep, entityRef(id), ctx, conn);
+      if (!step) throw new ConflictError(refusal);
+      return { id, autoApprove: step.autoApprove };
+    });
   }
 
   /** Tells `userId` that a step now waits for them. */
@@ -188,7 +207,7 @@ export class ApprovalDecisionService {
       pa.timeOffRequestId !== null
         ? ['time_off_requests', 'user_id', pa.timeOffRequestId]
         : pa.employeeLoanId !== null
-          ? ['employee_loans', 'user_id', pa.employeeLoanId]
+          ? ['employee_loans', 'requested_by', pa.employeeLoanId]
           : pa.shiftSwapRequestId !== null
             ? ['shift_swap_requests', 'requester_user_id', pa.shiftSwapRequestId]
             : ['policy_exception_requests', 'requested_by_user_id', pa.policyExceptionId];
@@ -285,11 +304,14 @@ export class ApprovalDecisionService {
       return { pendingApproval: updated!, decision: 'rejected', isFinalStep: true };
     }
 
+    // Beside the step just decided: the workflow may have new steps since the request was filed.
     const [nextRows] = await conn.execute<RowDataPacket[]>(
       `SELECT id, workflow_id, step_order, approver_scope, approver_role_id,
               approver_user_id, approver_permission_code, auto_approve_for_owner, escalate_after_hours
-         FROM approval_steps WHERE workflow_id = ? AND step_order > ? ORDER BY step_order ASC LIMIT 1`,
-      [pa.workflowId, pa.stepOrder]
+         FROM approval_steps
+        WHERE workflow_id = (SELECT workflow_id FROM approval_steps WHERE id = ?) AND step_order > ?
+        ORDER BY step_order ASC LIMIT 1`,
+      [pa.stepId, pa.stepOrder]
     );
     if (nextRows.length === 0) {
       const updated = await this.getPendingApprovalById(pendingApprovalId, conn);
@@ -555,20 +577,7 @@ export class ApprovalDecisionService {
   /** The closest active manager above the step's assignee who is not a party to the request. */
   private async findNextManager(conn: PoolConnection, pa: PendingApproval): Promise<number | null> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `WITH RECURSIVE chain AS (
-         SELECT ou.id, ou.manager_user_id, ou.parent_id, 0 AS depth
-           FROM user_org_units uou
-           JOIN org_units ou ON ou.id = uou.org_unit_id
-          WHERE uou.user_id = ?
-         UNION ALL
-         SELECT ou.id, ou.manager_user_id, ou.parent_id, c.depth + 1
-           FROM org_units ou
-           JOIN chain c ON ou.id = c.parent_id
-          WHERE c.depth < ${MAX_ORG_DEPTH}
-       )
-       SELECT chain.manager_user_id
-         FROM chain
-         JOIN users u ON u.id = chain.manager_user_id AND u.is_active = 1
+      `${activeManagersAbove('id IN (SELECT org_unit_id FROM user_org_units WHERE user_id = ?)')}
          JOIN pending_approvals pa ON pa.id = ?
         WHERE chain.manager_user_id != pa.assigned_to_user_id
           AND ${notAParty('chain.manager_user_id')}

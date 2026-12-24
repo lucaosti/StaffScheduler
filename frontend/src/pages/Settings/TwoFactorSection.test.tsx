@@ -17,6 +17,9 @@ import TwoFactorSection from './TwoFactorSection';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
+const methodsResponse = (methods: string[], available = ['totp', 'webauthn', 'email']) =>
+  okResponse({ methods, available });
+
 const refreshUser = jest.fn();
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ refreshUser }),
@@ -52,7 +55,7 @@ const methodCard = (label: string): HTMLElement => {
 
 beforeEach(() => {
   refreshUser.mockReset().mockResolvedValue(undefined);
-  listTwoFactorMethods.mockReset().mockImplementation(() => okResponse({ methods: [] }));
+  listTwoFactorMethods.mockReset().mockImplementation(() => methodsResponse([]));
   beginTwoFactorSetup
     .mockReset()
     .mockImplementation(() =>
@@ -67,6 +70,16 @@ beforeEach(() => {
   runWebAuthnAuthentication.mockReset().mockResolvedValue('{"id":"assertion-1"}');
 });
 
+it('says why the methods cannot be read, and reads them on trying again', async () => {
+  listTwoFactorMethods.mockRejectedValueOnce(new Error('The server cannot be reached.'));
+  render(<TwoFactorSection />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The server cannot be reached.');
+  expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+  expect(await screen.findAllByText('Not enabled')).toHaveLength(3);
+});
+
 describe('when no method is enabled', () => {
   it('lists all three methods as not enabled, each offering setup', async () => {
     render(<TwoFactorSection />);
@@ -74,6 +87,27 @@ describe('when no method is enabled', () => {
     expect(within(methodCard('Authenticator app')).getByRole('button', { name: 'Set up' })).toBeInTheDocument();
     expect(within(methodCard('Passkey')).getByRole('button', { name: 'Set up' })).toBeInTheDocument();
     expect(within(methodCard('Email code')).getByRole('button', { name: 'Set up' })).toBeInTheDocument();
+  });
+});
+
+describe('when the server sends no email', () => {
+  it('does not offer the email code', async () => {
+    listTwoFactorMethods.mockImplementation(() => methodsResponse([], ['totp', 'webauthn']));
+    render(<TwoFactorSection />);
+    expect(await screen.findAllByText('Not enabled')).toHaveLength(2);
+    expect(screen.queryByRole('heading', { name: 'Email code' })).not.toBeInTheDocument();
+  });
+
+  it('lets who already uses the email code turn it off with a recovery code', async () => {
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['email'], ['totp', 'webauthn']));
+    render(<TwoFactorSection />);
+    await screen.findByText('Enabled');
+    await userEvent.click(within(methodCard('Email code')).getByRole('button', { name: 'Turn off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use a recovery code instead' }));
+    await userEvent.type(screen.getByLabelText('Code from this method, or a recovery code'), 'RECOVERY-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm turn off' }));
+
+    await waitFor(() => expect(disableTwoFactor).toHaveBeenCalledWith('RECOVERY-1', 'email'));
   });
 });
 
@@ -181,7 +215,7 @@ describe('the recovery codes', () => {
   });
 
   it('are not shown again when a second method is enabled', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['totp']));
     enableTwoFactor.mockImplementation(() => okResponse({ recoveryCodes: [] }));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
@@ -198,7 +232,7 @@ describe('the recovery codes', () => {
 
 describe('adding a method when one is already enabled (#912)', () => {
   it('starts the setup only with a code from the current method', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['totp']));
     beginTwoFactorSetup.mockImplementation(() => Promise.reject(new Error('Adding a method requires a valid code')));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
@@ -214,7 +248,7 @@ describe('adding a method when one is already enabled (#912)', () => {
   });
 
   it('accepts a passkey as the current method', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['webauthn'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['webauthn']));
     requestTwoFactorChallenge.mockImplementation(() => okResponse({ challenge: 'auth-challenge' }));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
@@ -231,7 +265,7 @@ describe('adding a method when one is already enabled (#912)', () => {
 
 describe('when a method is enabled', () => {
   it('says so and asks for proof before turning it off', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['totp']));
     render(<TwoFactorSection />);
 
     expect(await screen.findByText('Enabled')).toBeInTheDocument();
@@ -243,7 +277,7 @@ describe('when a method is enabled', () => {
   });
 
   it('turns off with a code', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['totp']));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
     await userEvent.click(within(methodCard('Authenticator app')).getByRole('button', { name: 'Turn off' }));
@@ -258,7 +292,7 @@ describe('when a method is enabled', () => {
   });
 
   it('relays a refusal and stays enabled', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['totp']));
     disableTwoFactor.mockImplementation(() =>
       Promise.reject(new Error('Invalid two-factor authentication code'))
     );
@@ -276,7 +310,7 @@ describe('when a method is enabled', () => {
   });
 
   it('sends a fresh code before turning off email', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['email'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['email']));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
     await userEvent.click(within(methodCard('Email code')).getByRole('button', { name: 'Turn off' }));
@@ -293,7 +327,7 @@ describe('when a method is enabled', () => {
   });
 
   it('turns off WebAuthn by running the assertion ceremony', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['webauthn'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['webauthn']));
     requestTwoFactorChallenge.mockImplementation(() => okResponse({ challenge: 'auth-challenge' }));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
@@ -306,7 +340,7 @@ describe('when a method is enabled', () => {
   });
 
   it('lets a WebAuthn user fall back to a recovery code', async () => {
-    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['webauthn'] }));
+    listTwoFactorMethods.mockImplementation(() => methodsResponse(['webauthn']));
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
     await userEvent.click(within(methodCard('Passkey')).getByRole('button', { name: 'Turn off' }));

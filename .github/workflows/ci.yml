@@ -345,7 +345,14 @@ jobs:
           # development backend started below reads with a limit of ten, so a
           # shared database left Playwright's first login at 429.
           REDIS_URL: redis://127.0.0.1:6379/1
-        run: npm run test:integration
+          # East of UTC, where a DATE read as a moment becomes the day before
+          # (#1248). MySQL runs in the same zone, as in docker-compose.yml.
+          TZ: Europe/Rome
+        run: |
+          zone() { mysql -h 127.0.0.1 -uroot -pdemo1234 -e "SET GLOBAL time_zone = '$1'"; }
+          zone "$TZ"
+          npm run test:integration
+          zone SYSTEM
 
       - name: Seed demo data
         working-directory: backend
@@ -374,6 +381,14 @@ jobs:
           # Lets a spec sign in under its own address, see apiLogin in
           # frontend/e2e/helpers.ts.
           TRUST_PROXY_HOPS: 1
+          # Every spec shares a few accounts and the sessions saved at the start,
+          # so one person sends far more requests, and for longer, than in use.
+          RATE_LIMIT_MAX_REQUESTS: 5000
+          JWT_EXPIRES_IN: 2h
+          # An identity provider sends the browser back to this origin, and its
+          # client secret is stored encrypted with this key (sso.spec.ts).
+          CORS_ORIGIN: http://127.0.0.1:3000
+          SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: |
           nohup npm run dev > ../backend.log 2>&1 &
           for i in {1..60}; do
@@ -450,7 +465,8 @@ jobs:
           # one runner sends the requests of every person in them.
           TRUST_PROXY_HOPS: 2
           RATE_LIMIT_MAX_REQUESTS: 5000
-          RATE_LIMIT_ORG_MAX_REQUESTS: 5000
+          JWT_EXPIRES_IN: 2h # the specs share the sessions saved at the start
+          SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: ./scripts/demo.sh up
 
       - name: Set up Node
@@ -475,6 +491,8 @@ jobs:
           E2E_BASE_URL: http://localhost:3000
           REACT_APP_API_URL: http://localhost:3000/api/v1
           E2E_SKIP_WEB_SERVER: '1'
+          # The runner, as a container sees it: Docker's default bridge.
+          E2E_HOST: 172.17.0.1
         run: npm run test:e2e -- --project=chromium
 
       - name: Dump backend log on failure

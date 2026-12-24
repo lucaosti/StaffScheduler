@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Permission, Role } from '../../types';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import { useRolesAndPermissionsQuery, useRoleMutations } from '../../hooks/useRbac';
@@ -227,127 +228,109 @@ const RolesTab: React.FC = () => {
 
       {/* ---- Role create/edit modal ---- */}
       {modal.open && (
-        <div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="roleModalLabel">
-          <div className="modal-dialog modal-lg">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title" id="roleModalLabel">
-                  {modal.editing ? t('admin.rbac.roleModal.editTitle', { name: modal.editing.name }) : t('admin.rbac.roleModal.createTitle')}
-                </h5>
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setModal({ open: false, editing: null })}
-                  aria-label={t('admin.rbac.closeDialogAriaLabel')}
-                ></button>
-              </div>
-              <div className="modal-body">
-                <div className="mb-3">
-                  <label htmlFor="roleNameInput" className="form-label">{t('admin.rbac.roleModal.nameLabel')} <span className="text-danger">*</span></label>
-                  <input
-                    id="roleNameInput"
-                    type="text"
-                    className="form-control"
-                    value={form.name}
-                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    disabled={modal.editing?.isSystem}
-                    maxLength={100}
-                    required
-                  />
-                </div>
-                <div className="mb-3">
-                  <label htmlFor="roleDescInput" className="form-label">{t('admin.rbac.roleModal.descriptionLabel')}</label>
-                  <input
-                    id="roleDescInput"
-                    type="text"
-                    className="form-control"
-                    value={form.description}
-                    onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                    maxLength={255}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">{t('admin.rbac.roleModal.permissionsLabel')}</label>
-                  {Object.entries(permsByResource).map(([resource, perms]) => (
-                    <div key={resource} className="mb-3">
-                      <h6 className="text-uppercase text-muted small mb-2">{resource}</h6>
-                      <div className="d-flex flex-wrap gap-2">
-                        {perms.map((p) => (
-                          <div key={p.code} className="form-check form-check-inline">
-                            <input
-                              className="form-check-input"
-                              type="checkbox"
-                              id={`perm-${p.code}`}
-                              checked={form.permissionCodes.includes(p.code)}
-                              onChange={() => togglePermission(p.code)}
-                            />
-                            <label className="form-check-label font-monospace small" htmlFor={`perm-${p.code}`}>
-                              {p.code}
-                            </label>
-                          </div>
-                        ))}
+        <Modal
+          title={modal.editing ? t('admin.rbac.roleModal.editTitle', { name: modal.editing.name }) : t('admin.rbac.roleModal.createTitle')}
+          onClose={() => setModal({ open: false, editing: null })}
+          busy={saving}
+          dialogClassName="modal-lg"
+        >
+          <div className="modal-body">
+            <div className="mb-3">
+              <label htmlFor="roleNameInput" className="form-label">{t('admin.rbac.roleModal.nameLabel')} <span className="text-danger">*</span></label>
+              <input
+                id="roleNameInput"
+                type="text"
+                className="form-control"
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                disabled={modal.editing?.isSystem}
+                maxLength={100}
+                required
+              />
+            </div>
+            <div className="mb-3">
+              <label htmlFor="roleDescInput" className="form-label">{t('admin.rbac.roleModal.descriptionLabel')}</label>
+              <input
+                id="roleDescInput"
+                type="text"
+                className="form-control"
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                maxLength={255}
+              />
+            </div>
+            <div>
+              <label className="form-label">{t('admin.rbac.roleModal.permissionsLabel')}</label>
+              {Object.entries(permsByResource).map(([resource, perms]) => (
+                <div key={resource} className="mb-3">
+                  <h6 className="text-uppercase text-muted small mb-2">{resource}</h6>
+                  <div className="d-flex flex-wrap gap-2">
+                    {perms.map((p) => (
+                      <div key={p.code} className="form-check form-check-inline">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id={`perm-${p.code}`}
+                          checked={form.permissionCodes.includes(p.code)}
+                          onChange={() => togglePermission(p.code)}
+                        />
+                        <label className="form-check-label font-monospace small" htmlFor={`perm-${p.code}`}>
+                          {p.code}
+                        </label>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setModal({ open: false, editing: null })}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void saveRole()}
-                  disabled={saving || !form.name.trim()}
-                >
-                  {saving ? (
-                    <><ButtonSpinner />{t('admin.rbac.roleModal.saving')}</>
-                  ) : (
-                    modal.editing ? t('admin.rbac.roleModal.saveChanges') : t('admin.rbac.roleModal.createRole')
-                  )}
-                </button>
-              </div>
+              ))}
             </div>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setModal({ open: false, editing: null })}
+              disabled={saving}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void saveRole()}
+              disabled={saving || !form.name.trim()}
+            >
+              {saving ? (
+                <><ButtonSpinner />{t('admin.rbac.roleModal.saving')}</>
+              ) : (
+                modal.editing ? t('admin.rbac.roleModal.saveChanges') : t('admin.rbac.roleModal.createRole')
+              )}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* ---- Delete confirm modal ---- */}
       {deleteConfirm && (
-        <div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="deleteRoleModalLabel">
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title" id="deleteRoleModalLabel">{t('admin.rbac.deleteRoleModal.title')}</h5>
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setDeleteConfirm(null)}
-                  aria-label={t('admin.rbac.closeDialogAriaLabel')}
-                ></button>
-              </div>
-              <div className="modal-body">
-                <p>{t('admin.rbac.deleteRoleModal.prefix')} <strong>{deleteConfirm.name}</strong>? {t('admin.rbac.deleteRoleModal.suffix')}</p>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setDeleteConfirm(null)}>{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => void confirmDelete()}
-                  disabled={deleting}
-                >
-                  {deleting ? <><ButtonSpinner />{t('admin.rbac.deleteRoleModal.deleting')}</> : t('common.delete')}
-                </button>
-              </div>
-            </div>
+        <Modal
+          title={t('admin.rbac.deleteRoleModal.title')}
+          onClose={() => setDeleteConfirm(null)}
+          busy={deleting}
+        >
+          <div className="modal-body">
+            <p>{t('admin.rbac.deleteRoleModal.prefix')} <strong>{deleteConfirm.name}</strong>? {t('admin.rbac.deleteRoleModal.suffix')}</p>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setDeleteConfirm(null)} disabled={deleting}>{t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void confirmDelete()}
+              disabled={deleting}
+            >
+              {deleting ? <><ButtonSpinner />{t('admin.rbac.deleteRoleModal.deleting')}</> : t('common.delete')}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

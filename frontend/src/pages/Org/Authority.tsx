@@ -36,9 +36,12 @@ import QueryState from '../../components/QueryState';
 import { useAuthorityQuery } from '../../hooks/useOrg';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import PersonOptions from '../../components/PersonOptions';
-import type { AuthorityPerson } from '../../services/orgService';
+import type { AuthorityApprovalStep, AuthorityPerson } from '../../services/orgService';
 
 const fullName = (p: AuthorityPerson) => `${p.firstName} ${p.lastName}`;
+
+/** A step whose requests cannot be decided, unlike one whose approver is only not known yet. */
+const isUndecidable = (step: AuthorityApprovalStep) => !step.approver && !step.dependsOnRequest;
 
 const Authority: React.FC = () => {
   const { t } = useTranslation();
@@ -59,7 +62,9 @@ const Authority: React.FC = () => {
     responsibility_rule: 'authority.scope.responsibilityRule',
   };
 
-  const scopeLabel = (scope: string, permissionCode: string | null): string => {
+  const scopeLabel = ({ approverScope: scope, permissionCode, dependsOnRequest }: AuthorityApprovalStep): string => {
+    // The head of the receiving unit, not of the unit of the person, decides a loan.
+    if (dependsOnRequest && scope !== 'policy_owner') return t('authority.scope.receivingUnit');
     const base = SCOPE_LABEL_KEYS[scope] ? t(SCOPE_LABEL_KEYS[scope]) : scope;
     return scope === 'responsibility_rule' && permissionCode
       ? t('authority.scopeWithPermission', { base, permission: t(`permissions.${permissionCode}`, permissionCode) })
@@ -163,9 +168,7 @@ const Authority: React.FC = () => {
                           <li key={admin.id} className="mb-2">
                             <div className="fw-semibold">{fullName(admin)}</div>
                             <div className="text-muted small">
-                              {admin.via === 'responsibility_rule'
-                                ? t('authority.roleAdmins.viaRule')
-                                : t('authority.roleAdmins.viaPermission')}
+                              {t('authority.roleAdmins.because')}
                             </div>
                           </li>
                         ))}
@@ -197,22 +200,22 @@ const Authority: React.FC = () => {
                           workflow.steps.map((step, index) => (
                             <tr
                               key={`${workflow.changeType}-${step.stepOrder}`}
-                              className={step.unresolved ? 'table-warning' : undefined}
+                              className={isUndecidable(step) ? 'table-warning' : undefined}
                             >
                               <td>{index === 0 ? t(`changeTypes.${workflow.changeType}`) : ''}</td>
                               <td>{step.stepOrder}</td>
                               <td>
-                                {step.unresolved ? (
+                                {isUndecidable(step) ? (
                                   <span className="text-danger fw-semibold">
                                     <i className="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
                                     {t('authority.decisions.nobody')}
                                   </span>
                                 ) : (
-                                  step.approvers.map((p) => fullName(p)).join(', ')
+                                  step.approver ? fullName(step.approver) : t('authority.decisions.dependsOnRequest')
                                 )}
                               </td>
                               <td className="text-muted small">
-                                {scopeLabel(step.approverScope, step.permissionCode)}
+                                {scopeLabel(step)}
                               </td>
                             </tr>
                           ))
@@ -222,7 +225,7 @@ const Authority: React.FC = () => {
                   </div>
                 )}
               </div>
-              {profile.approvals.some((w) => w.steps.some((s) => s.unresolved)) && (
+              {profile.approvals.some((w) => w.steps.some(isUndecidable)) && (
                 <div className="card-footer small text-muted">
                   {t('authority.decisions.footerPrefix')} <strong>{t('authority.decisions.footerNobody')}</strong> {t('authority.decisions.footerSuffix')}
                 </div>

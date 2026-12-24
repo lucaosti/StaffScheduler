@@ -25,6 +25,7 @@ interface Props {
    * permission.
    */
   onManageStaff?: (shift: Shift) => void;
+  onCancel: (shift: Shift) => void;
   onDelete: (shiftId: string | number) => void;
   onAddNew: () => void;
   hasSchedules: boolean;
@@ -40,6 +41,7 @@ const ShiftTable: React.FC<Props> = ({
   archivedScheduleIds,
   onEdit,
   onManageStaff,
+  onCancel,
   onDelete,
   onAddNew,
   hasSchedules,
@@ -85,6 +87,7 @@ const ShiftTable: React.FC<Props> = ({
           t('shifts.table.unknownDepartment');
         const dateStr = toLocalDateString(shift.date);
         const isArchived = archivedScheduleIds.has(Number(shift.scheduleId));
+        const isCancelled = shift.status === 'cancelled';
         const { badge, label } = staffing(shift);
 
         return (
@@ -92,14 +95,14 @@ const ShiftTable: React.FC<Props> = ({
             <div className="card h-100">
               <div className="card-header d-flex justify-content-between align-items-center">
                 <h6 className="mb-0">{`${deptName} ${dateStr}`}</h6>
-                {(!isArchived || onManageStaff) && (
+                {(!isArchived || (onManageStaff && !isCancelled)) && (
                   <Dropdown
                     toggleClassName="btn btn-sm btn-outline-secondary"
                     toggleLabel={t('shifts.table.shiftActionsAriaLabel')}
                     toggleContent={<i className="bi bi-three-dots" aria-hidden="true"></i>}
                     alignEnd
                   >
-                    {!isArchived && (
+                    {!isArchived && !isCancelled && (
                       <li role="none">
                         <button
                           className="dropdown-item"
@@ -111,7 +114,7 @@ const ShiftTable: React.FC<Props> = ({
                         </button>
                       </li>
                     )}
-                    {onManageStaff && (
+                    {onManageStaff && !isCancelled && (
                       <li role="none">
                         <button
                           className="dropdown-item"
@@ -123,22 +126,34 @@ const ShiftTable: React.FC<Props> = ({
                         </button>
                       </li>
                     )}
-                    {!isArchived && (
+                    {!isArchived && !isCancelled && (
                       <>
                         <li role="separator">
                           <hr className="dropdown-divider" />
                         </li>
                         <li role="none">
                           <button
-                            className="dropdown-item text-danger"
+                            className="dropdown-item"
                             role="menuitem"
                             type="button"
-                            onClick={() => onDelete(shift.id!)}
+                            onClick={() => onCancel(shift)}
                           >
-                            <i className="bi bi-trash me-2" aria-hidden="true"></i>{t('common.delete')}
+                            <i className="bi bi-x-circle me-2" aria-hidden="true"></i>{t('shifts.cancelShift.title')}
                           </button>
                         </li>
                       </>
+                    )}
+                    {!isArchived && (
+                      <li role="none">
+                        <button
+                          className="dropdown-item text-danger"
+                          role="menuitem"
+                          type="button"
+                          onClick={() => onDelete(shift.id!)}
+                        >
+                          <i className="bi bi-trash me-2" aria-hidden="true"></i>{t('common.delete')}
+                        </button>
+                      </li>
                     )}
                   </Dropdown>
                 )}

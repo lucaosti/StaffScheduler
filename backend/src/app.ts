@@ -12,11 +12,9 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
-import morgan from 'morgan';
 import helmet from 'helmet';
 import type { Pool } from 'mysql2/promise';
 import { config } from './config';
-import { logger } from './config/logger';
 import { errorHandler } from './middleware/errorHandler';
 import { requestId } from './middleware/requestContext';
 import { requestLogger } from './middleware/requestLogger';
@@ -70,7 +68,7 @@ import { createPendingApprovalsRouter } from './routes/pendingApprovals';
 import { createRateLimiter } from './middleware/rateLimit';
 
 interface BuildAppOptions {
-  /** When true, skip rate limiting + morgan logging (useful for tests). */
+  /** When true, skip rate limiting (useful for tests). */
   silent?: boolean;
   /**
    * Pool for analytical SELECTs (reports, calendar feeds, audit log
@@ -79,15 +77,6 @@ interface BuildAppOptions {
    * gets the exact same behavior as before this option existed.
    */
   readPool?: Pool;
-}
-
-/**
- * Strips a `token=` query value from a request URL before it reaches the
- * access log. Exported (rather than inlined in the morgan token callback)
- * so the redaction itself is directly unit-testable.
- */
-export function redactTokenFromUrl(url: string | undefined): string {
-  return (url ?? '').replace(/([?&]token=)[^&]*/gi, '$1[REDACTED]');
 }
 
 export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Express {
@@ -175,20 +164,7 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
   app.use(cookieParser());
 
   if (!options.silent) {
-    // Keyed by organization where the caller is identifiable, and counted in
-    // the shared store rather than per process — see middleware/rateLimit for
-    // why both halves of the default configuration were wrong here.
-    app.use(createRateLimiter(pool));
-
-    // Credential-bearing query parameters must never reach the access log:
-    // calendar feeds authenticate via ?token=... (calendar clients cannot set
-    // headers), and the default 'combined' format logs the full request URL.
-    morgan.token('url', (req) => redactTokenFromUrl((req as express.Request).originalUrl || req.url));
-    app.use(
-      morgan('combined', {
-        stream: { write: (message) => logger.info(message.trim()) },
-      })
-    );
+    app.use(createRateLimiter());
   }
 
   app.use(requestId);

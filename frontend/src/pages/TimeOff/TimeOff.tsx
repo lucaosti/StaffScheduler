@@ -39,7 +39,9 @@ import type { CreateTimeOffBody } from '../../services/timeOffService';
 import type { LeaveYear, TimeOffRequest } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { todayIso } from '../../utils/format';
+import ConfirmModal from '../../components/ConfirmModal';
 import ExportCsvLink from '../../components/ExportCsvLink';
+import Unavailability from './Unavailability';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -77,6 +79,7 @@ const TimeOff: React.FC = () => {
   const [partOfDay, setPartOfDay] = useState(false);
   /** The absence this visit approved or recorded last, with the shifts it left open. */
   const [approved, setApproved] = useState<TimeOffRequest | null>(null);
+  const [withdrawing, setWithdrawing] = useState<TimeOffRequest | null>(null);
 
   const people = usePeopleQuery({ enabled: canRecord });
   const [range, setRange] = useState<DateRange>({ startDate: todayIso(-30) });
@@ -326,6 +329,16 @@ const TimeOff: React.FC = () => {
                         {t('common.cancel')}
                       </button>
                     )}
+                    {r.status === 'approved' && r.startDate > todayIso() && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => setWithdrawing(r)}
+                        disabled={cancel.isPending}
+                      >
+                        {t('timeOff.withdraw')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -333,6 +346,8 @@ const TimeOff: React.FC = () => {
           </table>
         </div>
       </QueryState>
+
+      <Unavailability />
 
       {canApprove && (
         <>
@@ -381,8 +396,23 @@ const TimeOff: React.FC = () => {
               </table>
             </div>
           </QueryState>
+
+          <Unavailability team />
         </>
       )}
+
+      <ConfirmModal
+        show={withdrawing !== null}
+        title={t('timeOff.withdrawTitle')}
+        message={t('timeOff.withdrawMessage')}
+        confirmLabel={t('timeOff.withdraw')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          act(cancel.mutateAsync(withdrawing!.id));
+          setWithdrawing(null);
+        }}
+        onCancel={() => setWithdrawing(null)}
+      />
     </div>
   );
 };

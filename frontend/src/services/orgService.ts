@@ -69,6 +69,8 @@ export type CreateUnitInput =
 export type UpdateUnitInput = NonNullable<
   paths['/org/units/{id}']['put']['requestBody']
 >['content']['application/json'];
+/** What the unit form holds, to create a unit or to change one. */
+export type UnitInput = CreateUnitInput & Pick<UpdateUnitInput, 'isActive'>;
 export type AddMemberInput = NonNullable<
   paths['/org/units/{id}/members']['post']['requestBody']
 >['content']['application/json'];
@@ -199,13 +201,13 @@ export interface AuthorityPerson {
   email: string;
 }
 
-interface AuthorityApprovalStep {
+export interface AuthorityApprovalStep {
   stepOrder: number;
   approverScope: string;
   permissionCode: string | null;
-  approvers: AuthorityPerson[];
-  /** The scope resolved to nobody — requests of this kind have no decider. */
-  unresolved: boolean;
+  /** Null when the step has no one who can decide it, or when that depends on the request. */
+  approver: AuthorityPerson | null;
+  dependsOnRequest: boolean;
 }
 
 interface AuthorityWorkflow {
@@ -217,7 +219,7 @@ interface AuthorityWorkflow {
 export interface AuthorityProfile {
   subject: AuthorityPerson;
   managerChain: ManagerChainLink[];
-  roleAdministrators: Array<AuthorityPerson & { via: 'responsibility_rule' | 'permission' }>;
+  roleAdministrators: AuthorityPerson[];
   approvals: AuthorityWorkflow[];
 }
 

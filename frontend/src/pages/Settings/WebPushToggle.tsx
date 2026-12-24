@@ -15,9 +15,11 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 
 const WebPushToggle: React.FC = () => {
+  const { t } = useTranslation();
   const { state, error, busy, serverEnabled, subscribe, unsubscribe } = usePushNotifications();
 
   if (state === 'unsupported') {
@@ -30,10 +32,10 @@ const WebPushToggle: React.FC = () => {
 
   return (
     <div className="mt-3">
-      <h6 className="mb-2">Browser Push Notifications</h6>
+      <h6 className="mb-2">{t('settings.push.title')}</h6>
       {!serverEnabled ? (
         <p className="text-muted small mb-0">
-          Push notifications are not configured for this deployment.
+          {t('settings.push.notConfigured')}
         </p>
       ) : (
         <>
@@ -48,7 +50,7 @@ const WebPushToggle: React.FC = () => {
               onChange={(e) => (e.target.checked ? subscribe() : unsubscribe())}
             />
             <label className="form-check-label" htmlFor="webPushToggle">
-              Enable notifications on this device
+              {t('settings.push.enable')}
             </label>
           </div>
           {error && (

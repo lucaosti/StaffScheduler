@@ -208,8 +208,8 @@ const waitForOptimization = async (
     const status = await scheduleService.getOptimizationStatus(scheduleId).catch((error: unknown) => {
       // A job stopped before it started is removed from the queue.
       if (error instanceof ApiError && error.status === 404) return 'gone' as const;
-      // The queue does not answer (#970), which says nothing about the job.
-      if (error instanceof ApiError && error.status === 503) return 'unknown' as const;
+      // The queue (#970) or the server (no status) does not answer, which says nothing about the job.
+      if (error instanceof ApiError && (error.status === 503 || !error.status)) return 'unknown' as const;
       throw error;
     });
     if (signal?.aborted) throw abortError();
@@ -283,6 +283,7 @@ export interface ReplanDecision {
   scheduleId: string | number;
   proposalId: number;
   decision: 'apply' | 'reject';
+  reason?: string;
 }
 
 /** Every change to a schedule, each refreshing every dependent view. */
@@ -306,11 +307,11 @@ export function useScheduleMutations() {
       onSuccess,
     }),
     decideReplan: useMutation({
-      mutationFn: ({ scheduleId, proposalId, decision }: ReplanDecision) =>
+      mutationFn: ({ scheduleId, proposalId, decision, reason }: ReplanDecision) =>
         ensureSuccess(
           decision === 'apply'
-            ? scheduleService.applyReplanProposal(scheduleId, proposalId)
-            : scheduleService.rejectReplanProposal(scheduleId, proposalId)
+            ? scheduleService.applyReplanProposal(scheduleId, proposalId, reason)
+            : scheduleService.rejectReplanProposal(scheduleId, proposalId, reason)
         ),
       onSuccess,
     }),

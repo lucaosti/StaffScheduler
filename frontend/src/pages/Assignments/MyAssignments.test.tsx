@@ -2,8 +2,8 @@
  * My shifts.
  *
  * The assertions worth having are about what is NOT offered: confirm and
- * decline appear only on a pending shift, and no self-service create or
- * complete exists at all. A button the server always refuses teaches the
+ * decline appear only on a pending shift, and no self-service complete exists
+ * at all. A button the server always refuses teaches the
  * reader that the app is broken rather than that they lack the authority.
  *
  * @author Luca Ostinelli
@@ -24,6 +24,8 @@ jest.mock('../../contexts/AuthContext', () => ({
 const getMyAssignments = jest.fn();
 const confirmAssignment = jest.fn();
 const declineAssignment = jest.fn();
+const getOpenShifts = jest.fn();
+const takeShift = jest.fn();
 
 jest.mock('../../services/assignmentService', () => ({
   __esModule: true,
@@ -35,6 +37,8 @@ jest.mock('../../services/assignmentService', () => ({
   createAssignment: jest.fn(),
   deleteAssignment: jest.fn(),
   getAvailableEmployees: jest.fn(),
+  getOpenShifts: () => getOpenShifts(),
+  takeShift: (...a: unknown[]) => takeShift(...a),
 }));
 
 const assignment = (over: Record<string, unknown> = {}) => ({
@@ -54,6 +58,8 @@ beforeEach(() => {
   getMyAssignments.mockReset().mockImplementation(() => okResponse([assignment()]));
   confirmAssignment.mockReset().mockImplementation(() => okResponse(assignment({ status: 'confirmed' })));
   declineAssignment.mockReset().mockImplementation(() => okResponse(assignment({ status: 'cancelled' })));
+  getOpenShifts.mockReset().mockImplementation(() => okResponse({ shifts: [], truncated: false }));
+  takeShift.mockReset().mockImplementation(() => okResponse(assignment({ status: 'confirmed' })));
 });
 
 describe('MyAssignments', () => {
@@ -76,8 +82,9 @@ describe('MyAssignments', () => {
     await waitFor(() => expect(getMyAssignments).toHaveBeenLastCalledWith(5, { startDate: undefined, endDate: '2026-01-31' }));
   });
 
-  it('shows the shift with its times', async () => {
+  it('shows the shift with its day and times', async () => {
     render(<MyAssignments />);
+    expect(await screen.findByText('Apr 1, 2033')).toBeInTheDocument();
     expect(await screen.findByText('09:00–17:00')).toBeInTheDocument();
   });
 
@@ -129,5 +136,45 @@ describe('MyAssignments', () => {
     await screen.findByText('Ward A');
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Assignment is not pending');
+  });
+
+  describe('open shifts (#1034)', () => {
+    const offer = (truncated = false) =>
+      getOpenShifts.mockImplementation(() =>
+        okResponse({
+          shifts: [{ id: 30, date: '2033-04-05', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward B' }],
+          truncated,
+        })
+      );
+
+    it('says when there is none', async () => {
+      render(<MyAssignments />);
+      expect(await screen.findByText('No shift needs people right now.')).toBeInTheDocument();
+    });
+
+    it('takes one, and reloads both lists', async () => {
+      offer();
+      render(<MyAssignments />);
+      expect(await screen.findByText('2033-04-05 08:00–16:00 Ward B')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Take shift' }));
+      await waitFor(() => expect(takeShift).toHaveBeenCalledWith(30));
+      await waitFor(() => expect(getMyAssignments).toHaveBeenCalledTimes(2));
+      expect(getOpenShifts).toHaveBeenCalledTimes(2);
+    });
+
+    it('relays why one cannot be taken, and reloads the list', async () => {
+      offer();
+      takeShift.mockImplementation(() => Promise.reject(new Error('This shift no longer needs people')));
+      render(<MyAssignments />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Take shift' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('no longer needs people');
+      expect(getOpenShifts).toHaveBeenCalledTimes(2);
+    });
+
+    it('says when only the first ones were checked', async () => {
+      offer(true);
+      render(<MyAssignments />);
+      expect(await screen.findByText(/more open shifts later on/)).toBeInTheDocument();
+    });
   });
 });

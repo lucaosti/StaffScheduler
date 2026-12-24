@@ -9,33 +9,29 @@
  *
  * WHY THIS RESOLVES NOTHING ITSELF. Every name here comes from the component
  * that would actually make the decision: the manager chain from
- * `OrgUnitService`, the approvers from `ApproverResolutionService`'s own
- * `resolveAllApproversForStep`, the responsible parties from
- * `ResponsibilityRuleService`. A panel that re-implemented any of that would be
- * a second, unreviewed copy of the authority model — and the failure mode is
+ * `OrgUnitService`, the approvers from `ApproverResolutionService`, with the
+ * context it builds for a real request. A panel that re-implemented any of that
+ * would be a second, unreviewed copy of the authority model — and the failure mode is
  * the worst kind: a screen that confidently names the wrong approver. When the
  * rules change, this follows, because it is not a description of them.
  *
  * WHY IT REPORTS GAPS RATHER THAN HIDING THEM. A step whose approver resolves to
- * nobody is reported as unresolved, with the scope that failed to resolve. That
+ * nobody is reported without an approver, with the scope that failed to resolve. That
  * is the single most useful thing this can surface: an org unit with no manager,
  * or a responsibility rule pointing at an empty unit, means requests of that type
  * silently have no one to decide them. Omitting the row would make a broken
  * configuration look like a complete one.
  *
- * WHY THE SUBJECT CONTEXT MATTERS. Resolving an approver needs the subject's org
- * unit, departments and roles. `resolveSubjectContext` reads the primary unit,
- * as the approval path does, so the panel names the person who will decide.
+ * WHY SOME STEPS NAME NOBODY YET. The owner of the policy decides an exception,
+ * and the receiving unit a loan. Both are known only once the request exists.
  *
  * @author Luca Ostinelli
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, SubjectContext } from './ApproverResolutionService';
 import { OrgUnitService } from './OrgUnitService';
-import { ResponsibilityRuleService } from './ResponsibilityRuleService';
-import { resolveSubjectContext } from './subjectContext';
 import type { ManagerChainLink } from './OrgUnitService';
 
 /** A person, named enough to be recognised without another request. */
@@ -53,12 +49,10 @@ export interface AuthorityApprovalStep {
   approverScope: string;
   /** The permission a `responsibility_rule` step resolves through, if any. */
   permissionCode: string | null;
-  approvers: AuthorityPerson[];
-  /**
-   * True when the scope resolved to nobody. Reported rather than dropped: a
-   * request of this type currently has no one who can decide it.
-   */
-  unresolved: boolean;
+  /** Null when nobody can be named: see `dependsOnRequest`, or the step has no one who can decide it. */
+  approver: AuthorityPerson | null;
+  /** The approver follows from the request itself, so no one can be named in advance. */
+  dependsOnRequest: boolean;
 }
 
 export interface AuthorityWorkflow {
@@ -71,8 +65,8 @@ export interface AuthorityProfile {
   subject: AuthorityPerson;
   /** Superiors, nearest first, from the subject's own unit upward. */
   managerChain: ManagerChainLink[];
-  /** Who may grant or revoke this person's roles, and on what basis. */
-  roleAdministrators: Array<AuthorityPerson & { via: 'responsibility_rule' | 'permission' }>;
+  /** Who may grant or revoke this person's roles. */
+  roleAdministrators: AuthorityPerson[];
   /** What would happen to each kind of request this person can file. */
   approvals: AuthorityWorkflow[];
 }
@@ -80,124 +74,65 @@ export interface AuthorityProfile {
 /** The permission that gates granting and revoking roles — see routes/rbac. */
 const ROLE_ADMIN_PERMISSION = 'role.manage';
 
+const toPerson = (row: RowDataPacket): AuthorityPerson => ({
+  id: row.id as number,
+  firstName: row.first_name as string,
+  lastName: row.last_name as string,
+  email: row.email as string,
+});
+
 export class AuthorityService {
   private readonly units: OrgUnitService;
   private readonly workflows: ApprovalWorkflowService;
   private readonly resolution: ApproverResolutionService;
-  private readonly responsibility: ResponsibilityRuleService;
 
   constructor(private readonly pool: Pool) {
     this.units = new OrgUnitService(pool);
-    this.responsibility = new ResponsibilityRuleService(pool);
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
   }
 
-  /** Names for a set of ids, in one query, preserving nothing about order. */
-  private async hydrate(ids: number[]): Promise<Map<number, AuthorityPerson>> {
-    const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0);
-    if (unique.length === 0) return new Map();
-    const [rows] = await this.pool.query<RowDataPacket[]>(
-      `SELECT id, first_name, last_name, email FROM users WHERE id IN (${unique.map(() => '?').join(',')})`,
-      unique
+  private async findPerson(id: number): Promise<AuthorityPerson | null> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT id, first_name, last_name, email FROM users WHERE id = ?',
+      [id]
     );
-    return new Map(
-      rows.map((r) => [
-        r.id as number,
-        {
-          id: r.id as number,
-          firstName: r.first_name as string,
-          lastName: r.last_name as string,
-          email: r.email as string,
-        },
-      ])
-    );
+    return rows.length === 0 ? null : toPerson(rows[0]);
   }
 
-  /**
-   * Who can change this person's roles.
-   *
-   * Two sources, kept distinguishable rather than merged. A responsibility rule
-   * is a scoped, deliberate assignment — "this unit administers that one" — and
-   * is the answer someone is usually looking for. A plain `role.manage` holder
-   * can do it because they can do it everywhere, which is a true but different
-   * statement, and flattening the two would hide which of them is the intended
-   * route. Both are labelled with `via`.
-   */
-  private async roleAdministrators(
-    userId: number,
-    ctx: { orgUnitId: number | null; subjectDepartmentIds: number[]; subjectRoleIds: number[] }
-  ): Promise<AuthorityProfile['roleAdministrators']> {
-    const responsible = await this.responsibility.resolveResponsibleUsers({
-      permissionCode: ROLE_ADMIN_PERMISSION,
-      orgUnitId: ctx.orgUnitId,
-      departmentIds: ctx.subjectDepartmentIds,
-      roleIds: ctx.subjectRoleIds,
-    });
-
+  /** Who can change this person's roles: whoever holds the permission that gates it. */
+  private async roleAdministrators(userId: number): Promise<AuthorityPerson[]> {
+    // Someone administering their own roles is not an answer to "who can change my role".
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT DISTINCT ur.user_id
+      `SELECT DISTINCT u.id, u.first_name, u.last_name, u.email
          FROM user_roles ur
          JOIN role_permissions rp ON rp.role_id = ur.role_id
          JOIN permissions p ON p.id = rp.permission_id
          JOIN users u ON u.id = ur.user_id AND u.is_active = TRUE
-        WHERE p.code = ?
-          AND (ur.expires_at IS NULL OR ur.expires_at > NOW())`,
-      [ROLE_ADMIN_PERMISSION]
+        WHERE p.code = ? AND u.id <> ?
+          AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
+        ORDER BY u.last_name, u.first_name, u.id`,
+      [ROLE_ADMIN_PERMISSION, userId]
     );
-    const holders = rows.map((r) => r.user_id as number);
-
-    const people = await this.hydrate([...responsible, ...holders]);
-    const seen = new Set<number>();
-    const out: AuthorityProfile['roleAdministrators'] = [];
-
-    // Responsibility rules first, and a person named by both appears once, as
-    // the more specific of the two.
-    for (const [ids, via] of [
-      [responsible, 'responsibility_rule'] as const,
-      [holders, 'permission'] as const,
-    ]) {
-      for (const id of ids) {
-        // Someone administering their own roles is not an answer to "who can
-        // change my role" — it is the question restated.
-        if (id === userId || seen.has(id)) continue;
-        const person = people.get(id);
-        if (!person) continue;
-        seen.add(id);
-        out.push({ ...person, via });
-      }
-    }
-    return out;
+    return rows.map(toPerson);
   }
 
   /** What would happen to each kind of request this person can file. */
-  private async approvalRoutes(
-    userId: number,
-    ctx: { orgUnitId: number | null; subjectDepartmentIds: number[]; subjectRoleIds: number[] }
-  ): Promise<AuthorityWorkflow[]> {
-    const workflows = await this.workflows.listWorkflows();
-    const resolveCtx = {
-      actorUserId: userId,
-      ...(ctx.orgUnitId !== null ? { orgUnitId: ctx.orgUnitId } : {}),
-      subjectDepartmentIds: ctx.subjectDepartmentIds,
-      subjectRoleIds: ctx.subjectRoleIds,
-    };
-
+  private async approvalRoutes(ctx: SubjectContext): Promise<AuthorityWorkflow[]> {
     const out: AuthorityWorkflow[] = [];
-    for (const workflow of workflows) {
+    for (const workflow of await this.workflows.listWorkflows()) {
       const steps: AuthorityApprovalStep[] = [];
       for (const step of workflow.steps) {
-        // The engine's own resolution, not a copy of it. `resolveAllApprovers`
-        // rather than the single-approver form because a responsibility rule can
-        // name several and "either of these two" is the honest answer.
-        const ids = await this.resolution.resolveAllApproversForStep(step, resolveCtx);
-        const people = await this.hydrate(ids);
+        const dependsOnRequest =
+          step.approverScope === 'policy_owner' ||
+          (workflow.changeType === 'Loan.Request' && step.approverScope.startsWith('unit_'));
+        const approverId = dependsOnRequest ? null : await this.resolution.resolveStepApprover(step, ctx);
         steps.push({
           stepOrder: step.stepOrder,
           approverScope: step.approverScope,
           permissionCode: step.approverPermissionCode ?? null,
-          approvers: ids.map((id) => people.get(id)).filter((p): p is AuthorityPerson => Boolean(p)),
-          unresolved: ids.length === 0,
+          approver: approverId === null ? null : await this.findPerson(approverId),
+          dependsOnRequest,
         });
       }
       out.push({
@@ -210,15 +145,14 @@ export class AuthorityService {
   }
 
   async getAuthorityProfile(userId: number): Promise<AuthorityProfile | null> {
-    const people = await this.hydrate([userId]);
-    const subject = people.get(userId);
+    const subject = await this.findPerson(userId);
     if (!subject) return null;
 
-    const ctx = await resolveSubjectContext(this.pool, userId);
+    const ctx = await this.resolution.subjectContext(userId);
     const [managerChain, roleAdministrators, approvals] = await Promise.all([
       this.units.getManagerChain(userId),
-      this.roleAdministrators(userId, ctx),
-      this.approvalRoutes(userId, ctx),
+      this.roleAdministrators(userId),
+      this.approvalRoutes(ctx),
     ]);
 
     return { subject, managerChain, roleAdministrators, approvals };

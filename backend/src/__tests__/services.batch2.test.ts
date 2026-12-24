@@ -302,6 +302,7 @@ describe('ApprovalWorkflowService.updateWorkflow — null after update', () => {
   it('throws Workflow not found when getWorkflowById returns null after update', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[{ id: 1 }], null]) // locked read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE workflow
     // getWorkflowById uses pool.execute → returns null
     execute.mockResolvedValueOnce([[], null] as Tuple);

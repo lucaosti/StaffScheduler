@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '../../test-utils/renderWithClient';
+import { fireEvent, render, screen } from '../../test-utils/renderWithClient';
 import { MemoryRouter, Routes, Route } from 'react-router';
 
 import PermissionRoute from './PermissionRoute';
@@ -16,9 +16,12 @@ jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
 }));
 
-let mockModules: string[] = [];
+let mockModules: string[] | Error = [];
 jest.mock('../../services/moduleService', () => ({
-  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+  listEnabledModules: async () => {
+    if (mockModules instanceof Error) throw mockModules;
+    return { success: true, data: mockModules };
+  },
 }));
 
 const wrap = (ui: React.ReactElement, initialPath = '/protected') => (
@@ -147,6 +150,18 @@ describe('<PermissionRoute />', () => {
     // Neither the page nor the redirect before the modules are known.
     expect(screen.getByRole('status')).toBeInTheDocument();
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('stays on the page of a module, and loads it later, when the modules cannot be read', async () => {
+    mockModules = new Error('The server cannot be reached.');
+    mockUseAuth.mockReturnValue({ user: { id: 1 }, isAuthenticated: true, isLoading: false });
+
+    render(wrap(<PermissionRoute module="on_call"><p>on-call content</p></PermissionRoute>));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server cannot be reached.');
+
+    mockModules = ['on_call'];
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByText('on-call content')).toBeInTheDocument();
   });
 
   it('redirects to /login when user is not authenticated', () => {

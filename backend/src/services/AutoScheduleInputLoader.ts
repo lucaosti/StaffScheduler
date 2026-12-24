@@ -21,9 +21,9 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
-import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, liveShift, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
+import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
 import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
@@ -185,7 +185,7 @@ export class AutoScheduleInputLoader {
       const workedNight = new Set<number>();
       for (const row of workedRows) {
         const userId = row.user_id as number;
-        const date = DateUtils.toDateString(row.date as string | Date);
+        const date = row.date as string;
         if (isWeekendDay(date)) workedWeekend.add(userId);
         if (
           isNightWork({
@@ -265,7 +265,7 @@ export class AutoScheduleInputLoader {
          FROM shifts s
          LEFT JOIN shift_skills ss ON s.id = ss.shift_id
          LEFT JOIN skills sk ON ss.skill_id = sk.id
-        WHERE s.schedule_id = ?
+        WHERE s.schedule_id = ? AND ${liveShift()}
         GROUP BY s.id`,
       [scheduleId]
     );
@@ -285,8 +285,7 @@ export class AutoScheduleInputLoader {
       schedule.department_id,
     ]);
     const deptOrgUnitId = deptRows.length > 0 ? (deptRows[0].org_unit_id as number | null) : null;
-    const startDate = DateUtils.toDateString(schedule.start_date);
-    const endDate = DateUtils.toDateString(schedule.end_date);
+    const { start_date: startDate, end_date: endDate } = schedule;
     const loans = deptOrgUnitId
       ? await new EmployeeLoanService(this.pool).listLoansInto(deptOrgUnitId, startDate, endDate)
       : [];
@@ -383,6 +382,13 @@ export class AutoScheduleInputLoader {
       [scheduleId]
     );
 
+    const shiftPreferenceRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT user_id AS userId, weekday, time_of_day AS timeOfDay, wish
+         FROM user_shift_preferences
+        WHERE user_id IN (${ids})`
+    );
+
     // Equity history: category days worked in the window BEFORE this period,
     // from PUBLISHED schedules only — a draft is not what happened, and a
     // draft's weekends would follow someone into the next month having never
@@ -439,7 +445,7 @@ export class AutoScheduleInputLoader {
     const unavailableByUser = expandUnavailability(unavailRows.filter((r) => !r.shift_id));
     // A borrowed person belongs to the pool only on the days of their loans
     // (#1196): the other days are unavailable, which both engines respect.
-    const shiftDays = shifts.map((s) => DateUtils.toDateString(s.date));
+    const shiftDays = shifts.map((s) => s.date);
     for (const { id, member_of } of empRows) {
       const lent = loans.filter((loan) => loan.userId === id);
       if (member_of || lent.length === 0) continue;
@@ -527,11 +533,12 @@ export class AutoScheduleInputLoader {
       unavailableByUser,
       unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
       barredShiftsByUser: shiftsByUser(barredRows),
+      shiftPreferences: shiftPreferenceRows as ScheduleInputs['shiftPreferences'],
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({
           userId: r.user_id as number,
-          date: DateUtils.toDateString(r.date as string | Date),
+          date: r.date as string,
           startTime: r.start_time as string,
           endTime: r.end_time as string,
         })),
@@ -546,10 +553,9 @@ export class AutoScheduleInputLoader {
 const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
   const byUser = new Map<number, string[]>();
   for (const row of rows) {
-    const end = new Date(row.end_date as Date);
     const dates: string[] = [];
-    for (let d = new Date(row.start_date as Date); d <= end; d.setDate(d.getDate() + 1)) {
-      dates.push(DateUtils.fromMySQLDate(d));
+    for (let ms = dateToMs(row.start_date); ms <= dateToMs(row.end_date); ms += DAY_MS) {
+      dates.push(new Date(ms).toISOString().slice(0, 10));
     }
     const userId = row.user_id as number;
     byUser.set(userId, [...(byUser.get(userId) ?? []), ...dates]);
@@ -575,7 +581,7 @@ const groupAssignmentsByUser = (
     const userId = row.user_id as number;
     const list = byUser.get(userId) ?? [];
     list.push({
-      date: DateUtils.toDateString(row.date as string | Date),
+      date: row.date as string,
       start_time: row.start_time as string,
       end_time: row.end_time as string,
     });

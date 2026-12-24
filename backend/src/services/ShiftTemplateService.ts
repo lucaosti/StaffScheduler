@@ -15,7 +15,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import {
   ShiftTemplate,
@@ -24,6 +24,7 @@ import {
   SqlParam,
 } from '../types';
 import { logger } from '../config/logger';
+import { AuditLogService } from './AuditLogService';
 import { unitCondition } from './access/AccessPolicy';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import type { NamedRequiredSkill } from '../schemas';
@@ -44,42 +45,36 @@ const mapTemplate = (row: RowDataPacket, requiredSkills: NamedRequiredSkill[] = 
 });
 
 export class ShiftTemplateService {
-  constructor(private pool: Pool) {}
+  private audit: AuditLogService;
+
+  constructor(private pool: Pool) {
+    this.audit = new AuditLogService(pool);
+  }
 
   /** `orgUnitIds` bounds the list to templates of those units' departments; absent = unrestricted. */
   async getAllShiftTemplates(orgUnitIds?: number[]): Promise<ShiftTemplate[]> {
     const scope = unitCondition('org_unit_id', orgUnitIds);
     const where = scope ? ` AND department_id IN (SELECT id FROM departments WHERE ${scope.sql})` : '';
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC ${UNPAGINATED_LIMIT}`,
-        scope?.params ?? []
-      );
-      assertNotCut(rows, 'shift templates');
-      const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
-      return rows.map((row) => mapTemplate(row, skills.get(row.id)));
-    } catch (error) {
-      logger.error('Failed to get shift templates:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC ${UNPAGINATED_LIMIT}`,
+      scope?.params ?? []
+    );
+    assertNotCut(rows, 'shift templates');
+    const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
+    return rows.map((row) => mapTemplate(row, skills.get(row.id)));
   }
 
   async getShiftTemplateById(id: number): Promise<ShiftTemplate | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT * FROM shift_templates WHERE id = ? LIMIT 1',
-        [id]
-      );
-      if (rows.length === 0) return null;
-      const skills = await readRequiredSkills(this.pool, 'template', [id]);
-      return mapTemplate(rows[0], skills.get(id));
-    } catch (error) {
-      logger.error('Failed to get shift template:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT * FROM shift_templates WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) return null;
+    const skills = await readRequiredSkills(this.pool, 'template', [id]);
+    return mapTemplate(rows[0], skills.get(id));
   }
 
-  async createShiftTemplate(templateData: CreateShiftTemplateRequest): Promise<ShiftTemplate> {
+  async createShiftTemplate(templateData: CreateShiftTemplateRequest, actorId?: number): Promise<ShiftTemplate> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -88,20 +83,38 @@ export class ShiftTemplateService {
           [templateData.name, templateData.description || null, templateData.departmentId, templateData.startTime, templateData.endTime, templateData.minStaff, templateData.maxStaff]
         );
         await addRequiredSkills(connection, 'template', result.insertId, templateData.requiredSkills);
-        await connection.commit();
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift_template.create',
+            entityType: 'shift_template',
+            entityId: result.insertId,
+            description: `Shift template created: ${templateData.name}`,
+            after: { ...templateData },
+            throwOnFailure: true,
+          },
+          connection
+        );
+        await commit(connection);
         logger.info('Shift template created: ' + result.insertId);
         const created = await this.getShiftTemplateById(result.insertId);
         if (!created) throw new Error('Failed to retrieve created shift template');
         return created;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to create shift template:', error);
         throw error;
       }
     });
   }
 
-  async updateShiftTemplate(id: number, templateData: UpdateShiftTemplateRequest): Promise<ShiftTemplate | null> {
+  async updateShiftTemplate(
+    id: number,
+    templateData: UpdateShiftTemplateRequest,
+    actorId?: number
+  ): Promise<ShiftTemplate | null> {
+    const before = await this.getShiftTemplateById(id);
+    if (!before) return null;
+
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -139,12 +152,24 @@ export class ShiftTemplateService {
           await connection.execute(`UPDATE shift_templates SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
         }
         await replaceRequiredSkills(connection, 'template', id, templateData.requiredSkills);
-        await connection.commit();
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift_template.update',
+            entityType: 'shift_template',
+            entityId: id,
+            description: `Shift template updated: ${before.name}`,
+            before: { ...before },
+            after: { ...before, ...templateData },
+            throwOnFailure: true,
+          },
+          connection
+        );
+        await commit(connection);
         logger.info('Shift template updated: ' + id);
         return this.getShiftTemplateById(id);
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to update shift template:', error);
         throw error;
       }
     });
@@ -161,7 +186,7 @@ export class ShiftTemplateService {
    * deleting a template that does not exist report "deleted successfully" —
    * the 404 branch above it could never be taken.
    */
-  async deleteShiftTemplate(id: number): Promise<boolean> {
+  async deleteShiftTemplate(id: number, actorId?: number): Promise<boolean> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -169,13 +194,25 @@ export class ShiftTemplateService {
           'UPDATE shift_templates SET is_active = 0 WHERE id = ? AND is_active = 1',
           [id]
         );
-        await connection.commit();
+        if (result.affectedRows > 0) {
+          await this.audit.write(
+            {
+              actorId: actorId ?? null,
+              action: 'shift_template.delete',
+              entityType: 'shift_template',
+              entityId: id,
+              description: 'Shift template deactivated',
+              throwOnFailure: true,
+            },
+            connection
+          );
+        }
+        await commit(connection);
         if (result.affectedRows === 0) return false;
         logger.info('Shift template deleted: ' + id);
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete shift template:', error);
         throw error;
       }
     });

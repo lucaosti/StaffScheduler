@@ -7,15 +7,14 @@
 
 import { ContractAssignmentService } from '../services/ContractAssignmentService';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 const row = (id: number, from: string, to: string | null, name = 'Full time') => ({
   id,
   user_id: 7,
   contract_id: 1,
   contract_name: name,
-  effective_from: driverDate(from),
-  effective_to: to && driverDate(to),
+  effective_from: from,
+  effective_to: to,
 });
 
 /** Answers the reads of the history in turn, and every write with row 9. Contract 8 is the inactive one. */
