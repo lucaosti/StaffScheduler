@@ -1,12 +1,12 @@
 /**
- * What a user may not reach: administration for an employee, and the other
- * units for a manager of one unit. Each refusal is checked in the interface and
- * in the API response.
+ * What a user may not reach: administration for an employee, the other units for
+ * a manager of one unit, and a disabled module for everyone. Each refusal is
+ * checked in the interface and in the API response.
  *
  * @author Luca Ostinelli
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { adminPage, employeePage, newAccountPage, rowsOf } from './helpers';
 
 const IN_SURGERY = 'emp06@demo.staffscheduler.local';
@@ -57,5 +57,30 @@ test('a manager of one org unit sees that unit only', async ({ browser, browserN
   await expect(page.getByRole('heading', { name: 'Emergency — Current Month [DEMO]' })).toHaveCount(0);
 });
 
-// A disabled module still shows its menu entry until #756 lands.
-test.fixme('a disabled module has no menu entry and its page is not found (#756)', () => {});
+test('a disabled module has no menu entry and its page is not found', async ({ browser }) => {
+  const admin = await adminPage(browser);
+  const onCallEntry = (page: Page) =>
+    page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'On call' });
+  await expect(onCallEntry(admin)).toBeVisible();
+
+  try {
+    await admin.goto('/settings');
+    await admin.getByRole('button', { name: 'Modules', exact: true }).click();
+    await admin.getByRole('button', { name: 'Disable module On-Call' }).click();
+    await admin.getByRole('dialog').getByRole('button', { name: 'Disable', exact: true }).click();
+    await expect(onCallEntry(admin)).toHaveCount(0);
+
+    const employee = await employeePage(browser);
+    const requested: string[] = [];
+    employee.on('request', (request) => requested.push(new URL(request.url()).pathname));
+    await employee.goto('/on-call');
+    await expect(employee).toHaveURL(/\/dashboard$/);
+    await expect(employee.getByRole('link', { name: 'My shifts' })).toBeVisible();
+    await expect(onCallEntry(employee)).toHaveCount(0);
+    expect(requested.filter((path) => path.startsWith('/api/v1/on-call'))).toEqual([]);
+    expect((await employee.request.get('/api/v1/on-call/me')).status()).toBe(404);
+  } finally {
+    const restored = await admin.request.put('/api/v1/modules/on_call', { data: { isEnabled: true } });
+    expect(restored.status()).toBe(200);
+  }
+});
