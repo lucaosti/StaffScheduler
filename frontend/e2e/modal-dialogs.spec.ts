@@ -4,19 +4,18 @@
  * Eight dialogs rendered their `.modal-backdrop` inside `.modal`. Inside the
  * modal's stacking context the backdrop painted above the dialog, so every
  * click landed on it: nobody could approve or reject on Pending Approvals,
- * create or revoke a delegation, or create a change request or an approval
- * workflow with a mouse. Unit tests never saw it — jsdom has no layout, and
+ * create or revoke a delegation, or create an approval workflow with a
+ * mouse. Unit tests never saw it — jsdom has no layout, and
  * `fireEvent.click` dispatches straight to the element — so this has to be a
  * real browser clicking where a person would: fill a field, then press the
  * dialog's primary button and see the action complete.
  *
- * The steps form one serial chain because each dialog needs data the previous
- * one creates: the workflow routes the change request to the manager's
- * Pending Approvals queue. Both roles reuse the sessions global-setup.ts
+ * The steps form one serial chain because the delete confirm needs the workflow
+ * the first step creates. Both roles reuse the sessions global-setup.ts
  * signs in once per run: the login limiter allows ten attempts per address
  * per fifteen minutes, and the suite runs one chain per browser project from
  * one address, so per-spec logins exhausted it on the WebKit pass. A per-run
- * stamp keeps the change types unique across repeated runs and projects.
+ * stamp keeps the change type unique across repeated runs and projects.
  *
  * @author Luca Ostinelli
  */
@@ -26,33 +25,11 @@ import type { Page } from '@playwright/test';
 import { adminPage, managerPage } from './helpers';
 
 const stamp = Date.now().toString(36);
-const DECISION_TYPE = `E2E.Decision.${stamp}`;
-const REVIEW_TYPE = `E2E.Review.${stamp}`;
-// A workflow nothing has run through: one with approval history cannot be
-// deleted (its steps are referenced by pending_approvals).
-const DELETE_TYPE = `E2E.Delete.${stamp}`;
+const WORKFLOW_TYPE = `E2E.Workflow.${stamp}`;
 // The demo seed's manager account (emergency.manager@…) has user id 2.
 const MANAGER_USER_ID = '2';
 
 const dialog = (page: Page) => page.getByRole('dialog');
-
-async function createWorkflow(page: Page, changeType: string): Promise<void> {
-  await page.getByRole('button', { name: /new workflow/i }).click();
-  await dialog(page).locator('#wfChangeType').fill(changeType);
-  await dialog(page).locator('#stepScope-0').selectOption('company_user');
-  await dialog(page).locator('#stepUserId-0').fill(MANAGER_USER_ID);
-  await dialog(page).getByRole('button', { name: 'Create workflow' }).click();
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.getByText(changeType)).toBeVisible();
-}
-
-async function createChangeRequest(page: Page, changeType: string): Promise<void> {
-  await page.getByRole('button', { name: /new request/i }).click();
-  await dialog(page).locator('#crChangeType').fill(changeType);
-  await dialog(page).locator('#crEntityType').fill('e2e');
-  await dialog(page).getByRole('button', { name: 'Submit change request' }).click();
-  await expect(dialog(page)).toBeHidden();
-}
 
 test.describe.serial('modal dialogs accept clicks', () => {
   let admin: Page;
@@ -67,31 +44,40 @@ test.describe.serial('modal dialogs accept clicks', () => {
 
   test('approval workflow modal creates a workflow', async () => {
     await admin.goto('/admin/approval-workflows');
-    await createWorkflow(admin, DECISION_TYPE);
-  });
-
-  test('change request modals create and review a request', async () => {
-    await admin.goto('/change-requests');
-
-    // Routed through the workflow above to the manager's approval queue.
-    await createChangeRequest(admin, DECISION_TYPE);
-    // No workflow for this type: a reviewer approves it directly.
-    await createChangeRequest(admin, REVIEW_TYPE);
-
-    const row = admin.getByRole('row').filter({ hasText: REVIEW_TYPE });
-    await row.getByRole('button', { name: /^approve request/i }).click();
-    await dialog(admin).locator('#reviewNote').fill('Looks right');
-    await dialog(admin).getByRole('button', { name: 'Confirm approve' }).click();
-
+    await admin.getByRole('button', { name: /new workflow/i }).click();
+    await dialog(admin).locator('#wfChangeType').fill(WORKFLOW_TYPE);
+    await dialog(admin).locator('#stepScope-0').selectOption('company_user');
+    await dialog(admin).locator('#stepUserId-0').fill(MANAGER_USER_ID);
+    await dialog(admin).getByRole('button', { name: 'Create workflow' }).click();
     await expect(dialog(admin)).toBeHidden();
-    await expect(row).toContainText(/approved/i);
+    await expect(admin.getByText(WORKFLOW_TYPE)).toBeVisible();
   });
 
   test('decision modal approves a pending approval', async ({ browser }) => {
+    // A loan into the manager's unit is theirs to decide. The seed makes the
+    // admin the manager, and a member, of the lending unit.
+    const units = (await (await admin.request.get('/api/v1/org/units')).json()).data as Array<{
+      id: number;
+      name: string;
+      managerUserId: number;
+    }>;
+    const unit = (name: string) => units.find((u) => u.name === name)!;
+    const filed = await admin.request.post('/api/v1/org/loans', {
+      data: {
+        userId: unit('Hospital').managerUserId,
+        fromOrgUnitId: unit('Hospital').id,
+        toOrgUnitId: unit('Emergency Department').id,
+        startDate: '2099-01-01',
+        endDate: '2099-01-02',
+      },
+    });
+    expect(filed.status()).toBe(201);
+    const { id: loanId } = (await filed.json()).data;
+
     const page = await managerPage(browser);
     await page.goto('/approvals/pending');
 
-    const row = page.getByRole('row').filter({ hasText: DECISION_TYPE });
+    const row = page.getByRole('row').filter({ hasText: `employee_loan #${loanId}` });
     await row.getByRole('button', { name: /^approve item/i }).click();
     await dialog(page).locator('#decisionNote').fill('Approved in e2e');
     await dialog(page).getByRole('button', { name: 'Confirm approve' }).click();
@@ -103,13 +89,12 @@ test.describe.serial('modal dialogs accept clicks', () => {
 
   test('delete confirm removes a workflow', async () => {
     await admin.goto('/admin/approval-workflows');
-    await createWorkflow(admin, DELETE_TYPE);
 
-    await admin.getByRole('button', { name: `Delete workflow ${DELETE_TYPE}` }).click();
-    await dialog(admin).getByRole('button', { name: `Confirm delete workflow ${DELETE_TYPE}` }).click();
+    await admin.getByRole('button', { name: `Delete workflow ${WORKFLOW_TYPE}` }).click();
+    await dialog(admin).getByRole('button', { name: `Confirm delete workflow ${WORKFLOW_TYPE}` }).click();
 
     await expect(dialog(admin)).toBeHidden();
-    await expect(admin.getByText(DELETE_TYPE)).toBeHidden();
+    await expect(admin.getByText(WORKFLOW_TYPE)).toBeHidden();
   });
 
   test('delegation modals create and revoke a delegation', async () => {

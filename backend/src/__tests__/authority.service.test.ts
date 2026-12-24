@@ -152,7 +152,7 @@ describe('who would decide this person\'s requests', () => {
     listWorkflows.mockResolvedValue([
       {
         id: 1,
-        changeType: 'change_request',
+        changeType: 'TimeOff.Request',
         description: null,
         steps: [step({ approverScope: 'responsibility_rule', approverPermissionCode: 'change.approve' })],
       },

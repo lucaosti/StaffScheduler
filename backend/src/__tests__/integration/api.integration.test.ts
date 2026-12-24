@@ -357,7 +357,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/attendance',
     '/audit-logs',
     '/audit-logs/export',
-    '/change-requests',
     '/dashboard/stats',
     '/delegations',
     '/departments',
@@ -382,7 +381,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/pending-approvals/count',
     '/permissions',
     '/policies',
-    '/policies/approval-matrix',
     '/policies/exceptions',
     '/preferences/me',
     '/responsibility-rules',
@@ -727,7 +725,7 @@ describe('path-parameter mutations run against the real schema', () => {
     },
     async approvalWorkflow(): Promise<number> {
       const [r] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO approval_workflows (change_type, require_all) VALUES (?, 0)`,
+        `INSERT INTO approval_workflows (change_type) VALUES (?)`,
         [`ct-${tag()}`.slice(0, 40)]
       );
       return r.insertId;
@@ -852,9 +850,8 @@ describe('path-parameter mutations run against the real schema', () => {
       await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'scheduling', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
       return { path: `/modules/scheduling/org/itest-org2` };
     } },
-    // Settings reset, approval matrix
+    // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
-    { name: 'PUT /policies/approval-matrix/:changeType', method: 'put', setup: async () => ({ path: `/policies/approval-matrix/TimeOff.Request`, body: { approverScope: 'unit_manager' } }) },
     // Bulk operations
     { name: 'POST /roles/bulk-assign', method: 'post' as const, setup: async () => ({ path: `/roles/bulk-assign`, body: { roleId: await make.role(), userIds: [await make.user()] } }) },
     { name: 'POST /responsibility-rules/bulk', method: 'post' as const, setup: async () => ({ path: `/responsibility-rules/bulk`, body: { subjectType: 'department', subjectIds: [departmentId], permissionCodes: ['schedule.read'], responsibleOrgUnitId: orgUnitId } }) },
@@ -941,8 +938,8 @@ describe('path-parameter mutations run against the real schema', () => {
  * the query itself was wrong.
  *
  * The pending-approvals/:id/* endpoints are deliberately not here: they need a
- * pending_approval routed to the actor, which needs an approval matrix
- * configured — a per-domain fixture rather than a filing call, tracked in the
+ * pending_approval routed to the actor, which needs an approval
+ * workflow configured — a per-domain fixture rather than a filing call, tracked in the
  * #419 follow-up.
  */
 describe('workflow actions run against the real schema', () => {
@@ -962,6 +959,8 @@ describe('workflow actions run against the real schema', () => {
       [`wf-unit-${stamp()}`, userId]
     );
     secondOrgUnit = r.insertId;
+    // The admin decides their own requests here, so none may be approved at filing.
+    await admin.query('UPDATE approval_steps SET auto_approve_for_owner = 0');
     await admin.query(`UPDATE org_units SET manager_user_id = ? WHERE id = ?`, [userId, orgUnitId]);
     await admin.query(
       `INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)
@@ -991,13 +990,6 @@ describe('workflow actions run against the real schema', () => {
 
   const fileTimeOff = (): Promise<number> =>
     file('/time-off', { startDate: '2031-01-01', endDate: '2031-01-03', type: 'vacation' });
-  const fileChangeRequest = (): Promise<number> =>
-    file('/change-requests', {
-      changeType: 'GenericTest',
-      targetEntityType: 'schedule',
-      targetEntityId: scheduleId,
-      proposedPayload: { note: 'itest' },
-    });
   const filePolicyException = (): Promise<number> =>
     file('/policies/exceptions', { policyId: 1, targetType: 'user', targetId: delegateeId });
   const fileLoan = (): Promise<number> =>
@@ -1025,10 +1017,6 @@ describe('workflow actions run against the real schema', () => {
     { name: 'POST /time-off/:id/approve', file: fileTimeOff, action: (id) => post(`/time-off/${id}/approve`, {})() },
     { name: 'POST /time-off/:id/reject', file: fileTimeOff, action: (id) => post(`/time-off/${id}/reject`, {})() },
     { name: 'POST /time-off/:id/cancel', file: fileTimeOff, action: (id) => post(`/time-off/${id}/cancel`)() },
-    { name: 'POST /change-requests/:id/approve', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/approve`, {})() },
-    { name: 'POST /change-requests/:id/reject', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/reject`, { rejectionReason: 'itest' })() },
-    { name: 'POST /change-requests/:id/cancel', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/cancel`)() },
-    { name: 'POST /change-requests/:id/apply', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/apply`, {})() },
     { name: 'POST /policies/exceptions/:id/approve', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/approve`, {})() },
     { name: 'POST /policies/exceptions/:id/reject', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/reject`, {})() },
     { name: 'POST /policies/exceptions/:id/cancel', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/cancel`)() },
@@ -2641,8 +2629,8 @@ describe('paginated listings run against the real schema (#824)', () => {
   // Every seeded row of a resource is identical on that listing's primary
   // sort, so their relative order is decided by the `id` tiebreaker alone:
   // drop it and MySQL is free to repeat a row on two pages and skip another.
-  // Measured on 8.0: removing it makes the schedules, shifts and change-request
-  // cases fail; for users, assignments and the audit log the server's plan
+  // Measured on 8.0: removing it makes the schedules and shifts cases
+  // fail; for users, assignments and the audit log the server's plan
   // happens to yield id order anyway, so there the tests pin the contract
   // rather than catch a removal.
   const seeded: Record<string, { ids: number[]; idOrder: 'asc' | 'desc' }> = {};
@@ -2658,7 +2646,6 @@ describe('paginated listings run against the real schema (#824)', () => {
     const shifts: number[] = [];
     const assignments: number[] = [];
     const audit: number[] = [];
-    const changeRequests: number[] = [];
     for (let i = 0; i < ROWS; i++) {
       const [user] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
@@ -2690,12 +2677,6 @@ describe('paginated listings run against the real schema (#824)', () => {
         [userId, TIE_TAG]
       );
       audit.push(log.insertId);
-      const [cr] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, proposed_payload, created_at)
-         VALUES (?, ?, 'paging', '{}', '2030-01-01 00:00:00')`,
-        [TIE_TAG, userId]
-      );
-      changeRequests.push(cr.insertId);
     }
     seeded.employees = { ids: users, idOrder: 'asc' };
     seeded.users = { ids: users, idOrder: 'asc' };
@@ -2703,7 +2684,6 @@ describe('paginated listings run against the real schema (#824)', () => {
     seeded.schedules = { ids: schedules, idOrder: 'desc' };
     seeded.shifts = { ids: shifts, idOrder: 'asc' };
     seeded.audit = { ids: audit, idOrder: 'desc' };
-    seeded.changeRequests = { ids: changeRequests, idOrder: 'desc' };
   });
 
   const sortedIds = (ids: number[], order: 'asc' | 'desc'): number[] =>
@@ -2769,20 +2749,6 @@ describe('paginated listings run against the real schema (#824)', () => {
       walked.push(...res.body.data.map((row: { id: number }) => row.id));
     }
     expect(walked).toEqual(sortedIds(seeded.audit.ids, 'desc'));
-  });
-
-  it('GET /api/v1/change-requests pages through same-second requests newest id first', async () => {
-    const cookie = await authCookie();
-    const walked: number[] = [];
-    for (let offset = 0; offset < ROWS; offset += PAGE_SIZE) {
-      const res = await request(app)
-        .get(`/api/v1/change-requests?changeType=${TIE_TAG}&limit=${PAGE_SIZE}&offset=${offset}`)
-        .set('Cookie', cookie);
-      expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(ROWS);
-      walked.push(...res.body.data.items.map((row: { id: number }) => row.id));
-    }
-    expect(walked).toEqual(sortedIds(seeded.changeRequests.ids, 'desc'));
   });
 
   it.each(['employees', 'users', 'assignments', 'schedules', 'shifts'])(

@@ -1,12 +1,8 @@
 /**
  * The subject context an approval is routed against.
  *
- * This exists because there were two of these and they disagreed: the
- * change-request path took the LOWEST org-unit membership id, the approval
- * engine read `is_primary`. For anyone in exactly one unit the two agree, which
- * is why it went unnoticed — so the decisive case here is a person in two, where
- * the primary is NOT the lowest id. Against the old change-request query that
- * case fails.
+ * The decisive case is a person in two units, where the primary is NOT the
+ * lowest id: only is_primary means "the unit this person belongs to".
  *
  * @author Luca Ostinelli
  */

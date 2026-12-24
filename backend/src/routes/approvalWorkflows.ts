@@ -51,8 +51,8 @@ export const createApprovalWorkflowsRouter = (pool: Pool): Router => {
 
   // Create a workflow
   router.post('/', authenticate, requirePermission('approval.manage'), validateBody(createApprovalWorkflowBody), async (_req: Request, res: Response) => {
-    const { changeType, requireAll, description, steps } = res.locals.body;
-    const workflow = await workflows.createWorkflow({ changeType, requireAll, description, steps });
+    const { changeType, description, steps } = res.locals.body;
+    const workflow = await workflows.createWorkflow({ changeType, description, steps });
     res.status(201).json({ success: true, data: workflow, message: 'Workflow created' });
   });
 

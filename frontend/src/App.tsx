@@ -74,7 +74,6 @@ const OrgChart = lazy(() => import('./pages/OrgChart/OrgChart'));
 const Authority = lazy(() => import('./pages/Org/Authority'));
 const RaciMatrix = lazy(() => import('./pages/Governance/RaciMatrix'));
 const PendingApprovals = lazy(() => import('./pages/Approvals/PendingApprovals'));
-const ChangeRequests = lazy(() => import('./pages/ChangeRequests/ChangeRequests'));
 const Delegations = lazy(() => import('./pages/Delegations/Delegations'));
 const AuditLogs = lazy(() => import('./pages/Admin/AuditLogs'));
 const ApprovalWorkflows = lazy(() => import('./pages/Admin/ApprovalWorkflows'));
@@ -226,7 +225,6 @@ const App: React.FC = () => {
             </PermissionRoute>
           } />
           <Route path="approvals/pending" element={<PendingApprovals />} />
-          <Route path="change-requests" element={<ChangeRequests />} />
           {/* Either delegation code admits: they are alternatives, not a hierarchy. */}
           <Route path="delegations" element={
             <PermissionRoute permission={['delegation.manage', 'delegation.self']}>
