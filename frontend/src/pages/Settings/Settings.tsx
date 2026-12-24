@@ -153,7 +153,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'webhooks' ? 'active' : ''}`}
                   onClick={() => setActiveTab('webhooks')}
                 >
-                  <i className="bi bi-broadcast me-2"></i>Webhooks
+                  <i className="bi bi-broadcast me-2" aria-hidden="true"></i>Webhooks
                 </button>
               </li>
             )}
@@ -173,7 +173,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'sso' ? 'active' : ''}`}
                   onClick={() => setActiveTab('sso')}
                 >
-                  <i className="bi bi-box-arrow-in-right me-2"></i>Single Sign-On
+                  <i className="bi bi-box-arrow-in-right me-2" aria-hidden="true"></i>Single Sign-On
                 </button>
               </li>
             )}
