@@ -27,7 +27,6 @@
   "auth.methods.totp": "Aplicación de autenticación",
   "auth.methods.webauthn": "Clave de acceso",
   "auth.methods.email": "Código por correo",
-  "auth.methods.sms": "SMS",
   "auth.loginFailed": "Error al iniciar sesión",
   "auth.challengeFailed": "No se pudo solicitar un desafío de doble factor",
   "demo.banner": "Entorno de demostración. Los datos pueden reiniciarse en cualquier momento.",

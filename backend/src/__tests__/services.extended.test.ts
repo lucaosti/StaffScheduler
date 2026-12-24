@@ -167,7 +167,7 @@ describe('PolicyService extended', () => {
     const r = await svc.listApplicable({
       scheduleId: 9,
       shiftTemplateId: 4,
-      orgUnitId: null,
+      orgUnitIds: [],
     });
     const ids = r.map((p) => p.id).sort();
     expect(ids).toEqual([1, 2, 3]);
@@ -756,6 +756,21 @@ describe('PolicyValidator', () => {
     const r = await v.validateAssignment({ userId: 1, shiftId: 9 });
     expect(r.ok).toBe(false);
     expect(r.violations[0].policyKey).toBe('manual_assignment_locked');
+  });
+
+  it('applies a policy of any unit the person belongs to, not only the first', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[{ id: 9, schedule_id: null, template_id: null }], null] as Tuple) // shift lookup
+      .mockResolvedValueOnce([[{ org_unit_id: 1 }, { org_unit_id: 2 }], null] as Tuple) // user_org_units
+      .mockResolvedValueOnce([
+        [policyRow({ scope_type: 'org_unit', scope_id: 2, policy_key: 'manual_assignment_locked' })],
+        null,
+      ] as Tuple) // listApplicable
+      .mockResolvedValueOnce([[{ c: 0 }], null] as Tuple); // hasApproved
+    const r = await new PolicyValidator(pool).validateAssignment({ userId: 1, shiftId: 9 });
+    expect(r.ok).toBe(false);
+    expect(r.violations[0].scopeId).toBe(2);
   });
 
   it('returns ok=true when no applicable policies', async () => {

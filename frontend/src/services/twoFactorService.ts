@@ -22,7 +22,7 @@
 import { ApiResponse } from '../types';
 import { apiClient } from '../api/client';
 
-export type TwoFactorMethodType = 'totp' | 'webauthn' | 'email' | 'sms';
+export type TwoFactorMethodType = 'totp' | 'webauthn' | 'email';
 
 /** Provider-specific setup data. TOTP: `{ secret, otpauthUri }`. WebAuthn: `PublicKeyCredentialCreationOptionsJSON`. Email: `{}` (nothing to show — it sends the code directly). */
 export type TwoFactorSetup = Record<string, unknown>;

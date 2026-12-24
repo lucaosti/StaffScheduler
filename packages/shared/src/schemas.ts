@@ -306,9 +306,10 @@ export const updateUserBody = z.object({
   lastName: z.string().min(1).optional(),
   roleIds: idList.optional(),
   employeeId: z.string().optional(),
-  phone: z.string().optional(),
-  position: z.string().optional(),
-  hourlyRate: money.optional(),
+  phone: z.string().nullable().optional(),
+  position: z.string().nullable().optional(),
+  hourlyRate: money.nullable().optional(),
+  departmentIds: idList.optional(),
   isActive: z.boolean().optional(),
   organizationName: z.string().max(120).nullable().optional(),
 });
@@ -993,7 +994,7 @@ export const updatePolicyBody = z.object({
  * which is the actual source of truth (a Zod-only definition here would be
  * one more place the set of methods could drift from what's registered).
  */
-export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email', 'sms']);
+export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email']);
 
 export const twoFactorSetupBody = z.object({
   methodType: twoFactorMethodType.optional(),
