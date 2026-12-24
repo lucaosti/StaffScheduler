@@ -2,21 +2,19 @@
  * dispatchPendingApprovalDecision — entity-agnostic dispatch unit tests.
  *
  * pendingApprovals.route.test.ts already exercises this indirectly through
- * the HTTP layer, but only for changeRequest/timeOff/shiftSwap. These tests
+ * the HTTP layer, but only for timeOff/shiftSwap. These tests
  * cover it directly, including the previously-untested employeeLoan and
  * policyException branches and the "no linked entity" guard.
  */
 
 import { dispatchPendingApprovalDecision } from '../services/PendingApprovalDispatch';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
-import { ChangeRequestService } from '../services/ChangeRequestService';
 import { TimeOffService } from '../services/TimeOffService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 
 jest.mock('../services/ApprovalDecisionService');
-jest.mock('../services/ChangeRequestService');
 jest.mock('../services/TimeOffService');
 jest.mock('../services/EmployeeLoanService');
 jest.mock('../services/ShiftSwapService');
@@ -26,7 +24,6 @@ const pool = {} as never;
 
 const basePa = {
   id: 1,
-  changeRequestId: null,
   timeOffRequestId: null,
   employeeLoanId: null,
   shiftSwapRequestId: null,
@@ -48,18 +45,6 @@ describe('dispatchPendingApprovalDecision', () => {
     await expect(dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null)).rejects.toThrow(
       'Pending approval has no linked entity'
     );
-  });
-
-  it('dispatches to ChangeRequestService.advancePendingApproval', async () => {
-    (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      ...basePa,
-      changeRequestId: 5,
-    });
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockResolvedValueOnce({ id: 5 });
-
-    const result = await dispatchPendingApprovalDecision(pool, 1, 9, 'approved', 'note');
-    expect(ChangeRequestService.prototype.advancePendingApproval).toHaveBeenCalledWith(1, 9, 'approved', 'note', null);
-    expect(result).toEqual({ id: 5 });
   });
 
   it('dispatches approved to TimeOffService.approve', async () => {

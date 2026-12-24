@@ -1,7 +1,7 @@
 /**
  * LoansTab — create a cross-department loan request, view the list, and act
- * on pending ones. Auto-approval is enforced server-side via
- * `approval_matrix`; this just shows whatever `status` the backend returns.
+ * on pending ones. Auto-approval is decided server-side by the
+ * `Loan.Request` workflow; this just shows whatever `status` the backend returns.
  * See OrgManagement.tsx.
  *
  * @author Luca Ostinelli

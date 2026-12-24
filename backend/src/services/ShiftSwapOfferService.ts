@@ -24,6 +24,7 @@ import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
+import { visibleSchedule } from './access/AccessPolicy';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
 
 type OfferStatus = 'open' | 'claimed' | 'cancelled';
@@ -89,7 +90,7 @@ export class ShiftSwapOfferService {
       `SELECT sa.id, sa.user_id, sa.status, s.date
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
-        WHERE sa.id = ? LIMIT 1`,
+        WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
       [assignmentId]
     );
     if (rows.length === 0) throw new NotFoundError('Assignment not found');
@@ -172,6 +173,7 @@ export class ShiftSwapOfferService {
          JOIN departments d ON d.id = s.department_id
          JOIN users u ON u.id = o.user_id
         WHERE o.status = 'open'
+          AND ${visibleSchedule([])}
           AND s.date >= CURDATE()${scope}
         ORDER BY s.date ASC, s.start_time ASC
         LIMIT 200`,
@@ -237,7 +239,10 @@ export class ShiftSwapOfferService {
     if (offer.userId === claimerUserId) throw new ConflictError('You cannot claim your own open offer');
 
     const [claimerRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, user_id FROM shift_assignments WHERE id = ? LIMIT 1`,
+      `SELECT sa.id, sa.user_id
+         FROM shift_assignments sa
+         JOIN shifts s ON s.id = sa.shift_id
+        WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
       [claimerAssignmentId]
     );
     if (claimerRows.length === 0) throw new NotFoundError('Claimer assignment not found');
@@ -297,6 +302,7 @@ export class ShiftSwapOfferService {
       }
     });
 
+    let autoApprove: boolean | undefined;
     if (workflow && workflow.steps.length > 0) {
       const pa = await this.decisions.createPendingApprovalForStep(
         workflow.id,
@@ -319,6 +325,7 @@ export class ShiftSwapOfferService {
           'No approver could be resolved for this shift swap — approver resolution changed since the offer was posted. Ask an administrator to fix the assignment, then try claiming again.'
         );
       }
+      autoApprove = pa.autoApprove;
     }
 
     logger.info(`Open shift offer claimed: offer=${offerId} swap=${created.id} claimer=${claimerUserId}`);
@@ -338,6 +345,8 @@ export class ShiftSwapOfferService {
       body: `Someone claimed your open shift and offered a swap back (request #${created.id}), now awaiting manager approval.`,
     });
 
-    return created;
+    return this.decisions.approveOwnStep(autoApprove, created, (note) =>
+      this.swaps.approve(created.id, offer.userId, note)
+    );
   }
 }

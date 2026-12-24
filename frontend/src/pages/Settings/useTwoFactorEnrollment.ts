@@ -3,10 +3,12 @@
  * TwoFactorSection: which method (if any) is being enrolled or disabled,
  * the current step of that flow, and the mutating calls themselves.
  *
- * Only one method can be enrolling or disabling at a time — `enrolling` and
- * `disabling` are each a single `TwoFactorMethodType | null` rather than a
- * per-method flag, so starting a second flow replaces the first rather than
- * running both at once.
+ * Turning a method off, and adding one to an account that already has one,
+ * both start by proving possession of an enabled method (`proof`).
+ *
+ * Only one flow runs at a time: `enrolling` and `proof` each hold a single
+ * method rather than a flag per method, so starting a second flow replaces
+ * the first.
  *
  * @author Luca Ostinelli
  */
@@ -35,31 +37,61 @@ export type EnrollmentStep =
   | { phase: 'setup'; data: TwoFactorSetup }
   | { phase: 'webauthn-ready'; data: TwoFactorSetup };
 
-export function useTwoFactorEnrollment() {
+/** A proof of possession in progress, and what it is for. */
+export interface PossessionProof {
+  action: 'disable' | 'setup';
+  /** The method being turned off or added. */
+  target: TwoFactorMethodType;
+  /** The enabled method whose code is asked for. */
+  method: TwoFactorMethodType;
+}
+
+export function useTwoFactorEnrollment(enabledMethods: TwoFactorMethodType[]) {
   const { refreshUser } = useAuth();
   const { message, setMessage, run: act } = useActionFeedback();
   const queryClient = useQueryClient();
 
   const [enrolling, setEnrolling] = useState<TwoFactorMethodType | null>(null);
   const [step, setStep] = useState<EnrollmentStep>({ phase: 'idle' });
-  const [disabling, setDisabling] = useState<TwoFactorMethodType | null>(null);
-  const [disableChallengeRequested, setDisableChallengeRequested] = useState(false);
+  const [proof, setProof] = useState<PossessionProof | null>(null);
+  const [proofInputShown, setProofInputShown] = useState(false);
   const [code, setCode] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadMethods = () => queryClient.invalidateQueries({ queryKey: twoFactorMethodsKey });
 
-  const startEnrollment = async (methodType: TwoFactorMethodType) => {
-    setBusy(true);
-    setEnrolling(methodType);
+  const beginSetup = (
+    methodType: TwoFactorMethodType,
+    current?: { currentCode: string; currentMethodType: TwoFactorMethodType }
+  ) =>
+    beginTwoFactorSetup(methodType, current).then((res) => {
+      const data = res.data ?? {};
+      setEnrolling(methodType);
+      setStep(methodType === 'webauthn' ? { phase: 'webauthn-ready', data } : { phase: 'setup', data });
+    });
+
+  const startProof = (next: PossessionProof) => {
+    setProof(next);
+    setProofInputShown(next.method === 'totp');
     setCode('');
-    await act(
-      beginTwoFactorSetup(methodType).then((res) => {
-        const data = res.data ?? {};
-        setStep(methodType === 'webauthn' ? { phase: 'webauthn-ready', data } : { phase: 'setup', data });
-      })
-    );
+    setMessage(null);
+  };
+
+  const cancelProof = () => {
+    setProof(null);
+    setMessage(null);
+  };
+
+  const startEnrollment = async (methodType: TwoFactorMethodType) => {
+    setEnrolling(null);
+    if (enabledMethods.length > 0) {
+      startProof({ action: 'setup', target: methodType, method: enabledMethods[0] });
+      return;
+    }
+    setBusy(true);
+    setCode('');
+    await act(beginSetup(methodType));
     setBusy(false);
   };
 
@@ -103,56 +135,47 @@ export function useTwoFactorEnrollment() {
     if (!ok) setBusy(false);
   };
 
-  const finishDisable = async (methodType: TwoFactorMethodType, disableCode: string) => {
-    const ok = await act(disableTwoFactor(disableCode, methodType));
-    if (ok) {
-      setDisabling(null);
-      setDisableChallengeRequested(false);
-      setCode('');
-      await Promise.all([loadMethods(), refreshUser()]);
-    }
-    return ok;
-  };
+  const startDisable = (methodType: TwoFactorMethodType) =>
+    startProof({ action: 'disable', target: methodType, method: methodType });
 
-  const startDisable = (methodType: TwoFactorMethodType) => {
-    setDisabling(methodType);
-    setDisableChallengeRequested(false);
+  /** Presents the proof: the code goes with the request it authorises. */
+  const finishProof = async ({ action, target, method }: PossessionProof, proofCode: string) => {
+    const ok = await act(
+      action === 'disable'
+        ? disableTwoFactor(proofCode, target)
+        : beginSetup(target, { currentCode: proofCode, currentMethodType: method })
+    );
+    if (!ok) return;
+    setProof(null);
     setCode('');
-    setMessage(null);
+    if (action === 'disable') await Promise.all([loadMethods(), refreshUser()]);
   };
 
-  const cancelDisable = () => {
-    setDisabling(null);
-    setDisableChallengeRequested(false);
-    setMessage(null);
-  };
-
-  /** For email: sends a fresh disable code and reveals the input for it. */
-  const requestEmailDisableChallenge = async () => {
+  /** For email: sends a fresh code and reveals the input for it. */
+  const requestEmailProof = async () => {
     setBusy(true);
     const ok = await act(requestTwoFactorChallenge('email'));
-    if (ok) setDisableChallengeRequested(true);
+    if (ok) setProofInputShown(true);
     setBusy(false);
   };
 
   /** For WebAuthn: the passkey assertion IS the proof, so request the challenge and run the ceremony in one action — there is no code to type. */
-  const runWebAuthnDisable = async () => {
+  const runWebAuthnProof = async (current: PossessionProof) => {
     setBusy(true);
     await act(
       requestTwoFactorChallenge('webauthn').then((res) => {
         if (!res.data) throw new Error('No WebAuthn challenge was returned');
         return runWebAuthnAuthentication(res.data as unknown as PublicKeyCredentialRequestOptionsJSON).then(
-          (response) => finishDisable('webauthn', response)
+          (response) => finishProof(current, response)
         );
       })
     );
     setBusy(false);
   };
 
-  const confirmDisable = (methodType: TwoFactorMethodType) => async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitProof = async (current: PossessionProof) => {
     setBusy(true);
-    await finishDisable(methodType, code);
+    await finishProof(current, code);
     setBusy(false);
   };
 
@@ -161,9 +184,9 @@ export function useTwoFactorEnrollment() {
     setMessage,
     enrolling,
     step,
-    disabling,
-    disableChallengeRequested,
-    setDisableChallengeRequested,
+    proof,
+    proofInputShown,
+    showProofInput: () => setProofInputShown(true),
     code,
     setCode,
     recoveryCodes,
@@ -174,9 +197,9 @@ export function useTwoFactorEnrollment() {
     handleTotpOrEmailSubmit,
     handleWebAuthnContinue,
     startDisable,
-    cancelDisable,
-    requestEmailDisableChallenge,
-    runWebAuthnDisable,
-    confirmDisable,
+    cancelProof,
+    requestEmailProof,
+    runWebAuthnProof,
+    submitProof,
   };
 }

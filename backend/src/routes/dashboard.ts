@@ -26,6 +26,7 @@ import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { authenticate, userHasPermission } from '../middleware/auth';
 import { RbacService } from '../services/RbacService';
+import { draftUnits } from '../services/access/AccessPolicy';
 import { DashboardService } from '../services/DashboardService';
 
 export const createDashboardRouter = (pool: Pool) => {
@@ -37,7 +38,7 @@ export const createDashboardRouter = (pool: Pool) => {
    * @returns Dashboard statistics and KPIs
    */
   router.get('/stats', authenticate, async (req: Request, res: Response) => {
-    const stats = await dashboard.getStats(userHasPermission(req.user, 'report.read'));
+    const stats = await dashboard.getStats(userHasPermission(req.user, 'report.read'), draftUnits(req.user!));
     res.json({ success: true, data: stats });
   });
 
@@ -52,7 +53,7 @@ export const createDashboardRouter = (pool: Pool) => {
       ? null
       : await new RbacService(pool).getUserOrgUnitSubtreeIds(req.user!.id);
 
-    const data = await dashboard.getAttentionItems(req.user!.id, visibleOrgUnitIds);
+    const data = await dashboard.getAttentionItems(req.user!.id, visibleOrgUnitIds, draftUnits(req.user!));
     res.json({ success: true, data });
   });
 
