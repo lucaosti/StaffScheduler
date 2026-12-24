@@ -1036,7 +1036,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /schedules/{id}/duplicate | undocumented-status | 400': 903,
   'POST /schedules/{id}/generate | undocumented-status | 400': 903,
   'POST /shift-swap | undocumented-status | 409': 903,
-  'POST /shift-swap/{id}/approve | undocumented-status | 409': 903,
   'POST /shift-swap/{id}/cancel | undocumented-status | 403': 903,
   'POST /shift-swap/{id}/cancel | undocumented-status | 409': 903,
   'POST /shift-swap/{id}/decline | undocumented-status | 409': 903,
