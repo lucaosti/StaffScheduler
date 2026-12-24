@@ -109,7 +109,7 @@ describe('<Delegations />', () => {
     await screen.findByText('schedule.manage');
 
     await userEvent.click(screen.getByRole('button', { name: /revoke delegation 1/i }));
-    expect(screen.getByRole('dialog', { name: /revoke delegation 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /revoke delegation #1/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/justification/i)).toBeInTheDocument();
   });
 

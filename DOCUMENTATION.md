@@ -114,6 +114,8 @@ all `/api/*` requests to `http://localhost:3001` in development.
 **Bootstrap is CSS only.** Bootstrap's JavaScript is not loaded, so `data-bs-toggle`,
 `data-bs-dismiss` and the other plugin attributes do nothing. Menus use
 `components/Dropdown.tsx`; collapses, dismissible alerts and modals are React state.
+Every dialog uses `components/Modal.tsx`, a modal `<dialog>`: it takes its name from its
+title, keeps the keyboard focus inside and gives it back when it closes.
 Loading `bootstrap.bundle` was rejected because its plugins mutate DOM that React
 renders, and a re-render silently undoes them (#840).
 
@@ -2534,7 +2536,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
-| `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
+| `modal-dialogs.spec.ts` | Each modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run; the keyboard focus stays in an open dialog and returns to its opener |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |

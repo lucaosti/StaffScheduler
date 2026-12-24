@@ -15,6 +15,7 @@ import {
   CreateWorkflowBody,
 } from '../../services/approvalWorkflowService';
 import { SCOPE_LABEL_KEYS } from './WorkflowTable';
+import Modal from '../../components/Modal';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
 const SCOPE_KEYS = Object.keys(SCOPE_LABEL_KEYS) as ApproverScope[];
@@ -112,181 +113,173 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
     }
   };
 
-  // The dim scrim is the .modal's own background, as in ConfirmModal. A
-  // `.modal-backdrop` child sat above the dialog inside .modal's stacking
-  // context and swallowed every click (#941).
   return (
-    <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" aria-label={mode === 'create' ? t('admin.approvalWorkflows.modal.createDialogAriaLabel') : t('admin.approvalWorkflows.modal.editDialogAriaLabel')} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-      <div className="modal-dialog modal-lg">
-        <div className="modal-content">
-          <div className="modal-header">
-            <h5 className="modal-title">
-              {mode === 'create' ? t('admin.approvalWorkflows.modal.createTitle') : t('admin.approvalWorkflows.modal.editTitle', { changeType: editing?.changeType })}
-            </h5>
-            <button type="button" className="btn-close" aria-label={t('admin.approvalWorkflows.modal.closeDialogAriaLabel')} onClick={onClose}></button>
-          </div>
-          <div className="modal-body">
-            {saveError && (
-              <div className="alert alert-danger py-2 small" role="alert">{saveError}</div>
-            )}
-            <div className="mb-3">
-              <label htmlFor="wfChangeType" className="form-label">{t('admin.approvalWorkflows.modal.changeTypeLabel')} <span className="text-danger">*</span></label>
-              <select
-                id="wfChangeType"
-                className="form-select"
-                value={changeType}
-                onChange={(e) => setChangeType(e.target.value as typeof changeType)}
-                disabled={mode === 'edit'}
-              >
-                <option value="">{t('admin.approvalWorkflows.modal.changeTypePlaceholder')}</option>
-                {approvalChangeType.options.map((type) => (
-                  <option key={type} value={type}>{type}</option>
-                ))}
-              </select>
-              <div className="form-text">{t('admin.approvalWorkflows.modal.changeTypeHelp')}</div>
-            </div>
-            <div className="mb-3">
-              <label htmlFor="wfDescription" className="form-label">{t('admin.approvalWorkflows.modal.descriptionLabel')}</label>
-              <input
-                id="wfDescription"
-                type="text"
-                className="form-control"
-                placeholder={t('admin.approvalWorkflows.modal.descriptionPlaceholder')}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
+    <Modal
+      title={mode === 'create' ? t('admin.approvalWorkflows.modal.createTitle') : t('admin.approvalWorkflows.modal.editTitle', { changeType: editing?.changeType })}
+      onClose={onClose}
+      busy={saving}
+      dialogClassName="modal-lg"
+    >
+      <div className="modal-body">
+        {saveError && (
+          <div className="alert alert-danger py-2 small" role="alert">{saveError}</div>
+        )}
+        <div className="mb-3">
+          <label htmlFor="wfChangeType" className="form-label">{t('admin.approvalWorkflows.modal.changeTypeLabel')} <span className="text-danger">*</span></label>
+          <select
+            id="wfChangeType"
+            className="form-select"
+            value={changeType}
+            onChange={(e) => setChangeType(e.target.value as typeof changeType)}
+            disabled={mode === 'edit'}
+          >
+            <option value="">{t('admin.approvalWorkflows.modal.changeTypePlaceholder')}</option>
+            {approvalChangeType.options.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+          <div className="form-text">{t('admin.approvalWorkflows.modal.changeTypeHelp')}</div>
+        </div>
+        <div className="mb-3">
+          <label htmlFor="wfDescription" className="form-label">{t('admin.approvalWorkflows.modal.descriptionLabel')}</label>
+          <input
+            id="wfDescription"
+            type="text"
+            className="form-control"
+            placeholder={t('admin.approvalWorkflows.modal.descriptionPlaceholder')}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
 
+        <div className="d-flex align-items-center justify-content-between mb-2">
+          <h6 className="mb-0">{t('admin.approvalWorkflows.modal.approvalStepsHeading')}</h6>
+          <button type="button" className="btn btn-sm btn-outline-primary" onClick={addStep}>
+            <i className="bi bi-plus" aria-hidden="true"></i> {t('admin.approvalWorkflows.modal.addStep')}
+          </button>
+        </div>
+        {steps.length === 0 && (
+          <p className="text-muted small">{t('admin.approvalWorkflows.modal.noStepsYet')}</p>
+        )}
+        {steps.map((step, i) => (
+          <div key={i} className="border rounded p-3 mb-2 bg-light position-relative" aria-label={t('admin.approvalWorkflows.modal.stepAriaLabel', { n: i + 1 })}>
             <div className="d-flex align-items-center justify-content-between mb-2">
-              <h6 className="mb-0">{t('admin.approvalWorkflows.modal.approvalStepsHeading')}</h6>
-              <button type="button" className="btn btn-sm btn-outline-primary" onClick={addStep}>
-                <i className="bi bi-plus" aria-hidden="true"></i> {t('admin.approvalWorkflows.modal.addStep')}
+              <span className="fw-semibold small">{t('admin.approvalWorkflows.modal.stepLabel', { n: i + 1 })}</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger py-0 px-1"
+                onClick={() => removeStep(i)}
+                disabled={steps.length <= 1}
+                aria-label={t('admin.approvalWorkflows.modal.removeStepAriaLabel', { n: i + 1 })}
+              >
+                <i className="bi bi-x" aria-hidden="true"></i>
               </button>
             </div>
-            {steps.length === 0 && (
-              <p className="text-muted small">{t('admin.approvalWorkflows.modal.noStepsYet')}</p>
-            )}
-            {steps.map((step, i) => (
-              <div key={i} className="border rounded p-3 mb-2 bg-light position-relative" aria-label={t('admin.approvalWorkflows.modal.stepAriaLabel', { n: i + 1 })}>
-                <div className="d-flex align-items-center justify-content-between mb-2">
-                  <span className="fw-semibold small">{t('admin.approvalWorkflows.modal.stepLabel', { n: i + 1 })}</span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-danger py-0 px-1"
-                    onClick={() => removeStep(i)}
-                    disabled={steps.length <= 1}
-                    aria-label={t('admin.approvalWorkflows.modal.removeStepAriaLabel', { n: i + 1 })}
-                  >
-                    <i className="bi bi-x" aria-hidden="true"></i>
-                  </button>
+            <div className="row g-2">
+              <div className="col-md-4">
+                <label htmlFor={`stepScope-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.approverScope')}</label>
+                <select
+                  id={`stepScope-${i}`}
+                  className="form-select form-select-sm"
+                  value={step.approverScope}
+                  onChange={(e) => updateStep(i, { approverScope: e.target.value as ApproverScope })}
+                >
+                  {SCOPE_KEYS.map((val) => (
+                    <option key={val} value={val}>{t(SCOPE_LABEL_KEYS[val])}</option>
+                  ))}
+                </select>
+              </div>
+              {step.approverScope === 'company_role' && (
+                <div className="col-md-4">
+                  <label htmlFor={`stepRoleId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.roleId')}</label>
+                  <input
+                    id={`stepRoleId-${i}`}
+                    type="number"
+                    className="form-control form-control-sm"
+                    value={step.approverRoleId ?? ''}
+                    onChange={(e) => updateStep(i, { approverRoleId: e.target.value ? Number(e.target.value) : null })}
+                    min={1}
+                    placeholder={t('admin.approvalWorkflows.modal.roleIdPlaceholder')}
+                  />
                 </div>
-                <div className="row g-2">
-                  <div className="col-md-4">
-                    <label htmlFor={`stepScope-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.approverScope')}</label>
-                    <select
-                      id={`stepScope-${i}`}
-                      className="form-select form-select-sm"
-                      value={step.approverScope}
-                      onChange={(e) => updateStep(i, { approverScope: e.target.value as ApproverScope })}
-                    >
-                      {SCOPE_KEYS.map((val) => (
-                        <option key={val} value={val}>{t(SCOPE_LABEL_KEYS[val])}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {step.approverScope === 'company_role' && (
-                    <div className="col-md-4">
-                      <label htmlFor={`stepRoleId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.roleId')}</label>
-                      <input
-                        id={`stepRoleId-${i}`}
-                        type="number"
-                        className="form-control form-control-sm"
-                        value={step.approverRoleId ?? ''}
-                        onChange={(e) => updateStep(i, { approverRoleId: e.target.value ? Number(e.target.value) : null })}
-                        min={1}
-                        placeholder={t('admin.approvalWorkflows.modal.roleIdPlaceholder')}
-                      />
-                    </div>
-                  )}
-                  {step.approverScope === 'company_user' && (
-                    <div className="col-md-4">
-                      <label htmlFor={`stepUserId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.userId')}</label>
-                      <input
-                        id={`stepUserId-${i}`}
-                        type="number"
-                        className="form-control form-control-sm"
-                        value={step.approverUserId ?? ''}
-                        onChange={(e) => updateStep(i, { approverUserId: e.target.value ? Number(e.target.value) : null })}
-                        min={1}
-                        placeholder={t('admin.approvalWorkflows.modal.userIdPlaceholder')}
-                      />
-                    </div>
-                  )}
-                  {step.approverScope === 'responsibility_rule' && (
-                    <div className="col-md-4">
-                      <label htmlFor={`stepPermission-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.permissionCode')}</label>
-                      <input
-                        id={`stepPermission-${i}`}
-                        type="text"
-                        className="form-control form-control-sm"
-                        value={step.approverPermissionCode ?? ''}
-                        onChange={(e) => updateStep(i, { approverPermissionCode: e.target.value || null })}
-                        maxLength={80}
-                        placeholder="timeoff.approve"
-                      />
-                    </div>
-                  )}
-                  <div className="col-md-4">
-                    <label htmlFor={`stepEscalate-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.escalateAfterHours')}</label>
-                    <input
-                      id={`stepEscalate-${i}`}
-                      type="number"
-                      className="form-control form-control-sm"
-                      value={step.escalateAfterHours ?? ''}
-                      onChange={(e) => updateStep(i, { escalateAfterHours: e.target.value ? Number(e.target.value) : null })}
-                      min={1}
-                      placeholder={t('admin.approvalWorkflows.modal.optionalPlaceholder')}
-                    />
-                  </div>
-                  <div className="col-12">
-                    <div className="form-check form-switch">
-                      <input
-                        type="checkbox"
-                        className="form-check-input"
-                        id={`stepAutoApprove-${i}`}
-                        checked={step.autoApproveForOwner ?? false}
-                        onChange={(e) => updateStep(i, { autoApproveForOwner: e.target.checked })}
-                      />
-                      <label className="form-check-label small" htmlFor={`stepAutoApprove-${i}`}>
-                        {t('admin.approvalWorkflows.modal.autoApproveLabel')}
-                      </label>
-                    </div>
-                  </div>
+              )}
+              {step.approverScope === 'company_user' && (
+                <div className="col-md-4">
+                  <label htmlFor={`stepUserId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.userId')}</label>
+                  <input
+                    id={`stepUserId-${i}`}
+                    type="number"
+                    className="form-control form-control-sm"
+                    value={step.approverUserId ?? ''}
+                    onChange={(e) => updateStep(i, { approverUserId: e.target.value ? Number(e.target.value) : null })}
+                    min={1}
+                    placeholder={t('admin.approvalWorkflows.modal.userIdPlaceholder')}
+                  />
+                </div>
+              )}
+              {step.approverScope === 'responsibility_rule' && (
+                <div className="col-md-4">
+                  <label htmlFor={`stepPermission-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.permissionCode')}</label>
+                  <input
+                    id={`stepPermission-${i}`}
+                    type="text"
+                    className="form-control form-control-sm"
+                    value={step.approverPermissionCode ?? ''}
+                    onChange={(e) => updateStep(i, { approverPermissionCode: e.target.value || null })}
+                    maxLength={80}
+                    placeholder="timeoff.approve"
+                  />
+                </div>
+              )}
+              <div className="col-md-4">
+                <label htmlFor={`stepEscalate-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.escalateAfterHours')}</label>
+                <input
+                  id={`stepEscalate-${i}`}
+                  type="number"
+                  className="form-control form-control-sm"
+                  value={step.escalateAfterHours ?? ''}
+                  onChange={(e) => updateStep(i, { escalateAfterHours: e.target.value ? Number(e.target.value) : null })}
+                  min={1}
+                  placeholder={t('admin.approvalWorkflows.modal.optionalPlaceholder')}
+                />
+              </div>
+              <div className="col-12">
+                <div className="form-check form-switch">
+                  <input
+                    type="checkbox"
+                    className="form-check-input"
+                    id={`stepAutoApprove-${i}`}
+                    checked={step.autoApproveForOwner ?? false}
+                    onChange={(e) => updateStep(i, { autoApproveForOwner: e.target.checked })}
+                  />
+                  <label className="form-check-label small" htmlFor={`stepAutoApprove-${i}`}>
+                    {t('admin.approvalWorkflows.modal.autoApproveLabel')}
+                  </label>
                 </div>
               </div>
-            ))}
+            </div>
           </div>
-          <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void handleSave()}
-              disabled={saving}
-              aria-label={mode === 'create' ? t('admin.approvalWorkflows.modal.createSaveAriaLabel') : t('admin.approvalWorkflows.modal.editSaveAriaLabel')}
-            >
-              {saving ? (
-                <><ButtonSpinner />{t('admin.approvalWorkflows.modal.saving')}</>
-              ) : (
-                mode === 'create' ? t('admin.approvalWorkflows.modal.create') : t('admin.approvalWorkflows.modal.save')
-              )}
-            </button>
-          </div>
-        </div>
+        ))}
       </div>
-    </div>
+      <div className="modal-footer">
+        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+          {t('common.cancel')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => void handleSave()}
+          disabled={saving}
+          aria-label={mode === 'create' ? t('admin.approvalWorkflows.modal.createSaveAriaLabel') : t('admin.approvalWorkflows.modal.editSaveAriaLabel')}
+        >
+          {saving ? (
+            <><ButtonSpinner />{t('admin.approvalWorkflows.modal.saving')}</>
+          ) : (
+            mode === 'create' ? t('admin.approvalWorkflows.modal.create') : t('admin.approvalWorkflows.modal.save')
+          )}
+        </button>
+      </div>
+    </Modal>
   );
 };
 

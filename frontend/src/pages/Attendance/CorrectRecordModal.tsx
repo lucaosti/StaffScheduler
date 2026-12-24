@@ -11,6 +11,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
+import Modal from '../../components/Modal';
 import ErrorAlert from '../../components/ErrorAlert';
 import type { AttendanceRecord } from '../../types';
 import type { AttendanceCorrection } from '../../services/attendanceService';
@@ -53,41 +54,29 @@ const CorrectRecordModal: React.FC<Props> = ({ record, isSaving, error, onClose,
   );
 
   return (
-    <div
-      className="modal show d-block"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="correct-record-title"
-      style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-    >
-      <div className="modal-dialog">
-        <form className="modal-content" onSubmit={submit}>
-          <div className="modal-header">
-            <h5 className="modal-title" id="correct-record-title">{t('attendance.correctTitle')}</h5>
-            <button type="button" className="btn-close" aria-label={t('common.close')} onClick={onClose}></button>
+    <Modal title={t('attendance.correctTitle')} onClose={onClose} busy={isSaving}>
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          {Boolean(error) && <ErrorAlert error={error} />}
+          <div className="mb-3">
+            <label htmlFor="correct-clock-in" className="form-label">{t('attendance.columns.clockIn')}</label>
+            <input id="correct-clock-in" type="datetime-local" className="form-control" required {...register('clockIn')} />
           </div>
-          <div className="modal-body">
-            {Boolean(error) && <ErrorAlert error={error} />}
-            <div className="mb-3">
-              <label htmlFor="correct-clock-in" className="form-label">{t('attendance.columns.clockIn')}</label>
-              <input id="correct-clock-in" type="datetime-local" className="form-control" required {...register('clockIn')} />
-            </div>
-            <div className="mb-3">
-              <label htmlFor="correct-clock-out" className="form-label">{t('attendance.columns.clockOut')}</label>
-              <input id="correct-clock-out" type="datetime-local" className="form-control" required {...register('clockOut')} />
-            </div>
-            <div>
-              <label htmlFor="correct-reason" className="form-label">{t('attendance.correctReason')}</label>
-              <textarea id="correct-reason" className="form-control" rows={2} maxLength={2000} required {...register('reason')} />
-            </div>
+          <div className="mb-3">
+            <label htmlFor="correct-clock-out" className="form-label">{t('attendance.columns.clockOut')}</label>
+            <input id="correct-clock-out" type="datetime-local" className="form-control" required {...register('clockOut')} />
           </div>
-          <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-            <button type="submit" className="btn btn-primary" disabled={isSaving}>{t('common.save')}</button>
+          <div>
+            <label htmlFor="correct-reason" className="form-label">{t('attendance.correctReason')}</label>
+            <textarea id="correct-reason" className="form-control" rows={2} maxLength={2000} required {...register('reason')} />
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSaving}>{t('common.cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={isSaving}>{t('common.save')}</button>
+        </div>
+      </form>
+    </Modal>
   );
 };
 

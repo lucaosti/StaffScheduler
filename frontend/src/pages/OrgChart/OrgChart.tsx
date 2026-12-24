@@ -12,6 +12,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { OrgUnitNode } from '../../services/orgService';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import {
   useOrgTreeQuery,
@@ -335,55 +336,50 @@ const OrgChart: React.FC = () => {
         </div>
       </div>
 
-      {/* The dim scrim is the .modal's own background, as in ConfirmModal: a
-          `.modal-backdrop` child sat above the dialog inside .modal's stacking
-          context and swallowed every click (#941). */}
       {selectedNode && (
-        <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('orgChart.detailsAriaLabel', { name: selectedNode.name })} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-scrollable">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">
-                  {selectedNode.name}
-                  {myUnitIds.has(selectedNode.id) && (
-                    <span className="badge bg-primary ms-2">{t('orgChart.youReportHere')}</span>
-                  )}
-                </h5>
-                <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setSelectedNode(null)}></button>
-              </div>
-              <div className="modal-body">
-                {selectedNode.description && (
-                  <p className="text-muted small">{selectedNode.description}</p>
-                )}
-                <QueryState
-                  isLoading={membersQuery.isLoading}
-                  isError={membersQuery.isError}
-                  error={membersQuery.error}
-                  onRetry={() => membersQuery.refetch()}
-                  isEmpty={members.length === 0}
-                  empty={<p className="text-muted small mb-0">{t('orgChart.noMembers')}</p>}
-                >
-                  <ul className="list-group list-group-flush">
-                    {members.map((m) => (
-                      <li key={m.userId} className="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <div>
-                          <div className="fw-semibold">
-                            {m.firstName} {m.lastName}
-                            {user && Number(user.id) === m.userId && (
-                              <span className="badge bg-secondary ms-2">{t('orgChart.you')}</span>
-                            )}
-                          </div>
-                          <div className="text-muted small">{m.email}{m.position ? ` · ${m.position}` : ''}</div>
-                        </div>
-                        {m.isPrimary && <span className="badge bg-success">{t('orgChart.primary')}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </QueryState>
-              </div>
-            </div>
+        <Modal
+          title={
+            <>
+              {selectedNode.name}
+              {myUnitIds.has(selectedNode.id) && (
+                <span className="badge bg-primary ms-2">{t('orgChart.youReportHere')}</span>
+              )}
+            </>
+          }
+          onClose={() => setSelectedNode(null)}
+          dialogClassName="modal-dialog-scrollable"
+        >
+          <div className="modal-body">
+            {selectedNode.description && (
+              <p className="text-muted small">{selectedNode.description}</p>
+            )}
+            <QueryState
+              isLoading={membersQuery.isLoading}
+              isError={membersQuery.isError}
+              error={membersQuery.error}
+              onRetry={() => membersQuery.refetch()}
+              isEmpty={members.length === 0}
+              empty={<p className="text-muted small mb-0">{t('orgChart.noMembers')}</p>}
+            >
+              <ul className="list-group list-group-flush">
+                {members.map((m) => (
+                  <li key={m.userId} className="list-group-item d-flex justify-content-between align-items-center px-0">
+                    <div>
+                      <div className="fw-semibold">
+                        {m.firstName} {m.lastName}
+                        {user && Number(user.id) === m.userId && (
+                          <span className="badge bg-secondary ms-2">{t('orgChart.you')}</span>
+                        )}
+                      </div>
+                      <div className="text-muted small">{m.email}{m.position ? ` · ${m.position}` : ''}</div>
+                    </div>
+                    {m.isPrimary && <span className="badge bg-success">{t('orgChart.primary')}</span>}
+                  </li>
+                ))}
+              </ul>
+            </QueryState>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -99,7 +99,7 @@ describe('<ApprovalWorkflows />', () => {
   it('opens create modal when New Workflow is clicked', async () => {
     render(<ApprovalWorkflows />);
     await userEvent.click(screen.getByRole('button', { name: /new workflow/i }));
-    expect(screen.getByRole('dialog', { name: /create workflow/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /new approval workflow/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/change type/i)).toBeInTheDocument();
   });
 
@@ -107,7 +107,7 @@ describe('<ApprovalWorkflows />', () => {
     render(<ApprovalWorkflows />);
     await userEvent.click(screen.getByRole('button', { name: /new workflow/i }));
     await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
-    expect(screen.queryByRole('dialog', { name: /create workflow/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /new approval workflow/i })).not.toBeInTheDocument();
   });
 
   it('shows validation error when Change Type is empty on save', async () => {

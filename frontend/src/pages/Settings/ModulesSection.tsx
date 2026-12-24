@@ -15,6 +15,7 @@ import { listModulesForOrg } from '../../services/moduleService';
 import { useModulesQuery, useModuleMutations } from '../../hooks/useModules';
 import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
 import { ModuleWithOrgOverride } from '../../types';
+import Modal from '../../components/Modal';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
 interface PendingToggle {
@@ -300,64 +301,53 @@ const ModulesSection: React.FC = () => {
 
         {/* Justification modal (inline) */}
         {pendingToggle && (
-          <div
-            className="modal d-block"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="justificationModalLabel"
+          <Modal
+            title={
+              <>
+                {pendingToggle.targetEnabled ? 'Enable' : 'Disable'} module &quot;{pendingToggle.code}&quot;
+                {pendingToggle.scope === 'org' && ` for org '${pendingToggle.org}'`}
+              </>
+            }
+            onClose={() => setPendingToggle(null)}
+            busy={saving}
           >
-            <div className="modal-dialog">
-              <div className="modal-content">
-                <div className="modal-header">
-                  <h5 className="modal-title" id="justificationModalLabel">
-                    {pendingToggle.targetEnabled ? 'Enable' : 'Disable'} module &quot;{pendingToggle.code}&quot;
-                    {pendingToggle.scope === 'org' && ` for org '${pendingToggle.org}'`}
-                  </h5>
-                  <button
-                    type="button"
-                    className="btn-close"
-                    onClick={() => setPendingToggle(null)}
-                    aria-label="Close dialog"
-                  ></button>
-                </div>
-                <div className="modal-body">
-                  <label htmlFor="justificationInput" className="form-label">
-                    Justification <span className="text-muted">(optional)</span>
-                  </label>
-                  <textarea
-                    id="justificationInput"
-                    className="form-control"
-                    rows={3}
-                    placeholder="Reason for this change…"
-                    value={justification}
-                    onChange={(e) => setJustification(e.target.value)}
-                    maxLength={1000}
-                  />
-                </div>
-                <div className="modal-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setPendingToggle(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${pendingToggle.targetEnabled ? 'btn-success' : 'btn-danger'}`}
-                    onClick={() => void confirmToggle()}
-                    disabled={saving}
-                  >
-                    {saving ? (
-                      <><ButtonSpinner />Saving…</>
-                    ) : (
-                      pendingToggle.targetEnabled ? 'Enable' : 'Disable'
-                    )}
-                  </button>
-                </div>
-              </div>
+            <div className="modal-body">
+              <label htmlFor="justificationInput" className="form-label">
+                Justification <span className="text-muted">(optional)</span>
+              </label>
+              <textarea
+                id="justificationInput"
+                className="form-control"
+                rows={3}
+                placeholder="Reason for this change…"
+                value={justification}
+                onChange={(e) => setJustification(e.target.value)}
+                maxLength={1000}
+              />
             </div>
-          </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setPendingToggle(null)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`btn ${pendingToggle.targetEnabled ? 'btn-success' : 'btn-danger'}`}
+                onClick={() => void confirmToggle()}
+                disabled={saving}
+              >
+                {saving ? (
+                  <><ButtonSpinner />Saving…</>
+                ) : (
+                  pendingToggle.targetEnabled ? 'Enable' : 'Disable'
+                )}
+              </button>
+            </div>
+          </Modal>
         )}
       </div>
     </div>

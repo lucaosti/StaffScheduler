@@ -150,7 +150,7 @@ describe('<PendingApprovals />', () => {
     await screen.findByText('TimeOff.Request');
 
     await userEvent.click(screen.getByRole('button', { name: /approve item 1/i }));
-    expect(screen.getByRole('dialog', { name: /approve item 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Approve — TimeOff.Request' })).toBeInTheDocument();
     expect(screen.getByLabelText(/note/i)).toBeInTheDocument();
   });
 
@@ -189,7 +189,7 @@ describe('<PendingApprovals />', () => {
     await screen.findByText('TimeOff.Request');
 
     await userEvent.click(screen.getByRole('button', { name: /reject item 1/i }));
-    expect(screen.getByRole('dialog', { name: /reject item 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Reject — TimeOff.Request' })).toBeInTheDocument();
   });
 
   it('calls rejectPendingItem and reloads on confirm', async () => {

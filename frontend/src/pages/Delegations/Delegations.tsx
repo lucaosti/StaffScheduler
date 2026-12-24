@@ -17,6 +17,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Delegation, CreateDelegationBody } from '../../services/delegationService';
 import { useDelegationsQuery, useDelegationMutations, useUnitDelegableCodesQuery } from '../../hooks/useDelegations';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
@@ -202,190 +203,173 @@ const Delegations: React.FC = () => {
         </div>
       </div>
 
-      {/* Create Modal. Both modals paint their dim scrim as the .modal's own
-          background, as in ConfirmModal: a `.modal-backdrop` child sat above
-          the dialog inside .modal's stacking context and swallowed every
-          click (#941). */}
+      {/* Create Modal */}
       {showCreate && (
-        <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('delegations.newDelegation')} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-lg">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">{t('delegations.newDelegation')}</h5>
-                <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setShowCreate(false)}></button>
+        <Modal
+          title={t('delegations.newDelegation')}
+          onClose={() => setShowCreate(false)}
+          busy={create.isPending}
+          dialogClassName="modal-lg"
+        >
+          <div className="modal-body">
+            {createError && (
+              <div className="alert alert-danger py-2 small" role="alert">{createError}</div>
+            )}
+            <div className="row g-3">
+              <div className="col-md-6">
+                <label htmlFor="delegDelegateeId" className="form-label">{t('delegations.form.delegateeId')} <span className="text-danger">*</span></label>
+                <input
+                  id="delegDelegateeId"
+                  type="number"
+                  className="form-control"
+                  min={1}
+                  value={form.delegateeId || ''}
+                  onChange={(e) => setForm((f) => ({ ...f, delegateeId: Number(e.target.value) }))}
+                />
               </div>
-              <div className="modal-body">
-                {createError && (
-                  <div className="alert alert-danger py-2 small" role="alert">{createError}</div>
-                )}
-                <div className="row g-3">
-                  <div className="col-md-6">
-                    <label htmlFor="delegDelegateeId" className="form-label">{t('delegations.form.delegateeId')} <span className="text-danger">*</span></label>
-                    <input
-                      id="delegDelegateeId"
-                      type="number"
-                      className="form-control"
-                      min={1}
-                      value={form.delegateeId || ''}
-                      onChange={(e) => setForm((f) => ({ ...f, delegateeId: Number(e.target.value) }))}
-                    />
-                  </div>
-                  <div className="col-md-6">
-                    <label htmlFor="delegExpiry" className="form-label">{t('delegations.form.expiresAt')} <span className="text-danger">*</span></label>
-                    <input
-                      id="delegExpiry"
-                      type="datetime-local"
-                      className="form-control"
-                      value={form.expiresAt}
-                      onChange={(e) => setForm((f) => ({ ...f, expiresAt: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-12">
-                    <label className="form-label">{t('delegations.form.permissionCodes')} <span className="text-danger">*</span></label>
-                    <div className="input-group">
-                      <input
-                        id="delegPermissionInput"
-                        type="text"
-                        className="form-control"
-                        placeholder={t('delegations.form.permissionCodePlaceholder')}
-                        value={form.permissionInput}
-                        onChange={(e) => setForm((f) => ({ ...f, permissionInput: e.target.value }))}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPermission(); } }}
-                        aria-label={t('delegations.form.permissionCodeInputAriaLabel')}
-                        list={scopedToUnit ? 'delegUnitDelegableCodes' : undefined}
-                      />
-                      {scopedToUnit && (
-                        <datalist id="delegUnitDelegableCodes">
-                          {unitDelegable.map((code) => <option key={code} value={code} />)}
-                        </datalist>
-                      )}
-                      <button className="btn btn-outline-secondary" type="button" onClick={addPermission} aria-label={t('delegations.form.addPermissionAriaLabel')}>
-                        {t('delegations.form.add')}
-                      </button>
-                    </div>
-                    {form.permissionCodes.length > 0 && (
-                      <div className="d-flex flex-wrap gap-1 mt-2">
-                        {form.permissionCodes.map((code) => (
-                          <span key={code} className="badge bg-primary d-flex align-items-center gap-1">
-                            {code}
-                            <button
-                              type="button"
-                              className="btn-close btn-close-white"
-                              aria-label={t('delegations.form.removePermissionAriaLabel', { code })}
-                              onClick={() => removePermission(code)}
-                              style={{ fontSize: '0.55rem' }}
-                            ></button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="col-md-6">
-                    <label htmlFor="delegScopeOrgUnit" className="form-label">{t('delegations.form.scopeOrgUnitId')} <span className="text-muted small">{t('delegations.form.optional')}</span></label>
-                    <input
-                      id="delegScopeOrgUnit"
-                      type="number"
-                      className="form-control"
-                      min={1}
-                      placeholder={t('delegations.form.scopeOrgUnitPlaceholder')}
-                      value={form.scopeOrgUnitId ?? ''}
-                      onChange={(e) => setForm((f) => ({
-                        ...f,
-                        scopeOrgUnitId: e.target.value ? Number(e.target.value) : null,
-                      }))}
-                    />
-                    {scopedToUnit && (
-                      <div className="form-text" data-testid="unit-scope-hint">
-                        {t('delegations.form.unitScopeHint', { codes: unitDelegable.join(', ') })}
-                      </div>
-                    )}
-                  </div>
-                  <div className="col-12">
-                    <label htmlFor="delegJustification" className="form-label">{t('delegations.form.justification')} <span className="text-muted small">{t('delegations.form.optional')}</span></label>
-                    <textarea
-                      id="delegJustification"
-                      className="form-control"
-                      rows={2}
-                      value={form.justification ?? ''}
-                      onChange={(e) => setForm((f) => ({ ...f, justification: e.target.value }))}
-                      placeholder={t('delegations.form.justificationPlaceholder')}
-                    />
-                  </div>
+              <div className="col-md-6">
+                <label htmlFor="delegExpiry" className="form-label">{t('delegations.form.expiresAt')} <span className="text-danger">*</span></label>
+                <input
+                  id="delegExpiry"
+                  type="datetime-local"
+                  className="form-control"
+                  value={form.expiresAt}
+                  onChange={(e) => setForm((f) => ({ ...f, expiresAt: e.target.value }))}
+                />
+              </div>
+              <div className="col-12">
+                <label className="form-label">{t('delegations.form.permissionCodes')} <span className="text-danger">*</span></label>
+                <div className="input-group">
+                  <input
+                    id="delegPermissionInput"
+                    type="text"
+                    className="form-control"
+                    placeholder={t('delegations.form.permissionCodePlaceholder')}
+                    value={form.permissionInput}
+                    onChange={(e) => setForm((f) => ({ ...f, permissionInput: e.target.value }))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPermission(); } }}
+                    aria-label={t('delegations.form.permissionCodeInputAriaLabel')}
+                    list={scopedToUnit ? 'delegUnitDelegableCodes' : undefined}
+                  />
+                  {scopedToUnit && (
+                    <datalist id="delegUnitDelegableCodes">
+                      {unitDelegable.map((code) => <option key={code} value={code} />)}
+                    </datalist>
+                  )}
+                  <button className="btn btn-outline-secondary" type="button" onClick={addPermission} aria-label={t('delegations.form.addPermissionAriaLabel')}>
+                    {t('delegations.form.add')}
+                  </button>
                 </div>
+                {form.permissionCodes.length > 0 && (
+                  <div className="d-flex flex-wrap gap-1 mt-2">
+                    {form.permissionCodes.map((code) => (
+                      <span key={code} className="badge bg-primary d-flex align-items-center gap-1">
+                        {code}
+                        <button
+                          type="button"
+                          className="btn-close btn-close-white"
+                          aria-label={t('delegations.form.removePermissionAriaLabel', { code })}
+                          onClick={() => removePermission(code)}
+                          style={{ fontSize: '0.55rem' }}
+                        ></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(false)}>{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleCreate}
-                  disabled={create.isPending}
-                  aria-label={t('delegations.form.submitAriaLabel')}
-                >
-                  {create.isPending ? (
-                    <><ButtonSpinner />{t('delegations.saving')}</>
-                  ) : t('delegations.create')}
-                </button>
+              <div className="col-md-6">
+                <label htmlFor="delegScopeOrgUnit" className="form-label">{t('delegations.form.scopeOrgUnitId')} <span className="text-muted small">{t('delegations.form.optional')}</span></label>
+                <input
+                  id="delegScopeOrgUnit"
+                  type="number"
+                  className="form-control"
+                  min={1}
+                  placeholder={t('delegations.form.scopeOrgUnitPlaceholder')}
+                  value={form.scopeOrgUnitId ?? ''}
+                  onChange={(e) => setForm((f) => ({
+                    ...f,
+                    scopeOrgUnitId: e.target.value ? Number(e.target.value) : null,
+                  }))}
+                />
+                {scopedToUnit && (
+                  <div className="form-text" data-testid="unit-scope-hint">
+                    {t('delegations.form.unitScopeHint', { codes: unitDelegable.join(', ') })}
+                  </div>
+                )}
+              </div>
+              <div className="col-12">
+                <label htmlFor="delegJustification" className="form-label">{t('delegations.form.justification')} <span className="text-muted small">{t('delegations.form.optional')}</span></label>
+                <textarea
+                  id="delegJustification"
+                  className="form-control"
+                  rows={2}
+                  value={form.justification ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, justification: e.target.value }))}
+                  placeholder={t('delegations.form.justificationPlaceholder')}
+                />
               </div>
             </div>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(false)} disabled={create.isPending}>{t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleCreate}
+              disabled={create.isPending}
+              aria-label={t('delegations.form.submitAriaLabel')}
+            >
+              {create.isPending ? (
+                <><ButtonSpinner />{t('delegations.saving')}</>
+              ) : t('delegations.create')}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Revoke Modal */}
       {revokeTarget && (
-        <div
-          className="modal d-block"
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('delegations.revokeAriaLabel', { id: revokeTarget.id })}
-          style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+        <Modal
+          title={t('delegations.revokeTitle', { id: revokeTarget.id })}
+          onClose={() => setRevokeTarget(null)}
+          busy={revoke.isPending}
         >
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">{t('delegations.revokeTitle', { id: revokeTarget.id })}</h5>
-                <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setRevokeTarget(null)}></button>
-              </div>
-              <div className="modal-body">
-                {revokeError && (
-                  <div className="alert alert-danger py-2 small" role="alert">{revokeError}</div>
-                )}
-                <p className="small text-muted mb-3">
-                  {t('delegations.revokeWarning')}
-                </p>
-                <div>
-                  <label htmlFor="revokeNote" className="form-label">
-                    {t('delegations.form.justification')} <span className="text-muted small">{t('delegations.form.optional')}</span>
-                  </label>
-                  <textarea
-                    id="revokeNote"
-                    className="form-control"
-                    rows={3}
-                    value={revokeNote}
-                    onChange={(e) => setRevokeNote(e.target.value)}
-                    placeholder={t('delegations.revokeReasonPlaceholder')}
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setRevokeTarget(null)}>{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={handleRevoke}
-                  disabled={revoke.isPending}
-                  aria-label={t('delegations.confirmRevokeAriaLabel')}
-                >
-                  {revoke.isPending ? (
-                    <><ButtonSpinner />{t('delegations.revoking')}</>
-                  ) : t('delegations.revoke')}
-                </button>
-              </div>
+          <div className="modal-body">
+            {revokeError && (
+              <div className="alert alert-danger py-2 small" role="alert">{revokeError}</div>
+            )}
+            <p className="small text-muted mb-3">
+              {t('delegations.revokeWarning')}
+            </p>
+            <div>
+              <label htmlFor="revokeNote" className="form-label">
+                {t('delegations.form.justification')} <span className="text-muted small">{t('delegations.form.optional')}</span>
+              </label>
+              <textarea
+                id="revokeNote"
+                className="form-control"
+                rows={3}
+                value={revokeNote}
+                onChange={(e) => setRevokeNote(e.target.value)}
+                placeholder={t('delegations.revokeReasonPlaceholder')}
+              />
             </div>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setRevokeTarget(null)} disabled={revoke.isPending}>{t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleRevoke}
+              disabled={revoke.isPending}
+              aria-label={t('delegations.confirmRevokeAriaLabel')}
+            >
+              {revoke.isPending ? (
+                <><ButtonSpinner />{t('delegations.revoking')}</>
+              ) : t('delegations.revoke')}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

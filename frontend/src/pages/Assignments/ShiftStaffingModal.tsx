@@ -7,6 +7,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import Modal from '../../components/Modal';
 import type { Shift } from '../../types';
 import { formatTime, toLocalDateString } from '../../utils/format';
 import ShiftAssignmentPanel from './ShiftAssignmentPanel';
@@ -21,30 +22,19 @@ interface Props {
 const ShiftStaffingModal: React.FC<Props> = ({ shift, canManage, onClose }) => {
   const { t } = useTranslation();
   return (
-    <div
-      className="modal d-block"
-      role="dialog"
-      tabIndex={-1}
-      style={{ backgroundColor: 'rgba(0,0,0,.5)' }}
+    <Modal
+      title={t('shifts.staffModalTitle', {
+        date: toLocalDateString(shift.date),
+        startTime: formatTime(shift.startTime),
+        endTime: formatTime(shift.endTime),
+      })}
+      onClose={onClose}
+      dialogClassName="modal-lg"
     >
-      <div className="modal-dialog modal-lg" role="document">
-        <div className="modal-content">
-          <div className="modal-header">
-            <h2 className="modal-title h5">
-              {t('shifts.staffModalTitle', {
-                date: toLocalDateString(shift.date),
-                startTime: formatTime(shift.startTime),
-                endTime: formatTime(shift.endTime),
-              })}
-            </h2>
-            <button type="button" className="btn-close" aria-label={t('common.close')} onClick={onClose} />
-          </div>
-          <div className="modal-body">
-            <ShiftAssignmentPanel shiftId={Number(shift.id)} canManage={canManage} />
-          </div>
-        </div>
+      <div className="modal-body">
+        <ShiftAssignmentPanel shiftId={Number(shift.id)} canManage={canManage} />
       </div>
-    </div>
+    </Modal>
   );
 };
 
