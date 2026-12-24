@@ -725,7 +725,7 @@ describe('PolicyExceptionService extended', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
-    expect(await svc.hasApproved(1, 't', 1)).toBe(false);
+    expect(await svc.hasApproved(1, 't', 1, 7)).toBe(false);
   });
 });
 
