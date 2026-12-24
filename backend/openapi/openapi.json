@@ -9580,6 +9580,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department or does not end after it starts, or the previous schedule is not usable (`CONFLICT`)."
           }
         }
       },
@@ -9700,6 +9703,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The new period overlaps another draft or published schedule of the department, or does not end after it starts (`CONFLICT`)."
           }
         }
       }
