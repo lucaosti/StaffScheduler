@@ -5,7 +5,6 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ApiError } from '../../services/apiUtils';
