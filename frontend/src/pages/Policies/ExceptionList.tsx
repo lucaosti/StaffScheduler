@@ -13,6 +13,7 @@ import PersonOptions from '../../components/PersonOptions';
 import ShiftSelect from '../../components/ShiftSelect';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import { formatDate, formatTime } from '../../utils/format';
+import { policyKeyLabel, scopeLabel } from './policyLabels';
 
 interface ExceptionFormState {
   policyId: string;
@@ -57,7 +58,7 @@ const ExceptionList: React.FC<Props> = ({
   onCancel,
 }) => {
   const { t } = useTranslation();
-  const waivable = policies.filter((p) => p.isActive && ASSIGNMENT_POLICY_KEYS.includes(p.policyKey));
+  const waivable = policies.filter((p) => p.isActive && ASSIGNMENT_POLICY_KEYS.some((key) => key === p.policyKey));
   const statusKeys: Record<string, string> = {
     approved: t('policies.exceptions.status.approved'),
     pending: t('policies.exceptions.status.pending'),
@@ -79,7 +80,7 @@ const ExceptionList: React.FC<Props> = ({
             <option value="">{t('policies.exceptions.form.pickPolicy')}</option>
             {waivable.map((p) => (
               <option key={p.id} value={p.id}>
-                [{p.scopeType}] {p.policyKey} ({t('policies.exceptions.form.owner', { id: p.imposedByUserId })})
+                {policyKeyLabel(t, p.policyKey)} ({scopeLabel(t, p)}, {t('policies.exceptions.form.owner', { name: p.imposedByName })})
               </option>
             ))}
           </select>
@@ -137,7 +138,7 @@ const ExceptionList: React.FC<Props> = ({
           <tbody>
             {exceptions.map((e) => (
               <tr key={e.id}>
-                <td>{e.policyKey}</td>
+                <td>{policyKeyLabel(t, e.policyKey)}</td>
                 <td>
                   {e.shift
                     ? t('shiftSwaps.shiftOptionLabel', {

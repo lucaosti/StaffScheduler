@@ -62,6 +62,7 @@ describe('PolicyService', () => {
         [
           { policy_key: 'max_hours_week', policy_value: '{"hours":48}' },
           { policy_key: 'min_rest_hours', policy_value: '{"hours":11}' },
+          { policy_key: 'min_rest_hours', policy_value: '{"hours":12}' },
         ],
         null,
       ] as Tuple);
@@ -72,8 +73,8 @@ describe('PolicyService', () => {
       ]);
 
       expect(values).toEqual({
-        max_hours_week: { hours: 48 },
-        min_rest_hours: { hours: 11 },
+        max_hours_week: [{ hours: 48 }],
+        min_rest_hours: [{ hours: 11 }, { hours: 12 }],
       });
       const [sql, params] = execute.mock.calls[0];
       expect(sql).toContain("scope_type = 'global'");

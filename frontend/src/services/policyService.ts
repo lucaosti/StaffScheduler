@@ -53,10 +53,15 @@ export interface Policy {
   id: number;
   scopeType: PolicyScope;
   scopeId: number | null;
+  /** Null for the global scope, or when the unit, schedule or template no longer exists. */
+  scopeName: string | null;
   policyKey: string;
   policyValue: unknown;
+  /** The skills of a `skill_required` policy. */
+  skillNames: string | null;
   description: string | null;
   imposedByUserId: number;
+  imposedByName: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

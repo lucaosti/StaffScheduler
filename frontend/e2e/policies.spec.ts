@@ -48,13 +48,13 @@ test('a manager staffs a locked shift once the exception is approved', async ({ 
 
   await admin.goto('/policies');
   const policyForm = admin.locator('form').filter({ has: admin.getByRole('button', { name: 'Add', exact: true }) });
-  await policyForm.getByRole('combobox').first().selectOption('schedule');
-  await policyForm.getByPlaceholder('Scope id').fill(String(scheduleId));
+  await policyForm.getByLabel('Scope', { exact: true }).selectOption('schedule');
+  await policyForm.getByLabel('Schedule', { exact: true }).selectOption(String(scheduleId));
   await policyForm.getByLabel('Key', { exact: true }).selectOption('manual_assignment_locked');
   const saved = admin.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/policies'));
   await policyForm.getByRole('button', { name: 'Add', exact: true }).click();
   const { id: policyId } = (await (await saved).json()).data;
-  const policyRow = admin.getByRole('row').filter({ hasText: `schedule(${scheduleId})` });
+  const policyRow = admin.getByRole('row').filter({ hasText: `Schedule: ${name}` });
   await expect(policyRow).toContainText('active');
 
   const panel = manager.getByRole('dialog');

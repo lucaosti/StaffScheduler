@@ -223,8 +223,26 @@ describe('policies CRUD', () => {
     (PolicyService.prototype.create as jest.Mock) = jest.fn().mockResolvedValue({ id: 1 });
     const res = await request(mountApp())
       .post('/api/policies')
-      .send({ scopeType: 'global', policyKey: 'k', policyValue: '1' });
+      .send({ scopeType: 'global', policyKey: 'min_rest_hours', policyValue: { hours: 11 } });
     expect(res.status).toBe(201);
+  });
+
+  it.each([
+    ['an unknown key', { policyKey: 'min_rest_hour', policyValue: { hours: 11 } }],
+    ['an empty value', { policyKey: 'min_rest_hours', policyValue: {} }],
+    ['a bare number', { policyKey: 'min_rest_hours', policyValue: 11 }],
+    ['a number as text', { policyKey: 'min_rest_hours', policyValue: { hours: '11' } }],
+    ['no hours at all', { policyKey: 'max_hours_week', policyValue: { hours: 0 } }],
+    ['more hours than a week has', { policyKey: 'max_hours_week', policyValue: { hours: 169 } }],
+    ['half a day', { policyKey: 'max_consecutive_days', policyValue: { days: 2.5 } }],
+    ['no skill', { policyKey: 'skill_required', policyValue: { skillIds: [] } }],
+    ['a working-time key for one unit', { scopeType: 'org_unit', scopeId: 2, policyKey: 'min_rest_hours', policyValue: { hours: 11 } }],
+    ['a unit scope without a unit', { scopeType: 'org_unit', policyKey: 'skill_required', policyValue: { skillIds: [1] } }],
+  ])('POST 400 for %s, which nothing would enforce', async (_case, policy) => {
+    const create = jest.spyOn(PolicyService.prototype, 'create');
+    const res = await request(mountApp()).post('/api/policies').send({ scopeType: 'global', ...policy });
+    expect(res.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('POST 400 on error', async () => {
@@ -254,7 +272,7 @@ describe('policies CRUD', () => {
         .fn()
         .mockResolvedValue({ id: 9, imposedByUserId: 999 });
       (PolicyService.prototype.update as jest.Mock) = jest.fn().mockResolvedValue({ id: 9 });
-      const res = await request(mountApp()).put('/api/policies/9').send({ policyValue: 'v' });
+      const res = await request(mountApp()).put('/api/policies/9').send({ policyValue: { hours: 9 } });
       expect(res.status).toBe(200);
     });
 

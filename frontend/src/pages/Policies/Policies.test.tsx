@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 
@@ -69,6 +69,7 @@ describe('<Policies />', () => {
           description: 'Lock',
           isActive: true,
           imposedByUserId: 1,
+          imposedByName: 'Ada Admin',
           createdAt: 'x',
         },
       ])
@@ -125,20 +126,18 @@ describe('<Policies />', () => {
     jest.restoreAllMocks();
   });
 
-  it('creates policy (string payload path), toggles active, deletes, and creates & acts on exceptions', async () => {
+  it('creates policy, toggles active, deletes, and creates & acts on exceptions', async () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
     expect(await screen.findByLabelText('Key')).toBeInTheDocument();
 
-    // Create policy with invalid JSON -> keep string branch
     await userEvent.selectOptions(screen.getByLabelText('Key'), 'max_hours_week');
-    await userEvent.clear(screen.getByPlaceholderText(/value json/i));
-    fireEvent.change(screen.getByPlaceholderText(/value json/i), {
-      target: { value: '{invalid' },
-    });
+    await userEvent.type(screen.getByLabelText('Value'), '45');
     await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
-    expect(mockCreatePolicy).toHaveBeenCalled();
+    expect(mockCreatePolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ policyKey: 'max_hours_week', policyValue: { hours: 45 }, description: null })
+    );
 
     // Toggle active
     await userEvent.click(await screen.findByRole('button', { name: /deactivate/i }));
@@ -166,6 +165,17 @@ describe('<Policies />', () => {
     expect(mockCancelException).toHaveBeenCalled();
   });
 
+  it('keeps the form of a policy the server refused, and says why', async () => {
+    mockCreatePolicy.mockRejectedValue(new Error('Not allowed'));
+    render(<Policies />);
+    await userEvent.selectOptions(await screen.findByLabelText('Key'), 'max_hours_week');
+    await userEvent.type(screen.getByLabelText('Value'), '45');
+    await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
+
+    expect(await screen.findByText('Not allowed')).toBeInTheDocument();
+    expect(screen.getByLabelText('Value')).toHaveValue(45);
+  });
+
   it('files an exception for the colleague picked', async () => {
     render(<Policies />);
     await userEvent.click(await screen.findByRole('button', { name: /exceptions/i }));
@@ -183,16 +193,16 @@ describe('<Policies />', () => {
     render(<Policies />);
     await userEvent.click(await screen.findByRole('button', { name: /exceptions/i }));
     expect(
-      await screen.findByRole('row', { name: /^manual_assignment_locked .*2026 09:00–17:00 — Emergency Eve Colleague Ada Admin / })
+      await screen.findByRole('row', { name: /^No manual assignment .*2026 09:00–17:00 — Emergency Eve Colleague Ada Admin / })
     ).toBeInTheDocument();
   });
 
   it('offers only the active policies that can have an exception', async () => {
-    const policy = { scopeType: 'global', scopeId: null, policyValue: {}, description: null, isActive: true, imposedByUserId: 1, createdAt: 'x' };
+    const policy = { scopeType: 'global', scopeId: null, policyValue: {}, description: null, isActive: true, imposedByUserId: 1, imposedByName: 'Ada Admin', createdAt: 'x' };
     mockListPolicies.mockResolvedValue(
       ok([
         { ...policy, id: 1, policyKey: 'manual_assignment_locked' },
-        { ...policy, id: 2, policyKey: 'skill_required' },
+        { ...policy, id: 2, policyKey: 'skill_required', scopeType: 'schedule', scopeId: 7, scopeName: 'March' },
         { ...policy, id: 3, policyKey: 'min_rest_hours' },
         { ...policy, id: 4, policyKey: 'manual_assignment_locked', isActive: false },
       ])
@@ -201,6 +211,10 @@ describe('<Policies />', () => {
     await userEvent.click(await screen.findByRole('button', { name: /exceptions/i }));
     const offered = within(screen.getByLabelText('Policy')).getAllByRole('option') as HTMLOptionElement[];
     expect(offered.map((o) => o.value)).toEqual(['', '1', '2']);
+    expect(offered.map((o) => o.text).slice(1)).toEqual([
+      'No manual assignment (Global, owner Ada Admin)',
+      'Required skills (Schedule: March, owner Ada Admin)',
+    ]);
   });
 
   it.each([

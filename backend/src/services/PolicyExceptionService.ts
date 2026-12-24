@@ -129,7 +129,7 @@ export class PolicyExceptionService {
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
     if (!policy) throw new NotFoundError('Policy not found');
-    if (!ASSIGNMENT_POLICY_KEYS.includes(policy.policyKey)) {
+    if (!ASSIGNMENT_POLICY_KEYS.some((key) => key === policy.policyKey)) {
       throw new ConflictError(`A '${policy.policyKey}' policy cannot have exceptions: working-time limits apply to everyone.`);
     }
     const [people] = await this.pool.execute<RowDataPacket[]>(

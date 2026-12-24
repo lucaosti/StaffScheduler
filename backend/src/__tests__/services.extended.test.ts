@@ -177,18 +177,9 @@ describe('PolicyService extended', () => {
     expect(all[2].policyValue).toBeNull();
   });
 
-  it('create rejects empty key, persists otherwise', async () => {
+  it('create persists the policy', async () => {
     const { pool, execute } = makePool();
     const svc = new PolicyService(pool);
-    await expect(
-      svc.create({
-        scopeType: 'global',
-        policyKey: '   ',
-        policyValue: {},
-        imposedByUserId: 1,
-      })
-    ).rejects.toThrow(/policyKey is required/);
-
     execute
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[policyRow()], null] as Tuple);
@@ -201,42 +192,18 @@ describe('PolicyService extended', () => {
     expect(created.id).toBe(1);
   });
 
-  it('create rejects staffing_min — it has no per-assignment enforcement path', async () => {
-    const { pool, execute } = makePool();
-    const svc = new PolicyService(pool);
-    await expect(
-      svc.create({
-        scopeType: 'global',
-        policyKey: 'staffing_min',
-        policyValue: { staff: 3 },
-        imposedByUserId: 1,
-      })
-    ).rejects.toThrow(/not enforced/);
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it('update rejects renaming a policy to staffing_min', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[policyRow({ id: 5, policy_key: 'min_rest_hours' })], null] as Tuple);
-    const svc = new PolicyService(pool);
-    await expect(svc.update(5, { policyKey: 'staffing_min' })).rejects.toThrow(/not enforced/);
-  });
-
   it.each([
-    ['a misspelled key', { scopeType: 'global' as const, policyKey: 'min_rest_hour' }, /Unknown policy key 'min_rest_hour'/],
-    ['working hours of one unit', { scopeType: 'org_unit' as const, scopeId: 2, policyKey: 'min_rest_hours' }, /only with the 'global' scope/],
-    ['a unit scope without a unit', { scopeType: 'org_unit' as const, policyKey: 'skill_required' }, /needs a scopeId/],
-  ])('refuses %s, which nothing would enforce', async (_case, policy, reason) => {
+    ['working hours of one unit', { scopeType: 'org_unit' as const, scopeId: 2 }, /^policyKey: .*global/],
+    ['a unit scope without a unit', { scopeType: 'org_unit' as const, policyKey: 'skill_required' as const, policyValue: { skillIds: [1] } }, /^scopeId/],
+    ['a value of another policy', { policyKey: 'max_consecutive_days' as const }, /^policyValue\.days/],
+    ['a value that is not a number', { policyValue: { hours: '11' } }, /^policyValue\.hours/],
+  ])('update refuses %s', async (_case, patch, reason) => {
     const { pool, execute } = makePool();
-    const svc = new PolicyService(pool);
-    await expect(svc.create({ ...policy, policyValue: {}, imposedByUserId: 1 })).rejects.toMatchObject({
-      status: 409,
+    execute.mockResolvedValueOnce([[policyRow()], null] as Tuple);
+    await expect(new PolicyService(pool).update(1, patch)).rejects.toMatchObject({
+      status: 400,
       message: expect.stringMatching(reason),
     });
-    expect(execute).not.toHaveBeenCalled();
-
-    execute.mockResolvedValueOnce([[policyRow()], null] as Tuple);
-    await expect(svc.update(1, policy)).rejects.toThrow(reason);
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -250,7 +217,7 @@ describe('PolicyService extended', () => {
     expect((await svc.update(1, { isActive: false })).isActive).toBe(false);
 
     execute.mockResolvedValueOnce([[policyRow({ policy_key: 'old_key', is_active: 0 })], null] as Tuple);
-    await expect(svc.update(1, { isActive: true })).rejects.toThrow(/Unknown policy key/);
+    await expect(svc.update(1, { isActive: true })).rejects.toThrow(/^policyKey/);
   });
 
   it('create throws when refresh returns no row', async () => {
@@ -260,7 +227,7 @@ describe('PolicyService extended', () => {
       .mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyService(pool);
     await expect(
-      svc.create({ scopeType: 'global', policyKey: 'skill_required', policyValue: 1, imposedByUserId: 1 })
+      svc.create({ scopeType: 'global', policyKey: 'manual_assignment_locked', policyValue: {}, imposedByUserId: 1 })
     ).rejects.toThrow(/Failed to create/);
   });
 
@@ -268,7 +235,7 @@ describe('PolicyService extended', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyService(pool);
-    await expect(svc.update(1, { policyKey: 'x' })).rejects.toThrow(/not found/);
+    await expect(svc.update(1, { description: 'x' })).rejects.toThrow(/not found/);
 
     execute.mockResolvedValueOnce([[], null] as Tuple);
     await expect(svc.remove(1)).rejects.toThrow(/not found/);

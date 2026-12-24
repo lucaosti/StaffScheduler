@@ -590,7 +590,7 @@ describe('mutations run against the real schema', () => {
       name: 'POST /policies',
       method: 'post',
       path: '/policies',
-      body: () => ({ scopeType: 'global', policyKey: 'skill_required', policyValue: { skillIds: [] } }),
+      body: () => ({ scopeType: 'schedule', scopeId: 999999, policyKey: 'skill_required', policyValue: { skillIds: [1] } }),
     },
     {
       name: 'POST /responsibility-rules',
@@ -4017,6 +4017,50 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     await withPolicy('min_rest_hours', { hours: 11 }, async () => {
       expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
     });
+  });
+
+  it('lists a policy with the names of its scope, its skills and its owner', async () => {
+    const cookie = await authCookie();
+    const [skill] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO skills (name) VALUES ('Policy skill B'), ('Policy skill A')`
+    );
+    const created = await request(app).post('/api/v1/policies').set('Cookie', cookie).send({
+      scopeType: 'org_unit',
+      scopeId: orgUnitId,
+      policyKey: 'skill_required',
+      policyValue: { skillIds: [skill.insertId, skill.insertId + 1] },
+    });
+    try {
+      const [[names]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT ou.name AS unit, CONCAT(u.first_name, ' ', u.last_name) AS owner
+           FROM org_units ou, users u WHERE ou.id = ? AND u.id = ?`,
+        [orgUnitId, userId]
+      );
+      const list = await request(app).get('/api/v1/policies').set('Cookie', cookie);
+      expect(list.body.data.find((p: { id: number }) => p.id === created.body.data.id)).toMatchObject({
+        scopeName: names.unit,
+        skillNames: 'Policy skill A, Policy skill B',
+        imposedByName: names.owner,
+      });
+    } finally {
+      await request(app).delete(`/api/v1/policies/${created.body.data.id}`).set('Cookie', cookie);
+    }
+  });
+
+  it('applies a policy saved through the API, and keeps it when an edit is malformed', async () => {
+    const { scheduleId } = await loneCandidateSchedule();
+    const cookie = await authCookie();
+    const created = await request(app).post('/api/v1/policies').set('Cookie', cookie)
+      .send({ scopeType: 'global', policyKey: 'min_rest_hours', policyValue: { hours: 11 } });
+    expect(created.status).toBe(201);
+    const path = `/api/v1/policies/${created.body.data.id}`;
+    try {
+      const edited = await request(app).put(path).set('Cookie', cookie).send({ policyValue: { hours: '8' } });
+      expect(edited.status).toBe(400);
+      expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+    } finally {
+      await request(app).delete(path).set('Cookie', cookie);
+    }
   });
 
   it('refuses it under an 11 h policy to someone whose 8 h contract ends before the turnaround', async () => {
