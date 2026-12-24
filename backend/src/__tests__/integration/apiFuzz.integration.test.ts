@@ -363,7 +363,7 @@ const pathValue = (o: Operation, p: Param, fx: Fixtures, rng: Rng, chosen: Recor
   }
   if (o.path.startsWith('/settings/category')) return (fromStrings('setting') ?? 'general/x').split('/')[0];
   if (o.path.startsWith('/policies/presets')) return fromStrings('preset') ?? 'eu-wtd';
-  if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'scheduling';
+  if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'on_call';
   if (p.name === 'org') return fromStrings('organization') ?? 'Demo Org';
   if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'ShiftSwap.Request';
   if (o.path.startsWith('/directory') && p.name === 'key') return fromStrings('fieldKey') ?? 'badge';
