@@ -1383,6 +1383,27 @@ describe('self-service preferences run against the real schema', () => {
 describe('skills catalogue runs against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
 
+  it("saves a person's skill once, at the last level given", async () => {
+    const cookie = await authCookie();
+    const name = `Airway ${tag()}`;
+    const skill = await request(app).post('/api/v1/skills').set('Cookie', cookie).send({ name });
+    const skillId = skill.body.data.id;
+    const skillsOfUser = `/api/v1/employees/${userId}/skills`;
+    for (const proficiencyLevel of [2, 4]) {
+      const saved = await request(app).post(skillsOfUser).set('Cookie', cookie).send({ skillId, proficiencyLevel });
+      expect(saved.status).toBe(201);
+    }
+
+    const held = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(held.body.data.filter((s: { id: number }) => s.id === skillId)).toEqual([
+      { id: skillId, name, description: null, proficiencyLevel: 4 },
+    ]);
+
+    await request(app).delete(`${skillsOfUser}/${skillId}`).set('Cookie', cookie).expect(200);
+    const after = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(after.body.data.map((s: { id: number }) => s.id)).not.toContain(skillId);
+  });
+
   it('creates, reads back with usage counts, and deletes when unused', async () => {
     const cookie = await authCookie();
     const created = await request(app)
