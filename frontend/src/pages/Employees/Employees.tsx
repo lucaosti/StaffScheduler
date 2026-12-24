@@ -7,7 +7,8 @@
  *
  * The row list (with per-row actions and the empty state) lives in
  * EmployeeTable; the create/edit form lives in EmployeeModal; the skills of a
- * person are edited in EmployeeSkillsModal. This file owns
+ * person are edited in EmployeeSkillsModal, and the working-time limits in
+ * EmployeeLimitsModal. This file owns
  * the filters, the query wiring, and the delete-confirm flow.
  *
  * @author Luca Ostinelli
@@ -29,6 +30,7 @@ import Pagination from '../../components/Pagination';
 import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
 import EmployeeSkillsModal from './EmployeeSkillsModal';
+import EmployeeLimitsModal from './EmployeeLimitsModal';
 import {
   useEmployeesPage,
   useDepartmentsQuery,
@@ -61,6 +63,7 @@ const Employees: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [skillsEmployee, setSkillsEmployee] = useState<Employee | null>(null);
+  const [limitsEmployee, setLimitsEmployee] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; employeeId: number | string | null }>({ open: false, employeeId: null });
   // One-off error from a mutation (save/delete), separate from the query's own
   // load error which comes straight from the hook.
@@ -224,6 +227,7 @@ const Employees: React.FC = () => {
               canManage={canManage}
               onEdit={setEditingEmployee}
               onEditSkills={setSkillsEmployee}
+              onEditLimits={can(user, 'preferences.manage') ? setLimitsEmployee : undefined}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}
             />
@@ -256,6 +260,10 @@ const Employees: React.FC = () => {
           canManage={canManage}
           onClose={() => setSkillsEmployee(null)}
         />
+      )}
+
+      {limitsEmployee && (
+        <EmployeeLimitsModal employee={limitsEmployee} onClose={() => setLimitsEmployee(null)} />
       )}
     </div>
   );

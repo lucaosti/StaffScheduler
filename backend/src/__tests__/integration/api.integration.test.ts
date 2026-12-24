@@ -1692,6 +1692,51 @@ describe('self-service preferences run against the real schema', () => {
     expect(Number(after.max_hours_per_week)).toBe(36);
     expect(Number(after.max_consecutive_days)).toBe(5);
   });
+
+  it('shows the manager the limits of today and refuses an assignment beyond them', async () => {
+    const cookie = await authCookie();
+    const tag = `limits-${Date.now()}`;
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Own', 'Limit', 1)`,
+      [`${tag}@example.com`]
+    );
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, description, is_active) VALUES (?, 'limits', 1)`,
+      [tag]
+    );
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person.insertId, dept.insertId]);
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, CURDATE() + INTERVAL 400 DAY, CURDATE() + INTERVAL 401 DAY, ?, 'draft', ?)`,
+      [tag, dept.insertId, userId]
+    );
+    const path = `/api/v1/preferences/${person.insertId}`;
+
+    const before = await request(app).get(path).set('Cookie', cookie);
+    expect(before.body.data.preferences).toBeNull();
+    expect(before.body.data.limits.maxHoursPerWeek.source).not.toBe('person');
+
+    await request(app).put(path).set('Cookie', cookie).send({ maxHoursPerWeek: 8 });
+    const saved = await request(app).get(path).set('Cookie', cookie);
+    expect(saved.body.data.limits.maxHoursPerWeek).toEqual({ value: 8, source: 'person' });
+
+    for (const day of [400, 401]) {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 1, 'open')`,
+        [schedule.insertId, dept.insertId, day]
+      );
+      await request(app)
+        .post('/api/v1/assignments')
+        .set('Cookie', cookie)
+        .send({ shiftId: shift.insertId, userId: person.insertId });
+    }
+    const [refused] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT code FROM compliance_violations WHERE user_id = ?',
+      [person.insertId]
+    );
+    expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
+  });
 });
 
 /**
@@ -1945,6 +1990,11 @@ describe('schedule predecessors run against the real schema', () => {
     expect(byId[abandoned].isCurrent).toBe(true);
     // Showing a default alongside an actual choice would suggest two answers.
     expect(byId[published].isDefault).toBe(false);
+
+    // The form is filled from the list: without the choice, saving would clear it.
+    const list = await request(app).get('/api/v1/schedules?startDate=2041-04-01&endDate=2041-04-30').set('Cookie', cookie);
+    const listed = list.body.data.find((s: { id: number }) => s.id === current);
+    expect(listed.previousScheduleId).toBe(abandoned);
   });
 
   it('refuses a predecessor from another department', async () => {

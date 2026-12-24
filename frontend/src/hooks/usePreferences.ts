@@ -1,5 +1,6 @@
 /**
- * Current-user preferences hook (TanStack Query).
+ * Preferences hooks (TanStack Query): the caller's own, and the limits a
+ * manager sets for a person.
  *
  * The Settings → Work tab shows the caller's working-time limits read-only
  * from this query. There is deliberately no self-service save hook: the
@@ -10,9 +11,12 @@
  * @author Luca Ostinelli
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getMyPreferences,
+  getPersonLimits,
+  savePersonLimits,
+  type SavePersonLimitsBody,
   type UserPreferences,
 } from '../services/preferencesService';
 
@@ -28,5 +32,25 @@ export function useMyPreferencesQuery() {
       const res = await getMyPreferences();
       return res?.success && res?.data ? (res.data as UserPreferences) : null;
     },
+  });
+}
+
+const personLimitsKey = (userId: number) => ['person-limits', userId] as const;
+
+/** What is stored for a person, and the limits that apply to them today. */
+export function usePersonLimitsQuery(userId: number) {
+  return useQuery({
+    queryKey: personLimitsKey(userId),
+    queryFn: async () => (await getPersonLimits(userId)).data!,
+    // A contract or a policy changed on another page changes the answer.
+    staleTime: 0,
+  });
+}
+
+export function useSavePersonLimits(userId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SavePersonLimitsBody) => savePersonLimits(userId, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: personLimitsKey(userId) }),
   });
 }

@@ -881,6 +881,10 @@ The rule, per limit:
 - **With no policy value**, the contract, then the preference, then
   `system_settings` (`scheduling.*`), then the defaults (40h, 5 days, 8h) —
   the setting and the default are fallbacks, not rules anyone adopted.
+- **The layer that decided is part of the answer.** `GET /preferences/:userId`
+  returns what is stored for the person and, for today, each limit with its
+  source. The Employees page shows both in the dialog where a manager with
+  `preferences.manage` edits the weekly hours and consecutive days of a person.
 - **A contract covering only part of the period** governs only that part:
   the tighter of its value and what applies without it is used for the whole
   period, the same conservative choice the contract resolver makes between two
@@ -1007,7 +1011,7 @@ The predecessor exception exists because a monthly schedule is consequent on the
 when several generations cover the same period — an abandoned one alongside the
 one that happened — which is the predecessor is the manager's judgement:
 `GET /schedules/:id/predecessor-candidates` lists them, `PUT /schedules/:id`
-records the choice, and leaving it null resolves the default, the most recent
+records the choice (**Previous schedule** in the form that edits a schedule), and leaving it null resolves the default, the most recent
 published schedule for the department ending before this one starts. Fairness crosses this boundary too, by a different route: each employee arrives with a **carried equity load** over the previous 90 days, read from published schedules only. Without it "weekend work is spread evenly" was true of every month in isolation and could be false of the year — the same person could take the unpopular end every month with nothing in the objective noticing, as long as each month was internally balanced. What is carried is a **deviation from the average of the people being scheduled**, not a raw count: raw totals make someone who joined mid-period look as though they had never worked a weekend, so they are chosen for the next ones until they catch up, which is a penalty for having been hired later. The values are normalised to be non-negative, which changes nothing the solver optimises because `max − min` is invariant under adding the same constant to every load, and spares both engines a negative lower bound on every load variable. Ninety days is a chosen number, not a derived one: long enough that a heavy month is compensated within the window, short enough to be explainable to the person it affects. A calendar quarter was rejected because it resets — whoever took every weekend in March would be level again on 1 April. This exact set is the canonical
 definition in `constraintValidator.ts`, and the Python CP-SAT engine enforces the
 same set as hard constraints — the parity suite keeps the two aligned.

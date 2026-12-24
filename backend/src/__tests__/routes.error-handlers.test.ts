@@ -317,7 +317,7 @@ describe('preferences route error handlers', () => {
   });
 
   it('GET /:userId 500 when service throws', async () => {
-    (PreferencesService.prototype.getByUserId as jest.Mock).mockRejectedValueOnce(new Error('db'));
+    (PreferencesService.prototype.getWithLimits as jest.Mock).mockRejectedValueOnce(new Error('db'));
     const res = await request(app()).get('/api/preferences/2');
     expect(res.status).toBe(500);
   });
