@@ -24,10 +24,11 @@ import { accessScope, idsAt } from '../middleware/accessScope';
 import { errorHandler } from '../middleware/errorHandler';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { User } from '../types';
+import { orgWide } from './helpers/permissions';
 import { policyPool } from './helpers/policyPool';
 
 const user = (over: Partial<User> = {}): User =>
-  ({ id: 1, email: 'u@x', firstName: 'U', lastName: 'X', isActive: true, permissions: ['schedule.read'], ...over }) as User;
+  ({ id: 1, email: 'u@x', firstName: 'U', lastName: 'X', isActive: true, ...orgWide(['schedule.read']), ...over }) as User;
 
 describe('scopeFor / scopeFilter', () => {
   it('is the scope of that code alone, and nothing for a code not held', () => {
@@ -35,6 +36,13 @@ describe('scopeFor / scopeFilter', () => {
     expect(scopeFor(caller, 'schedule.read')).toEqual([7]);
     expect(scopeFor(caller, 'employee.read')).toBeNull();
     expect(scopeFor(caller, 'schedule.manage')).toEqual([]);
+  });
+
+  it('reaches nothing when the scopes were never loaded', () => {
+    const unloaded = user({ permissionScopes: undefined });
+    expect(scopeFor(unloaded, 'schedule.read')).toEqual([]);
+    expect(scopeFilter(unloaded, 'schedule.read')).toEqual([]);
+    expect(scopeFilter(unloaded, ['schedule.read'])).toEqual([]);
   });
 
   it('filters by the scope of one code, and by the union of the held ones', () => {
@@ -45,7 +53,7 @@ describe('scopeFor / scopeFilter', () => {
       permissionScopes: { a: [1], b: [2, 1] },
     });
     expect(scopeFilter(both, ['a', 'b', 'c'])).toEqual([1, 2]);
-    expect(scopeFilter(user({ permissions: ['a'] }), ['a', 'b'])).toBeUndefined();
+    expect(scopeFilter(user(orgWide(['a'])), ['a', 'b'])).toBeUndefined();
     expect(scopeFilter(user({ permissions: [] }), ['a'])).toEqual([]);
     expect(scopeFilter(user({ permissions: undefined }), ['a'])).toEqual([]);
   });

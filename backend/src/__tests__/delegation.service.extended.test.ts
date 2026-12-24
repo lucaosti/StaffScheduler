@@ -15,6 +15,7 @@
  */
 
 import { DelegationService } from '../services/DelegationService';
+import { orgWide } from './helpers/permissions';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Pool mock helper
@@ -56,7 +57,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
       .mockResolvedValueOnce([[makeDelegationRow()], null]);               // getDelegationById
 
     const svc = new DelegationService(pool);
-    await svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
+    await svc.createDelegation({ id: 10, ...orgWide(['timeoff.approve']) }, {
       delegateeId: 20,
       permissionCodes: ['timeoff.approve'],
       expiresAt: futureDate.toISOString(),
@@ -77,7 +78,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
       .mockResolvedValueOnce([[makeDelegationRow({ id: 42 })], null]);     // getDelegationById
 
     const svc = new DelegationService(pool);
-    await svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
+    await svc.createDelegation({ id: 10, ...orgWide(['timeoff.approve']) }, {
       delegateeId: 20,
       permissionCodes: ['timeoff.approve'],
       expiresAt: futureDate.toISOString(),
@@ -100,7 +101,7 @@ describe('DelegationService.createDelegation — additional paths', () => {
     const svc = new DelegationService(pool);
     // Should not throw — audit errors are swallowed
     await expect(
-      svc.createDelegation({ id: 10, permissions: ['timeoff.approve'] }, {
+      svc.createDelegation({ id: 10, ...orgWide(['timeoff.approve']) }, {
         delegateeId: 20,
         permissionCodes: ['timeoff.approve'],
         expiresAt: futureDate.toISOString(),

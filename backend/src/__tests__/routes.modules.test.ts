@@ -29,7 +29,7 @@ jest.mock('../middleware/auth', () => ({
     req.user = {
       ...currentUser,
       isActive: true,
-      permissions: require('./helpers/permissions').permissionsForRole(currentUser.role),
+      ...require('./helpers/permissions').grantsForRole(currentUser.role),
     };
     next();
   },

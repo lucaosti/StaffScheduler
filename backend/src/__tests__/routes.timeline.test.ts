@@ -12,6 +12,7 @@
 
 import express from 'express';
 import request from 'supertest';
+import { orgWide } from './helpers/permissions';
 
 export {};
 
@@ -56,7 +57,7 @@ beforeEach(() => {
   build.mockReset().mockResolvedValue({ from: '', to: '', lanes: [], bars: [], sources: [] });
   getUserOrgUnitSubtreeIds.mockReset().mockResolvedValue([3, 4]);
   requiredPermissions.length = 0;
-  currentUser = { id: 7, permissions: ['timeline.read'] };
+  currentUser = { id: 7, ...orgWide(['timeline.read']) };
 });
 
 describe('scope resolution', () => {
@@ -74,7 +75,7 @@ describe('scope resolution', () => {
   });
 
   it('lifts the membership bound for timeline.read_all', async () => {
-    currentUser = { id: 7, permissions: ['timeline.read', 'timeline.read_all'] };
+    currentUser = { id: 7, ...orgWide(['timeline.read', 'timeline.read_all']) };
     await request(mountApp()).get(`/api/timeline?${RANGE}`);
     expect(build).toHaveBeenCalledWith(expect.objectContaining({ orgUnitIds: null }));
     // No membership lookup at all: a planner is not limited to the ward they

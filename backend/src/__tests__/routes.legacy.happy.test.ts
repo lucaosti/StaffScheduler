@@ -14,7 +14,7 @@ import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, permissions: require('./helpers/permissions').ALL_PERMISSIONS };
+    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, ...require('./helpers/permissions').grantsForRole('admin') };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),

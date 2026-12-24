@@ -86,10 +86,9 @@ export type ScopedKind =
   | 'policyException'
   | 'placeableUser';
 
-/** The caller's scope for one permission; a permission they do not hold reaches nothing. */
+/** The caller's scope for one permission; one they do not hold, or whose scopes were never loaded, reaches nothing. */
 export const scopeFor = (user: User, permission: string): Scope => {
-  if (!user.permissionScopes) return null;
-  const scope = user.permissionScopes[permission];
+  const scope = user.permissionScopes?.[permission];
   return scope === undefined ? [] : scope;
 };
 

@@ -26,7 +26,7 @@ jest.mock('../middleware/auth', () => ({
       id: 1,
       email: 'a@x',
       isActive: true,
-      permissions: require('./helpers/permissions').ALL_PERMISSIONS,
+      ...require('./helpers/permissions').grantsForRole('admin'),
     };
     next();
   },
@@ -340,7 +340,7 @@ describe('employees route — scope filter, dept parse, pagination, error', () =
     authMock.authenticate = (req: any, _res: any, next: any) => {
       req.user = {
         id: 1, email: 'a@x', isActive: true,
-        permissions: require('./helpers/permissions').ALL_PERMISSIONS,
+        ...require('./helpers/permissions').grantsForRole('admin'),
         permissionScopes: { 'employee.read': [3, 5] },
       };
       next();

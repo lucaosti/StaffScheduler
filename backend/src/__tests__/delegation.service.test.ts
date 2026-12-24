@@ -11,7 +11,7 @@
 
 import { DelegationService } from '../services/DelegationService';
 import { RbacService } from '../services/RbacService';
-import { scopesOf } from './helpers/permissions';
+import { orgWide, scopesOf } from './helpers/permissions';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Pool mock helpers
@@ -52,7 +52,7 @@ describe('DelegationService.createDelegation', () => {
       ]);
 
     const service = new DelegationService(pool);
-    const result = await service.createDelegation({ id: 1, permissions: delegatorPerms }, {
+    const result = await service.createDelegation({ id: 1, ...orgWide(delegatorPerms) }, {
       delegateeId: 2,
       permissionCodes: ['timeoff.approve'],
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -67,7 +67,7 @@ describe('DelegationService.createDelegation', () => {
     const service = new DelegationService(pool);
 
     await expect(
-      service.createDelegation({ id: 1, permissions: delegatorPerms }, {
+      service.createDelegation({ id: 1, ...orgWide(delegatorPerms) }, {
         delegateeId: 2,
         permissionCodes: ['settings.manage'], // not in delegatorPerms
         expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -80,7 +80,7 @@ describe('DelegationService.createDelegation', () => {
     const service = new DelegationService(pool);
 
     await expect(
-      service.createDelegation({ id: 1, permissions: delegatorPerms }, {
+      service.createDelegation({ id: 1, ...orgWide(delegatorPerms) }, {
         delegateeId: 1,
         permissionCodes: ['timeoff.approve'],
         expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -105,7 +105,7 @@ describe('DelegationService.createDelegation', () => {
 
   it('refuses a scoped delegation of a code that acts organization-wide', async () => {
     const { pool, execute } = makePool();
-    const admin = { id: 1, permissions: ['role.manage', 'timeoff.approve'] };
+    const admin = { id: 1, ...orgWide(['role.manage', 'timeoff.approve']) };
     await expect(
       new DelegationService(pool).createDelegation(admin, { ...input(5), permissionCodes: ['timeoff.approve', 'role.manage'] })
     ).rejects.toThrow(/role.manage act organization-wide/);
@@ -116,7 +116,7 @@ describe('DelegationService.createDelegation', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ code: 'schedule.read' }], null]); // own role codes lack timeoff.approve
     await expect(
-      new DelegationService(pool).createDelegation({ id: 1, permissions: delegatorPerms }, input(null))
+      new DelegationService(pool).createDelegation({ id: 1, ...orgWide(delegatorPerms) }, input(null))
     ).rejects.toThrow(/held only through a delegation/);
     expect(execute).toHaveBeenCalledTimes(1);
   });

@@ -12,6 +12,7 @@
 
 import express from 'express';
 import request from 'supertest';
+import { orgWide } from './helpers/permissions';
 
 export {};
 
@@ -52,7 +53,7 @@ const mountApp = () => {
 beforeEach(() => {
   forAssignment.mockReset().mockResolvedValue({ candidates: [], truncated: false });
   getUserOrgUnitSubtreeIds.mockReset().mockResolvedValue([3, 4]);
-  currentUser = { id: 7, permissions: [] };
+  currentUser = { id: 7, ...orgWide(['schedule.read']) };
 });
 
 describe('GET /assignments/:id/swap-candidates', () => {
@@ -73,7 +74,7 @@ describe('GET /assignments/:id/swap-candidates', () => {
   });
 
   it('skips the membership lookup for a planner', async () => {
-    currentUser = { id: 7, permissions: ['assignment.manage'] };
+    currentUser = { id: 7, ...orgWide(['assignment.manage']) };
     await request(mountApp()).get('/api/assignments/1/swap-candidates');
     expect(forAssignment).toHaveBeenCalledWith(1, 7, null);
     expect(getUserOrgUnitSubtreeIds).not.toHaveBeenCalled();

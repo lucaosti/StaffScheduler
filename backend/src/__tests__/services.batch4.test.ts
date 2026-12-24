@@ -33,7 +33,7 @@ import { RbacService } from '../services/RbacService';
 import { TwoFactorService } from '../services/TwoFactorService';
 import { UserDirectoryService } from '../services/UserDirectoryService';
 import { BulkImportService } from '../services/BulkImportService';
-import { ADMIN_ACTOR } from './helpers/permissions';
+import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 
 type Tuple = [unknown, unknown];
 
@@ -99,7 +99,7 @@ describe('DelegationService.createDelegation — null after insert', () => {
       .mockResolvedValueOnce([[], null] as Tuple);                 // getDelegationById → null
     const svc = new DelegationService(pool);
     await expect(
-      svc.createDelegation({ id: 1, permissions: ['shift.read'] },
+      svc.createDelegation({ id: 1, ...orgWide(['shift.read']) },
         { delegateeId: 2, permissionCodes: ['shift.read'], expiresAt: '2026-12-31' }
       )
     ).rejects.toThrow('Failed to retrieve created delegation');

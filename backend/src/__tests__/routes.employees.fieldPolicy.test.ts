@@ -58,7 +58,7 @@ jest.mock('../middleware/auth', () => ({
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     (req as unknown as { user: unknown }).user = {
       id: 7,
-      permissions: ['employee.manage'],
+      ...require('./helpers/permissions').orgWide(['employee.manage']),
       organizationName,
     };
     next();

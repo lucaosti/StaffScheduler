@@ -6,11 +6,11 @@
  */
 
 import { BulkImportService } from '../services/BulkImportService';
-import { ADMIN_ACTOR } from './helpers/permissions';
+import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 import { NotFoundError } from '../errors';
 
 /** An unscoped importer: the scope check passes without a query. */
-const UNSCOPED = { id: 1, permissions: ['shift.manage'] } as never;
+const UNSCOPED = { id: 1, ...orgWide(['shift.manage']) } as never;
 
 const makePool = () => {
   const conn = {

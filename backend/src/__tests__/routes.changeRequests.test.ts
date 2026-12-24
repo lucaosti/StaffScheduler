@@ -24,7 +24,7 @@ jest.mock('../middleware/auth', () => ({
     req.user = {
       id: authState.userId,
       isActive: true,
-      permissions: ['change_request.create', 'change_request.review'],
+      ...require('./helpers/permissions').orgWide(['change_request.create', 'change_request.review']),
     };
     next();
   },

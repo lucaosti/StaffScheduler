@@ -26,7 +26,7 @@ jest.mock('../middleware/auth', () => ({
       id: 1,
       email: 'a@x',
       isActive: true,
-      permissions: require('./helpers/permissions').ALL_PERMISSIONS,
+      ...require('./helpers/permissions').grantsForRole('admin'),
     };
     next();
   },
@@ -58,7 +58,7 @@ import { createShiftsRouter } from '../routes/shifts';
 import { createAssignmentsRouter } from '../routes/assignments';
 import { createAuditLogsRouter } from '../routes/auditLogs';
 import { mountRouter } from './helpers/mountRouter';
-import { ALL_PERMISSIONS, scopesOf } from './helpers/permissions';
+import { ALL_PERMISSIONS, orgWide, scopesOf } from './helpers/permissions';
 
 const fakePool = {} as never;
 
@@ -73,7 +73,7 @@ describe('users route — validateRoleAssignment paths', () => {
   // User has user.manage but NOT role.manage → validateRoleAssignment runs.
   beforeEach(() => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
-      req.user = { id: 1, email: 'a@x', isActive: true, permissions: ['user.manage'] };
+      req.user = { id: 1, email: 'a@x', isActive: true, ...orgWide(['user.manage']) };
       next();
     };
   });
@@ -125,7 +125,7 @@ describe('users route — GET / pagination branches', () => {
 
   it('admin with pagination calls countUsers and returns paginated response', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
-      req.user = { id: 1, email: 'a@x', isActive: true, permissions: ['user.read_all'] };
+      req.user = { id: 1, email: 'a@x', isActive: true, ...orgWide(['user.read_all']) };
       next();
     };
     const app = mount('/api/users', createUsersRouter(fakePool));
@@ -137,7 +137,7 @@ describe('users route — GET / pagination branches', () => {
 
   it('admin without pagination returns flat list', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
-      req.user = { id: 1, email: 'a@x', isActive: true, permissions: ['user.read_all'] };
+      req.user = { id: 1, email: 'a@x', isActive: true, ...orgWide(['user.read_all']) };
       next();
     };
     const app = mount('/api/users', createUsersRouter(fakePool));
@@ -148,7 +148,7 @@ describe('users route — GET / pagination branches', () => {
 
   it('manager with pagination lists and counts only the people they manage', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
-      req.user = { id: 2, email: 'mgr@x', isActive: true, permissions: ['user.read'] };
+      req.user = { id: 2, email: 'mgr@x', isActive: true, ...orgWide(['user.read']) };
       next();
     };
     const app = mount('/api/users', createUsersRouter(fakePool));
@@ -160,7 +160,7 @@ describe('users route — GET / pagination branches', () => {
 
   it('manager without pagination lists only the people they manage, without a count', async () => {
     authMock.authenticate = (req: any, _res: any, next: any) => {
-      req.user = { id: 2, email: 'mgr@x', isActive: true, permissions: ['user.read'] };
+      req.user = { id: 2, email: 'mgr@x', isActive: true, ...orgWide(['user.read']) };
       next();
     };
     const app = mount('/api/users', createUsersRouter(fakePool));

@@ -22,6 +22,7 @@
 
 import express from 'express';
 import request from 'supertest';
+import { orgWide } from './helpers/permissions';
 
 export {};
 
@@ -31,7 +32,7 @@ jest.mock('../services/AuditLogService', () => ({
 }));
 
 /** The authenticated caller each case runs as; reassigned per test. */
-let currentUser: Record<string, unknown> = { id: 9, email: 'm@x.y', permissions: ['report.read'] };
+let currentUser: Record<string, unknown>;
 /** What `userHasPermission` answers; the approver/non-approver switch. */
 let hasPermission = true;
 
@@ -90,7 +91,7 @@ const mount = (factoryName: string, modulePath: string, base: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  currentUser = { id: 9, email: 'm@x.y', permissions: ['report.read'] };
+  currentUser = { id: 9, email: 'm@x.y', ...orgWide(['report.read', 'employee.read', 'schedule.read', 'assignment.manage']) };
   hasPermission = true;
   reports.hoursWorkedByUser.mockResolvedValue([{ userId: 1, fullName: 'Rossi', hours: 8 }]);
   reports.costByDepartment.mockResolvedValue([
