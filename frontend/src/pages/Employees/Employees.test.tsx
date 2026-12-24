@@ -347,11 +347,12 @@ describe('<Employees />', () => {
     const until = screen.getByLabelText('Triage valid until');
     expect(until).toHaveValue('2020-01-31');
     fireEvent.change(until, { target: { value: '2040-01-31' } });
-    expect(mockSaveEmployeeSkill).not.toHaveBeenCalled();
     fireEvent.blur(until);
-    expect(mockSaveEmployeeSkill).toHaveBeenCalledWith(1, {
+    await waitFor(() => expect(mockSaveEmployeeSkill).toHaveBeenCalled());
+    // One call: typing the date saved nothing.
+    expect(mockSaveEmployeeSkill.mock.calls).toEqual([[1, {
       skillId: 5, proficiencyLevel: 2, validFrom: null, validUntil: '2040-01-31',
-    });
+    }]]);
   });
 
   it('shows why the server refused a skill change', async () => {
