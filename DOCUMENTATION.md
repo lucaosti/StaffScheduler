@@ -2807,7 +2807,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `csv-import.spec.ts` | Admin imports a CSV file with a wrong row, sees its number and reason, corrects it, and an imported person signs in |
 | `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name, who is notified and approves it; an approver who is away delegates time-off decisions for the unit to a deputy, who decides until the delegation is revoked |
 | `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
-| `live-updates.spec.ts` | With the app open, a person sees the bell announce a shift just assigned to them, without a reload; once read, it stays read |
+| `live-updates.spec.ts` | With "My shifts" open, a person sees a shift just assigned to them, and the bell announcing it, within seconds and without a reload; once read, it stays read |
 | `loans.spec.ts` | Admin asks to lend a person for one day and the manager of the borrowing unit approves; a planner of that unit alone can put them on its shift of that day, not of the next, and no longer once the loan is ended |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |

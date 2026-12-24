@@ -1,9 +1,6 @@
 /**
- * A person who has the app open learns of a new shift without reloading it, and
- * a notification they read stays read (#775).
- *
- * Only the bell updates by itself. The app has no client for the event stream,
- * so an open "My shifts" page does not: the shift is read after opening it.
+ * A person who has the app open learns of a new shift within seconds, without
+ * reloading it, and a notification they read stays read (#775).
  *
  * @author Luca Ostinelli
  */
@@ -14,7 +11,7 @@ import { addDepartment, assign, draftShift, openShift, publish } from './plannin
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
-test('the bell announces a new shift on an open page, and stays read', async ({ browser, page }) => {
+test('a new shift appears on the open page and in the bell, which stays read', async ({ browser, page }) => {
   test.slow();
   const id = Date.now().toString(36);
   const department = `E2E live ${id}`;
@@ -28,18 +25,22 @@ test('the bell announces a new shift on an open page, and stays read', async ({ 
   const panel = await openShift(planner, department, 'Staff');
 
   await login(page, account.email, account.password);
+  const stream = page.waitForResponse((response) => response.url().endsWith('/events/stream'));
+  await page.goto('/my-shifts');
+  await stream;
   const bell = (name: string) => page.getByRole('button', { name, exact: true });
   await expect(bell('Notifications')).toBeVisible();
+  const shift = page.getByRole('row').filter({ hasText: department });
+  await expect(shift).toHaveCount(0);
   let loads = 0;
   page.on('load', () => loads++);
 
   await assign(panel, person);
-  await expect(bell('Notifications (1 unread)')).toBeVisible({ timeout: 40_000 }); // it asks every 30 seconds
+  await expect(shift).toContainText('08:30–16:30', { timeout: 15_000 });
+  await expect(bell('Notifications (1 unread)')).toBeVisible();
   await bell('Notifications (1 unread)').click();
   const news = page.getByRole('menuitem').filter({ hasText: 'Your shifts have changed' });
   await news.click();
-  await expect(page).toHaveURL(/\/my-shifts$/);
-  await expect(page.getByRole('row').filter({ hasText: department })).toContainText('08:30–16:30');
   await expect(bell('Notifications')).toBeVisible();
   expect(loads).toBe(0);
 
