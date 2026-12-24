@@ -121,7 +121,7 @@ router.get('/:id', authenticate, validateParams(idParam), scope.ownerOr('assignm
   res.json({ success: true, data: assignment });
 });
 
-router.post('/', authenticate, requirePermission('assignment.manage'), validateBody(createAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.reach('assignment.manage', 'user', 'body.userId'), async (req: Request, res: Response) => {
+router.post('/', authenticate, requirePermission('assignment.manage'), validateBody(createAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.place('assignment.manage', 'body.shiftId', 'body.userId'), async (req: Request, res: Response) => {
   const assignment = await assignmentService.createAssignment({
     ...res.locals.body,
     actorId: req.user?.id,
@@ -216,7 +216,7 @@ router.get('/department/:departmentId', authenticate, requirePermission('assignm
 
 // Every row's shift and person are checked before anything is created: this
 // endpoint's callers accept partial creation, but not into another unit.
-router.post('/bulk', authenticate, requirePermission('assignment.manage'), validateBody(bulkCreateAssignmentsBody), scope.reach('assignment.manage', 'shift', 'body.assignments[].shiftId'), scope.reach('assignment.manage', 'user', 'body.assignments[].userId'), async (_req: Request, res: Response) => {
+router.post('/bulk', authenticate, requirePermission('assignment.manage'), validateBody(bulkCreateAssignmentsBody), scope.reach('assignment.manage', 'shift', 'body.assignments[].shiftId'), scope.place('assignment.manage', 'body.assignments[].shiftId', 'body.assignments[].userId'), async (_req: Request, res: Response) => {
   const { assignments } = res.locals.body;
 
   const createdAssignments = await assignmentService.bulkCreateAssignments(assignments);
@@ -239,10 +239,10 @@ router.post('/batch', authenticate, requirePermission('assignment.manage'), vali
   const actor = req.user!;
   // Resolved once for the whole batch (one query per kind), checked per row.
   const shiftInScope = await scope.policy.reachChecker(actor, 'assignment.manage', 'shift', assignments.map((a) => a.shiftId));
-  const userInScope = await scope.policy.reachChecker(actor, 'assignment.manage', 'user', assignments.map((a) => a.userId));
+  const placementAllowed = await scope.policy.placementChecker(actor, 'assignment.manage', assignments);
   const result = await runBatch(assignments, async (assignmentData) => {
     shiftInScope(assignmentData.shiftId);
-    userInScope(assignmentData.userId);
+    placementAllowed(assignmentData);
     return assignmentService.createAssignment({ ...assignmentData, actorId: actor.id });
   });
 

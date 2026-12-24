@@ -623,7 +623,7 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
         [{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b' }],
         null,
       ]);
-    execute.mockResolvedValueOnce([[{ user_id: 42 }], null]); // EmployeeLoanService.listLoanedInUserIds
+    execute.mockResolvedValueOnce([[{ user_id: 42, start_date: '2026-05-01', end_date: '2026-05-31' }], null]); // EmployeeLoanService.listLoansInto
 
     const svc = new AssignmentService(pool);
     const r = await svc.getAvailableEmployeesForShift(1);

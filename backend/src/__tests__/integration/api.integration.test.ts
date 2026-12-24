@@ -4881,6 +4881,44 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(result.assignmentsCreated).toBe(0);
   });
 
+  it('places a borrowed person only on the days of the loan, but a member on any day (#1196)', async () => {
+    const home = await department(true);
+    const borrower = await department(true);
+    const borrowed = await person(home.id);
+    const lend = (personId: number) =>
+      admin.query(
+        `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
+         VALUES (?, ?, ?, CURDATE() + INTERVAL 181 DAY, CURDATE() + INTERVAL 181 DAY, 'approved')`,
+        [personId, home.orgUnitId, borrower.orgUnitId]
+      );
+    await lend(borrowed);
+    const id = await draft(borrower.id, 180, 182);
+    for (const day of [180, 181, 182]) await shift(id, borrower.id, day, '09:00:00', '17:00:00');
+
+    const result = await generate(id);
+
+    expectOptimum(result);
+    const placed = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT sa.user_id AS userId, DATEDIFF(s.date, CURDATE()) AS day
+           FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+          WHERE s.schedule_id = ? ORDER BY s.date`,
+        [id]
+      );
+      return rows;
+    };
+    expect(await placed()).toEqual([{ userId: borrowed, day: 181 }]);
+
+    const member = await person(borrower.id);
+    await lend(member);
+    await generate(id);
+    expect(await placed()).toEqual([
+      { userId: member, day: 180 },
+      { userId: borrowed, day: 181 },
+      { userId: member, day: 182 },
+    ]);
+  });
+
   /**
    * Archiving accepts drafts, so an archived schedule of the same department
    * is a period that happened only if it was ever published. A discarded

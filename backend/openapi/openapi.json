@@ -7018,7 +7018,8 @@
         "tags": [
           "Org Units"
         ],
-        "summary": "Cancel an employee loan",
+        "summary": "Withdraw a pending employee loan or end an approved one",
+        "description": "Only the requester may withdraw a pending loan. An approved loan is ended by the requester or by a holder of `loan.approve` over the receiving unit. Shifts already assigned stay.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -7026,7 +7027,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Loan cancelled."
+            "description": "The loan, now cancelled or ended."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -7034,11 +7035,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The loan is no longer pending."
+            "description": "The loan is already rejected, cancelled or ended."
           }
         }
       }

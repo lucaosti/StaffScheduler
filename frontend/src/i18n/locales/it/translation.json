@@ -862,6 +862,7 @@
   "orgManagement.loans.columns.range": "Periodo",
   "orgManagement.loans.columns.status": "Stato",
   "orgManagement.loans.columns.actions": "Azioni",
+  "orgManagement.loans.end": "Termina prestito",
   "orgManagement.loans.fromToValue": "{{from}} → {{to}}",
   "orgManagement.loans.approve": "Approva",
   "orgManagement.loans.reject": "Rifiuta",
