@@ -144,7 +144,7 @@ describe('<OrgChart />', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /^engineering/i }));
 
-    expect(await screen.findByRole('dialog', { name: /engineering details/i })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^engineering/i })).toBeInTheDocument();
     expect(await screen.findByText('Mario Rossi')).toBeInTheDocument();
     expect(mockListMembersDetailed).toHaveBeenCalledWith(1);
   });

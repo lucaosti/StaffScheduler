@@ -20,6 +20,7 @@ import { ApprovalWorkflow, CreateWorkflowBody } from '../../services/approvalWor
 import { useApprovalWorkflowsQuery, useApprovalWorkflowMutations } from '../../hooks/useApprovalWorkflows';
 import WorkflowTable from './WorkflowTable';
 import WorkflowModal, { type WorkflowUpdatePayload } from './WorkflowModal';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
@@ -116,41 +117,35 @@ const ApprovalWorkflows: React.FC = () => {
         onUpdate={handleUpdate}
       />
 
-      {/* Delete Confirm Modal. The dim scrim is the .modal's own background, as
-          in ConfirmModal: a `.modal-backdrop` child sat above the dialog inside
-          .modal's stacking context and swallowed every click (#941). */}
+      {/* Delete Confirm Modal */}
       {deleteTarget && (
-        <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">{t('admin.approvalWorkflows.deleteModal.title')}</h5>
-                <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setDeleteTarget(null)}></button>
-              </div>
-              <div className="modal-body">
-                {deleteError && <ErrorAlert message={deleteError} />}
-                {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{t(`changeTypes.${deleteTarget.changeType}`)}</strong>?
-                <p className="mt-2 text-muted small">
-                  {t('admin.approvalWorkflows.deleteModal.warning')}
-                </p>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={handleDeleteConfirm}
-                  disabled={deleting}
-                  aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: t(`changeTypes.${deleteTarget.changeType}`) })}
-                >
-                  {deleting ? (
-                    <><ButtonSpinner />{t('admin.approvalWorkflows.deleteModal.deleting')}</>
-                  ) : t('common.delete')}
-                </button>
-              </div>
-            </div>
+        <Modal
+          title={t('admin.approvalWorkflows.deleteModal.title')}
+          onClose={() => setDeleteTarget(null)}
+          busy={deleting}
+        >
+          <div className="modal-body">
+            {deleteError && <ErrorAlert message={deleteError} />}
+            {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{t(`changeTypes.${deleteTarget.changeType}`)}</strong>?
+            <p className="mt-2 text-muted small">
+              {t('admin.approvalWorkflows.deleteModal.warning')}
+            </p>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>{t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleDeleteConfirm}
+              disabled={deleting}
+              aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: t(`changeTypes.${deleteTarget.changeType}`) })}
+            >
+              {deleting ? (
+                <><ButtonSpinner />{t('admin.approvalWorkflows.deleteModal.deleting')}</>
+              ) : t('common.delete')}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

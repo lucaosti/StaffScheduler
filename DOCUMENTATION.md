@@ -113,6 +113,8 @@ all `/api/*` requests to `http://localhost:3001` in development.
 **Bootstrap is CSS only.** Bootstrap's JavaScript is not loaded, so `data-bs-toggle`,
 `data-bs-dismiss` and the other plugin attributes do nothing. Menus use
 `components/Dropdown.tsx`; collapses, dismissible alerts and modals are React state.
+Every dialog uses `components/Modal.tsx`, a modal `<dialog>`: it takes its name from its
+title, keeps the keyboard focus inside and gives it back when it closes.
 Loading `bootstrap.bundle` was rejected because its plugins mutate DOM that React
 renders, and a re-render silently undoes them (#840).
 
@@ -2844,7 +2846,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `loans.spec.ts` | Admin asks to lend a person for one day and the manager of the borrowing unit approves; a planner of that unit alone can put them on its shift of that day, not of the next, and no longer once the loan is ended |
 | `menus.spec.ts` | The shift card menu and the notification bell open, and their items take the click |
 | `mobile-nav.spec.ts` | On a phone the menu button opens the drawer, and a link in it navigates |
-| `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
+| `modal-dialogs.spec.ts` | Each modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run; the keyboard focus stays in an open dialog and returns to its opener |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person is told, and sees it on their own page |
 | `organization.spec.ts` | Admin creates a unit, a department and two people, edits each of them, and finds the people in the unit |

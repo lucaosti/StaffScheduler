@@ -74,6 +74,7 @@ const I18N_ENFORCED_FILES = [
   'src/components/FormModal.tsx',
   'src/components/CsvImportModal.tsx',
   'src/components/CsvImportNotice.tsx',
+  'src/components/Modal.tsx',
   'src/pages/Admin/Skills.tsx',
   'src/pages/Admin/UserAccounts.tsx',
   'src/pages/Admin/EmploymentContracts.tsx',
@@ -206,8 +207,9 @@ module.exports = [
             // -tag attributes because `Link` is a component, not a DOM tag),
             // `ExportCsvLink`'s `path` (an API route, same reasoning as
             // `to`), `EmptyState`'s `icon` (a Bootstrap Icons class name, not
-            // prose), `Dropdown`'s `toggleClassName` (CSS classes, the same
-            // reasoning as `className`), and Bootstrap's `data-bs-*` hooks.
+            // prose), `Dropdown`'s `toggleClassName` and `Modal`'s
+            // `dialogClassName` (CSS classes, the same reasoning as `className`),
+            // and Bootstrap's `data-bs-*` hooks.
             exclude: [
               'className',
               'styleName',
@@ -221,6 +223,7 @@ module.exports = [
               'path',
               'icon',
               'toggleClassName',
+              'dialogClassName',
               'data-bs-.*',
             ],
           },

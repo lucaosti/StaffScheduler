@@ -1,5 +1,5 @@
 /**
- * Every hand-rolled modal must accept pointer input (#941).
+ * Every modal must accept pointer input (#941) and keep the keyboard focus (#1234).
  *
  * Eight dialogs rendered their `.modal-backdrop` inside `.modal`. Inside the
  * modal's stacking context the backdrop painted above the dialog, so every
@@ -136,4 +136,30 @@ test.describe.serial('modal dialogs accept clicks', () => {
 
     await expect(dialog(admin)).toBeHidden();
   });
+});
+
+test('a dialog keeps the keyboard focus and gives it back', async ({ browser }) => {
+  const page = await adminPage(browser);
+  await page.goto('/employees');
+  // Opened from the keyboard: WebKit does not focus a clicked button.
+  const opener = page.getByRole('button', { name: 'Add Employee' });
+  await opener.press('Enter');
+
+  const form = page.getByRole('dialog', { name: 'Add New Employee' });
+  await expect(form.getByLabel('Employee ID *')).toBeFocused();
+  for (const key of ['Shift+Tab', 'Tab']) {
+    for (let press = 0; press < 30; press++) {
+      await page.keyboard.press(key);
+      // The body holds the focus while it is on the browser's own controls.
+      const outside = await form.evaluate(
+        (el) => document.activeElement !== document.body && !el.contains(document.activeElement)
+      );
+      expect(outside, `${key} ${press + 1}`).toBe(false);
+    }
+  }
+
+  await form.getByLabel('Employee ID *').press('Escape');
+  await expect(form).toBeHidden();
+  await expect(opener).toBeFocused();
+  await page.context().close();
 });

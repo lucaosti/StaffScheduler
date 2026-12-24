@@ -12,6 +12,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReplanReview, type ReplanDecision } from '../../hooks/useSchedulePage';
 import type { Employee, ReplanProposal, Shift, ShiftAssignment } from '../../types';
+import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import { formatDate, formatTime, toLocalDateString } from '../../utils/format';
@@ -112,56 +113,39 @@ const ReplanReviewModal: React.FC<Props> = ({
   };
 
   return (
-    <div
-      className="modal show d-block"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="replan-review-title"
-      style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+    <Modal
+      title={t('schedule.replan.title')}
+      onClose={onClose}
+      busy={isDeciding}
+      dialogClassName="modal-lg modal-dialog-scrollable"
     >
-      <div className="modal-dialog modal-lg modal-dialog-scrollable">
-        <div className="modal-content">
-          <div className="modal-header">
-            <h5 className="modal-title" id="replan-review-title">
-              {t('schedule.replan.title')}
-            </h5>
-            <button
-              type="button"
-              className="btn-close"
-              aria-label={t('common.close')}
-              disabled={isDeciding}
-              onClick={onClose}
-            ></button>
-          </div>
-          <div className="modal-body">
-            {decideError && <ErrorAlert message={decideError} />}
-            <QueryState isLoading={isLoading} isError={isError} error={error} onRetry={() => refetch()}>
-              {proposal ? renderPlan(proposal) : <p className="mb-0">{t('schedule.replan.none')}</p>}
-            </QueryState>
-          </div>
-          {proposal && (
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-outline-danger"
-                disabled={isDeciding}
-                onClick={() => decide(proposal.id, 'reject')}
-              >
-                {t('schedule.replan.reject')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-success"
-                disabled={isDeciding}
-                onClick={() => decide(proposal.id, 'apply')}
-              >
-                {t('schedule.replan.apply')}
-              </button>
-            </div>
-          )}
-        </div>
+      <div className="modal-body">
+        {decideError && <ErrorAlert message={decideError} />}
+        <QueryState isLoading={isLoading} isError={isError} error={error} onRetry={() => refetch()}>
+          {proposal ? renderPlan(proposal) : <p className="mb-0">{t('schedule.replan.none')}</p>}
+        </QueryState>
       </div>
-    </div>
+      {proposal && (
+        <div className="modal-footer">
+          <button
+            type="button"
+            className="btn btn-outline-danger"
+            disabled={isDeciding}
+            onClick={() => decide(proposal.id, 'reject')}
+          >
+            {t('schedule.replan.reject')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-success"
+            disabled={isDeciding}
+            onClick={() => decide(proposal.id, 'apply')}
+          >
+            {t('schedule.replan.apply')}
+          </button>
+        </div>
+      )}
+    </Modal>
   );
 };
 
