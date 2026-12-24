@@ -151,7 +151,7 @@ describe('ScheduleService.updateSchedule', () => {
       endDate: '2026-05-30',
       notes: 'n',
     });
-    expect(conn.execute.mock.calls[1][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
+    expect(conn.execute.mock.calls[2][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
     expect(out.name).toBe('New');
   });
 
