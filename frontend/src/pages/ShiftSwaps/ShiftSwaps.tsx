@@ -37,6 +37,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { useMyAssignmentsQuery } from '../../hooks/useAssignments';
 import { useSwapRequestsQuery, useSwapMutations } from '../../hooks/useShiftSwaps';
 import type { ShiftAssignment } from '../../types';
@@ -50,7 +51,7 @@ const ShiftSwaps: React.FC = () => {
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
   const myId = user?.id ? Number(user.id) : null;
-  const canDecide = (user?.permissions ?? []).includes('shiftswap.approve');
+  const canDecide = can(user, 'shiftswap.approve');
 
   const [giving, setGiving] = useState<ShiftAssignment | null>(null);
 

@@ -18,6 +18,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import {
   useMyOnCallQuery,
@@ -39,9 +40,8 @@ const OnCall: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canRead = permissions.includes('schedule.read');
-  const canManage = permissions.includes('oncall.manage');
+  const canRead = can(user, 'schedule.read');
+  const canManage = can(user, 'oncall.manage');
 
   const [from, setFrom] = useState(todayIso());
   const [to, setTo] = useState(todayIso(30));
