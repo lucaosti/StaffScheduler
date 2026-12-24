@@ -103,7 +103,7 @@ export class ApprovalDecisionService {
     ctx: ResolveContext,
     db: Pool | PoolConnection = this.pool
   ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
-    const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx);
+    const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx, db);
     if (assignedToUserId === null) return null;
 
     const id = await this.insertPendingApproval(db, entityRef, {
@@ -214,7 +214,9 @@ export class ApprovalDecisionService {
    * Runs in the caller's transaction, so a side effect or a next step that
    * cannot be applied takes the decision back with it. The row is locked: of
    * two people deciding at once, the second waits and is refused. Callers lock
-   * their entity row only after this call, always in that order.
+   * their entity row only after this call, always in that order. Every read here
+   * uses `conn`: one that took a second connection from the pool would let as
+   * many decisions as the pool has connections wait for each other forever.
    *
    * `resolveNextStepCtx` supplies the ResolveContext for the next step, if
    * any — entity-specific (e.g. re-deriving the proposer's org unit).
@@ -234,7 +236,7 @@ export class ApprovalDecisionService {
     userId: number,
     decision: 'approved' | 'rejected',
     note: string | null,
-    resolveNextStepCtx: (pa: PendingApproval) => Promise<ResolveContext>,
+    resolveNextStepCtx: (conn: PoolConnection) => Promise<ResolveContext>,
     organizationName?: string | null
   ): Promise<DecidePendingApprovalResult> {
     const [locked] = await conn.execute<RowDataPacket[]>(
@@ -302,7 +304,7 @@ export class ApprovalDecisionService {
       autoApproveForOwner: Boolean(r.auto_approve_for_owner),
       escalateAfterHours: r.escalate_after_hours ?? null,
     };
-    const nextCtx = await resolveNextStepCtx(pa);
+    const nextCtx = await resolveNextStepCtx(conn);
     const next = await this.createPendingApprovalForStep(
       pa.workflowId,
       nextStep,

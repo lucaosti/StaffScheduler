@@ -20,7 +20,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
 import {
   DEFAULT_WORKING_TIME_LIMITS,
@@ -67,7 +67,7 @@ type ComplianceCode =
   | 'MIN_REST_HOURS'
   | 'MAX_WEEKLY_HOURS';
 
-interface ComplianceViolation {
+export interface ComplianceViolation {
   code: ComplianceCode;
   message: string;
   /** Numbers used to render the violation in the UI. */
@@ -271,7 +271,8 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
 
 /**
  * Loads policy + active assignments for `userId` and runs `checkCompliance`
- * against `candidate`. Used by `AssignmentService.createAssignment`.
+ * against `candidate`. It only reads: a caller that refuses on the result records
+ * it with `recordComplianceViolations`.
  *
  * The limits come from `WorkingTimeLimitsService` — contract, then
  * preference, then the organization's global `policies` (#312), then
@@ -280,12 +281,12 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
  * assignment and a generated one are judged against the same limits (#883).
  */
 export const evaluateAssignmentCompliance = async (
-  pool: Pool,
+  db: Pool | PoolConnection,
   userId: number,
   candidate: CandidateShift,
   options: { excludeAssignmentId?: number } = {}
 ): Promise<ComplianceResult> => {
-  const { limits } = await new WorkingTimeLimitsService(pool).resolve(
+  const { limits } = await new WorkingTimeLimitsService(db).resolve(
     [userId],
     candidate.date,
     candidate.date
@@ -295,7 +296,7 @@ export const evaluateAssignmentCompliance = async (
   // Load existing assignments within ±7 days of the candidate so the
   // consecutive-days walker has enough context.
   const candidateDate = candidate.date;
-  const [assignmentRows] = await pool.execute<RowDataPacket[]>(
+  const [assignmentRows] = await db.execute<RowDataPacket[]>(
     `SELECT sa.id, s.date, s.start_time, s.end_time
        FROM shift_assignments sa
        JOIN shifts s ON sa.shift_id = s.id
@@ -314,19 +315,22 @@ export const evaluateAssignmentCompliance = async (
       endTime: row.end_time,
     }));
 
-  const result = checkCompliance({ candidate, existing, policy });
+  return checkCompliance({ candidate, existing, policy });
+};
 
-  // Recorded here, the single point every caller already routes through,
-  // rather than at each of the (currently two) call sites — a third caller
-  // gets the history for free instead of having to remember to add it.
-  if (!result.ok && result.violations.length > 0) {
-    await pool.execute(
-      `INSERT INTO compliance_violations (user_id, code, message) VALUES ${result.violations
-        .map(() => '(?, ?, ?)')
-        .join(', ')}`,
-      result.violations.flatMap((v) => [userId, v.code, v.message])
-    );
-  }
-
-  return result;
+/**
+ * Records a refusal for the violations trend, on the pool: the refused
+ * transaction would take the record back with it.
+ */
+export const recordComplianceViolations = async (
+  pool: Pool,
+  userId: number,
+  violations: ComplianceViolation[]
+): Promise<void> => {
+  await pool.execute(
+    `INSERT INTO compliance_violations (user_id, code, message) VALUES ${violations
+      .map(() => '(?, ?, ?)')
+      .join(', ')}`,
+    violations.flatMap((v) => [userId, v.code, v.message])
+  );
 };

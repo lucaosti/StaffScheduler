@@ -17,8 +17,8 @@ import mysql from 'mysql2/promise';
 import { migrationUpSql } from '../helpers/schema';
 
 let admin: mysql.Connection;
-let closeAppPool: () => Promise<void>;
-let services: {
+let closePools: () => Promise<unknown>;
+interface Services {
   timeOff: import('../../services/TimeOffService').TimeOffService;
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
@@ -26,7 +26,10 @@ let services: {
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
-};
+}
+let services: Services;
+/** The services over a pool with a single connection. */
+let narrow: Services;
 
 /** Manages both units and owns the policy, so every first step resolves to them. */
 let manager: number;
@@ -95,7 +98,7 @@ beforeAll(async () => {
   department = await insert(`INSERT INTO departments (name, is_active) VALUES ('Dept', 1)`);
   schedule = await insert(
     `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
-     VALUES ('Schedule', '2031-01-01', '2032-12-31', ?, 'published', ?)`,
+     VALUES ('Schedule', '2031-01-01', '2035-12-31', ?, 'published', ?)`,
     [department, manager]
   );
 
@@ -108,8 +111,7 @@ beforeAll(async () => {
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
-  const pool = database.getPool();
-  services = {
+  const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
@@ -117,12 +119,15 @@ beforeAll(async () => {
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
-  };
-  closeAppPool = () => database.close();
+  });
+  const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
+  services = servicesOn(database.getPool());
+  narrow = servicesOn(single);
+  closePools = () => Promise.all([single.end(), database.close()]);
 }, 90_000);
 
 afterAll(async () => {
-  if (closeAppPool) await closeAppPool();
+  if (closePools) await closePools();
   if (admin) {
     await admin.query(`DROP DATABASE IF EXISTS \`${ITEST_DB}\``);
     await admin.end();
@@ -131,6 +136,16 @@ afterAll(async () => {
 
 const fileTimeOff = (date = nextDate(), userId = manager) =>
   services.timeOff.create({ userId, startDate: date, endDate: date });
+
+/** A swap the colleague has accepted. */
+const fileSwap = async () => {
+  const swap = await services.swaps.create({
+    requesterUserId: manager,
+    requesterAssignmentId: await makeAssignment(manager),
+    targetAssignmentId: await makeAssignment(colleague),
+  });
+  return services.swaps.respondAsTarget(swap.id, colleague, true);
+};
 
 /** Each request type, filed by the person its first step resolves to. */
 const requestTypes: Array<[string, () => Promise<{ status: string }>]> = [
@@ -159,17 +174,7 @@ const requestTypes: Array<[string, () => Promise<{ status: string }>]> = [
         requestedByUserId: manager,
       }),
   ],
-  [
-    'ShiftSwap.Request',
-    async () => {
-      const swap = await services.swaps.create({
-        requesterUserId: manager,
-        requesterAssignmentId: await makeAssignment(manager),
-        targetAssignmentId: await makeAssignment(colleague),
-      });
-      return services.swaps.respondAsTarget(swap.id, colleague, true);
-    },
-  ],
+  ['ShiftSwap.Request', () => fileSwap()],
 ];
 
 const setAutoApprove = (changeType: string, enabled: boolean) =>
@@ -292,6 +297,36 @@ describe('a decision', () => {
   });
 });
 
+/** Hangs, and so times out, if a decision needs a second connection while it holds the first. */
+describe('a decision on a pool of one connection', () => {
+  it('opens the next step and completes the request', async () => {
+    await setApprovers(colleague, null);
+    await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
+    const request = await fileTimeOff();
+    // The second step reaches the requester, who heads the unit, and is approved at once.
+    expect((await narrow.timeOff.approve(request.id, colleague)).status).toBe('approved');
+    expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'approved']);
+  });
+
+  it('applies a swap', async () => {
+    await setAutoApprove('ShiftSwap.Request', false);
+    const swap = await fileSwap();
+    expect((await narrow.swaps.approve(swap.id, manager)).status).toBe('approved');
+  });
+});
+
+it('a swap approval that waited for a change to an assignment sees that change', async () => {
+  await setAutoApprove('ShiftSwap.Request', false);
+  const swap = await fileSwap();
+  const other = await makeUser('other');
+  await admin.beginTransaction();
+  await admin.query('UPDATE shift_assignments SET user_id = ? WHERE id = ?', [other, swap.targetAssignmentId]);
+  const approval = expect(services.swaps.approve(swap.id, manager)).rejects.toThrow(/reassigned to another user/);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await admin.commit();
+  await approval;
+});
+
 describe('escalation', () => {
   /** Files a request whose only step has been waiting on `approver` for two days. */
   const fileOverdue = async (approver: number) => {
@@ -374,5 +409,13 @@ describe('deciding in someone\'s place', () => {
     await openToUnit();
     await expectMayDecide(employee, request.id, false);
     await expectMayDecide(colleague, request.id, true);
+  });
+
+  it('works on a pool of one connection', async () => {
+    await setApprovers(manager, colleague);
+    const request = await fileTimeOff(nextDate(), employee);
+    await delegate(standIn, unit);
+    await narrow.timeOff.approve(request.id, standIn);
+    expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
   });
 });

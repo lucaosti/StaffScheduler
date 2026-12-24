@@ -38,6 +38,7 @@ const I18N_ENFORCED_FILES = [
   'src/pages/TimeOff/TimeOff.tsx',
   'src/pages/Attendance/Attendance.tsx',
   'src/pages/orgManagement/OrgTree.tsx',
+  'src/pages/orgManagement/UnitModal.tsx',
   'src/pages/orgManagement/MemberList.tsx',
   'src/pages/Policies/Policies.tsx',
   'src/pages/Policies/PolicyList.tsx',

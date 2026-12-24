@@ -11,7 +11,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ConflictError } from '../errors';
 import { ApprovalWorkflow, ApprovalStep, ApproverScope } from '../types';
 import { ResponsibilityRuleService } from './ResponsibilityRuleService';
@@ -85,16 +85,16 @@ export class ApproverResolutionService {
   }
 
   /** Primary org-unit membership for a user — used to resolve context for time-off/shift-swap decisions. */
-  async resolvePrimaryOrgUnitForUser(userId: number): Promise<number | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async resolvePrimaryOrgUnitForUser(userId: number, db: Pool | PoolConnection = this.pool): Promise<number | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT org_unit_id FROM user_org_units WHERE user_id = ? AND is_primary = 1 LIMIT 1`,
       [userId]
     );
     return rows.length === 0 ? null : ((rows[0] as any).org_unit_id as number);
   }
 
-  private async findUnitManager(orgUnitId: number): Promise<number | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  private async findUnitManager(orgUnitId: number, db: Pool | PoolConnection): Promise<number | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       'SELECT manager_user_id FROM org_units WHERE id = ? LIMIT 1',
       [orgUnitId]
     );
@@ -106,17 +106,21 @@ export class ApproverResolutionService {
    * step belongs to the whole unit but starts with its head, who alone can
    * hand it on, so a unit without a head resolves to nobody.
    */
-  async resolveStepApprover(step: ApprovalStep, ctx: ResolveContext): Promise<number | null> {
+  async resolveStepApprover(
+    step: ApprovalStep,
+    ctx: ResolveContext,
+    db: Pool | PoolConnection = this.pool
+  ): Promise<number | null> {
     switch (step.approverScope as ApproverScope) {
       case 'policy_owner':
         return ctx.policyOwnerId ?? null;
       case 'unit_manager':
       case 'unit_structure':
-        return ctx.orgUnitId ? this.findUnitManager(ctx.orgUnitId) : null;
+        return ctx.orgUnitId ? this.findUnitManager(ctx.orgUnitId, db) : null;
       case 'unit_manager_chain':
-        return ctx.orgUnitId ? this.findUnitManagerChain(ctx.orgUnitId) : null;
+        return ctx.orgUnitId ? this.findUnitManagerChain(ctx.orgUnitId, db) : null;
       case 'company_role':
-        return step.approverRoleId ? this.findFirstActiveByRoleId(step.approverRoleId) : null;
+        return step.approverRoleId ? this.findFirstActiveByRoleId(step.approverRoleId, db) : null;
       case 'company_user':
         return step.approverUserId;
       case 'responsibility_rule': {
@@ -126,7 +130,7 @@ export class ApproverResolutionService {
           orgUnitId: ctx.orgUnitId ?? null,
           departmentIds: ctx.subjectDepartmentIds ?? [],
           roleIds: ctx.subjectRoleIds ?? [],
-        });
+        }, db);
         return ids.length > 0 ? ids[0] : null;
       }
       default:
@@ -134,10 +138,10 @@ export class ApproverResolutionService {
     }
   }
 
-  private async findUnitManagerChain(orgUnitId: number): Promise<number | null> {
+  private async findUnitManagerChain(orgUnitId: number, db: Pool | PoolConnection): Promise<number | null> {
     // Walk the entire ancestor chain in one recursive CTE query and return the
     // first manager found (closest ancestor with a non-null manager_user_id).
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+    const [rows] = await db.execute<RowDataPacket[]>(
       `WITH RECURSIVE chain AS (
          SELECT id, manager_user_id, parent_id, 0 AS depth
            FROM org_units
@@ -158,8 +162,8 @@ export class ApproverResolutionService {
     return rows.length === 0 ? null : (rows[0].manager_user_id as number);
   }
 
-  private async findFirstActiveByRoleId(roleId: number): Promise<number | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  private async findFirstActiveByRoleId(roleId: number, db: Pool | PoolConnection): Promise<number | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT u.id
          FROM users u
          JOIN user_roles ur ON ur.user_id = u.id

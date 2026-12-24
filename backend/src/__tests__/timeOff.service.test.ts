@@ -154,10 +154,10 @@ describe('TimeOffService.approve', () => {
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[], null] as Tuple); // no delegations
+      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
     conn.execute
       .mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValueOnce([[], null] as Tuple) // no delegations
       .mockResolvedValueOnce([[], null] as Tuple); // may not decide
 
     const service = new TimeOffService(pool);
@@ -423,14 +423,9 @@ describe('TimeOffService.reject — diagnosis arms', () => {
     return service;
   };
 
-  it('diagnoses a concurrent decision via the current row status', async () => {
-    const service = rejectWith({ affectedRows: 0 }, [[buildRow({ status: 'approved' })]]);
-    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject request in status 'approved'/);
-  });
-
-  it('falls back to the pre-check status when the row vanished', async () => {
-    const service = rejectWith({ affectedRows: 0 }, [[]]);
-    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject request in status 'pending'/);
+  it('refuses a request that stopped being pending meanwhile', async () => {
+    const service = rejectWith({ affectedRows: 0 }, []);
+    await expect(service.reject(1, 99)).rejects.toThrow(/no longer pending/);
   });
 
   it('throws an internal error when the rejected row cannot be re-read', async () => {

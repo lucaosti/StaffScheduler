@@ -269,8 +269,8 @@ export class TimeOffService {
         reviewerId,
         'approved',
         notes,
-        async () => {
-          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId);
+        async (db) => {
+          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
           return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
         },
         organizationName
@@ -372,8 +372,7 @@ export class TimeOffService {
         [reviewerId, notes, id]
       );
       if (result.affectedRows === 0) {
-        const current = await this.getById(id);
-        throw new ConflictError(`Cannot reject request in status '${current?.status ?? existing.status}'`);
+        throw new ConflictError('Cannot reject a request that is no longer pending');
       }
     });
     logger.info(`Time-off request rejected: id=${id} reviewer=${reviewerId}`);

@@ -74,8 +74,10 @@ const makePool = () => {
 /** Queues the queries `ApprovalDecisionService.decidePendingApproval` makes on
  *  the transaction's connection: the locked read, the guarded UPDATE, then —
  *  only when approving — a next-step lookup (none: the seeded
- *  ShiftSwap.Request has exactly one step), before the final read. */
+ *  ShiftSwap.Request has exactly one step), before the final read. Approving
+ *  locks both parties' assignments ahead of all of it. */
 const queueDecideNoNextStep = (execute: jest.Mock, finalStatus: 'approved' | 'rejected') => {
+  if (finalStatus === 'approved') execute.mockResolvedValueOnce([[], null]); // assignments lock
   execute
     .mockResolvedValueOnce([[buildPendingApprovalRow()], null]) // locked read
     .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE
@@ -203,7 +205,6 @@ describe('ShiftSwapService.approve', () => {
     queueDecideNoNextStep(conn.execute, 'approved');
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([
         [
           { assignment_id: 100, user_id: 7, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
@@ -215,8 +216,11 @@ describe('ShiftSwapService.approve', () => {
 
     const service = new ShiftSwapService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Requester would violate compliance/);
-    expect(conn.rollback).toHaveBeenCalled();
     expect(conn.commit).not.toHaveBeenCalled();
+    // The refusal is recorded once the locks are gone.
+    const insert = execute.mock.calls.findIndex(([sql]) => String(sql).includes('INSERT INTO compliance_violations'));
+    expect(execute.mock.calls[insert][1]).toEqual([7, 'MAX_WEEKLY_HOURS', 'too many']);
+    expect(execute.mock.invocationCallOrder[insert]).toBeGreaterThan(conn.rollback.mock.invocationCallOrder[0]);
   });
 
   it('rejects the approval if the requester assignment was reassigned to someone else since creation', async () => {
@@ -227,7 +231,6 @@ describe('ShiftSwapService.approve', () => {
     queueDecideNoNextStep(conn.execute, 'approved');
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([
         [
           // requester_user_id on the swap is 7, but assignment 100 now
@@ -252,7 +255,6 @@ describe('ShiftSwapService.approve', () => {
 
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([
         [
           { assignment_id: 100, user_id: 7, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
@@ -545,7 +547,7 @@ describe('ShiftSwapService.approve — non-final step', () => {
 
     expect(result.status).toBe('pending');
     expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
-    expect(conn.execute).not.toHaveBeenCalled(); // no assignment rewrites for a non-final decision
+    expect(conn.execute.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('FOR UPDATE')]); // only the lock
   });
 });
 
@@ -555,7 +557,9 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById (auth check)
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    conn.execute.mockResolvedValueOnce([[buildSwap({ status: 'approved' })], null]); // SELECT ... FOR UPDATE
+    conn.execute
+      .mockResolvedValueOnce([[], null]) // lock assignments
+      .mockResolvedValueOnce([[buildSwap({ status: 'approved' })], null]); // SELECT ... FOR UPDATE
     const service = new ShiftSwapService(pool);
     jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
     await expect(service.approve(1, 99)).rejects.toThrow(/Cannot approve swap in status 'approved'/);
@@ -567,8 +571,8 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
       .mockResolvedValueOnce([[buildSwap()], null])
       .mockResolvedValueOnce([[{ id: 501 }], null]);
     conn.execute
-      .mockResolvedValueOnce([[buildSwap()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[], null]) // lock assignments
+      .mockResolvedValueOnce([[buildSwap()], null]) // FOR UPDATE
       .mockResolvedValueOnce([
         [
           { assignment_id: 100, user_id: 7, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
@@ -593,8 +597,8 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
       .mockResolvedValueOnce([[buildSwap()], null])
       .mockResolvedValueOnce([[{ id: 501 }], null]);
     conn.execute
-      .mockResolvedValueOnce([[buildSwap()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[], null]) // lock assignments
+      .mockResolvedValueOnce([[buildSwap()], null]) // FOR UPDATE
       .mockResolvedValueOnce([
         [
           { assignment_id: 100, user_id: 7, date: '2026-05-01', start_time: '08:00', end_time: '16:00', shift_id: 71 },
@@ -636,14 +640,9 @@ describe('ShiftSwapService.decline — diagnosis ladder', () => {
     expect(declined.status).toBe('declined');
   });
 
-  it('falls back to the pre-check status when the row vanished', async () => {
-    const service = declineWith({ affectedRows: 0 }, [[]]);
-    await expect(service.decline(1, 99)).rejects.toThrow(/Cannot decline swap in status 'pending'/);
-  });
-
   it('throws 409 when it was decided concurrently', async () => {
-    const service = declineWith({ affectedRows: 0 }, [[buildSwap({ status: 'approved' })]]);
-    await expect(service.decline(1, 99)).rejects.toThrow(/Cannot decline swap in status 'approved'/);
+    const service = declineWith({ affectedRows: 0 }, []);
+    await expect(service.decline(1, 99)).rejects.toThrow(/no longer pending/);
   });
 
   it('throws an internal error when the declined row cannot be re-read', async () => {

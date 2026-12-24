@@ -11,7 +11,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 
@@ -98,7 +98,7 @@ const mapRow = (row: RowDataPacket): Policy => ({
 });
 
 export class PolicyService {
-  constructor(private pool: Pool) {}
+  constructor(private pool: Pool | PoolConnection) {}
 
   async list(activeOnly = false): Promise<Policy[]> {
     const where = activeOnly ? ' WHERE is_active = 1' : '';
