@@ -197,6 +197,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'POST /schedules/{id}/replan-proposals/{proposalId}/apply': [{ ...sched({ proposalId: 1 }), body: {} }],
     'POST /schedules/{id}/replan-proposals/{proposalId}/reject': [{ ...sched({ proposalId: 1 }), body: {} }],
     'GET /schedules/{id}/shifts': [sched()],
+    'POST /schedules/{id}/shifts/from-template': [
+      { ...sched(), body: { templateId: f.templateA, startDate: D1, endDate: D2, daysOfWeek: [1] } },
+      { params: { id: f.schedA }, body: { templateId: f.templateB, startDate: D1, endDate: D2, daysOfWeek: [1] } },
+    ],
     'GET /schedules/department/{departmentId}': [{ params: { departmentId: f.deptB } }],
     'GET /schedules/user/{userId}': [{ params: { userId: f.empB } }],
 

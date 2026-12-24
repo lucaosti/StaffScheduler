@@ -108,10 +108,9 @@ export type UserRoleAssignment = z.infer<typeof userRoleAssignmentSchema>;
  * that cannot happen.
  *
  * This interface is therefore the API's actual contract: required where the
- * server always sends a value. Backend-only enrichments that never cross the
- * wire in this form (`requiredSkills: Skill[]`, `assignments`) stay on the
- * backend's own type, which extends this one — so the shared fields cannot
- * drift while the richer server model is preserved.
+ * server always sends a value. What only a single-shift read adds
+ * (`requiredSkills`, `assignments`) stays on the backend's own type, which
+ * extends this one, so the shared fields cannot drift.
  */
 export const shiftSchema = z.object({
   id: z.number().int(),

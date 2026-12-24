@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { updateShiftBody } from '@staff-scheduler/shared';
 
 const mockGetShifts = jest.fn();
+const mockGetShift = jest.fn();
 const mockCreateShift = jest.fn();
 const mockUpdateShift = jest.fn();
 const mockDeleteShift = jest.fn();
@@ -43,9 +44,15 @@ jest.mock('../../services/assignmentService', () => ({
 jest.mock('../../services/shiftService', () => ({
   __esModule: true,
   getShifts: (...args: unknown[]) => mockGetShifts(...args),
+  getShift: (...args: unknown[]) => mockGetShift(...args),
   createShift: (...args: unknown[]) => mockCreateShift(...args),
   updateShift: (...args: unknown[]) => mockUpdateShift(...args),
   deleteShift: (...args: unknown[]) => mockDeleteShift(...args),
+}));
+
+jest.mock('../../services/skillService', () => ({
+  __esModule: true,
+  getSkills: () => Promise.resolve({ success: true, data: [{ id: 1, name: 'ICU' }, { id: 2, name: 'Triage' }] }),
 }));
 
 jest.mock('../../services/scheduleService', () => ({
@@ -109,6 +116,7 @@ describe('<Shifts />', () => {
         },
       ])
     );
+    mockGetShift.mockResolvedValue(ok({ id: 5, requiredSkills: [] }));
     mockCreateShift.mockResolvedValue(ok({ id: 99 }));
     mockUpdateShift.mockResolvedValue(ok({ id: 5 }));
     mockDeleteShift.mockResolvedValue(ok(undefined));
@@ -274,6 +282,39 @@ describe('<Shifts />', () => {
       notes: null,
     });
     expect(updateShiftBody.parse(sent)).toEqual(sent);
+  });
+
+  it("shows the shift's required skills and saves the changed list", async () => {
+    mockGetShift.mockResolvedValue(
+      ok({ id: 5, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2, minQualifiedLevel: null, minQualifiedStaff: null }] })
+    );
+    render(<Shifts />);
+    await openShiftMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
+
+    const icu = within(await screen.findByRole('group', { name: 'ICU' }));
+    expect(icu.getByLabelText(/^everyone/i)).toHaveValue('2');
+    await userEvent.selectOptions(icu.getByLabelText(/^some people/i), '4');
+    await userEvent.clear(icu.getByLabelText(/^how many/i));
+    await userEvent.type(icu.getByLabelText(/^how many/i), '3');
+    await screen.findByRole('option', { name: 'Triage' });
+    await userEvent.selectOptions(screen.getByLabelText('Add a required skill'), 'Triage');
+    await userEvent.click(screen.getByRole('button', { name: /update shift/i }));
+
+    await waitFor(() => expect(mockUpdateShift).toHaveBeenCalled());
+    expect(updateShiftBody.parse(mockUpdateShift.mock.calls[0][1]).requiredSkills).toEqual([
+      { skillId: 1, minProficiency: 2, minQualifiedLevel: 4, minQualifiedStaff: 3 },
+      { skillId: 2 },
+    ]);
+  });
+
+  it('offers no skill editor when the stored skills cannot be read', async () => {
+    mockGetShift.mockRejectedValue(new Error('down'));
+    render(<Shifts />);
+    await openShiftMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('down');
+    expect(screen.queryByRole('group', { name: 'Required skills' })).not.toBeInTheDocument();
   });
 
   /**
