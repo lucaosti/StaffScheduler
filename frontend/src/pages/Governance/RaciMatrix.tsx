@@ -30,6 +30,7 @@ const RaciMatrix: React.FC = () => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const { nameOf } = useRuleSubjects();
+  const unitName = (id: number) => nameOf('org_unit', id);
 
   const subjectLabel = (type: ResponsibilitySubjectType, id: number | null): string => {
     const typeLabel = t(SUBJECT_TYPE_LABEL_KEYS[type]);
@@ -156,7 +157,7 @@ const RaciMatrix: React.FC = () => {
                                       className="badge bg-success-subtle text-success-emphasis"
                                       title={r.description ?? ''}
                                     >
-                                      {nameOf('org_unit', r.responsibleOrgUnitId)}
+                                      {unitName(r.responsibleOrgUnitId)}
                                     </span>
                                     {r.delegatedToRoleId != null && (
                                       <span className="badge bg-info-subtle text-info-emphasis ms-1">
