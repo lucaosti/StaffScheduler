@@ -3706,6 +3706,92 @@
         }
       }
     },
+    "/auth/password-reset/request": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request a password-reset email",
+        "description": "Emails a one-time link to the address if it belongs to an active account. The answer is the same whether or not it does, and when email is not configured (see `passwordResetAvailable` on `GET /system/info`).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Request received."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "description": "Throttled per client address and, for a request, per email address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Set a password with a one-time link",
+        "description": "Sets the password behind the link of a reset or an invitation, uses the link up and ends every session of the account. An invalid, expired, replaced or used token, and one of a deactivated account, all answer the same 400. Does not sign in.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Password set."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "description": "Throttled per client address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/refresh": {
       "post": {
         "tags": [
@@ -4947,7 +5033,7 @@
           "Directory"
         ],
         "summary": "Bulk import from vCard",
-        "description": "Admin only. Existing emails are skipped.",
+        "description": "Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4962,11 +5048,13 @@
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "vcf",
-                  "defaultPassword"
+                  "vcf"
                 ]
               }
             }
@@ -4975,6 +5063,9 @@
         "responses": {
           "200": {
             "description": "Inserted and skipped counts."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5308,7 +5399,7 @@
           "Employees"
         ],
         "summary": "Create employee profile",
-        "description": "Creates the employee record for an existing user. Requires `employee.manage`.",
+        "description": "Creates the employee record for an existing user. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5325,6 +5416,9 @@
                   "password": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   },
                   "firstName": {
                     "type": "string",
@@ -5380,7 +5474,6 @@
                 },
                 "required": [
                   "email",
-                  "password",
                   "firstName",
                   "lastName"
                 ]
@@ -5813,7 +5906,7 @@
           "Import"
         ],
         "summary": "Bulk import employees from CSV/JSON",
-        "description": "Admin only. Idempotent by email — existing employees are updated.",
+        "description": "Admin only. Idempotent by email — existing employees are updated. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5828,11 +5921,13 @@
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "csv",
-                  "defaultPassword"
+                  "csv"
                 ]
               }
             }
@@ -12485,7 +12580,7 @@
           "System"
         ],
         "summary": "Runtime metadata",
-        "description": "Returns mode (production | demo | development), version, and active modules. No authentication required.",
+        "description": "Returns `mode` (production | demo | development) and `passwordResetAvailable`, whether this deployment can email a password-reset link. No authentication required.",
         "security": [],
         "responses": {
           "200": {
@@ -13228,7 +13323,7 @@
           "Users"
         ],
         "summary": "Create user",
-        "description": "Creates a new user account. Requires admin permissions.",
+        "description": "Creates a new user account. Requires admin permissions. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13245,6 +13340,9 @@
                   "password": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   },
                   "firstName": {
                     "type": "string",
@@ -13300,7 +13398,6 @@
                 },
                 "required": [
                   "email",
-                  "password",
                   "firstName",
                   "lastName"
                 ]
@@ -13496,6 +13593,40 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/users/{id}/invitation": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Invite a user to choose a password",
+        "description": "Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation sent, or link returned."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The account is deactivated or has already signed in (`CONFLICT`)."
           }
         }
       }
@@ -16756,7 +16887,7 @@
           "Employees"
         ],
         "summary": "Batch-create employees",
-        "description": "Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`.",
+        "description": "Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required per employee; an invited one carries `invitationLink`, as on `POST /employees`.",
         "responses": {
           "207": {
             "description": "Multi-status: one outcome per input row."
@@ -16794,6 +16925,9 @@
                         "password": {
                           "type": "string",
                           "minLength": 8
+                        },
+                        "sendInvitation": {
+                          "type": "boolean"
                         },
                         "firstName": {
                           "type": "string",
@@ -16849,7 +16983,6 @@
                       },
                       "required": [
                         "email",
-                        "password",
                         "firstName",
                         "lastName"
                       ]

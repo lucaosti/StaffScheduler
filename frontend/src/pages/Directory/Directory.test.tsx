@@ -211,7 +211,7 @@ describe('bulk vCard import (#534)', () => {
     expect(importVcard).not.toHaveBeenCalled();
   });
 
-  it('requires a password of at least 8 characters before confirming', async () => {
+  it('requires a password of at least 8 characters before confirming, once one is asked for', async () => {
     permissions = ['user.manage'];
     previewVcardImport.mockImplementation(() =>
       okResponse({ rows: [{ email: 'new@x.com', name: 'New Person', outcome: 'create' }] })
@@ -223,8 +223,10 @@ describe('bulk vCard import (#534)', () => {
     await screen.findByText('Will create an account');
 
     const confirm = screen.getByRole('button', { name: /confirm import/i });
+    expect(confirm).toBeEnabled();
+    await userEvent.click(screen.getByLabelText('Set an initial password'));
     expect(confirm).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/initial password/i), 'longenough1');
+    await userEvent.type(screen.getByLabelText('Initial password'), 'longenough1');
     expect(confirm).toBeEnabled();
   });
 
@@ -234,23 +236,27 @@ describe('bulk vCard import (#534)', () => {
       okResponse({ rows: [{ email: 'new@x.com', name: 'New Person', outcome: 'create' }] })
     );
     importVcard.mockImplementation(() =>
-      okResponse({ inserted: 1, skipped: [{ email: 'dup@x.com', reason: 'email already exists' }] })
+      okResponse({
+        inserted: 1,
+        skipped: [{ email: 'dup@x.com', reason: 'email already exists' }],
+        invitationLinks: [{ email: 'new@x.com', link: 'https://app.example/set-password#token=t' }],
+      })
     );
     render(<Directory />);
     await screen.findByText('Ada Lovelace');
     await chooseVcfFile('BEGIN:VCARD\r\nFN:New Person\r\nEMAIL:new@x.com\r\nEND:VCARD\r\n');
     await userEvent.click(await screen.findByRole('button', { name: /preview contacts\.vcf/i }));
     await screen.findByText('Will create an account');
-    await userEvent.type(screen.getByLabelText(/initial password/i), 'longenough1');
     await userEvent.click(screen.getByRole('button', { name: /confirm import/i }));
 
     await waitFor(() =>
       expect(importVcard).toHaveBeenCalledWith(
         'BEGIN:VCARD\r\nFN:New Person\r\nEMAIL:new@x.com\r\nEND:VCARD\r\n',
-        'longenough1'
+        { sendInvitation: true }
       )
     );
     expect(await screen.findByText(/created 1 account/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/give new@x\.com this one-time link/i)).toHaveValue('https://app.example/set-password#token=t');
     expect(screen.getByText(/skipped 1: dup@x\.com \(email already exists\)/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Import another file' }));

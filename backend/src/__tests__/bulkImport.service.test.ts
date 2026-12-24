@@ -10,6 +10,7 @@ import {
   mapShiftRows,
   parseCsv,
 } from '../services/BulkImportService';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { ADMIN_ACTOR } from './helpers/permissions';
 
 describe('parseCsv', () => {
@@ -238,5 +239,23 @@ describe('BulkImportService.importEmployees', () => {
     expect(out.inserted).toBe(2);
     expect(out.errors).toHaveLength(0);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the link of each person when it cannot be emailed', 'https://app.example/l', [{ email: 'a@x.com', link: 'https://app.example/l' }]],
+    ['no link when the invitation was emailed', null, []],
+  ])('without a default password invites everyone and returns %s', async (_label, link, invitationLinks) => {
+    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue(link);
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null])
+      .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+
+    const out = await new BulkImportService(pool).importEmployees('email,firstName,lastName,role\na@x.com,A,A,Employee\n', undefined, ADMIN_ACTOR);
+
+    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(out).toEqual({ inserted: 1, errors: [], invitationLinks });
   });
 });

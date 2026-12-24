@@ -169,6 +169,8 @@ services:
       # that would also give the backend the MySQL root and Grafana passwords.
       JWT_EXPIRES_IN:
       JWT_REFRESH_EXPIRES_IN:
+      PASSWORD_RESET_TTL:
+      INVITATION_TTL:
       BCRYPT_ROUNDS:
       AUTH_PERMISSION_CACHE_TTL_MS:
       RATE_LIMIT_WINDOW_MS:

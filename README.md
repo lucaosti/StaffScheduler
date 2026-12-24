@@ -97,6 +97,8 @@ records can be exported.
 
 - A short-lived access token and a rotating refresh token in httpOnly cookies,
   with reuse detection and revocation on the server.
+- Invitations and password reset through one-time links, sent by email or,
+  without email, handed over by the administrator.
 - Two-factor authentication with TOTP and recovery codes, passkeys (WebAuthn)
   or one-time codes by email.
 - Configurable roles and permission codes, resolved from the database and
@@ -412,6 +414,7 @@ Defaults worth knowing:
 |---|---|---|
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
+| `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
 | `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |

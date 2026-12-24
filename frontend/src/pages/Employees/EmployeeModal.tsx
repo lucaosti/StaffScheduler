@@ -6,7 +6,8 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Department, Employee } from '../../types';
+import CredentialChoice from '../../components/CredentialChoice';
+import { Department, Employee, InitialCredential } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 
 interface Props {
@@ -21,6 +22,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
   // The form edits the primary department; any others are sent back unchanged.
   const [primaryDepartmentId, ...otherDepartmentIds] = editingEmployee?.departmentIds ?? [];
   const [departmentId, setDepartmentId] = useState<number | undefined>(primaryDepartmentId);
+  const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
 
   return (
     <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
@@ -51,7 +53,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
               if (!editingEmployee) {
                 onSubmit({
                   ...required,
-                  password: text('password'),
+                  ...credential,
                   phone: phone || undefined,
                   position: position || undefined,
                   hourlyRate,
@@ -95,30 +97,9 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
                 </div>
               </div>
 
-              {/*
-                POST /employees validates against the shared createUserBody
-                schema, which requires a password of at least 8 characters.
-                The form did not collect one, so every creation from the UI
-                was rejected with a 400 — invisible because the frontend
-                payload type did not declare the field either. Editing a
-                profile does not reset the password, so this is shown and
-                required only when creating.
-              */}
               {!editingEmployee && (
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <label htmlFor="password" className="form-label">{t('employees.form.initialPassword')}</label>
-                    <input
-                      type="password"
-                      className="form-control"
-                      id="password"
-                      name="password"
-                      minLength={8}
-                      autoComplete="new-password"
-                      required
-                    />
-                    <div className="form-text">{t('employees.form.passwordHelp')}</div>
-                  </div>
+                <div className="mb-3">
+                  <CredentialChoice value={credential} onChange={setCredential} />
                 </div>
               )}
 

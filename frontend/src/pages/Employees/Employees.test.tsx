@@ -175,7 +175,8 @@ describe('<Employees />', () => {
     await userEvent.type(screen.getByLabelText(/^email \*/i), 'new@example.com');
     await userEvent.type(screen.getByLabelText(/first name/i), 'New');
     await userEvent.type(screen.getByLabelText(/last name/i), 'Person');
-    await userEvent.type(screen.getByLabelText(/initial password/i), 'Password1!');
+    await userEvent.click(screen.getByLabelText('Set an initial password'));
+    await userEvent.type(screen.getByLabelText('Initial password'), 'Password1!');
     await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '1');
     await userEvent.type(screen.getByLabelText(/^position$/i), 'Engineer');
     await userEvent.click(screen.getByRole('button', { name: /create employee/i }));
@@ -203,6 +204,23 @@ describe('<Employees />', () => {
     expect(confirmModal).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
+  });
+
+  it('invites a new employee by default, and shows the link when the system sends no email', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    mockCreateEmployee.mockClear().mockResolvedValue(ok({ id: 99, email: 'new@example.com', invitationLink: link }));
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: /add employee/i }));
+    await userEvent.type(screen.getByLabelText(/employee id/i), 'E-003');
+    await userEvent.type(screen.getByLabelText(/^email \*/i), 'new@example.com');
+    await userEvent.type(screen.getByLabelText(/first name/i), 'New');
+    await userEvent.type(screen.getByLabelText(/last name/i), 'Person');
+    await userEvent.click(screen.getByRole('button', { name: /create employee/i }));
+
+    expect(await screen.findByLabelText(/give new@example\.com this one-time link/i)).toHaveValue(link);
+    const sent = JSON.parse(JSON.stringify(mockCreateEmployee.mock.calls[0][0]));
+    expect(createUserBody.parse(sent)).toEqual(sent);
+    expect(sent).toMatchObject({ sendInvitation: true });
   });
 
   describe('editing', () => {

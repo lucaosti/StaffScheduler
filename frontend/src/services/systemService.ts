@@ -23,6 +23,8 @@ export type RuntimeMode = 'production' | 'demo' | 'development';
 
 export interface SystemInfo {
   mode: RuntimeMode;
+  /** False when the system sends no email, so nobody can reset a password alone. */
+  passwordResetAvailable: boolean;
 }
 
 export const getSystemInfo = (): Promise<ApiResponse<SystemInfo>> =>

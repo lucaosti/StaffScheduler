@@ -2,6 +2,7 @@
  * UserDirectoryService tests (F22).
  */
 
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserDirectoryService } from '../services/UserDirectoryService';
 import { ADMIN_ACTOR } from './helpers/permissions';
 
@@ -185,6 +186,18 @@ describe('UserDirectoryService.importVcf', () => {
     );
     expect(out.inserted).toBe(0);
     expect(out.skipped[0].reason).toBe('missing email');
+  });
+
+  it('invites the people it creates when asked to, returning the link', async () => {
+    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue('https://app.example/l');
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
+    const out = await new UserDirectoryService(pool).importVcf(
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
+      { defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
+    );
+    expect(invite).toHaveBeenCalledWith(5, conn);
+    expect(out.invitationLinks).toEqual([{ email: 'bruno@example.local', link: 'https://app.example/l' }]);
   });
 });
 

@@ -14,6 +14,7 @@ import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
+import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { User } from '../types';
 
@@ -157,12 +158,17 @@ export class UserDirectoryService {
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
    * errors). Custom fields prefixed with X- are stored as user_custom_fields
-   * rows.
+   * rows. With `sendInvitations`, `invitationLinks` holds the links that could
+   * not be emailed.
    */
   async importVcf(
     vcfText: string,
-    options: { defaultPasswordHash: string; createdBy: number; actor: User }
-  ): Promise<{ inserted: number; skipped: Array<{ email: string; reason: string }> }> {
+    options: { defaultPasswordHash: string; sendInvitations?: boolean; createdBy: number; actor: User }
+  ): Promise<{
+    inserted: number;
+    skipped: Array<{ email: string; reason: string }>;
+    invitationLinks: InvitationLink[];
+  }> {
     const cards = parseVcf(vcfText);
     // X-ROLE grants roles by name: the whole file is held to the
     // anti-escalation rule before any card is written (#809).
@@ -172,6 +178,8 @@ export class UserDirectoryService {
     );
     let inserted = 0;
     const skipped: Array<{ email: string; reason: string }> = [];
+    const invitations = new PasswordTokenService(this.pool);
+    const invitationLinks: InvitationLink[] = [];
 
     for (const card of cards) {
       if (!card.email) {
@@ -225,8 +233,10 @@ export class UserDirectoryService {
             [userId, cleanKey, v]
           );
         }
+        const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
         await conn.commit();
         inserted++;
+        if (link) invitationLinks.push({ email: card.email, link });
       } catch (err) {
         await conn.rollback();
         skipped.push({
@@ -238,7 +248,7 @@ export class UserDirectoryService {
       }
     }
     logger.info(`vCard import: inserted=${inserted} skipped=${skipped.length}`);
-    return { inserted, skipped };
+    return { inserted, skipped, invitationLinks };
   }
 
   /**

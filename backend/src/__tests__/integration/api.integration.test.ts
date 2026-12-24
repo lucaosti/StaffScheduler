@@ -4516,6 +4516,199 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   });
 });
 
+describe('password links (#732)', () => {
+  const PASSWORD = 'itest-link-1';
+  const NEW_PASSWORD = 'itest-link-2';
+  const LINK = /\/set-password#token=([0-9a-f]{64})/;
+  const { config } = require('../../config') as typeof import('../../config');
+  const noEmail = config.email.auth;
+  const sendMail = jest.fn();
+
+  beforeEach(() => {
+    const nodemailer = require('nodemailer') as typeof import('nodemailer');
+    jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail } as never);
+  });
+  afterEach(() => {
+    config.email.auth = noEmail;
+  });
+  afterAll(() => {
+    (require('../../services/MailerService') as typeof import('../../services/MailerService')).resetTransporter();
+  });
+
+  const enableEmail = (): void => {
+    config.email.auth = { user: 'itest', pass: 'itest' };
+  };
+  const newEmail = (): string => `link-${Date.now()}${process.hrtime()[1]}@example.com`;
+  const tokenIn = (text: string): string => text.match(LINK)![1];
+  const requestReset = (email: string) => request(app).post('/api/v1/auth/password-reset/request').send({ email });
+  const confirm = (token: string, password = NEW_PASSWORD) =>
+    request(app).post('/api/v1/auth/password-reset/confirm').send({ token, password });
+  const login = (email: string, password: string) => request(app).post('/api/v1/auth/login').send({ email, password });
+
+  const makeUser = async (active = true): Promise<{ id: number; email: string }> => {
+    const email = newEmail();
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Link', 'User', ?)`,
+      [email, await bcrypt.hash(PASSWORD, 4), active]
+    );
+    return { id: res.insertId, email };
+  };
+
+  /** Creates an account by invitation; without email the answer carries the link. */
+  const invite = async (): Promise<{ id: number; email: string; invitationLink: string | null }> => {
+    const res = await request(app).post('/api/v1/users').set('Cookie', await authCookie())
+      .send({ email: newEmail(), firstName: 'Link', lastName: 'User', sendInvitation: true });
+    expect(res.status).toBe(201);
+    return res.body.data;
+  };
+  const reinvite = async (id: number) =>
+    request(app).post(`/api/v1/users/${id}/invitation`).set('Cookie', await authCookie());
+
+  const outbox = async (email: string): Promise<mysql.RowDataPacket[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM email_outbox WHERE recipient_email = ?', [email]);
+    return rows;
+  };
+  /** A reset request answers before it does the work, so its row appears a moment later. */
+  const untilQueued = async (email: string): Promise<mysql.RowDataPacket[]> => {
+    for (let i = 0; i < 100; i++) {
+      const rows = await outbox(email);
+      if (rows.length > 0) return rows;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`no email queued for ${email}`);
+  };
+  const deliver = async (email: string): Promise<string> => {
+    const { processOutboxOnce } = require('../../services/OutboxWorker') as typeof import('../../services/OutboxWorker');
+    const { database } = require('../../config/database');
+    await processOutboxOnce(database.getPool());
+    return sendMail.mock.calls.map(([mail]) => mail).find((mail) => mail.to === email).text;
+  };
+
+  it('invites without email: the link is handed over, sets the password once, and signs in', async () => {
+    const user = await invite();
+    expect(user.invitationLink).toMatch(LINK);
+    expect(user.invitationLink!.startsWith(config.cors.origin)).toBe(true);
+    expect(await outbox(user.email)).toEqual([]);
+    const token = tokenIn(user.invitationLink!);
+    const [stored] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT token_hash = SHA2(?, 256) AS hashed FROM password_tokens WHERE user_id = ?',
+      [token, user.id]
+    );
+    expect(stored).toEqual([{ hashed: 1 }]);
+
+    const set = await confirm(token);
+    expect(set.status).toBe(200);
+    expectSuccessEnvelope(set.body);
+    const again = await confirm(token);
+    expect(again.status).toBe(400);
+    expectErrorEnvelope(again.body);
+
+    expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
+    expect((await reinvite(user.id)).status).toBe(409);
+  });
+
+  it('invites by email, and the response never carries the link', async () => {
+    enableEmail();
+    const user = await invite();
+    expect(user.invitationLink).toBeNull();
+
+    expect((await confirm(tokenIn(await deliver(user.email)))).status).toBe(200);
+    expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  it('resets by email: ends every session, and the token is stored nowhere', async () => {
+    enableEmail();
+    const user = await makeUser();
+    const session = await login(user.email, PASSWORD);
+    const cookies = (session.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    const verify = () => request(app).get('/api/v1/auth/verify').set('Cookie', cookies);
+    // Also puts the account in the auth cache, which must not keep the old session alive.
+    expect((await verify()).status).toBe(200);
+
+    expect((await requestReset(user.email)).status).toBe(200);
+    expect(await untilQueued(user.email)).toMatchObject([{ body: null, password_link_user_id: user.id }]);
+    const token = tokenIn(await deliver(user.email));
+    expect(JSON.stringify(await outbox(user.email))).not.toContain(token);
+
+    expect((await confirm(token)).status).toBe(200);
+    const ended = await verify();
+    expect(ended.status).toBe(401);
+    expect(ended.body.error.code).toBe('TOKEN_REVOKED');
+    expect((await request(app).post('/api/v1/auth/refresh').set('Cookie', cookies)).status).toBe(401);
+    expect((await login(user.email, PASSWORD)).status).toBe(401);
+    expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  it('answers the same for an unknown, a deactivated and an active account, and writes only to the last', async () => {
+    enableEmail();
+    const unknown = newEmail();
+    const inactive = await makeUser(false);
+    const active = await makeUser();
+
+    const answers = [await requestReset(unknown), await requestReset(inactive.email), await requestReset(active.email)];
+
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(answers[0].text).toBe(answers[2].text);
+    expect(answers[1].text).toBe(answers[2].text);
+    expect(await untilQueued(active.email)).toHaveLength(1);
+    expect(await outbox(unknown)).toEqual([]);
+    expect(await outbox(inactive.email)).toEqual([]);
+  });
+
+  it('lets exactly one of two concurrent uses of a link through', async () => {
+    const user = await invite();
+    const token = tokenIn(user.invitationLink!);
+    const passwords = ['itest-first-1', 'itest-second-2'];
+
+    const answers = await Promise.all(passwords.map((password) => confirm(token, password)));
+
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
+    const winner = answers.findIndex((r) => r.status === 200);
+    expect((await login(user.email, passwords[winner])).status).toBe(200);
+    expect((await login(user.email, passwords[1 - winner])).status).toBe(401);
+  });
+
+  it.each([
+    ['is expired', (id: number) => admin.query('UPDATE password_tokens SET expires_at = NOW() - INTERVAL 1 DAY WHERE user_id = ?', [id])],
+    ['was replaced by a newer one', (id: number) => reinvite(id)],
+    ['belongs to a deactivated account', (id: number) => admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [id])],
+    ['predates a password set by an administrator', async (id: number) =>
+      request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ password: PASSWORD })],
+    ['was sent to an address since changed', async (id: number) =>
+      request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ email: newEmail() })],
+  ])('refuses a link that %s', async (_why, change) => {
+    const user = await invite();
+    await change(user.id);
+
+    const refused = await confirm(tokenIn(user.invitationLink!));
+    const garbage = await confirm('0'.repeat(64));
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: garbage.body.error.message });
+  });
+
+  it('keeps a link working when an edit leaves the address and password alone', async () => {
+    const user = await invite();
+    const edit = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', await authCookie())
+      .send({ email: user.email, firstName: 'Renamed' });
+    expect(edit.status).toBe(200);
+    expect((await confirm(tokenIn(user.invitationLink!))).status).toBe(200);
+  });
+
+  it.each([
+    ['/api/v1/import/employees', (email: string) => ({ csv: `email,firstName,lastName,role\n${email},Link,User,Employee\n` })],
+    ['/api/v1/directory/import-vcard', (email: string) => ({ vcf: `BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Link User\r\nEMAIL:${email}\r\nEND:VCARD\r\n` })],
+  ])('POST %s invites every person it creates', async (path, file) => {
+    const email = newEmail();
+    const res = await request(app).post(path).set('Cookie', await authCookie()).send({ ...file(email), sendInvitation: true });
+    expect(res.status).toBe(200);
+    expect(res.body.data.invitationLinks).toEqual([{ email, link: expect.stringMatching(LINK) }]);
+
+    expect((await confirm(tokenIn(res.body.data.invitationLinks[0].link))).status).toBe(200);
+    expect((await login(email, NEW_PASSWORD)).status).toBe(200);
+  });
+});
+
 describe('a role is granted once per person and scope (#821)', () => {
   const grants = async (personId: number) => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(

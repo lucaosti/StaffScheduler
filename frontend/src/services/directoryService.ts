@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse } from '../types';
+import { ApiResponse, InitialCredential } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -47,6 +47,8 @@ export interface VcardImportPreviewRow {
 export interface VcardImportResult {
   inserted: number;
   skipped: Array<{ email: string; reason: string }>;
+  /** One-time links to hand over; empty when the invitations were emailed. */
+  invitationLinks: Array<{ email: string; link: string }>;
 }
 
 type FieldsBody = NonNullable<
@@ -97,9 +99,12 @@ export const previewVcardImport = (vcf: string): Promise<ApiResponse<{ rows: Vca
 
 export const importVcard = (
   vcf: string,
-  defaultPassword: string
+  credential: InitialCredential
 ): Promise<ApiResponse<VcardImportResult>> =>
   apiClient.post<VcardImportResult, '/directory/import-vcard'>(
     '/directory/import-vcard',
-    { vcf, defaultPassword } satisfies ImportBody
+    {
+      vcf,
+      ...('password' in credential ? { defaultPassword: credential.password } : credential),
+    } satisfies ImportBody
   );

@@ -17,13 +17,14 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { Employee } from '../../types';
+import { Employee, Invited } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import InvitationNotice from '../../components/InvitationNotice';
 import Pagination from '../../components/Pagination';
 import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
@@ -64,6 +65,7 @@ const Employees: React.FC = () => {
   // One-off error from a mutation (save/delete), separate from the query's own
   // load error which comes straight from the hook.
   const [actionError, setActionError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<(Employee & Invited) | null>(null);
 
   // Debounced so typing doesn't fetch on every keystroke; the debounced value
   // feeds the query key, and TanStack Query does the rest.
@@ -116,10 +118,11 @@ const Employees: React.FC = () => {
       return;
     }
     try {
-      await saveEmployee.mutateAsync({
+      const response = await saveEmployee.mutateAsync({
         id: editingEmployee ? editingEmployee.id!.toString() : undefined,
         data,
       });
+      setSaved(response.data ?? null);
       closeModal();
       // The new person may sort onto any page: search for them so the row is visible.
       if (!editingEmployee) applyFilters(data.email ?? '', '');
@@ -202,6 +205,7 @@ const Employees: React.FC = () => {
       </div>
 
       {actionError && <ErrorAlert message={actionError} />}
+      <InvitationNotice account={saved} />
 
       {/* Employees Table */}
       <div className="card border-0 shadow-sm">

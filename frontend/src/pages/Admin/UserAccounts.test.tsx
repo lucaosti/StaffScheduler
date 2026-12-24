@@ -4,8 +4,8 @@
  * Three things carry weight. The control says Deactivate because that is what
  * happens — the endpoint is DELETE and the row stays, with its history and its
  * audit trail. Deactivated accounts remain listed, because hiding them makes a
- * disabled account indistinguishable from one that never existed. And no
- * password is typed here by anyone other than its owner.
+ * disabled account indistinguishable from one that never existed. And an
+ * account is created with an invitation unless a password is asked for.
  *
  * @author Luca Ostinelli
  */
@@ -27,6 +27,7 @@ const getUserAccounts = jest.fn();
 const createUserAccount = jest.fn();
 const updateUserAccount = jest.fn();
 const deactivateUserAccount = jest.fn();
+const inviteUserAccount = jest.fn();
 
 jest.mock('../../services/userAccountService', () => ({
   __esModule: true,
@@ -34,6 +35,7 @@ jest.mock('../../services/userAccountService', () => ({
   createUserAccount: (...a: unknown[]) => createUserAccount(...a),
   updateUserAccount: (...a: unknown[]) => updateUserAccount(...a),
   deactivateUserAccount: (...a: unknown[]) => deactivateUserAccount(...a),
+  inviteUserAccount: (id: number) => inviteUserAccount(id),
 }));
 
 jest.mock('../../hooks/useRbac', () => ({
@@ -86,83 +88,107 @@ describe('listing', () => {
   });
 });
 
+/** Fills the form up to the choice between an invitation and a password. */
+const fillGrace = async () => {
+  render(<UserAccounts />);
+  await screen.findByRole('cell', { name: 'Ada Lovelace' });
+  await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com');
+  await userEvent.type(screen.getByLabelText('First name'), 'Grace');
+  await userEvent.type(screen.getByLabelText('Last name'), 'Hopper');
+};
+const submit = () => userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+/** The body sent, after checking that the schema `POST /users` validates with accepts and keeps all of it. */
+const sentBody = async () => {
+  await waitFor(() => expect(createUserAccount).toHaveBeenCalled());
+  const body = createUserAccount.mock.calls[0][0];
+  expect(createUserBody.parse(body)).toEqual(body);
+  return body;
+};
+
 describe('creating', () => {
-  it('sends a body the server contract accepts', async () => {
-    render(<UserAccounts />);
-    await screen.findByRole('cell', { name: 'Ada Lovelace' });
+  it('invites by default, and shows the link when the system sends no email', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    createUserAccount.mockImplementation(() =>
+      okResponse({ ...account({ id: 2, email: 'grace@example.com' }), invitationLink: link })
+    );
+    await fillGrace();
+    await submit();
 
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com');
-    await userEvent.type(screen.getByLabelText('First name'), 'Grace');
-    await userEvent.type(screen.getByLabelText('Last name'), 'Hopper');
-    await userEvent.type(screen.getByLabelText('Initial password'), 'correct-horse');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-
-    await waitFor(() => expect(createUserAccount).toHaveBeenCalled());
-    // Checked against the schema `POST /users` actually validates with, not
-    // against this test's idea of the payload. The previous version of this
-    // test asserted that NO password was sent — and passed, while the server
-    // rejected every such request with a 400, because the service is mocked
-    // here and nothing compared the body to the contract.
-    const parsed = createUserBody.safeParse(createUserAccount.mock.calls[0][0]);
-    expect(parsed.success).toBe(true);
+    // No roleIds either: an empty array would say "explicitly no roles".
+    expect(await sentBody()).toEqual({
+      email: 'grace@example.com',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      sendInvitation: true,
+    });
+    expect(await screen.findByLabelText(/give grace@example\.com this one-time link/i)).toHaveValue(link);
   });
 
-  it('requires an initial password of the length the contract demands', async () => {
-    render(<UserAccounts />);
-    await screen.findByRole('cell', { name: 'Ada Lovelace' });
+  it('says so when the invitation was emailed', async () => {
+    createUserAccount.mockImplementation(() =>
+      okResponse({ ...account({ id: 2, email: 'grace@example.com' }), invitationLink: null })
+    );
+    await fillGrace();
+    await submit();
+    expect(await screen.findByText('An invitation is on its way to grace@example.com.')).toBeInTheDocument();
+  });
 
+  it('sends an initial password instead when asked to', async () => {
+    await fillGrace();
+    await userEvent.click(screen.getByLabelText('Set an initial password'));
     const field = screen.getByLabelText('Initial password');
     expect(field).toBeRequired();
     expect(field).toHaveAttribute('minlength', '8');
     expect(field).toHaveAttribute('type', 'password');
-  });
+    await userEvent.type(field, 'correct-horse');
+    await submit();
 
-  it('omits roleIds entirely when no role is chosen', async () => {
-    render(<UserAccounts />);
-    await screen.findByRole('cell', { name: 'Ada Lovelace' });
-
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com');
-    await userEvent.type(screen.getByLabelText('First name'), 'Grace');
-    await userEvent.type(screen.getByLabelText('Last name'), 'Hopper');
-    await userEvent.type(screen.getByLabelText('Initial password'), 'correct-horse');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-
-    await waitFor(() => expect(createUserAccount).toHaveBeenCalled());
-    // An empty array would say "explicitly no roles"; omitting says nothing
-    // about them, which is what an unfilled optional field means.
-    expect(createUserAccount.mock.calls[0][0]).not.toHaveProperty('roleIds');
+    expect(await sentBody()).toEqual({
+      email: 'grace@example.com',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      password: 'correct-horse',
+    });
+    expect(screen.queryByText(/invitation is on its way/i)).not.toBeInTheDocument();
   });
 
   it('sends the chosen role', async () => {
-    render(<UserAccounts />);
-    await screen.findByRole('cell', { name: 'Ada Lovelace' });
-
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com');
-    await userEvent.type(screen.getByLabelText('First name'), 'Grace');
-    await userEvent.type(screen.getByLabelText('Last name'), 'Hopper');
-    await userEvent.type(screen.getByLabelText('Initial password'), 'correct-horse');
+    await fillGrace();
     await userEvent.selectOptions(screen.getByLabelText('Role'), '2');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-
-    await waitFor(() =>
-      expect(createUserAccount).toHaveBeenCalledWith(expect.objectContaining({ roleIds: [2] }))
-    );
+    await submit();
+    expect(await sentBody()).toMatchObject({ roleIds: [2] });
   });
 
   it('relays a refused role assignment', async () => {
     createUserAccount.mockImplementation(() =>
       Promise.reject(new Error('Cannot assign a role you do not hold'))
     );
-    render(<UserAccounts />);
-    await screen.findByRole('cell', { name: 'Ada Lovelace' });
-    await userEvent.type(screen.getByLabelText('Email'), 'x@example.com');
-    await userEvent.type(screen.getByLabelText('First name'), 'X');
-    await userEvent.type(screen.getByLabelText('Last name'), 'Y');
-    await userEvent.type(screen.getByLabelText('Initial password'), 'correct-horse');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await fillGrace();
+    await submit();
 
     // The server blocks privilege escalation through role assignment by name.
     expect(await screen.findByRole('alert')).toHaveTextContent(/role you do not hold/);
+  });
+});
+
+describe('inviting again', () => {
+  it('sends a new invitation to an account that has never signed in', async () => {
+    inviteUserAccount.mockImplementation(() => okResponse({ invitationLink: null }));
+    render(<UserAccounts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send invitation' }));
+    expect(await screen.findByText('An invitation is on its way to ada@example.com.')).toBeInTheDocument();
+    expect(inviteUserAccount).toHaveBeenCalledWith(1);
+  });
+
+  it.each([
+    ['has signed in', { lastLogin: '2026-01-01T08:00:00.000Z' }],
+    ['is deactivated', { isActive: false }],
+  ])('is not offered for an account that %s', async (_why, over) => {
+    getUserAccounts.mockImplementation(() => okResponse([account(over)]));
+    render(<UserAccounts />);
+    await screen.findByRole('cell', { name: 'Ada Lovelace' });
+    expect(screen.queryByRole('button', { name: 'Send invitation' })).not.toBeInTheDocument();
   });
 });
 

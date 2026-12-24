@@ -208,6 +208,9 @@ POST /api/auth/login/challenge   { email, password, methodType } → pre-session
 GET  /api/auth/verify            (cookie) → { user }
 POST /api/v1/auth/refresh        (cookie) → rotates cookie; body: { user }; 409 REFRESH_SUPERSEDED when a concurrent refresh just rotated it
 POST /api/v1/auth/refresh/logout (cookie) → revokes the refresh-token family, blacklists the JTI if still valid, clears both cookies
+POST /api/v1/auth/password-reset/request { email } → always the same 200; emails a one-time link to an active account
+POST /api/v1/auth/password-reset/confirm { token, password } → sets the password of a reset or an invitation
+POST /api/v1/users/:id/invitation (user.manage) → { invitationLink }; invites again an account that has never signed in
 ```
 
 With `X-Client-Type: mobile` (see "Mobile client: token-based variant" below),
@@ -411,7 +414,7 @@ or request a page.
 | `REFERENCE_NOT_FOUND` | 422 | A record named in the request does not exist |
 | `VALIDATION_ERROR` | 400 | Invalid request body |
 | `CONSTRAINT_VIOLATION` | 400 | The values contradict each other or the stored record |
-| `TOO_MANY_REQUESTS` | 429 | Login rate limit exceeded |
+| `TOO_MANY_REQUESTS` | 429 | Login or password-link rate limit exceeded |
 
 ---
 
@@ -492,6 +495,45 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
 The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and
 `backend/db/migrations/*_add_refresh_tokens.sql` for the schema rationale.
+
+### Password reset and invitations
+
+Both are one mechanism, `PasswordTokenService`: a one-time link to
+`/set-password` on the web app, whose origin is the first `CORS_ORIGIN` entry.
+
+- **Creating an account** takes exactly one of `password` and
+  `sendInvitation: true`, on `POST /users`, `POST /employees` and its batch, and
+  (as `defaultPassword`) on the CSV and vCard imports. An invited account gets a
+  random password nobody knows until its owner chooses one.
+- **With email configured** the link is sent, and `invitationLink` is `null`.
+  **Without it** the response carries the link once, for the administrator to
+  hand over; self-service reset is then unavailable, which `GET /system/info`
+  reports as `passwordResetAvailable: false`.
+- **The token** is 256 random bits. `password_tokens` stores its SHA-256 hash,
+  one row per person, so a new link replaces the earlier one. A reset link lasts
+  `PASSWORD_RESET_TTL` (1 hour) and an invitation `INVITATION_TTL` (7 days). The
+  email outbox stores only who the link is for: the worker creates the token
+  when it sends the message. In the link it follows `#`, a part of the address
+  browsers do not send, so it stays out of access logs.
+- **Using a link** deletes the row in the same transaction that sets the
+  password and ends every session, access tokens included, so of two concurrent
+  uses exactly one succeeds. It does not sign the person in: a second factor still applies.
+  An invalid, expired, replaced or used link, and one of a deactivated account,
+  all answer the same 400. Changing the password or the email address of an
+  account also drops its outstanding link.
+- **`POST /auth/password-reset/request`** answers before it looks the address
+  up, so neither the body nor the timing tells whether an account exists. Both
+  public endpoints allow 10 calls per 15 minutes per client address, and one
+  email address can be asked for 5 times per 15 minutes.
+- **In the web app** `/forgot-password` and `/set-password` are public pages. The
+  login page links to the first only when `passwordResetAvailable` is true.
+  `/set-password` reads the token once and removes it from the address bar. Both
+  account forms and the vCard import offer an invitation (the default) or an
+  initial password, and show the link when it was not emailed. User accounts has
+  **Send invitation** for an active account that has never signed in.
+
+On a phone with the native app the link opens in the browser: the app has no
+universal links. The person signs in to the app with the new password.
 
 ### Mobile client: token-based variant
 
@@ -1208,7 +1250,7 @@ Managing devices and geofences follows the rule for editing the department itsel
 
 In-app notifications (`notifications` table) are the base layer — `NotificationService.notify()` writes one on any event a service decides is worth surfacing. Two delivery channels are transactional-outbox extensions on top of that same write, both optional and both gated on their own configuration so a deployment with neither accumulates no dead rows:
 
-- **Email**: `email_outbox` — see `MailerService`/`OutboxWorker`, gated by `isEmailConfigured()`.
+- **Email**: `email_outbox` — see `MailerService`/`OutboxWorker`, gated by `isEmailConfigured()`. Password-reset and invitation emails use the same table with `password_link_user_id` set (§5).
 - **Web Push** (#310): `push_subscriptions` (per-device registration) + `push_outbox` (delivery queue) — `PushService`/`PushWorker`, gated by `isPushConfigured()` (`VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` both set; generate a pair with `npx web-push generate-vapid-keys`).
 - **Native push**: `device_push_tokens` (per-device registration) + `native_push_outbox` (delivery queue) — `NativePushService`/`NativePushWorker`, gated by `isNativePushConfigured()`. See below.
 
@@ -1418,8 +1460,8 @@ directory), then `mobile/scripts/copy-web-assets.mjs` (copies `frontend/build` o
 - **`CORS_ORIGIN`** on the backend is a comma-separated list of exact origins. The
   WebViews call the API from their own origins — `capacitor://localhost` on iOS and
   `https://localhost` on Android — so both must be appended after the web app's origin,
-  which stays first (SSO redirects there and WebAuthn derives its relying-party ID from
-  it): `CORS_ORIGIN=https://app.example.com,capacitor://localhost,https://localhost`.
+  which stays first (SSO redirects there, password links open it and WebAuthn derives its
+  relying-party ID from it): `CORS_ORIGIN=https://app.example.com,capacitor://localhost,https://localhost`.
   The CORS policy allows the `X-Client-Type` request header that selects the mobile
   token-in-body auth mode (§5 "Mobile client: token-based variant"); without it the
   browser would fail the login and refresh preflights.
@@ -1756,7 +1798,7 @@ POST   /api/shift-swap/open/:id/cancel    withdraw the caller's own open offer (
 
 Every sensitive mutation writes an `audit_logs` row via `AuditLogService.write(input)`.
 
-Audited actions: `user.create`, `user.update`, `user.delete`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
+Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
 
 `before_snapshot` and `after_snapshot` (JSON) are captured for role grants and policy changes.
 
@@ -2344,7 +2386,7 @@ The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former
 | A manual assignment is checked against the same contract the optimizer already respects (#330) | Found while scoping #330's "preferences vs constraints" review: `ComplianceEngine.evaluateAssignmentCompliance` — the gate `AssignmentService.createAssignment` runs on every DIRECTLY created assignment — never consulted `employment_contracts` at all, only `user_preferences` then `system_settings`. Meanwhile `AutoScheduleService` (the optimizer) already resolved the same three fields from `EmploymentContractService.resolveLimitsForPeriod` first. The two paths could disagree: a manager sets a 20h/week contract limit, the optimizer respects it, and a manually created assignment outside the optimizer was checked only against a stale `user_preferences` value — the contract had no effect on the one enforcement path meant to be unconditional. Fixed by resolving the same contract lookup first in `evaluateAssignmentCompliance`, ahead of `user_preferences`/`system_settings`, so both paths now agree. A contract field left `null` (deliberately "not constrained" per that contract, see the row below on blank limits) still falls through to `user_preferences`/`system_settings` rather than being treated as truly unbounded — an existing simplification `AutoScheduleService` already made the same way, so this keeps the two paths consistent with each other rather than fixing one gap by opening a new disagreement. |
 | An org unit's audit entry records what it was, not what the request said (#327) | `PUT /org/units/:id` wrote its audit entry from the raw request body as `after`, with no `before` at all — a real gap found while scoping person-history (#327): the body is a partial patch (every field optional), so a request that appoints a new manager and touches nothing else produced an entry saying only `{managerUserId: 42}`, with no record of who held that headship before. An event trail that can't answer "who managed this unit before this change" can't answer the "appointments" question #327 asks about at all. Moved the audit write into `OrgUnitService.update()` itself, the only place that has both the pre-update row and the resolved merged state; `before`/`after` now carry the full resolved shape (name, description, parentId, managerUserId, isActive) either way, not just the touched keys. |
 | The frontend no longer keeps its own copy of `ShiftAssignment` | `types/index.ts` declared `Assignment` by hand alongside the shared package's `z.infer<typeof shiftAssignmentSchema>` — the same schema that generates the OpenAPI component and therefore the API's actual response. The two had already drifted: `userId` was optional on the copy and required on the schema, and two fields marked "legacy" (`employeeId`, `role`) corresponded to nothing the API returns. Code reading `assignment.employeeId` compiled and was always `undefined`, so `assignment.userId ?? assignment.employeeId ?? ''` in the schedule grid carried two fallbacks that could never fire. Removing the copy made the compiler find that on its own, which is the point: a hand-written duplicate is only ever compared by a human, so nothing announces the day the API changes and the copy does not. |
-| An account is deactivated, never deleted, and the UI says so | `DELETE /users/{id}` sets `is_active = 0`: the row stays, and so does everything hanging off it — assignments worked, decisions made, the audit trail. That is the right behaviour and the wrong verb, so the control reads **Deactivate** and the service function is named `deactivateUserAccount`. A button promising removal would be lying about an account that cannot simply disappear. Deactivated accounts stay in the list, because hiding them makes a disabled account indistinguishable from one that never existed — which is exactly the question someone is asking when they cannot find a colleague. The page also states that it is the ACCOUNT and not the employee record: they share a person and almost nothing else, and conflating them is how a deactivated account keeps appearing in a roster. The create form collects an **initial password**: `POST /users` requires one, and there is no invitation or reset flow through which the holder could set their own, so an account created without it could never sign in. An earlier version of the form sent none on the premise that such a flow existed, and every creation was rejected with a 400 — unnoticed because the mutation hook cast its body past the generated contract type and the page test asserted the absence of the field. |
+| An account is deactivated, never deleted, and the UI says so | `DELETE /users/{id}` sets `is_active = 0`: the row stays, and so does everything hanging off it — assignments worked, decisions made, the audit trail. That is the right behaviour and the wrong verb, so the control reads **Deactivate** and the service function is named `deactivateUserAccount`. A button promising removal would be lying about an account that cannot simply disappear. Deactivated accounts stay in the list, because hiding them makes a disabled account indistinguishable from one that never existed — which is exactly the question someone is asking when they cannot find a colleague. The page also states that it is the ACCOUNT and not the employee record: they share a person and almost nothing else, and conflating them is how a deactivated account keeps appearing in a roster. The create form offers an invitation or an **initial password** (§5). An earlier version of the form sent neither, and every creation was rejected with a 400 — unnoticed because the mutation hook cast its body past the generated contract type and the page test asserted the absence of the field. |
 | Retiring a shift template is soft, and the UI says "Retire" | The server marks a template inactive rather than removing it, which is right: shifts already created from it are ordinary shifts with their own rows, and a template is a pattern used at a moment rather than something those shifts belong to. Calling the control "Delete" would promise a reach into past schedules that does not happen — and that nobody should want, since a shift people have already worked cannot be edited by changing the pattern it came from. The page states what becomes of those shifts, because "retire" with no explanation invites the reader to wonder. `deleteShiftTemplate` also now reports a miss instead of returning `true` unconditionally, which had made the route's 404 branch unreachable: deleting a template that does not exist answered "deleted successfully". |
 | A blank contract limit means "not constrained", never zero | `null` on a limit means the contract does not bound it and the person falls back to their historical default — a different statement from "zero hours" and from "unknown". The form therefore OMITS an untouched field rather than sending `0`, which would cap someone at nothing, and the table prints "not constrained" rather than a dash or a zero. The same distinction runs through an open-ended assignment, shown as "still in force" rather than as a blank end date: one is a deliberate absence, the other looks like missing data. The page states in its own text that limits are set by managers and never by the person they apply to — these are legally bounded and once lived on `user_preferences`, which is how an employee came to be able to raise their own legal maximums. |
 | Being on call is presented as held, not worked | A period is availability, not attendance: the person is reachable, not at work, and the hours are not hours worked. The page keeps it in its own shape rather than the shift's, for the same reason the timeline draws it as a separate source — showing it identically would invite exactly the wrong reading. Coverage (`assignedCount` against `minStaff`) is on every row rather than behind a click, because whether the rota is covered is the only question anyone asks of it. The rota itself is gated with `enabled` on `schedule.read`, not fetched and hidden: it is a statement about where named colleagues have to be reachable. The employee picker is fetched only when a manager has a period open — a picker that is not on screen is a request for an answer nobody reads. |

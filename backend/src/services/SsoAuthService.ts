@@ -50,7 +50,6 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import crypto from 'crypto';
 import jwt, { JwtHeader, JwtPayload, SigningKeyCallback } from 'jsonwebtoken';
 import type { JwksClient } from 'jwks-rsa';
 import { TwoFactorService } from './TwoFactorService';
@@ -270,10 +269,8 @@ export class SsoAuthService {
     const [givenFallback, ...familyFallback] = (profile.fullName ?? 'SSO User').split(' ');
     const created = await userService.createUser({
       email: profile.email,
-      // Never used to sign in locally — this account only ever authenticates
-      // through the IdP, so a random value nobody knows is the whole point,
-      // not a placeholder pending a "set your password" step.
-      password: crypto.randomBytes(32).toString('hex'),
+      // No password: this account authenticates through the IdP, so createUser
+      // stores one nobody knows.
       firstName: profile.givenName || givenFallback || 'SSO',
       lastName: profile.familyName || familyFallback.join(' ') || 'User',
       roleIds: provider.defaultRoleId ? [provider.defaultRoleId] : undefined,
