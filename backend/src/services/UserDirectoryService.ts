@@ -62,11 +62,11 @@ const accountOf = (card: VCard) => ({
   position: card.title,
 });
 
-/** The X- fields without a meaning of their own, as directory fields. */
-const customFieldsOf = (card: VCard): Array<{ key: string; value: string }> =>
+/** The X- fields without a meaning of their own, as private directory fields. */
+const customFieldsOf = (card: VCard): CustomField[] =>
   Object.entries(card.extra ?? {})
     .filter(([name]) => name !== 'X-EMPLOYEE-ID' && name !== 'X-ROLE')
-    .map(([name, value]) => ({ key: name.replace(/^X-/, '').toLowerCase(), value }));
+    .map(([name, value]) => ({ key: name.replace(/^X-/, '').toLowerCase(), value, isPublic: false }));
 
 /** Why the API would refuse this card's account or fields, if it would. */
 const problemOf = (card: VCard): string | undefined => {
