@@ -59,11 +59,11 @@ const makeUser = (name: string): Promise<number> =>
 /** A date no other test uses, far enough from the last one for the rest rules. */
 const nextDate = (): string => new Date(Date.UTC(2031, 0, 1 + 7 * day++)).toISOString().slice(0, 10);
 
-const makeAssignment = async (userId: number): Promise<number> => {
+const makeAssignment = async (userId: number, date = nextDate()): Promise<number> => {
   const shift = await insert(
     `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
      VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
-    [schedule, department, nextDate()]
+    [schedule, department, date]
   );
   return insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, userId]);
 };
@@ -418,6 +418,59 @@ describe('deciding in someone\'s place', () => {
     await delegate(standIn, unit);
     await narrow.timeOff.approve(request.id, standIn);
     expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
+  });
+});
+
+describe('an approved absence', () => {
+  const statusOf = async (assignmentId: number) => {
+    const [[row]] = await admin.query<mysql.RowDataPacket[]>('SELECT status, shift_id FROM shift_assignments WHERE id = ?', [assignmentId]);
+    return row;
+  };
+  const sickCall = (date: string) =>
+    services.timeOff.record({ userId: employee, startDate: date, endDate: date, type: 'sick' }, manager);
+
+  it.each([
+    ['recorded by a planner', sickCall],
+    [
+      'approved from a request',
+      async (date: string) => {
+        await setApprovers(manager);
+        return services.timeOff.approve((await fileTimeOff(date, employee)).id, manager);
+      },
+    ],
+  ])('%s opens the shifts it covers and says which', async (_how, approve) => {
+    await admin.query('DELETE FROM notifications');
+    const date = nextDate();
+    const [covered, other] = [await makeAssignment(employee, date), await makeAssignment(employee)];
+
+    const absence = await approve(date);
+
+    const { status, shift_id: shiftId } = await statusOf(covered);
+    expect(status).toBe('cancelled');
+    expect((await statusOf(other)).status).toBe('confirmed');
+    expect(absence).toMatchObject({ status: 'approved', reviewerId: manager });
+    expect(absence.uncoveredShifts).toEqual([
+      { shiftId, date, startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' },
+    ]);
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body, link FROM notifications WHERE type = 'shift.uncovered'`
+    );
+    expect(notices).toEqual([
+      { user_id: manager, body: expect.stringContaining(`${date} 09:00-17:00 Dept`), link: `/shifts?staff=${shiftId}` },
+    ]);
+  });
+
+  it('leaves worked shifts alone', async () => {
+    const worked = await makeAssignment(employee, '2020-01-06');
+    expect((await sickCall('2020-01-06')).uncoveredShifts).toEqual([]);
+    expect((await statusOf(worked)).status).toBe('confirmed');
+  });
+
+  it('is recorded once when two planners record it together', async () => {
+    const date = nextDate();
+    const results = await Promise.allSettled([sickCall(date), sickCall(date)]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await services.timeOff.list({ userId: employee, rangeStart: date, rangeEnd: date })).toHaveLength(1);
   });
 });
 

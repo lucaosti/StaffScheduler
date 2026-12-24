@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { Shift } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import ShiftTable from '../Shifts/ShiftTable';
@@ -57,7 +58,8 @@ const Shifts: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const [staffingShift, setStaffingShift] = useState<Shift | null>(null);
+  // In the address, so a notice about an open shift can link to its staffing.
+  const [searchParams, setSearchParams] = useSearchParams();
   const [confirm, setConfirm] = useState<ConfirmState>({
     show: false,
     title: '',
@@ -72,6 +74,7 @@ const Shifts: React.FC = () => {
   const saveShift = useSaveShift();
 
   const shifts = useMemo(() => shiftsQuery.data?.shifts ?? [], [shiftsQuery.data]);
+  const staffingShift = canAssign && shifts.find((shift) => String(shift.id) === searchParams.get('staff'));
   const schedules = shiftsQuery.data?.schedules ?? [];
   const departments = useMemo(() => shiftsQuery.data?.departments ?? [], [shiftsQuery.data]);
   const submitting = saveShift.isPending;
@@ -271,7 +274,7 @@ const Shifts: React.FC = () => {
             setEditingShift(shift);
             setShowAddModal(true);
           }}
-          onManageStaff={canAssign ? (shift) => setStaffingShift(shift) : undefined}
+          onManageStaff={canAssign ? (shift) => setSearchParams({ staff: String(shift.id) }) : undefined}
           onDelete={handleDeleteShift}
           onAddNew={() => {
             setFormError(null);
@@ -319,7 +322,7 @@ const Shifts: React.FC = () => {
                   type="button"
                   className="btn-close"
                   aria-label={t('common.close')}
-                  onClick={() => setStaffingShift(null)}
+                  onClick={() => setSearchParams({})}
                 />
               </div>
               <div className="modal-body">

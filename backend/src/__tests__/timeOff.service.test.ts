@@ -179,7 +179,8 @@ describe('TimeOffService.approve', () => {
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // SELECT ... FOR UPDATE
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // UPDATE time_off_requests
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
     const result = await service.approve(1, 99, 'OK');
@@ -444,7 +445,8 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[buildRow()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE time_off_requests
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]); // no shifts on those days
     execute
       .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 88 })], null]) // final getById
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
@@ -458,6 +460,47 @@ describe('TimeOffService — residual arms', () => {
     expect(approved.status).toBe('approved');
     expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'enjoy', expect.any(Function), null);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('record takes the person off the covered shifts and tells the planner', async () => {
+    const { pool, execute, conn } = makePool();
+    const shift = {
+      id: 300, shift_id: 30, date: '2026-05-10', start_time: '08:00:00', end_time: '16:00:00',
+      department_name: 'Ward', first_name: 'Ada', last_name: 'Byron',
+    };
+    conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person exists
+      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT time_off_requests
+      .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
+      .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[shift], null]) // shifts on those days
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE shift_assignments
+      .mockResolvedValueOnce([{ insertId: 5 }, null]); // INSERT notifications
+    execute.mockResolvedValueOnce([[buildRow({ status: 'approved' })], null]); // getById
+
+    const recorded = await new TimeOffService(pool).record({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15' }, 99);
+
+    expect(recorded.uncoveredShifts).toEqual([
+      { shiftId: 30, date: '2026-05-10', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward' },
+    ]);
+    expect(conn.execute.mock.calls[6]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
+    expect(conn.execute.mock.calls[7][1]).toEqual([
+      99,
+      'shift.uncovered',
+      'Shifts to cover',
+      'Ada Byron is absent and no longer works: 2026-05-10 08:00-16:00 Ward.',
+      '/shifts?staff=30',
+    ]);
+  });
+
+  it('record refuses an unknown person', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]);
+    await expect(
+      new TimeOffService(pool).record({ userId: 404, startDate: '2026-05-10', endDate: '2026-05-10' }, 99)
+    ).rejects.toThrow('User not found');
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('reject refuses when no pending approval row exists', async () => {

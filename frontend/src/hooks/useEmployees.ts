@@ -77,8 +77,9 @@ export function useEmployeesQuery(search: string, department: string, enabled = 
  * cut people off. shortcut: the server stops at 1000 people, make the pickers
  * search on the server when an organization outgrows that.
  */
-export function usePeopleQuery() {
+export function usePeopleQuery(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...employeeKeys.all, 'people'],
     queryFn: async () => (await employeeService.getEmployees()).data ?? [],
   });

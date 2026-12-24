@@ -62,7 +62,9 @@ is applied. Constraints, objective levels and the fallback rules are in
 ### Requests and approvals
 
 - **Time off** — request, approve or reject, cancel while pending; approved
-  absences are respected by both the optimizer and manual assignment.
+  absences are respected by both the optimizer and manual assignment. A manager
+  can record a sick call for someone else; either way the shifts it leaves open
+  are listed with a link to staff them.
 - **Shift swaps** — the colleague whose shift is involved accepts first, then
   a manager approves; an open-shift board lets a shift be offered and claimed.
 - **Policy exceptions**, **employee loans** between org units, and **change

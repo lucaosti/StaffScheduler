@@ -799,6 +799,8 @@ export const updateDepartmentBody = z.object({
 });
 
 export const createTimeOffBody = z.object({
+  // Someone else: an absence recorded by a planner, not a request.
+  userId: z.number().int().positive().optional(),
   startDate: dateString,
   endDate: dateString,
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),

@@ -332,6 +332,18 @@ export const timeOffRequestSchema = z.object({
   reviewNotes: z.string().nullable(),
   /** Set when an approved request materialised an unavailability row. */
   unavailabilityId: z.number().int().nullable(),
+  /** Only on the response that approved the absence: the shifts it left open. */
+  uncoveredShifts: z
+    .array(
+      z.object({
+        shiftId: z.number().int(),
+        date: z.string(),
+        startTime: z.string(),
+        endTime: z.string(),
+        departmentName: z.string(),
+      })
+    )
+    .optional(),
   createdAt: timestamp,
   updatedAt: timestamp,
 });

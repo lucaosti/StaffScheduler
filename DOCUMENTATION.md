@@ -354,7 +354,7 @@ or request a page.
 | `/api/delegations` | Temp authority delegation | authenticated; creating needs `delegation.manage` or `delegation.self` |
 | `/api/approval-workflows` | Multi-step workflow configuration | `approval.manage` |
 | `/api/modules` | Module enable / disable | `settings.manage` |
-| `/api/time-off` | Time-off requests | authenticated / `timeoff.approve` |
+| `/api/time-off` | Time-off requests, and absences recorded for someone else | authenticated / `timeoff.approve` |
 | `/api/shift-swap` | Shift swap requests | authenticated / `shiftswap.approve` |
 | `/api/on-call` | On-call roster | `oncall.manage` |
 | `/api/org` | Org units, memberships, loans | `org_unit.manage` |
@@ -1638,6 +1638,8 @@ Valid `approverScope` values for `approval_steps`:
 - `responsibility_rule` — resolves approvers dynamically via the responsibility matrix; requires `approverPermissionCode` on the step; `ApproverResolutionService.resolveAllApproversForStep(step, ctx)` returns the full set for fan-out notifications
 
 Every `pending_approvals` row belongs to exactly one entity — `time_off_request_id`, `employee_loan_id`, `shift_swap_request_id`, or `policy_exception_id` (a `CHECK` constraint enforces exactly one is set). Time-off, employee-loan, shift-swap, and policy-exception approve/reject route through the same `ApprovalDecisionService.decidePendingApproval` instead of each having its own bespoke authorization check.
+
+**What an approved absence does.** `TimeOffService.applyApproval` runs in the transaction of the final decision: it writes the `user_unavailability` row, cancels the assignments the person still has on those days from today on, and sends one `shift.uncovered` notice naming those shifts, with a link to the staffing of the first (`/shifts?staff=<id>`). The shifts are then open and count as uncovered like any other. A planner with `timeoff.approve` over the person can also record the absence directly (`POST /api/time-off` with `userId`, for a sick call): there is nothing left to decide, so it is approved as it is saved and skips the workflow. Naming oneself files an ordinary request, so nobody approves their own absence this way. Both responses list the shifts in `uncoveredShifts`.
 
 ---
 

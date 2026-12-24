@@ -152,7 +152,8 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[buildRow()], null]) // SELECT ... FOR UPDATE
       .mockResolvedValueOnce([[], null]) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null]) // INSERT user_unavailability
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE time_off_requests
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]); // no shifts on those days
     const svc = new TimeOffService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Failed to retrieve approved request/);
   });
