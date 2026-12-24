@@ -14,6 +14,7 @@ TypeScript greedy fallback.
 
 - [Features](#features)
 - [How it works](#how-it-works)
+- [Install with Docker](#install-with-docker)
 - [Quick start](#quick-start)
 - [Commands](#commands)
 - [Configuration](#configuration)
@@ -153,7 +154,61 @@ against actuals, a compliance-violation trend, and CSV/XLSX exports.
    can be switched off at runtime, and delegations cover absences without
    permanent role changes.
 
+## Install with Docker
+
+The production stack needs only Docker with Compose v2.
+
+1. Copy `.env.example` to `.env`:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Set `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`
+   and `GRAFANA_ADMIN_PASSWORD` to random values, for example from
+   `openssl rand -hex 32`. The database and Redis passwords become part of a
+   URL, so avoid the characters `@ / : #`.
+
+2. Build and start the stack. This also creates the database schema:
+
+   ```bash
+   docker compose up --detach --build --wait
+   ```
+
+3. Describe your organization and create the first administrator:
+
+   ```bash
+   cp backend/scripts/fixtures/production/config.template.json \
+      backend/scripts/fixtures/production/config.json
+   ```
+
+   In `config.json`, delete the `_instructions` entry and replace every `TODO_`
+   value: administrator credentials, departments, skills, shift templates and
+   system settings. Then run:
+
+   ```bash
+   docker compose run --rm --build seed
+   ```
+
+   The seed can run again safely: it creates the administrator only if the
+   address does not exist. It inserts no employees, schedules or shifts.
+   `config.json` holds a password and is git-ignored.
+
+4. Open <http://localhost:3000> and sign in with the administrator's address
+   and password.
+
+The session cookies are marked `Secure`, so a browser on another machine can
+sign in only over HTTPS. Before giving anyone else access, put a TLS proxy in
+front of the stack as described in
+[`DOCUMENTATION.md` §10a](./DOCUMENTATION.md#https).
+
+`./scripts/smoke-deploy.sh` runs these steps with throwaway values in its own
+Compose project, then removes it. CI runs it on every pull request.
+
 ## Quick start
+
+To work on the code. To install the application, see
+[Install with Docker](#install-with-docker).
 
 ### Prerequisites
 
@@ -207,9 +262,11 @@ After `npm run db:init`, choose one:
 | Mode | Command | Purpose |
 |---|---|---|
 | Demo | `npm run db:seed:demo` | Realistic fake dataset covering every feature. Idempotent. |
-| Production | `npm run db:seed:production` | Minimal real configuration from your own config file. No fake data. |
+| Production | `npm run db:seed:production` | Your organization, from `config.json` (step 3 of [Install with Docker](#install-with-docker)). No fake data. |
 
 ### Demo mode
+
+Needs only Docker and the `.env` of step 1 above.
 
 ```bash
 ./scripts/demo.sh up       # docker stack + schema + demo seed
@@ -236,26 +293,6 @@ and employees in the same domain. Demo credentials only.
 In demo mode the SPA shows a sticky banner, driven by
 `GET /api/v1/system/info` returning `mode: "demo"`. No demo account is ever
 created outside the demo seed.
-
-### Production mode (first deployment)
-
-```bash
-cp backend/scripts/fixtures/production/config.template.json \
-   backend/scripts/fixtures/production/config.json
-```
-
-Replace every `TODO_` placeholder in `config.json` (administrator credentials,
-departments, skills, shift templates, system settings), then:
-
-```bash
-cd backend
-npm run db:init
-npm run db:seed:production
-```
-
-The seed is idempotent, creates the administrator only if the address does not
-exist, and inserts no employees, schedules or shifts. `config.json` is
-git-ignored.
 
 ## Commands
 

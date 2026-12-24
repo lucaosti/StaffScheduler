@@ -51,12 +51,14 @@ import { AssignmentOrchestrator } from './AssignmentOrchestrator';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
   /** The caller's org-unit scope (AccessPolicy.scopeFilter); absent = unrestricted. */
   orgUnitIds?: number[];
+  /** Units whose drafts are included (AccessPolicy.draftUnits); absent = all. */
+  draftUnitIds?: number[];
   shiftId?: number;
   userId?: number;
   scheduleId?: number;
@@ -100,6 +102,7 @@ const buildAssignmentFilters = (
     conditions.push(`s.department_id IN (SELECT id FROM departments WHERE ${scope.sql})`);
     params.push(...scope.params);
   }
+  if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
   return { where: conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '', params };
 };
@@ -495,8 +498,8 @@ export class AssignmentService {
     }
   }
 
-  async getAssignmentsByUser(userId: number, status?: string): Promise<ShiftAssignment[]> {
-    return this.getAllAssignments({ userId, status });
+  async getAssignmentsByUser(userId: number, status?: string, draftUnitIds?: number[]): Promise<ShiftAssignment[]> {
+    return this.getAllAssignments({ userId, status, draftUnitIds });
   }
 
   async getAssignmentsByShift(shiftId: number, status?: string): Promise<ShiftAssignment[]> {

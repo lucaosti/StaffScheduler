@@ -66,7 +66,6 @@ import { createRbacRouter } from './routes/rbac';
 import { createDelegationsRouter } from './routes/delegations';
 import { createApprovalWorkflowsRouter } from './routes/approvalWorkflows';
 import { createModulesRouter } from './routes/modules';
-import { createChangeRequestsRouter } from './routes/changeRequests';
 import { createResponsibilityRulesRouter } from './routes/responsibilityRules';
 import { createPendingApprovalsRouter } from './routes/pendingApprovals';
 import { createRateLimiter } from './middleware/rateLimit';
@@ -106,16 +105,6 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
   // X-Forwarded-For header.
   if (config.server.trustProxyHops > 0) {
     app.set('trust proxy', config.server.trustProxyHops);
-  }
-
-  // HTTPS redirect for production deployments behind a reverse proxy.
-  if (config.server.env === 'production') {
-    app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (req.headers['x-forwarded-proto'] === 'http') {
-        return res.redirect(301, `https://${req.headers.host}${req.url}`);
-      }
-      next();
-    });
   }
 
   app.use(
@@ -269,7 +258,6 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
     app.use(`${prefix}/approval-workflows`, createApprovalWorkflowsRouter(pool));
     app.use(`${prefix}/modules`, createModulesRouter(pool));
     app.use(`${prefix}/responsibility-rules`, createResponsibilityRulesRouter(pool));
-    app.use(`${prefix}/change-requests`, createChangeRequestsRouter(pool));
     app.use(`${prefix}/pending-approvals`, createPendingApprovalsRouter(pool));
   };
   mountRoutes('/api/v1');

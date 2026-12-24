@@ -21,16 +21,8 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, ReplanProposal, Schedule, Shift, ShiftAssignment } from '../types';
+import { ApiResponse, ReplanProposal, Schedule, ScheduleWithShifts } from '../types';
 import { apiClient } from '../api/client';
-
-interface ShiftWithAssignments extends Shift {
-  assignments?: ShiftAssignment[];
-}
-
-interface ScheduleWithShifts extends Schedule {
-  shifts?: ShiftWithAssignments[];
-}
 
 interface CreateScheduleParams {
   name: string;

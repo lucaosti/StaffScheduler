@@ -141,9 +141,8 @@ export type Shift = z.infer<typeof shiftSchema>;
  *
  * The frontend copy additionally declared `description?`, which the API never
  * sends — the server persists that value as `notes` (the create/update service
- * already maps one to the other). Backend-only enrichments (`departmentOrgUnitId`,
- * and the nested `shifts` returned by the with-shifts endpoint) stay on the
- * backend type, which extends this one.
+ * already maps one to the other). The backend-only `departmentOrgUnitId` stays
+ * on the backend type, which extends this one.
  */
 export const scheduleSchema = z.object({
   id: z.number().int(),
@@ -465,6 +464,24 @@ export const replanProposalSchema = z.object({
   createdAt: z.string(),
 });
 export type ReplanProposal = z.infer<typeof replanProposalSchema>;
+
+/** A person on a shift, as the schedule grid shows them. */
+const scheduleAssignmentSchema = shiftAssignmentSchema
+  .pick({ id: true, shiftId: true, userId: true, status: true })
+  .extend({ userName: z.string(), shiftDate: z.string() });
+export type ScheduleAssignment = z.infer<typeof scheduleAssignmentSchema>;
+
+/**
+ * What `GET /schedules/:id/shifts` returns. Shift dates are plain `YYYY-MM-DD`
+ * strings, not timestamps, so the grid's day columns do not depend on the
+ * server's timezone.
+ */
+export const scheduleWithShiftsSchema = scheduleSchema.extend({
+  shifts: z.array(
+    shiftSchema.extend({ date: z.string(), assignments: z.array(scheduleAssignmentSchema) })
+  ),
+});
+export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
 
 /**
  * The envelope every paginated listing returns alongside `data`.

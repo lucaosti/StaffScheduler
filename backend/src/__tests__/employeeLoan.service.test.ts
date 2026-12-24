@@ -10,13 +10,6 @@ import { EmployeeLoanService } from '../services/EmployeeLoanService';
 
 type Tuple = [unknown, unknown];
 
-const unitRow = (overrides: Record<string, unknown> = {}) => ({
-  id: 1,
-  manager_user_id: 99,
-  parent_id: null,
-  ...overrides,
-});
-
 const loanRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   user_id: 7,
@@ -64,50 +57,6 @@ describe('EmployeeLoanService.create', () => {
     })).rejects.toThrow('The person does not belong to the lending org unit');
     expect(execute.mock.calls[0][1]).toEqual([7, 1]);
     expect(execute).toHaveBeenCalledTimes(1);
-  });
-
-  it('auto-approves when actor is the receiving unit manager', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple) // the person belongs to the lending unit
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT loan
-      .mockResolvedValueOnce([[loanRow({ id: 42, status: 'approved' })], null] as Tuple) // SELECT created
-      .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple) // audit INSERT for loan.create
-      .mockResolvedValueOnce([
-        [
-          unitRow({ id: 1, manager_user_id: 50 }),
-          unitRow({ id: 2, manager_user_id: 99 }),
-        ],
-        null,
-      ] as Tuple) // managers fan-out
-      // notifications.notify -> insert + select for each manager
-      .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([
-        [{ id: 1, user_id: 50, type: 'loan.created.auto-approved', title: 't', body: null, link: null, is_read: 0, created_at: 'x', read_at: null }],
-        null,
-      ] as Tuple)
-      .mockResolvedValueOnce([{ insertId: 2 }, null] as Tuple)
-      .mockResolvedValueOnce([
-        [{ id: 2, user_id: 99, type: 'loan.created.auto-approved', title: 't', body: null, link: null, is_read: 0, created_at: 'x', read_at: null }],
-        null,
-      ] as Tuple);
-
-    const service = new EmployeeLoanService(pool);
-    jest.spyOn(internalsOf(service).resolution, 'resolveFirstStepAutoApprove').mockResolvedValue({
-      workflow: loanWorkflow,
-      approverUserId: 99,
-      autoApprove: true,
-    } as never);
-    const created = await service.create({
-      userId: 7,
-      fromOrgUnitId: 1,
-      toOrgUnitId: 2,
-      startDate: '2026-05-10',
-      endDate: '2026-05-15',
-      requestedBy: 99,
-    });
-    expect(created.status).toBe('approved');
-    expect(execute.mock.calls[1][0]).toMatch(/INSERT INTO employee_loans/);
   });
 });
 
@@ -164,15 +113,15 @@ describe('EmployeeLoanService.listActiveLoansInto', () => {
   });
 });
 
-// ── Workflow attachment and decision arms (engine/matrix spied) ──────────────
+// ── Workflow attachment and decision arms (engine spied) ─────────────────────
 // Same instance-boundary spying as the time-off and shift-swap suites: the
-// matrix and engine have their own suites, so these tests pin only the loan
+// engine has its own suite, so these tests pin only the loan
 // service's orchestration decisions.
 
 const internalsOf = (service: EmployeeLoanService) =>
   service as unknown as {
     resolution: {
-      resolveFirstStepAutoApprove: (t: string, c: unknown) => unknown;
+      resolveFirstStep: (t: string, c: unknown) => unknown;
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
@@ -184,7 +133,6 @@ const internalsOf = (service: EmployeeLoanService) =>
 const loanWorkflow = {
   id: 10,
   changeType: 'Loan.Request',
-  requireAll: false,
   description: null,
   steps: [{ id: 20, workflowId: 10, stepOrder: 1, approverScope: 'unit_structure' }],
 };
@@ -192,8 +140,8 @@ const loanWorkflow = {
 const spyLoanCreation = (service: EmployeeLoanService) => {
   const internals = internalsOf(service);
   jest
-    .spyOn(internals.resolution, 'resolveFirstStepAutoApprove')
-    .mockResolvedValue({ workflow: loanWorkflow, autoApprove: false, approverUserId: 99 } as never);
+    .spyOn(internals.resolution, 'resolveFirstStep')
+    .mockResolvedValue({ workflow: loanWorkflow, approverUserId: 99 } as never);
   jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return internals;
 };
@@ -243,6 +191,23 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
       { employeeLoanId: 42 },
       { actorUserId: 5, orgUnitId: 2 }
     );
+  });
+
+  it('approves at once, in the name of the requester, a step that is their own', async () => {
+    const { pool, execute } = makePool();
+    queueCreate(execute);
+    const service = new EmployeeLoanService(pool);
+    const internals = spyLoanCreation(service);
+    jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501, autoApprove: true } as never);
+    const approve = jest.spyOn(service, 'approve').mockResolvedValue({ id: 42, status: 'approved' } as never);
+
+    const created = await service.create({
+      userId: 7, fromOrgUnitId: 1, toOrgUnitId: 2,
+      startDate: '2026-05-10', endDate: '2026-05-15', requestedBy: 5,
+    });
+
+    expect(created.status).toBe('approved');
+    expect(approve).toHaveBeenCalledWith(42, 5, expect.stringContaining('auto-approved'));
   });
 
   it('deletes the stranded loan when approver resolution changes mid-flight', async () => {

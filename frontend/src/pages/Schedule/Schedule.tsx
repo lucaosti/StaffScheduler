@@ -19,7 +19,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShiftAssignment } from '../../types';
+import { ScheduleAssignment } from '../../types';
 import { useScheduleAssignments, useSchedulePageData } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
@@ -114,12 +114,9 @@ const Schedule: React.FC = () => {
   // Pre-index assignments by "dateStr|shiftId" so each cell lookup is O(1)
   // instead of scanning the full assignments array for every shift × date cell.
   const assignmentIndex = useMemo(() => {
-    const index = new Map<string, ShiftAssignment[]>();
+    const index = new Map<string, ScheduleAssignment[]>();
     for (const a of assignments) {
-      const src = a.shiftDate || a.assignedAt;
-      if (!src) continue;
-      const dateStr = new Date(src).toISOString().split('T')[0];
-      const key = `${dateStr}|${String(a.shiftId)}`;
+      const key = `${a.shiftDate}|${a.shiftId}`;
       const bucket = index.get(key);
       if (bucket) {
         bucket.push(a);
@@ -130,7 +127,7 @@ const Schedule: React.FC = () => {
     return index;
   }, [assignments]);
 
-  const getAssignmentsForDateAndShift = (date: Date, shiftId: string | number): ShiftAssignment[] => {
+  const getAssignmentsForDateAndShift = (date: Date, shiftId: string | number): ScheduleAssignment[] => {
     // toLocalDateString (local calendar day), not toISOString: `date` carries
     // the real time-of-day it was constructed at (see weekDates/
     // generateWeekDates above), so a UTC-based key can land one day off from
@@ -140,10 +137,6 @@ const Schedule: React.FC = () => {
     const dateStr = toLocalDateString(date);
     return assignmentIndex.get(`${dateStr}|${String(shiftId)}`) ?? [];
   };
-
-  const getEmployeeById = (employeeId: string | number) =>
-    employees.find((e) => String(e.id) === String(employeeId)) ||
-    employees.find((e) => e.employeeId && String(e.employeeId) === String(employeeId));
 
   const navigateWeek = (direction: 'prev' | 'next') => {
     const newDate = new Date(selectedWeek);
@@ -313,7 +306,6 @@ const Schedule: React.FC = () => {
           filteredShifts={filteredShifts}
           departmentNameById={departmentNameById}
           getAssignmentsForDateAndShift={getAssignmentsForDateAndShift}
-          getEmployeeById={getEmployeeById}
           formatDate={formatDate}
         />
       )}

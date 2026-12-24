@@ -37,7 +37,7 @@
 
 import { useEffect } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Schedule as ScheduleType, ShiftAssignment, Employee, Shift } from '../types';
+import type { Schedule as ScheduleType, ScheduleAssignment, Employee, Shift } from '../types';
 import * as scheduleService from '../services/scheduleService';
 import * as employeeService from '../services/employeeService';
 import * as shiftService from '../services/shiftService';
@@ -107,15 +107,14 @@ export function useSchedulePageData() {
   return { query, reload };
 }
 
-const fetchScheduleAssignments = async (scheduleId: ScheduleType['id']): Promise<ShiftAssignment[]> => {
-  const details = await scheduleService.getScheduleWithShifts(scheduleId);
-  const shifts = details.success && details.data && Array.isArray(details.data.shifts) ? details.data.shifts : [];
-  return shifts.flatMap((shift) => (Array.isArray(shift.assignments) ? shift.assignments : []));
+const fetchScheduleAssignments = async (scheduleId: ScheduleType['id']): Promise<ScheduleAssignment[]> => {
+  const { data } = await scheduleService.getScheduleWithShifts(scheduleId);
+  return data?.shifts.flatMap((shift) => shift.assignments) ?? [];
 };
 
 // Module scope so the reference is stable: TanStack Query then recomputes the
 // combined result only when one of the per-schedule results changes.
-const combineAssignments = (results: { data?: ShiftAssignment[]; isLoading: boolean }[]) => ({
+const combineAssignments = (results: { data?: ScheduleAssignment[]; isLoading: boolean }[]) => ({
   assignments: results.flatMap((r) => r.data ?? []),
   isLoading: results.some((r) => r.isLoading),
 });

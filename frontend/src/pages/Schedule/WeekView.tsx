@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Employee, Shift, ShiftAssignment } from '../../types';
+import { ScheduleAssignment, Shift } from '../../types';
 import { formatTime, toLocalDateString } from '../../utils/format';
 
 interface Props {
@@ -16,8 +16,7 @@ interface Props {
   weekDates: Date[];
   filteredShifts: Shift[];
   departmentNameById: Map<number, string>;
-  getAssignmentsForDateAndShift: (date: Date, shiftId: string | number) => ShiftAssignment[];
-  getEmployeeById: (employeeId: string | number) => Employee | undefined;
+  getAssignmentsForDateAndShift: (date: Date, shiftId: string | number) => ScheduleAssignment[];
   formatDate: (date: Date) => string;
 }
 
@@ -27,7 +26,6 @@ const WeekView: React.FC<Props> = ({
   filteredShifts,
   departmentNameById,
   getAssignmentsForDateAndShift,
-  getEmployeeById,
   formatDate,
 }) => {
   const { t } = useTranslation();
@@ -63,16 +61,11 @@ const WeekView: React.FC<Props> = ({
                       </div>
                       {dayAssignments.length > 0 ? (
                         <div className="d-flex flex-wrap gap-1 mt-2">
-                          {dayAssignments.map((assignment) => {
-                            const employee = getEmployeeById(assignment.userId);
-                            return (
-                              <span key={assignment.id} className="badge bg-success">
-                                {employee
-                                  ? `${employee.firstName} ${employee.lastName}`
-                                  : t('schedule.unknownEmployee')}
-                              </span>
-                            );
-                          })}
+                          {dayAssignments.map((assignment) => (
+                            <span key={assignment.id} className="badge bg-success">
+                              {assignment.userName}
+                            </span>
+                          ))}
                         </div>
                       ) : (
                         <div className="text-muted mt-2">
@@ -138,26 +131,15 @@ const WeekView: React.FC<Props> = ({
                           <td key={date.toISOString()} className="align-middle text-center">
                             {dayAssignments.length > 0 ? (
                               <div className="d-flex flex-column gap-1">
-                                {dayAssignments.map((assignment) => {
-                                  // `userId` is required on the contract, so
-                                  // the fallbacks this used to carry could
-                                  // never fire: `employeeId` is not a field
-                                  // the API returns on an assignment, and
-                                  // the empty string stood in for a case
-                                  // that cannot arise.
-                                  const employee = getEmployeeById(assignment.userId);
-                                  return (
-                                    <div
-                                      key={assignment.id}
-                                      className="badge bg-success text-wrap"
-                                      style={{ fontSize: '0.75em' }}
-                                    >
-                                      {employee
-                                        ? `${employee.firstName} ${employee.lastName}`
-                                        : t('schedule.unknownEmployee')}
-                                    </div>
-                                  );
-                                })}
+                                {dayAssignments.map((assignment) => (
+                                  <div
+                                    key={assignment.id}
+                                    className="badge bg-success text-wrap"
+                                    style={{ fontSize: '0.75em' }}
+                                  >
+                                    {assignment.userName}
+                                  </div>
+                                ))}
                                 {dayAssignments.length < (shift.minStaff ?? 0) && (
                                   <small className="text-danger">
                                     {t('schedule.needMore', {
