@@ -26,12 +26,15 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import type { ScheduleWithShifts } from '@staff-scheduler/shared';
 import { NotFoundError } from '../errors';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+
+type ScheduleShift = ScheduleWithShifts['shifts'][number];
 
 export class ScheduleOptimizationOrchestrator {
   constructor(private pool: Pool) {}
@@ -62,7 +65,7 @@ export class ScheduleOptimizationOrchestrator {
       startDate: row.start_date,
       endDate: row.end_date,
       status: row.status,
-      publishedAt: row.published_at,
+      publishedAt: row.published_at ?? undefined,
       totalShifts: row.total_shifts || 0,
       totalAssignments: row.total_assignments || 0,
       notes: row.notes,
@@ -123,33 +126,52 @@ export class ScheduleOptimizationOrchestrator {
     }
   }
 
-  async getScheduleShifts(scheduleId: number): Promise<any[]> {
+  /** The shifts of a schedule with the people on each. */
+  async getScheduleShifts(scheduleId: number): Promise<ScheduleShift[]> {
     try {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
         `SELECT
-          s.id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff, s.status,
+          s.id, s.schedule_id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff, s.status,
           s.department_id, d.name as department_name,
-          COUNT(DISTINCT sa.id) as assigned_staff
+          sa.id as assignment_id, sa.user_id, sa.status as assignment_status,
+          u.first_name, u.last_name
         FROM shifts s
-        LEFT JOIN departments d ON s.department_id = d.id
+        JOIN departments d ON s.department_id = d.id
         LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN users u ON u.id = sa.user_id
         WHERE s.schedule_id = ?
-        GROUP BY s.id
-        ORDER BY s.date ASC, s.start_time ASC`,
+        ORDER BY s.date ASC, s.start_time ASC, s.id ASC, u.last_name ASC, u.first_name ASC`,
         [scheduleId]
       );
-      return rows.map((row: any) => ({
-        id: row.id,
-        date: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        assignedStaff: row.assigned_staff || 0,
-        status: row.status,
-        departmentId: row.department_id,
-        departmentName: row.department_name
-      }));
+      const shifts = new Map<number, ScheduleShift>();
+      for (const row of rows) {
+        const shift: ScheduleShift = shifts.get(row.id) ?? {
+          id: row.id,
+          scheduleId: row.schedule_id,
+          date: DateUtils.toDateString(row.date),
+          startTime: row.start_time,
+          endTime: row.end_time,
+          minStaff: row.min_staff,
+          maxStaff: row.max_staff,
+          assignedStaff: 0,
+          status: row.status,
+          departmentId: row.department_id,
+          departmentName: row.department_name,
+          assignments: []
+        };
+        shifts.set(shift.id, shift);
+        if (row.assignment_id === null) continue;
+        shift.assignedStaff += 1;
+        shift.assignments.push({
+          id: row.assignment_id,
+          shiftId: shift.id,
+          userId: row.user_id,
+          userName: `${row.first_name} ${row.last_name}`,
+          shiftDate: shift.date,
+          status: row.assignment_status
+        });
+      }
+      return [...shifts.values()];
     } catch (error) {
       logger.error('Failed to get schedule shifts:', error);
       throw error;
@@ -159,9 +181,10 @@ export class ScheduleOptimizationOrchestrator {
   /**
    * `orgUnitIds` bounds the list to schedules of those units — for a manager
    * reading someone else's schedules, who may see the person but not every unit
-   * the person has worked in (#813 review). Absent = unrestricted.
+   * the person has worked in (#813 review). `draftUnitIds` bounds the drafts
+   * among them (AccessPolicy.draftUnits). Absent = unrestricted.
    */
-  async getSchedulesByUser(userId: number, orgUnitIds?: number[]): Promise<Schedule[]> {
+  async getSchedulesByUser(userId: number, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<Schedule[]> {
     const scope = unitCondition('d.org_unit_id', orgUnitIds);
     try {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -180,7 +203,7 @@ export class ScheduleOptimizationOrchestrator {
           FROM shifts sh
           JOIN shift_assignments sa ON sh.id = sa.shift_id
           WHERE sa.user_id = ?
-        )${scope ? ` AND ${scope.sql}` : ''}
+        ) AND ${visibleSchedule(draftUnitIds, 's.id')}${scope ? ` AND ${scope.sql}` : ''}
         GROUP BY s.id
         ORDER BY s.start_date DESC`,
         [userId, ...(scope?.params ?? [])]
@@ -206,7 +229,7 @@ export class ScheduleOptimizationOrchestrator {
     }
   }
 
-  async getScheduleWithShifts(scheduleId: number): Promise<any> {
+  async getScheduleWithShifts(scheduleId: number): Promise<ScheduleWithShifts | null> {
     try {
       const schedule = await this.fetchScheduleById(scheduleId);
       if (!schedule) return null;
