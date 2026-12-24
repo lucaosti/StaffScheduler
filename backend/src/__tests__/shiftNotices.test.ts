@@ -84,15 +84,15 @@ describe('withShiftNotices', () => {
 
 describe('notification links (#1009)', () => {
   it('all point at a page of the app', () => {
-    const app = fs.readFileSync(path.join(__dirname, '../../../frontend/src/App.tsx'), 'utf8');
-    const pages = [...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]);
+    const routes = fs.readFileSync(path.join(__dirname, '../../../frontend/src/routes.ts'), 'utf8');
+    const pages = [...routes.matchAll(/\bpath: '([^']+)'/g)].map((m) => m[1]);
     const services = path.join(__dirname, '../services');
     const links = fs
       .readdirSync(services)
       .filter((file) => file.endsWith('.ts'))
-      .flatMap((file) => [...fs.readFileSync(path.join(services, file), 'utf8').matchAll(/\blink: ['"`]\/([^'"`]*)['"`]/g)])
+      .flatMap((file) => [...fs.readFileSync(path.join(services, file), 'utf8').matchAll(/\blink: ['"`](\/[^'"`]*)['"`]/g)])
       .map((m) => m[1]);
-    expect(links).toEqual(expect.arrayContaining(['my-shifts', 'on-call']));
+    expect(links).toEqual(expect.arrayContaining(['/my-shifts', '/on-call']));
     expect(links.filter((link) => !pages.includes(link))).toEqual([]);
   });
 });
