@@ -37,7 +37,6 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ABSENT_SQL, ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
@@ -62,32 +61,27 @@ export class AssignmentValidator {
     endTime: string,
     db: Pool | PoolConnection = this.pool
   ): Promise<any[]> {
-    try {
-      const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
-      const [rows] = await db.execute<RowDataPacket[]>(
-        `SELECT
-          sa.id, s.date as shift_date, s.start_time, s.end_time,
-          d.name as department_name
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        JOIN departments d ON s.department_id = d.id
-        WHERE sa.user_id = ?
-        AND ${ACTIVE_ASSIGNMENT}
-        AND ${SHIFT_OVERLAP_SQL}`,
-        [userId, date, date, candidateEnd, candidateStart]
-      );
+    const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT
+        sa.id, s.date as shift_date, s.start_time, s.end_time,
+        d.name as department_name
+      FROM shift_assignments sa
+      JOIN shifts s ON sa.shift_id = s.id
+      JOIN departments d ON s.department_id = d.id
+      WHERE sa.user_id = ?
+      AND ${ACTIVE_ASSIGNMENT}
+      AND ${SHIFT_OVERLAP_SQL}`,
+      [userId, date, date, candidateEnd, candidateStart]
+    );
 
-      return rows.map((row: any) => ({
-        assignmentId: row.id,
-        shiftDate: row.shift_date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        departmentName: row.department_name
-      }));
-    } catch (error) {
-      logger.error('Failed to check conflicts:', error);
-      throw error;
-    }
+    return rows.map((row: any) => ({
+      assignmentId: row.id,
+      shiftDate: row.shift_date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      departmentName: row.department_name
+    }));
   }
 
   /** Whether a person may take over a shift: present for it and holding every skill it or a policy requires. */

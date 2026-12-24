@@ -112,7 +112,7 @@ jobs:
           # Make the CP-SAT parity block mandatory (not skipped) now that
           # OR-Tools is installed above.
           REQUIRE_ORTOOLS: '1'
-        run: npm run test:coverage -- --ci --reporters=default --reporters=github-actions --runInBand --coverageReporters=text-summary --coverageReporters=html --coverageReporters=lcov --coverageReporters=json-summary
+        run: npm run test:coverage -- --ci --reporters=default --reporters=github-actions --runInBand --coverageReporters=text --coverageReporters=html --coverageReporters=lcov --coverageReporters=json-summary
 
       - name: Timezone independence (suite must pass off UTC)
         # The runner is in UTC, where a DATE read at local midnight and one
