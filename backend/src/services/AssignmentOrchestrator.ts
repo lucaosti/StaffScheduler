@@ -27,7 +27,7 @@ import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -216,7 +216,7 @@ export class AssignmentOrchestrator {
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0
@@ -233,7 +233,7 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM shift_assignments sa
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
           AND NOT EXISTS (

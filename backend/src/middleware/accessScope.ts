@@ -65,10 +65,13 @@ export const idsAt = (locals: Record<string, unknown>, at: string): number[] => 
   return present as number[];
 };
 
-const guard = (rule: AccessRule, check: (req: Request, ids: number[]) => Promise<void>): RequestHandler => {
+const guard = (
+  rule: AccessRule,
+  check: (req: Request, ids: number[], locals: Record<string, unknown>) => Promise<void>
+): RequestHandler => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     const ids = idsAt(res.locals, rule.at);
-    if (ids.length > 0) await check(req, ids);
+    if (ids.length > 0) await check(req, ids, res.locals);
     next();
   };
   return Object.assign(middleware, { accessRule: rule });
@@ -84,6 +87,16 @@ export const accessScope = (pool: Pool) => {
       const codes = Array.isArray(permissions) ? permissions : [permissions];
       return guard({ type: 'reach', permissions: codes, kind, at }, (req, ids) => policy.assertReach(req.user!, codes, kind, ids));
     },
+    /**
+     * The person at `userAt` is put on the shift at `shiftAt`: they must be in
+     * the caller's scope, or on loan to the shift's unit that day (404 otherwise).
+     */
+    place: (permission: string, shiftAt: string, userAt: string): RequestHandler =>
+      guard({ type: 'reach', permissions: [permission], kind: 'user', at: userAt }, async (req, userIds, locals) => {
+        const shiftIds = idsAt(locals, shiftAt);
+        const placements = userIds.map((userId, i) => ({ shiftId: shiftIds[i], userId }));
+        placements.forEach(await policy.placementChecker(req.user!, permission, placements));
+      }),
     /**
      * The row's owner passes; anyone else needs one of `permissions` (403) and
      * the row inside that scope (404).
