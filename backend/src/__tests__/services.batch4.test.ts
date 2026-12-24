@@ -100,7 +100,7 @@ describe('DelegationService.createDelegation — null after insert', () => {
     const svc = new DelegationService(pool);
     await expect(
       svc.createDelegation({ id: 1, permissions: ['shift.read'] },
-        { delegateeId: 2, permissionCodes: ['shift.read'], expiresAt: '2026-12-31' }
+        { delegateeId: 2, permissionCodes: ['shift.read'], expiresAt: new Date('2026-12-31') }
       )
     ).rejects.toThrow('Failed to retrieve created delegation');
   });

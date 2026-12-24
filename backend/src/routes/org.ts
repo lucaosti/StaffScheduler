@@ -35,7 +35,7 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
-import { idParam, idAndUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
+import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { AuthorityService } from '../services/AuthorityService';
 import { PersonHistoryService } from '../services/PersonHistoryService';
@@ -128,11 +128,8 @@ export const createOrgRouter = (pool: Pool): Router => {
   // visibility as the rest of the org tree (org_unit.read).
   // `{/:userId}` — path-to-regexp v8's syntax for an optional segment
   // (Express 5 dropped the old bare `:name?` suffix modifier).
-  router.get('/manager-chain{/:userId}', async (req: Request, res: Response) => {
-    const targetId = req.params.userId ? Number(req.params.userId) : req.user!.id;
-    if (!Number.isInteger(targetId) || targetId <= 0) {
-      return respondError(res, 400, 'VALIDATION_ERROR', 'userId must be a positive integer');
-    }
+  router.get('/manager-chain{/:userId}', validateParams(optionalUserIdParam), async (req: Request, res: Response) => {
+    const targetId = res.locals.params.userId ?? req.user!.id;
     res.json({ success: true, data: await units.getManagerChain(targetId) });
   });
 
@@ -149,11 +146,8 @@ export const createOrgRouter = (pool: Pool): Router => {
    * the same gate the rest of the tree carries.
    */
   // `{/:userId}` — same optional-segment syntax as `/manager-chain` above.
-  router.get('/authority{/:userId}', async (req: Request, res: Response) => {
-    const targetId = req.params.userId ? Number(req.params.userId) : req.user!.id;
-    if (!Number.isInteger(targetId) || targetId <= 0) {
-      return respondError(res, 400, 'VALIDATION_ERROR', 'userId must be a positive integer');
-    }
+  router.get('/authority{/:userId}', validateParams(optionalUserIdParam), async (req: Request, res: Response) => {
+    const targetId = res.locals.params.userId ?? req.user!.id;
     if (targetId !== req.user!.id && !userHasPermission(req.user, 'org_unit.read')) {
       return respondError(res, 403, 'FORBIDDEN', 'Forbidden');
     }
@@ -171,11 +165,8 @@ export const createOrgRouter = (pool: Pool): Router => {
    * Same visibility rule as `/authority`: your own history is not privileged
    * information, someone else's is gated behind `org_unit.read`.
    */
-  router.get('/history{/:userId}', validateQuery(personHistoryQuery), async (req: Request, res: Response) => {
-    const targetId = req.params.userId ? Number(req.params.userId) : req.user!.id;
-    if (!Number.isInteger(targetId) || targetId <= 0) {
-      return respondError(res, 400, 'VALIDATION_ERROR', 'userId must be a positive integer');
-    }
+  router.get('/history{/:userId}', validateParams(optionalUserIdParam), validateQuery(personHistoryQuery), async (req: Request, res: Response) => {
+    const targetId = res.locals.params.userId ?? req.user!.id;
     if (targetId !== req.user!.id && !userHasPermission(req.user, 'org_unit.read')) {
       return respondError(res, 403, 'FORBIDDEN', 'Forbidden');
     }

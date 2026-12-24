@@ -51,7 +51,7 @@ export function useDirectoryMutations() {
 
   return {
     saveFields: useMutation({
-      mutationFn: ({ id, fields }: { id: number; fields: Array<{ key: string; value: unknown }> }) =>
+      mutationFn: ({ id, fields }: { id: number; fields: Array<{ key: string; value: string }> }) =>
         saveProfileFields(id, fields),
       onSuccess: invalidate,
     }),

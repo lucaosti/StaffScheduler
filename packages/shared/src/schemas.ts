@@ -24,13 +24,6 @@
  * string has no booleans. `booleanFlag` takes either a real boolean (for
  * programmatic callers) or the two string spellings, and transforms.
  *
- * WHY SOME SCHEMAS CARRY LEGACY ALIASES. `reportRangeQuery` accepts both
- * `startDate`/`endDate` and `start`/`end` because the spec once documented the
- * first pair while the handlers read the second, so a caller following the
- * documentation got a 400. The documented names won; the old ones stay
- * accepted so existing callers keep working. An alias is a deliberate, dated
- * decision recorded here — not an invitation to add more.
- *
  * ADDING A QUERY CONTRACT IS NOT OPTIONAL. The OpenAPI generator fails the
  * build in both directions: a documented parameter with no `validateQuery`
  * behind it, and a handler reading `req.query` with no schema. So a new filter
@@ -41,23 +34,68 @@
 
 import { z } from 'zod';
 
+// ── Fields ────────────────────────────────────────────────────────────────────
+//
+// A value a schema accepts must fit the column it is stored in, so each bound
+// is stated once, here. `schemaColumns.integration.test.ts` compares the body
+// schemas with the real columns.
+
+const INT_MAX = 2_147_483_647;
+
+/** An id in a body. */
+const id = z.number().int().positive().max(INT_MAX);
+
+/**
+ * An id or a page number in a query string, where every value is text. Not for
+ * bodies: a coercing schema has the input type `unknown`, so a form built on
+ * it with `zodResolver` would lose the types of its fields.
+ */
+const positiveInt = z.coerce.number().int().positive().max(INT_MAX);
+
+/** An id in a path. Digits only: coercion alone also reads `1e3` as 1000. */
+const pathId = z.string().regex(/^[1-9]\d*$/, 'Must be a positive whole number').transform(Number).pipe(id);
+
+/** Ids named in a body. Naming one twice means the same as naming it once. */
+const idList = z.array(id).overwrite((ids) => [...new Set(ids)]);
+
+/** A number of people or hours (INT). */
+const count = z.number().int().nonnegative().max(INT_MAX);
+
+const hoursPerWeek = z.number().int().nonnegative().max(168);
+
+/** An hourly rate or a cost target (DECIMAL(10, 2)). */
+const money = z.number().nonnegative().max(99_999_999.99);
+
+/** A limit on a numeric employee field (DECIMAL(12, 2)). */
+const fieldLimit = z.number().min(-9_999_999_999.99).max(9_999_999_999.99);
+
+const name = z.string().min(1, 'Name is required').max(100);
+
+/** A note, a reason or a description (TEXT). */
+const note = z.string().max(2000);
+
+const url = z.string().url().max(500);
+
+const permissionCode = z.string().min(1).max(80);
+
 // ── Param schemas ─────────────────────────────────────────────────────────────
 
-const positiveInt = z.coerce.number().int().positive();
 
-export const idParam = z.object({ id: positiveInt });
-export const userIdParam = z.object({ userId: positiveInt });
-export const shiftIdParam = z.object({ shiftId: positiveInt });
-export const scheduleIdParam = z.object({ scheduleId: positiveInt });
-export const departmentIdParam = z.object({ departmentId: positiveInt });
-export const idAndSkillIdParam = z.object({ id: positiveInt, skillId: positiveInt });
-export const idAndProposalIdParam = z.object({ id: positiveInt, proposalId: positiveInt });
-export const idAndUserIdParam = z.object({ id: positiveInt, userId: positiveInt });
-export const userIdAndRoleIdParam = z.object({ userId: positiveInt, roleId: positiveInt });
+export const idParam = z.object({ id: pathId });
+export const userIdParam = z.object({ userId: pathId });
+/** For routes that answer about the caller when the path names nobody. */
+export const optionalUserIdParam = z.object({ userId: pathId.optional() });
+export const shiftIdParam = z.object({ shiftId: pathId });
+export const scheduleIdParam = z.object({ scheduleId: pathId });
+export const departmentIdParam = z.object({ departmentId: pathId });
+export const idAndSkillIdParam = z.object({ id: pathId, skillId: pathId });
+export const idAndProposalIdParam = z.object({ id: pathId, proposalId: pathId });
+export const idAndUserIdParam = z.object({ id: pathId, userId: pathId });
+export const userIdAndRoleIdParam = z.object({ userId: pathId, roleId: pathId });
 
 const shortString = z.string().min(1).max(64);
 
-export const idAndKeyParam = z.object({ id: positiveInt, key: z.string().min(1).max(128) });
+export const idAndKeyParam = z.object({ id: pathId, key: z.string().min(1).max(128) });
 export const codeParam = z.object({ code: shortString });
 export const typeParam = z.object({ type: shortString });
 export const categoryParam = z.object({ category: shortString });
@@ -82,18 +120,20 @@ const idListString = z
   .string()
   .regex(/^\d+(,\d+)*$/, 'Must be a comma-separated list of positive integers')
   .transform((raw) => raw.split(',').map(Number))
-  .refine((ids) => ids.every((id) => Number.isInteger(id) && id > 0), 'Ids must be positive')
-  .refine((ids) => ids.length <= 100, 'At most 100 ids');
-
-/** Ids named in a body. Naming one twice means the same as naming it once. */
-const idList = z.array(z.number().int().positive()).overwrite((ids) => [...new Set(ids)]);
+  .pipe(z.array(id).max(100));
 
 const assignmentStatus = z.enum(['pending', 'confirmed', 'completed', 'cancelled']);
 
-/** Calendar date, "YYYY-MM-DD". */
-const dateString = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
+/** A calendar day, "YYYY-MM-DD", from the first one a DATE column supports. */
+const dateString = z.iso
+  .date('Must be a calendar date in YYYY-MM-DD format')
+  .refine((day) => day >= '1000-01-01', 'Must not be before the year 1000');
+
+/** A moment with its offset, "2026-12-31T18:00:00Z", within the range of a TIMESTAMP column. */
+const timestamp = z.iso
+  .datetime({ offset: true, error: 'Must be an ISO 8601 date and time with an offset' })
+  .transform((value) => new Date(value))
+  .refine((moment) => moment.getTime() >= 1000 && moment.getTime() <= INT_MAX * 1000, 'Must be between 1970 and 2038');
 
 /**
  * Cross-field rules shared by shift-like payloads. Each check only fires when
@@ -141,15 +181,15 @@ const STAFF_ORDER_MESSAGE = {
 // ── Body schemas ──────────────────────────────────────────────────────────────
 
 export const createUserBody = z.object({
-  email: z.string().email(),
+  email: z.string().email().max(255),
   password: z.string().min(8, 'Password must be at least 8 characters'),
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().min(1, 'Last name is required'),
+  firstName: z.string().min(1, 'First name is required').max(100),
+  lastName: z.string().min(1, 'Last name is required').max(100),
   roleIds: idList.optional(),
-  employeeId: z.string().optional(),
-  phone: z.string().optional(),
-  position: z.string().optional(),
-  hourlyRate: z.number().nonnegative().optional(),
+  employeeId: z.string().max(50).optional(),
+  phone: z.string().max(20).optional(),
+  position: z.string().max(100).optional(),
+  hourlyRate: money.optional(),
   departmentIds: idList.optional(),
   skillIds: idList.optional(),
 });
@@ -163,55 +203,50 @@ export const createUserBody = z.object({
  * the same period, where which one actually happened is a manager's judgement.
  */
 const previousScheduleIdField = {
-  // `z.number()` and not the shared `positiveInt`, which is `z.coerce`: a
-  // coercing schema has an INPUT type of `unknown`, and `zodResolver` types the
-  // form from the input side, so the whole form's field names collapse to
-  // `string` and every handler stops type-checking. `positiveInt` is for path
-  // and query params, where values arrive as strings and coercion is the point.
-  previousScheduleId: z.number().int().positive().nullable().optional(),
+  previousScheduleId: id.nullable().optional(),
 };
 
 export const createScheduleBody = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name,
   startDate: dateString,
   endDate: dateString,
-  departmentId: z.number().int().positive(),
+  departmentId: id,
   templateIds: idList.optional(),
-  notes: z.string().optional(),
+  notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const duplicateScheduleBody = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name,
   startDate: dateString,
   endDate: dateString,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const createShiftBody = z.object({
-  scheduleId: z.number().int().positive(),
-  departmentId: z.number().int().positive(),
+  scheduleId: id,
+  departmentId: id,
   date: dateString,
   startTime: timeString,
   endTime: timeString,
-  minStaff: z.number().int().nonnegative(),
-  maxStaff: z.number().int().positive(),
-  templateId: z.number().int().positive().optional(),
+  minStaff: count,
+  maxStaff: count.min(1),
+  templateId: id.optional(),
   requiredSkillIds: idList.optional(),
-  notes: z.string().optional(),
+  notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const createAssignmentBody = z.object({
-  shiftId: z.number().int().positive(),
-  userId: z.number().int().positive(),
-  notes: z.string().optional(),
-  reason: z.string().max(2000).optional(),
+  shiftId: id,
+  userId: id,
+  notes: note.optional(),
+  reason: note.optional(),
 });
 
 export const bulkCreateAssignmentsBody = z.object({
   assignments: z.array(z.object({
-    shiftId: z.number().int().positive(),
-    userId: z.number().int().positive(),
-    notes: z.string().optional(),
+    shiftId: id,
+    userId: id,
+    notes: note.optional(),
   })).min(1, 'At least one assignment is required'),
 });
 
@@ -236,14 +271,14 @@ export const batchCreateAssignmentsBody = z.object({
 });
 
 export const createDepartmentBody = z.object({
-  name: z.string().min(1, 'Department name is required'),
-  managerId: z.number().int().positive().optional(),
-  description: z.string().optional(),
-  orgUnitId: z.number().int().positive().optional(),
+  name,
+  managerId: id.optional(),
+  description: note.optional(),
+  orgUnitId: id.optional(),
 });
 
 export const addUserToDepartmentBody = z.object({
-  userId: z.number().int().positive(),
+  userId: id,
 });
 
 const geoPointBody = z.object({
@@ -252,58 +287,58 @@ const geoPointBody = z.object({
 });
 
 export const createGeofenceBody = z.object({
-  name: z.string().min(1).max(100),
+  name,
   polygon: z.array(geoPointBody).min(3, 'A polygon needs at least 3 points'),
   isActive: z.boolean().optional(),
 });
 
 export const updateGeofenceBody = z.object({
-  name: z.string().min(1).max(100).optional(),
+  name: name.optional(),
   polygon: z.array(geoPointBody).min(3, 'A polygon needs at least 3 points').optional(),
   isActive: z.boolean().optional(),
 });
 
-export const idAndGeofenceIdParam = z.object({ id: positiveInt, geofenceId: positiveInt });
+export const idAndGeofenceIdParam = z.object({ id: pathId, geofenceId: pathId });
 
 export const createKioskDeviceBody = z.object({
-  name: z.string().min(1).max(100),
+  name,
 });
 
-export const idAndKioskIdParam = z.object({ id: positiveInt, kioskId: positiveInt });
+export const idAndKioskIdParam = z.object({ id: pathId, kioskId: pathId });
 
 export const kioskPunchBody = z.object({
   employeeId: z.string().min(1).max(50),
 });
 
 export const updateUserBody = z.object({
-  email: z.string().email().optional(),
+  email: z.string().email().max(255).optional(),
   password: z.string().min(8).optional(),
-  firstName: z.string().min(1).optional(),
-  lastName: z.string().min(1).optional(),
+  firstName: z.string().min(1).max(100).optional(),
+  lastName: z.string().min(1).max(100).optional(),
   roleIds: idList.optional(),
-  employeeId: z.string().optional(),
-  phone: z.string().nullable().optional(),
-  position: z.string().nullable().optional(),
-  hourlyRate: z.number().nonnegative().nullable().optional(),
-  departmentIds: z.array(z.number().int().positive()).optional(),
+  employeeId: z.string().max(50).optional(),
+  phone: z.string().max(20).nullable().optional(),
+  position: z.string().max(100).nullable().optional(),
+  hourlyRate: money.nullable().optional(),
+  departmentIds: idList.optional(),
   isActive: z.boolean().optional(),
   organizationName: z.string().max(120).nullable().optional(),
 });
 
 export const updateScheduleBody = z.object({
-  name: z.string().min(1).optional(),
+  name: name.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
-  departmentId: z.number().int().positive().optional(),
-  notes: z.string().optional(),
+  departmentId: id.optional(),
+  notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const updateAssignmentBody = z.object({
   status: assignmentStatus.optional(),
-  notes: z.string().optional(),
-  reason: z.string().max(2000).optional(),
+  notes: note.optional(),
+  reason: note.optional(),
 });
 
 /**
@@ -331,7 +366,7 @@ const booleanFlag = z
  * spec because the pagination middleware reads `req.query` directly.
  */
 export const paginationQuery = {
-  page: z.coerce.number().int().positive().optional(),
+  page: positiveInt.optional(),
   pageSize: z.coerce.number().int().positive().max(200).optional(),
 };
 
@@ -403,21 +438,12 @@ export const staffingSuggestionQuery = z.object({
   endTime: timeString,
 }).refine(timeOrder, TIME_ORDER_MESSAGE);
 
-/**
- * Reporting date range.
- *
- * The spec published `startDate`/`endDate` while the handlers read `start`/`end`,
- * so a client following the documentation got a 400. The documented names win;
- * the old ones stay accepted as aliases so no existing caller breaks.
- */
 export const reportRangeQuery = z.object({
-  startDate: dateString.optional(),
-  endDate: dateString.optional(),
-  start: dateString.optional(),
-  end: dateString.optional(),
+  startDate: dateString,
+  endDate: dateString,
   departmentId: positiveInt.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /**
  * The fairness export's own query contract: just the format, since the
@@ -439,7 +465,7 @@ export const auditLogListQuery = z.object({
   requestId: shortString.optional(),
   /** Legacy pairing, kept alongside page/pageSize for existing callers. */
   limit: z.coerce.number().int().positive().max(1000).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
+  offset: z.coerce.number().int().min(0).max(INT_MAX).optional(),
   ...paginationQuery,
 });
 
@@ -511,8 +537,8 @@ export const employeeFieldPolicyBody = z.object({
   editPermission: z.string().min(1).max(64).nullable().optional(),
   minLength: z.number().int().min(0).max(65535).nullable().optional(),
   maxLength: z.number().int().min(1).max(65535).nullable().optional(),
-  minValue: z.number().nullable().optional(),
-  maxValue: z.number().nullable().optional(),
+  minValue: fieldLimit.nullable().optional(),
+  maxValue: fieldLimit.nullable().optional(),
   // Length capped here as well as in the column: a user-supplied regex is a
   // ReDoS surface, and a short one is much harder to make pathological.
   pattern: z.string().min(1).max(200).nullable().optional(),
@@ -531,7 +557,7 @@ export const employeeFieldPolicyDeleteQuery = z.object({
 
 /** Comma-separated list of user ids to render as vCards. */
 export const vcardQuery = z.object({
-  ids: z.string().min(1).max(2000),
+  ids: idListString,
 });
 
 export const onCallMineQuery = z.object({
@@ -554,11 +580,10 @@ export const responsibilityRuleListQuery = z.object({
 });
 
 export const responsibilityRuleResolveQuery = z.object({
-  permissionCode: z.string().min(1).max(80),
+  permissionCode,
   orgUnitId: positiveInt.optional(),
-  /** Comma-separated numeric ids. */
-  departmentIds: z.string().max(2000).optional(),
-  roleIds: z.string().max(2000).optional(),
+  departmentIds: idListString.optional(),
+  roleIds: idListString.optional(),
 });
 
 export const skillGapQuery = z.object({
@@ -580,7 +605,7 @@ export const timeOffListQuery = z.object({
  * undocumented and unbounded in length.
  */
 export const auditJustificationBody = z.object({
-  justification: z.string().max(2000).nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 /**
@@ -613,7 +638,7 @@ export const createCalendarTokenBody = z.object({
 
 /** Free-text reason recorded with a publish or a deletion. */
 export const auditReasonBody = z.object({
-  reason: z.string().max(2000).optional(),
+  reason: note.optional(),
 });
 
 export const assignmentsByDepartmentQuery = z.object({
@@ -638,15 +663,15 @@ export const notificationListQuery = z.object({
 
 /** The PushSubscription object the browser's `pushManager.subscribe()` returns, verbatim. */
 export const pushSubscribeBody = z.object({
-  endpoint: z.string().url(),
+  endpoint: url,
   keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
+    p256dh: z.string().min(1).max(255),
+    auth: z.string().min(1).max(255),
   }),
 });
 
 export const pushUnsubscribeBody = z.object({
-  endpoint: z.string().url(),
+  endpoint: url,
 });
 
 /**
@@ -657,11 +682,11 @@ export const pushUnsubscribeBody = z.object({
  */
 export const registerDeviceTokenBody = z.object({
   platform: z.enum(['ios', 'android']),
-  token: z.string().min(1),
+  token: z.string().min(1).max(500),
 });
 
 export const deactivateDeviceTokenBody = z.object({
-  token: z.string().min(1),
+  token: z.string().min(1).max(500),
 });
 
 // ── Outbound webhooks (#315) ─────────────────────────────────────────────────
@@ -669,12 +694,12 @@ export const deactivateDeviceTokenBody = z.object({
 const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
 
 export const createWebhookSubscriptionBody = z.object({
-  url: z.string().url(),
+  url,
   eventTypes: z.array(webhookEventType).min(1, 'At least one event type is required'),
 });
 
 export const updateWebhookSubscriptionBody = z.object({
-  url: z.string().url().optional(),
+  url: url.optional(),
   eventTypes: z.array(webhookEventType).min(1).optional(),
   isActive: z.boolean().optional(),
 });
@@ -757,49 +782,49 @@ export const assignmentListQuery = z.object({
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const createShiftTemplateBody = z.object({
-  name: z.string().min(1, 'Name is required'),
-  description: z.string().optional(),
-  departmentId: z.number().int().positive(),
+  name,
+  description: note.optional(),
+  departmentId: id,
   startTime: timeString,
   endTime: timeString,
-  minStaff: z.number().int().nonnegative(),
-  maxStaff: z.number().int().positive(),
+  minStaff: count,
+  maxStaff: count.min(1),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const updateShiftTemplateBody = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
+  name: name.optional(),
+  description: note.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: z.number().int().nonnegative().optional(),
-  maxStaff: z.number().int().positive().optional(),
+  minStaff: count.optional(),
+  maxStaff: count.min(1).optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 const approvalStepBody = z.object({
-  stepOrder: z.number().int().positive(),
+  stepOrder: z.number().int().min(1).max(127), // TINYINT
   approverScope: z.enum(['policy_owner', 'unit_manager', 'unit_manager_chain', 'company_role', 'company_user']),
-  approverRoleId: z.number().int().positive().nullable().optional(),
-  approverUserId: z.number().int().positive().nullable().optional(),
+  approverRoleId: id.nullable().optional(),
+  approverUserId: id.nullable().optional(),
   autoApproveForOwner: z.boolean().optional(),
-  escalateAfterHours: z.number().int().positive().nullable().optional(),
+  escalateAfterHours: count.min(1).nullable().optional(),
 });
 
 export const createApprovalWorkflowBody = z.object({
-  changeType: z.string().min(1, 'changeType is required'),
-  description: z.string().optional(),
+  changeType: z.string().min(1, 'changeType is required').max(80),
+  description: note.optional(),
   steps: z.array(approvalStepBody).min(1, 'At least one step is required'),
 });
 
 export const updateApprovalWorkflowBody = z.object({
-  description: z.string().optional(),
+  description: note.optional(),
   steps: z.array(approvalStepBody).optional(),
 });
 
 export const updateDepartmentBody = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  managerId: z.number().int().positive().optional(),
-  orgUnitId: z.number().int().positive().optional(),
+  name: name.optional(),
+  description: note.optional(),
+  managerId: id.optional(),
+  orgUnitId: id.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -807,11 +832,11 @@ export const createTimeOffBody = z.object({
   startDate: dateString,
   endDate: dateString,
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),
-  reason: z.string().optional(),
+  reason: note.optional(),
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const clockInBody = z.object({
-  notes: z.string().max(2000).optional(),
+  notes: note.optional(),
   // Present only when the device provided geolocation. Geofence enforcement
   // (see AttendanceService.clockIn) is per-caller: it activates only when the
   // caller's departments have at least one active geofence, so a deployment
@@ -822,117 +847,117 @@ export const clockInBody = z.object({
 });
 
 export const createShiftSwapBody = z.object({
-  requesterAssignmentId: z.number().int().positive(),
-  targetAssignmentId: z.number().int().positive(),
-  notes: z.string().optional(),
+  requesterAssignmentId: id,
+  targetAssignmentId: id,
+  notes: note.optional(),
 });
 
 export const createShiftSwapOfferBody = z.object({
-  assignmentId: z.number().int().positive(),
-  notes: z.string().max(2000).nullable().optional(),
+  assignmentId: id,
+  notes: note.nullable().optional(),
 });
 
 export const claimShiftSwapOfferBody = z.object({
-  assignmentId: z.number().int().positive(),
-  notes: z.string().max(2000).nullable().optional(),
+  assignmentId: id,
+  notes: note.nullable().optional(),
 });
 
 export const createDelegationBody = z.object({
-  delegateeId: z.number().int().positive(),
-  permissionCodes: z.array(z.string()).min(1, 'At least one permission code is required'),
-  expiresAt: z.string().min(1, 'expiresAt is required'),
-  scopeOrgUnitId: z.number().int().positive().nullable().optional(),
-  justification: z.string().max(1000).nullable().optional(),
+  delegateeId: id,
+  permissionCodes: z.array(permissionCode).min(1, 'At least one permission code is required'),
+  expiresAt: timestamp,
+  scopeOrgUnitId: id.nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 export const createOnCallPeriodBody = z.object({
-  departmentId: z.number().int().positive(),
+  departmentId: id,
   date: dateString,
   startTime: timeString,
   endTime: timeString,
-  scheduleId: z.number().int().positive().nullable().optional(),
-  minStaff: z.number().int().nonnegative().optional(),
-  maxStaff: z.number().int().positive().optional(),
-  notes: z.string().optional(),
+  scheduleId: id.nullable().optional(),
+  minStaff: count.optional(),
+  maxStaff: count.min(1).optional(),
+  notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const updateOnCallPeriodBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: z.number().int().nonnegative().optional(),
-  maxStaff: z.number().int().positive().optional(),
-  notes: z.string().nullable().optional(),
+  minStaff: count.optional(),
+  maxStaff: count.min(1).optional(),
+  notes: note.nullable().optional(),
   status: z.enum(['open', 'assigned', 'cancelled']).optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const onCallAssignBody = z.object({
-  userId: z.number().int().positive(),
-  notes: z.string().nullable().optional(),
+  userId: id,
+  notes: note.nullable().optional(),
 });
 
 export const updateShiftBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: z.number().int().nonnegative().optional(),
-  maxStaff: z.number().int().positive().optional(),
+  minStaff: count.optional(),
+  maxStaff: count.min(1).optional(),
   status: z.enum(['open', 'assigned', 'confirmed', 'cancelled']).optional(),
   requiredSkillIds: idList.optional(),
-  notes: z.string().nullable().optional(),
+  notes: note.nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const addEmployeeSkillBody = z.object({
-  skillId: z.number().int().positive(),
+  skillId: id,
   proficiencyLevel: z.number().int().min(1).max(5),
 });
 
 export const createRoleBody = z.object({
-  name: z.string().min(1, 'Name is required'),
-  description: z.string().optional(),
-  permissionCodes: z.array(z.string()).optional(),
+  name: name.max(80),
+  description: z.string().max(255).optional(),
+  permissionCodes: z.array(permissionCode).optional(),
 });
 
 export const updateRoleBody = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  permissionCodes: z.array(z.string()).optional(),
+  name: name.max(80).optional(),
+  description: z.string().max(255).optional(),
+  permissionCodes: z.array(permissionCode).optional(),
 });
 
 export const createOrgUnitBody = z.object({
-  name: z.string().min(1, 'Name is required'),
-  description: z.string().optional(),
-  parentId: z.number().int().positive().nullable().optional(),
-  managerUserId: z.number().int().positive().nullable().optional(),
+  name,
+  description: note.optional(),
+  parentId: id.nullable().optional(),
+  managerUserId: id.nullable().optional(),
 });
 
 export const updateOrgUnitBody = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  parentId: z.number().int().positive().nullable().optional(),
-  managerUserId: z.number().int().positive().nullable().optional(),
+  name: name.optional(),
+  description: note.nullable().optional(),
+  parentId: id.nullable().optional(),
+  managerUserId: id.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
 export const addOrgMemberBody = z.object({
-  userId: z.number().int().positive(),
+  userId: id,
   isPrimary: z.boolean().optional(),
 });
 
 export const createLoanBody = z.object({
-  userId: z.number().int().positive(),
-  fromOrgUnitId: z.number().int().positive(),
-  toOrgUnitId: z.number().int().positive(),
+  userId: id,
+  fromOrgUnitId: id,
+  toOrgUnitId: id,
   startDate: dateString,
   endDate: dateString,
-  reason: z.string().optional(),
+  reason: note.optional(),
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const createPolicyExceptionBody = z.object({
-  policyId: z.number().int().positive(),
-  targetType: z.string().min(1, 'Target type is required'),
-  targetId: z.number().int().positive(),
-  reason: z.string().nullable().optional(),
+  policyId: id,
+  targetType: z.string().min(1, 'Target type is required').max(60),
+  targetId: id,
+  reason: note.nullable().optional(),
 });
 
 /** Working-time limits are read from global policies only. */
@@ -945,18 +970,18 @@ export const policyKeysFor = (scopeType: string): string[] =>
 
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
-  scopeId: z.number().int().positive().nullable().optional(),
-  policyKey: z.string().min(1, 'Policy key is required'),
+  scopeId: id.nullable().optional(),
+  policyKey: z.string().min(1, 'Policy key is required').max(80),
   policyValue: z.unknown(),
-  description: z.string().nullable().optional(),
+  description: note.nullable().optional(),
 });
 
 export const updatePolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']).optional(),
-  scopeId: z.number().int().positive().nullable().optional(),
-  policyKey: z.string().min(1).optional(),
+  scopeId: id.nullable().optional(),
+  policyKey: z.string().min(1).max(80).optional(),
   policyValue: z.unknown().optional(),
-  description: z.string().nullable().optional(),
+  description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -1016,7 +1041,7 @@ export const twoFactorLoginChallengeBody = z.object({
 export const upsertOwnPreferencesBody = z.object({
   preferredShifts: idList.optional(),
   avoidShifts: idList.optional(),
-  notes: z.string().nullable().optional(),
+  notes: note.nullable().optional(),
 });
 
 /**
@@ -1030,26 +1055,26 @@ export const upsertOwnPreferencesBody = z.object({
  * generated last month appears to violate a limit that did not apply then.
  */
 export const upsertPreferencesBody = upsertOwnPreferencesBody.extend({
-  maxHoursPerWeek: z.number().positive().optional(),
-  minHoursPerWeek: z.number().nonnegative().optional(),
+  maxHoursPerWeek: hoursPerWeek.min(1).optional(),
+  minHoursPerWeek: hoursPerWeek.optional(),
   maxConsecutiveDays: z.number().int().min(1).max(14).optional(),
 });
 
 export const moduleEnabledBody = z.object({
   isEnabled: z.boolean(),
-  justification: z.string().max(1000).nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
-    key: z.string().min(1),
-    value: z.unknown(),
+    key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
+    value: note,
   })),
 });
 
 export const validateAssignmentBody = z.object({
-  userId: z.number().int().positive(),
-  shiftId: z.number().int().positive(),
+  userId: id,
+  shiftId: id,
 });
 
 export const updateCurrencyBody = z.object({
@@ -1061,7 +1086,7 @@ export const updateTimePeriodBody = z.object({
 });
 
 export const updateSettingValueBody = z.object({
-  value: z.string(),
+  value: z.string().max(2000),
 });
 
 export const loginBody = z.object({
@@ -1091,13 +1116,13 @@ export const refreshBody = z.object({
 });
 
 export const optionalNotesBody = z.object({
-  notes: z.string().max(2000).nullable().optional(),
+  notes: note.nullable().optional(),
 });
 
 /** The target's response to a pending shift swap (#522) — accept routes it to the manager, decline ends it immediately. */
 export const respondToShiftSwapBody = z.object({
   accepted: z.boolean(),
-  notes: z.string().max(2000).nullable().optional(),
+  notes: note.nullable().optional(),
 });
 
 export const bulkImportEmployeesBody = z.object({
@@ -1138,62 +1163,62 @@ export const orgParam = z.object({
 
 export const moduleOrgOverrideBody = z.object({
   isEnabled: z.boolean(),
-  justification: z.string().max(1000).nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 export const assignRoleBody = z.object({
-  roleId: z.number().int().positive(),
-  scopeOrgUnitId: z.number().int().positive().nullable().optional(),
-  expiresAt: z.string().nullable().optional(),
-  justification: z.string().max(1000).nullable().optional(),
+  roleId: id,
+  scopeOrgUnitId: id.nullable().optional(),
+  expiresAt: timestamp.nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 export const bulkAssignRoleBody = z.object({
-  roleId: z.number().int().positive(),
+  roleId: id,
   userIds: idList.min(1).max(500),
-  scopeOrgUnitId: z.number().int().positive().nullable().optional(),
-  expiresAt: z.string().nullable().optional(),
-  justification: z.string().max(1000).nullable().optional(),
+  scopeOrgUnitId: id.nullable().optional(),
+  expiresAt: timestamp.nullable().optional(),
+  justification: note.nullable().optional(),
 });
 
 export const RESPONSIBILITY_SUBJECT_TYPES = ['org_unit', 'department', 'role', 'all'] as const;
 
 export const responsibilityRuleCreateBody = z.object({
   subjectType: z.enum(RESPONSIBILITY_SUBJECT_TYPES),
-  subjectId: z.number().int().positive().nullable().optional(),
-  permissionCode: z.string().min(1).max(80),
-  responsibleOrgUnitId: z.number().int().positive(),
-  delegatedToRoleId: z.number().int().positive().nullable().optional(),
-  description: z.string().max(1000).nullable().optional(),
+  subjectId: id.nullable().optional(),
+  permissionCode,
+  responsibleOrgUnitId: id,
+  delegatedToRoleId: id.nullable().optional(),
+  description: note.nullable().optional(),
 });
 
 export const responsibilityRuleUpdateBody = z.object({
   subjectType: z.enum(RESPONSIBILITY_SUBJECT_TYPES).optional(),
-  subjectId: z.number().int().positive().nullable().optional(),
-  permissionCode: z.string().min(1).max(80).optional(),
-  responsibleOrgUnitId: z.number().int().positive().optional(),
-  delegatedToRoleId: z.number().int().positive().nullable().optional(),
-  description: z.string().max(1000).nullable().optional(),
+  subjectId: id.nullable().optional(),
+  permissionCode: permissionCode.optional(),
+  responsibleOrgUnitId: id.optional(),
+  delegatedToRoleId: id.nullable().optional(),
+  description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
 export const responsibilityRuleBulkBody = z.object({
   subjectType: z.enum(RESPONSIBILITY_SUBJECT_TYPES),
   subjectIds: idList.max(200).optional(),
-  permissionCodes: z.array(z.string().min(1).max(80)).min(1).max(50),
-  responsibleOrgUnitId: z.number().int().positive(),
-  delegatedToRoleId: z.number().int().positive().nullable().optional(),
-  description: z.string().max(1000).nullable().optional(),
+  permissionCodes: z.array(permissionCode).min(1).max(50),
+  responsibleOrgUnitId: id,
+  delegatedToRoleId: id.nullable().optional(),
+  description: note.nullable().optional(),
 });
 
 export const pendingApprovalDelegateBody = z.object({
-  targetUserId: z.coerce.number().int().positive(),
+  targetUserId: id,
 });
 
 // approve/reject accept an optional free-text note; validated so the
 // generated OpenAPI documents exactly what the API enforces.
 export const pendingApprovalDecisionBody = z.object({
-  note: z.string().max(2000).nullable().optional(),
+  note: note.nullable().optional(),
 });
 
 /**
@@ -1202,8 +1227,8 @@ export const pendingApprovalDecisionBody = z.object({
  * omitting the field on an update.
  */
 const contractLimitFields = {
-  maxHoursPerWeek: z.number().int().positive().nullable().optional(),
-  minHoursPerWeek: z.number().int().nonnegative().nullable().optional(),
+  maxHoursPerWeek: hoursPerWeek.min(1).nullable().optional(),
+  minHoursPerWeek: hoursPerWeek.nullable().optional(),
   maxHoursPerDay: z.number().int().positive().max(24).nullable().optional(),
   maxConsecutiveDays: z.number().int().positive().max(31).nullable().optional(),
   minHoursBetweenShifts: z.number().int().nonnegative().max(24).nullable().optional(),
@@ -1225,13 +1250,13 @@ const contractLimitFields = {
 
 export const createEmploymentContractBody = z.object({
   name: shortString,
-  description: z.string().max(2000).nullable().optional(),
+  description: note.nullable().optional(),
   ...contractLimitFields,
 });
 
 export const updateEmploymentContractBody = z.object({
   name: shortString.optional(),
-  description: z.string().max(2000).nullable().optional(),
+  description: note.nullable().optional(),
   isActive: z.boolean().optional(),
   ...contractLimitFields,
 });
@@ -1245,12 +1270,12 @@ export const updateEmploymentContractBody = z.object({
  */
 export const createSkillBody = z.object({
   name: shortString,
-  description: z.string().max(2000).nullable().optional(),
+  description: note.nullable().optional(),
 });
 
 export const updateSkillBody = z.object({
   name: shortString.optional(),
-  description: z.string().max(2000).nullable().optional(),
+  description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -1281,10 +1306,10 @@ export const skillListQuery = z.object({
  * here — see `employeePairings.ts`.
  */
 export const createEmployeePairingBody = z.object({
-  userId: positiveInt,
-  otherUserId: positiveInt,
+  userId: id,
+  otherUserId: id,
   kind: z.enum(['apart', 'requires']),
-  reason: z.string().max(2000).nullable().optional(),
+  reason: note.nullable().optional(),
 });
 
 /**
@@ -1294,7 +1319,7 @@ export const createEmployeePairingBody = z.object({
  * inverting what it means.
  */
 export const updateEmployeePairingBody = z.object({
-  reason: z.string().max(2000).nullable(),
+  reason: note.nullable(),
 });
 
 /** Narrow the list to the rules involving one person, in either direction. */
@@ -1307,7 +1332,7 @@ export const employeePairingListQuery = z.object({
  * means open-ended — the contract in force until something replaces it.
  */
 export const assignEmploymentContractBody = z.object({
-  contractId: positiveInt,
+  contractId: id,
   effectiveFrom: dateString,
   effectiveTo: dateString.nullable().optional(),
 });
@@ -1339,11 +1364,11 @@ const ssoProviderFields = {
   issuer: z.string().max(255),
   clientId: z.string().min(1).max(255),
   clientSecret: z.string().min(1).max(255),
-  authorizationUrl: z.string().url().max(500),
-  tokenUrl: z.string().url().max(500),
-  jwksUrl: z.string().url().max(500),
+  authorizationUrl: url,
+  tokenUrl: url,
+  jwksUrl: url,
   jitProvisioningEnabled: z.boolean().optional(),
-  defaultRoleId: positiveInt.nullable().optional(),
+  defaultRoleId: id.nullable().optional(),
 };
 
 export const createSsoProviderBody = z.object(ssoProviderFields);
@@ -1354,9 +1379,9 @@ export const updateSsoProviderBody = z.object({
   issuer: z.string().max(255).optional(),
   clientId: z.string().min(1).max(255).optional(),
   clientSecret: z.string().min(1).max(255).optional(),
-  authorizationUrl: z.string().url().max(500).optional(),
-  tokenUrl: z.string().url().max(500).optional(),
-  jwksUrl: z.string().url().max(500).optional(),
+  authorizationUrl: url.optional(),
+  tokenUrl: url.optional(),
+  jwksUrl: url.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -1385,17 +1410,17 @@ export const ssoCallbackQuery = z.object({
  * `schedules` already uses, so a caller who knows one knows the other.
  */
 export const costPlanBody = z.object({
-  departmentId: positiveInt,
+  departmentId: id,
   startDate: dateString,
   endDate: dateString,
-  targetAmount: z.number().nonnegative(),
+  targetAmount: money,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const costPlanUpdateBody = z.object({
-  targetAmount: z.number().nonnegative(),
+  targetAmount: money,
 });
 
-export const costPlanIdParam = z.object({ id: positiveInt });
+export const costPlanIdParam = z.object({ id: pathId });
 
 export const costPlanListQuery = z.object({
   departmentId: positiveInt.optional(),

@@ -185,6 +185,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -462,6 +463,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -2092,6 +2094,7 @@ export interface paths {
                     "application/json": {
                         delegateeId: number;
                         permissionCodes: string[];
+                        /** Format: date-time */
                         expiresAt: string;
                         scopeOrgUnitId?: number | null;
                         justification?: string | null;
@@ -2601,6 +2604,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -2803,6 +2807,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -2842,7 +2847,7 @@ export interface paths {
                     "application/json": {
                         fields: {
                             key: string;
-                            value: unknown;
+                            value: string;
                         }[];
                     };
                 };
@@ -2937,6 +2942,7 @@ export interface paths {
                         "text/vcard": string;
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -3495,6 +3501,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -3540,6 +3547,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -3896,6 +3904,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -3990,6 +3999,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -4061,6 +4071,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -4106,6 +4117,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -4197,6 +4209,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -4298,7 +4311,9 @@ export interface paths {
                         userId: number;
                         fromOrgUnitId: number;
                         toOrgUnitId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         reason?: string;
                     };
@@ -4512,6 +4527,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -4621,6 +4637,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         post?: never;
@@ -5098,7 +5115,9 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         provider?: string;
                     };
@@ -5731,11 +5750,9 @@ export interface paths {
         /** Labour cost by department */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5816,11 +5833,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5861,11 +5876,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5903,11 +5916,9 @@ export interface paths {
         /** Hours worked report */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -6421,6 +6432,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -6519,7 +6531,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         departmentId: number;
                         templateIds?: number[];
@@ -6539,6 +6553,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 /** @description Overlapping schedule exists for this department and date range. */
                 409: {
                     headers: {
@@ -6676,7 +6691,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name?: string;
+                        /** Format: date */
                         startDate?: string;
+                        /** Format: date */
                         endDate?: string;
                         /** @enum {string} */
                         status?: "draft" | "published" | "archived";
@@ -6778,6 +6795,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Not a draft or published schedule, or some of its assignments are still pending. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         trace?: never;
@@ -6808,7 +6832,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                     };
                 };
@@ -8050,6 +8076,7 @@ export interface paths {
                     "application/json": {
                         scheduleId: number;
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -8356,6 +8383,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -8373,6 +8401,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -8614,6 +8643,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -8956,7 +8986,9 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         /** @enum {string} */
                         type?: "vacation" | "sick" | "personal" | "other";
@@ -10384,6 +10416,7 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -10418,6 +10451,7 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -10637,6 +10671,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         contractId: number;
+                        /** Format: date */
                         effectiveFrom: string;
                         effectiveTo?: string | null;
                     };
@@ -11140,11 +11175,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -11189,11 +11222,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -12637,6 +12668,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 /** @description Not found, or belongs to a different organization. */
@@ -12752,7 +12784,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         targetAmount: number;
                     };

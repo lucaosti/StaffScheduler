@@ -1228,7 +1228,7 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(500);
   });
 
-  it('POST /:id/users 403/200/400/404/500', async () => {
+  it('POST /:id/users 403/200/404/500', async () => {
     currentUser = { id: 5, role: 'employee', email: 'e@x' };
     let res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
     expect(res.status).toBe(403);
@@ -1243,7 +1243,7 @@ describe('departments router (extended)', () => {
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
     (UserService.prototype.getUserById as jest.Mock) = jest.fn().mockResolvedValue(null);
     res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
 
     (UserService.prototype.getUserById as jest.Mock) = jest.fn().mockResolvedValue({ id: 9 });
     (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);

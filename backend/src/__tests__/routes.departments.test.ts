@@ -355,7 +355,7 @@ describe('departments router POST /:id/users', () => {
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
 
-  it('returns 400 when target user does not exist', async () => {
+  it('returns 404 when target user does not exist', async () => {
     (UserService.prototype.getUserById as jest.Mock) = jest
       .fn()
       .mockResolvedValue(null);
@@ -367,8 +367,8 @@ describe('departments router POST /:id/users', () => {
       .post('/api/departments/3/users')
       .send({ userId: 999 });
 
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('INVALID_INPUT');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
   it('returns 404 when department does not exist', async () => {

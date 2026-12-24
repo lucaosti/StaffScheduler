@@ -151,19 +151,19 @@ describe('reports route — missing params and error handlers', () => {
 
   it('GET /hours-worked 500 when service throws', async () => {
     (ReportsService.prototype.hoursWorkedByUser as jest.Mock).mockRejectedValueOnce(new Error('db'));
-    const res = await request(app()).get('/api/reports/hours-worked?start=2026-01-01&end=2026-01-31');
+    const res = await request(app()).get('/api/reports/hours-worked?startDate=2026-01-01&endDate=2026-01-31');
     expect(res.status).toBe(500);
   });
 
   it('GET /cost-by-department 400 when start or end missing', async () => {
-    const res = await request(app()).get('/api/reports/cost-by-department?start=2026-01-01');
+    const res = await request(app()).get('/api/reports/cost-by-department?startDate=2026-01-01');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('GET /cost-by-department 500 when service throws', async () => {
     (ReportsService.prototype.costByDepartment as jest.Mock).mockRejectedValueOnce(new Error('db'));
-    const res = await request(app()).get('/api/reports/cost-by-department?start=2026-01-01&end=2026-01-31');
+    const res = await request(app()).get('/api/reports/cost-by-department?startDate=2026-01-01&endDate=2026-01-31');
     expect(res.status).toBe(500);
   });
 

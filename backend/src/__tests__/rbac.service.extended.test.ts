@@ -602,7 +602,7 @@ describe('RbacService.assignRole', () => {
       .mockResolvedValueOnce([{ insertId: 2 }, null]);
 
     const svc = new RbacService(pool);
-    const expiry = '2027-01-01T00:00:00Z';
+    const expiry = new Date('2027-01-01T00:00:00Z');
     await svc.assignRole(3, 5, 10, expiry);
 
     expect(execute).toHaveBeenCalledWith(
@@ -995,12 +995,13 @@ describe('RbacService.bulkAssignRole', () => {
 
   it('grants the role to every user in one transaction, then audits after commit', async () => {
     const { pool, execute, conn } = makeTxPool();
+    const expiry = new Date('2026-12-31');
 
-    const result = await new RbacService(pool).bulkAssignRole([5, 6], 2, 3, '2026-12-31', 1, 'seasonal staff');
+    const result = await new RbacService(pool).bulkAssignRole([5, 6], 2, 3, expiry, 1, 'seasonal staff');
 
     expect(result).toEqual({ assigned: 2 });
     expect(conn.execute).toHaveBeenCalledTimes(2);
-    expect(conn.execute.mock.calls[0][1]).toEqual([5, 2, 3, '2026-12-31']);
+    expect(conn.execute.mock.calls[0][1]).toEqual([5, 2, 3, expiry]);
     expect(conn.commit).toHaveBeenCalled();
     // Audit rows are written on the pool AFTER the commit: an audit failure
     // must never roll back an already-granted role.

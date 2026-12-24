@@ -597,7 +597,7 @@ beforeAll(async () => {
   const delegation = await request(app).post(`${API}/delegations`).set('Cookie', cookies.unscopedManager!).send({
     delegateeId: users.delegatee,
     permissionCodes: ['schedule.read', 'schedule.manage', 'shift.manage', 'assignment.manage', 'timeoff.approve', 'timeline.read', 'timeline.read_all'],
-    expiresAt: '2037-12-31 00:00:00',
+    expiresAt: '2037-12-31T00:00:00Z',
     scopeOrgUnitId: unitA,
   });
   expect({ status: delegation.status, body: delegation.body }).toMatchObject({ status: 201 });
@@ -918,7 +918,7 @@ describe('delegation scope (#814)', () => {
     const base = {
       delegateeId: f.users.nobody,
       permissionCodes: ['schedule.read'],
-      expiresAt: '2037-12-31 00:00:00',
+      expiresAt: '2037-12-31T00:00:00Z',
     };
     for (const scopeOrgUnitId of [null, f.unitB]) {
       const res = await request(app).post(`${API}/delegations`).set('Cookie', cookies.scopedManager!).send({ ...base, scopeOrgUnitId });
@@ -940,7 +940,7 @@ describe('delegation scope (#814)', () => {
       const res = await request(app).post(`${API}/delegations`).set('Cookie', cookies.admin!).send({
         delegateeId: f.users.nobody,
         permissionCodes: [code],
-        expiresAt: '2037-12-31 00:00:00',
+        expiresAt: '2037-12-31T00:00:00Z',
         scopeOrgUnitId: f.unitA,
       });
       expect({ code, status: res.status, error: res.body.error?.code }).toEqual({ code, status: 422, error: 'DELEGATION_INVALID' });

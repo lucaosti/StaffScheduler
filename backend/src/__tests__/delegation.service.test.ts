@@ -54,7 +54,7 @@ describe('DelegationService.createDelegation', () => {
     const result = await service.createDelegation({ id: 1, permissions: delegatorPerms }, {
       delegateeId: 2,
       permissionCodes: ['timeoff.approve'],
-      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      expiresAt: new Date(Date.now() + 86400000),
     });
 
     expect(result.id).toBe(42);
@@ -69,7 +69,7 @@ describe('DelegationService.createDelegation', () => {
       service.createDelegation({ id: 1, permissions: delegatorPerms }, {
         delegateeId: 2,
         permissionCodes: ['settings.manage'], // not in delegatorPerms
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        expiresAt: new Date(Date.now() + 86400000),
       })
     ).rejects.toThrow(/escalation/);
   });
@@ -82,7 +82,7 @@ describe('DelegationService.createDelegation', () => {
       service.createDelegation({ id: 1, permissions: delegatorPerms }, {
         delegateeId: 1,
         permissionCodes: ['timeoff.approve'],
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        expiresAt: new Date(Date.now() + 86400000),
       })
     ).rejects.toThrow(/yourself/);
   });
@@ -92,7 +92,7 @@ describe('DelegationService.createDelegation', () => {
   const input = (scopeOrgUnitId: number | null) => ({
     delegateeId: 2,
     permissionCodes: ['timeoff.approve'],
-    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    expiresAt: new Date(Date.now() + 86400000),
     scopeOrgUnitId,
   });
 

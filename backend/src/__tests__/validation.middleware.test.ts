@@ -50,6 +50,16 @@ describe('validateParams', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('returns 400 VALIDATION_ERROR for an id no INT column can hold', async () => {
+    expect((await request(makeApp()).get('/2147483647')).status).toBe(200);
+    expect((await request(makeApp()).get('/2147483648')).status).toBe(400);
+  });
+
+  it('returns 400 VALIDATION_ERROR for an id that is not written in digits', async () => {
+    expect((await request(makeApp()).get('/1e3')).status).toBe(400);
+    expect((await request(makeApp()).get('/%207')).status).toBe(400);
+  });
+
   it('returns 400 VALIDATION_ERROR for zero', async () => {
     const res = await request(makeApp()).get('/0');
     expect(res.status).toBe(400);

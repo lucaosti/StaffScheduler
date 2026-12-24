@@ -431,7 +431,7 @@ const buildCase = (o: Operation, actor: Actor, cls: CaseClass, iteration: number
   let verdict: Case['verdict'] = 'valid';
   for (const p of pathParams.filter(isIntegerParam)) {
     const v = pathValues[p.name];
-    if (!/^[1-9]\d*$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) {
+    if (!/^[1-9]\d*$/.test(v) || Number(v) > 2_147_483_647) {
       verdict = 'invalid';
       reasons.push(`path ${p.name}`);
     }
@@ -843,12 +843,6 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
  * read only once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
-  // #900: expiry strings reach a DATETIME column unconverted (500 on an ISO timestamp).
-  // POST /delegations no longer reaches the insert at the default seed: the
-  // delegation-scope checks (#814) refuse the generated request first. The
-  // defect is still there for a request that passes them, so #900 stays open.
-  'POST /roles/bulk-assign | 5xx | 500': 900,
-  'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
@@ -982,7 +976,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PATCH /assignments/{id}/decline | undocumented-status | 400': 903,
   'PATCH /assignments/{id}/decline | undocumented-status | 403': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 400': 903,
-  'PATCH /schedules/{id}/archive | undocumented-status | 409': 903,
   'PATCH /schedules/{id}/publish | undocumented-status | 409': 903,
   'POST /approval-workflows | undocumented-status | 400': 903,
   'POST /approval-workflows | undocumented-status | 409': 903,
@@ -1006,8 +999,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /departments/{id}/users | undocumented-status | 400': 903,
   'POST /directory/import-vcard/preview | undocumented-status | 400': 903,
   'POST /employees/{id}/skills | undocumented-status | 400': 903,
-  'POST /import/employees | undocumented-status | 400': 903,
-  'POST /import/shifts | undocumented-status | 400': 903,
   'POST /integrations/payroll/export | undocumented-status | 400': 903,
   'POST /integrations/payroll/export | undocumented-status | 403': 903,
   'POST /on-call/periods | undocumented-status | 400': 903,
@@ -1020,7 +1011,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/loans/{id}/cancel | undocumented-status | 403': 903,
   'POST /org/loans/{id}/reject | undocumented-status | 409': 903,
   'POST /org/units | undocumented-status | 400': 903,
-  'POST /org/units | undocumented-status | 404': 903,
   'POST /org/units/{id}/members | undocumented-status | 201': 903,
   'POST /policies | undocumented-status | 400': 903,
   'POST /policies/exceptions | undocumented-status | 400': 903,
@@ -1092,23 +1082,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #935: integer/decimal overflow reaches the database and returns 500.
-  'POST /departments/{id}/kiosks | 5xx | 500': 935,
-  'POST /org/units/{id}/members | 5xx | 500': 935,
-  'PUT /preferences/{userId} | 5xx | 500': 935,
-  // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
-  'POST /integrations/payroll/export | 5xx | 500': 936,
-  'POST /time-off | 5xx | 500': 936,
-  // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
-  'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
-  'GET /directory/vcard.vcf | valid-rejected | 400': 939,
-  'GET /employees/department/{departmentId} | malformed-accepted | 200': 939,
-  'GET /on-call/periods/{id}/assignments | malformed-accepted | 200': 939,
-  'GET /org/manager-chain/{userId} | malformed-accepted | 200': 939,
-  'GET /reports/hours-worked | valid-rejected | 400': 939,
-  'POST /import/employees | valid-rejected | 400': 939,
-  'POST /import/shifts | valid-rejected | 400': 939,
-  'PUT /directory/users/{id}/fields | valid-rejected | 400': 939,
   // #940: errors outside the JSON envelope (calendar 401 as text/plain, import errors without error.code).
   'GET /calendar/aggregate.ics | error-not-json | 401': 940,
   'GET /calendar/department/{id}.ics | error-not-json | 401': 940,

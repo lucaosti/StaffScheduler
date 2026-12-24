@@ -178,6 +178,7 @@ export interface FoundOp {
   schemaName?: string;
   /** Schema enforced by validateQuery, if any. */
   querySchemaName?: string;
+  validatesParams: boolean;
   /** Query keys the handler reads straight off `req.query`. */
   rawQueryReads: string[];
   source: string;
@@ -223,6 +224,7 @@ export const scanRoutes = (): FoundOp[] => {
       const [, method, routePath, middlewares] = m;
       const body = middlewares.match(/validateBody\((\w+)\)/);
       const query = middlewares.match(/validateQuery\((\w+)\)/);
+      const validatesParams = middlewares.includes('validateParams(');
       // The handler body reaches to the next registration (or end of file), so
       // a raw req.query read anywhere inside it belongs to this route.
       // Terminate on ANY router variable, not just this one: rbac.ts declares
@@ -265,6 +267,7 @@ export const scanRoutes = (): FoundOp[] => {
         specPath,
         schemaName: body ? resolve(body[1]) : undefined,
         querySchemaName: query ? resolve(query[1]) : undefined,
+        validatesParams,
         rawQueryReads,
         source: `${file} ${variable}.${method}('${routePath}')`,
       });
@@ -401,6 +404,12 @@ const main = (): void => {
         operation.parameters = [...nonQuery, ...queryParams];
         generatedQueryFor.add(`${op.method} ${op.specPath}`);
       }
+    }
+  }
+
+  for (const op of ops) {
+    if (op.specPath.includes('{') && !op.validatesParams) {
+      errors.push(`${op.source}: takes a path parameter with no validateParams`);
     }
   }
 
