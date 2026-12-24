@@ -13,7 +13,7 @@ import { formatTime, toLocalDateString } from '../../utils/format';
 // Keyed on Sun–Sat rather than transliterated because the month grid's
 // header order is fixed (the grid always starts the week on Sunday), so the
 // key just needs to line up positionally — the visible label comes from `t()`.
-const WEEKDAY_KEYS = [
+export const WEEKDAY_KEYS = [
   'schedule.weekdays.sun',
   'schedule.weekdays.mon',
   'schedule.weekdays.tue',

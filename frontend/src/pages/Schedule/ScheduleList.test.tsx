@@ -56,6 +56,20 @@ describe('<ScheduleList />', () => {
     expect(screen.getByText('Cardiology')).toBeInTheDocument();
   });
 
+  it('offers filling from a template on drafts only', () => {
+    const onFillFromTemplate = jest.fn();
+    const draft = makeSchedule({ id: 1 });
+    render(
+      <ScheduleList
+        {...defaultProps}
+        onFillFromTemplate={onFillFromTemplate}
+        schedules={[draft, makeSchedule({ id: 2, status: 'published' }), makeSchedule({ id: 3, status: 'archived' })]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /from template/i }));
+    expect(onFillFromTemplate).toHaveBeenCalledWith(draft);
+  });
+
   it('renders a "draft" badge for draft schedules', () => {
     render(<ScheduleList {...defaultProps} schedules={[makeSchedule({ status: 'draft' })]} />);
     expect(screen.getByText('draft')).toBeInTheDocument();

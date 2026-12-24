@@ -1,5 +1,5 @@
 /**
- * ScheduleList — List of schedule cards with generate/publish/archive actions.
+ * ScheduleList — List of schedule cards with fill/generate/publish/archive actions.
  *
  * @author Luca Ostinelli
  */
@@ -11,6 +11,8 @@ import EmptyState from '../../components/EmptyState';
 
 interface Props {
   schedules: Schedule[];
+  /** Absent when the user may not create shifts. */
+  onFillFromTemplate?: (schedule: Schedule) => void;
   onGenerate: (schedule: Schedule) => void;
   onPublish: (id: string | number) => void;
   onArchive: (id: string | number) => void;
@@ -23,6 +25,7 @@ interface Props {
 // prose labels elsewhere on this page.
 const ScheduleList: React.FC<Props> = ({
   schedules,
+  onFillFromTemplate,
   onGenerate,
   onPublish,
   onArchive,
@@ -76,6 +79,15 @@ const ScheduleList: React.FC<Props> = ({
                 )}
               </p>
               <div className="d-flex flex-wrap gap-2">
+                {schedule.status === 'draft' && onFillFromTemplate && (
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    type="button"
+                    onClick={() => onFillFromTemplate(schedule)}
+                  >
+                    <i className="bi bi-calendar-plus me-1" aria-hidden="true"></i>{t('schedule.fill.open')}
+                  </button>
+                )}
                 <button
                   className="btn btn-sm btn-outline-success"
                   type="button"

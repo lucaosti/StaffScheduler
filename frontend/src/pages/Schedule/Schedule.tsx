@@ -19,10 +19,12 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
 import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
+import FillFromTemplateModal from '../Schedule/FillFromTemplateModal';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
 import WeekView from '../Schedule/WeekView';
@@ -62,6 +64,8 @@ const Schedule: React.FC = () => {
   const departments = useMemo(() => pageData?.departments ?? [], [pageData]);
 
   const actions = useScheduleActions();
+  const { user } = useAuth();
+  const canManageShifts = (user?.permissions ?? []).includes('shift.manage');
 
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
@@ -296,6 +300,7 @@ const Schedule: React.FC = () => {
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           <ScheduleList
             schedules={schedules}
+            onFillFromTemplate={canManageShifts ? actions.openFillModal : undefined}
             onGenerate={(schedule) => actions.openGenerateModal(schedule.id)}
             onPublish={actions.handlePublish}
             onArchive={actions.handleArchive}
@@ -312,6 +317,16 @@ const Schedule: React.FC = () => {
         onClose={actions.closeCreateModal}
         onSubmit={actions.handleCreateSchedule}
       />
+
+      {actions.scheduleToFill && (
+        <FillFromTemplateModal
+          schedule={actions.scheduleToFill}
+          isFilling={actions.isFilling}
+          fillError={actions.fillError}
+          onClose={actions.closeFillModal}
+          onSubmit={actions.handleFillFromTemplate}
+        />
+      )}
 
       <GenerateScheduleModal
         show={actions.showGenerateModal}

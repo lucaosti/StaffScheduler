@@ -40,6 +40,8 @@ import { useEffect } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { Schedule as ScheduleType, ScheduleWithShifts, Employee } from '../types';
 import * as scheduleService from '../services/scheduleService';
+import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
+import { createShiftsFromTemplate } from '../services/shiftService';
 import * as employeeService from '../services/employeeService';
 import * as departmentService from '../services/departmentService';
 import type { Department } from '../services/departmentService';
@@ -210,7 +212,7 @@ const ensureSuccess = async <R extends { success: boolean; error?: { message?: s
   return response;
 };
 
-/** Create / generate / publish / archive, each refreshing every dependent view. */
+/** Create / fill / generate / publish / archive, each refreshing every dependent view. */
 export function useScheduleMutations() {
   const queryClient = useQueryClient();
   const onSuccess = () => invalidateScheduleDependents(queryClient);
@@ -219,6 +221,11 @@ export function useScheduleMutations() {
     create: useMutation({
       mutationFn: (params: Parameters<typeof scheduleService.createSchedule>[0]) =>
         ensureSuccess(scheduleService.createSchedule(params)),
+      onSuccess,
+    }),
+    fillFromTemplate: useMutation({
+      mutationFn: ({ scheduleId, ...body }: CreateShiftsFromTemplateRequest & { scheduleId: number }) =>
+        ensureSuccess(createShiftsFromTemplate(scheduleId, body)),
       onSuccess,
     }),
     publish: useMutation({

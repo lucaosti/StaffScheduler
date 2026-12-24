@@ -29,6 +29,7 @@
  * @author Luca Ostinelli
  */
 
+import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
 import type { ApiResponse, Shift } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
@@ -54,6 +55,14 @@ export const updateShift = (
 
 export const deleteShift = (shiftId: string | number): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/shifts/{id}'>('/shifts/{id}', { params: { id: Number(shiftId) } });
+
+/** `skippedDates` are the days that already had a shift of the template. */
+export const createShiftsFromTemplate = (scheduleId: number, body: CreateShiftsFromTemplateRequest) =>
+  apiClient.post<{ shiftIds: number[]; skippedDates: string[] }, '/schedules/{id}/shifts/from-template'>(
+    '/schedules/{id}/shifts/from-template',
+    body,
+    { params: { id: scheduleId } }
+  );
 
 /**
  * Shift templates — a named pattern of times, staffing and department that
