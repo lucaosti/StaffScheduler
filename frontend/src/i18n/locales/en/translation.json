@@ -1622,6 +1622,8 @@
   "settings.work.limitsNote": "Your working-time limits are set by your manager. They are shown here because they govern what you can be scheduled for.",
   "settings.work.maxHoursPerWeek": "Max Hours Per Week",
   "settings.work.maxConsecutiveDays": "Max Consecutive Days",
+  "settings.work.maxHoursPerDay": "Max Hours Per Day",
+  "settings.work.fromContract": "Set by your contract.",
   "settings.work.loading": "Loading your working-time limits…",
   "settings.retention.title": "Data retention",
   "settings.retention.intro": "Older records are deleted automatically and cannot be recovered. 0 keeps them forever.",

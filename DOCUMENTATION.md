@@ -1453,7 +1453,7 @@ A policy that nothing would enforce answers `400`, on creation and on update: an
 | `attendance.late_clock_in_grace_minutes` | 10 | Minutes before a late clock-in is reported as an anomaly. |
 | `attendance.early_clock_out_grace_minutes` | 10 | The same for an early or missing clock-out. |
 
-`GET /api/preferences/me/limits` answers the working-time limits that apply to the caller today; Settings → Work Preferences shows them.
+`GET /api/preferences/me/limits` answers the working-time limits that apply to the caller today, with the daily hours cap only when the contract in force sets one; Settings → Work Preferences shows them.
 
 **Shift preferences.** On the same page every signed-in person marks a weekday and a time of day as preferred or avoided (`GET` and `PUT /api/preferences/me/shifts`, table `user_shift_preferences`; the `PUT` replaces the whole list). The weekday is the one the shift starts on. A morning shift starts from 04:00 to 11:59, an afternoon shift from 12:00 to 17:59 and a night shift from 18:00 to 03:59, so a 12-hour shift from 19:00 is a night. A shift template was not used, because it belongs to one department and people work in more than one. Both engines read the preferences as a wish: they decide between people who can equally take a shift, and never against a hard rule or the staff a shift needs. In CP-SAT they share the SOFT level with workload fairness, which usually weighs more. The columns `preferred_shifts` and `avoid_shifts` of `user_preferences` held template ids, and nothing reads them any more.
 

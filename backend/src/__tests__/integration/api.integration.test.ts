@@ -1960,7 +1960,10 @@ describe('system settings (#884)', () => {
     expect((await put('EUR')).status).toBe(200);
   });
 
-  it('tells a person the limits of the contract in force, not those of their preferences', async () => {
+  it.each([
+    ['with a daily cap', 6],
+    ['without a daily cap', null],
+  ])('tells a person the limits of the contract in force, not those of their preferences, %s', async (_name, perDay) => {
     const email = `limits-${Date.now()}@example.com`;
     const [user] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Part', 'Time', 1)`,
@@ -1968,8 +1971,8 @@ describe('system settings (#884)', () => {
     );
     await admin.query('INSERT INTO user_preferences (user_id, max_hours_per_week) VALUES (?, 40)', [user.insertId]);
     const [contract] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES (?, 20)`,
-      [`limits-${Date.now()}`]
+      `INSERT INTO employment_contracts (name, max_hours_per_week, max_hours_per_day) VALUES (?, 20, ?)`,
+      [`limits-${Date.now()}`, perDay]
     );
     await admin.query(
       `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2020-01-01')`,
@@ -1978,6 +1981,8 @@ describe('system settings (#884)', () => {
     const res = await request(app).get('/api/v1/preferences/me/limits').set('Cookie', await loginCookie(email, ADMIN_PASSWORD));
     expect(res.status).toBe(200);
     expect(res.body.data.maxHoursPerWeek).toBe(20);
+    // Absent, not null, when no contract sets one.
+    expect(res.body.data.maxHoursPerDay).toBe(perDay ?? undefined);
   });
 });
 

@@ -33,6 +33,20 @@ describe('<ProfileSection />', () => {
 
     expect(await screen.findByLabelText(/max hours per week/i)).toHaveValue(36);
     expect(screen.getByLabelText(/max consecutive days/i)).toHaveValue(4);
+    expect(screen.queryByLabelText(/max hours per day/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the daily cap, and that it comes from the contract, when one is set', async () => {
+    getMyWorkingTimeLimits.mockResolvedValue({
+      success: true,
+      data: { maxHoursPerWeek: 36, maxConsecutiveDays: 4, minRestHoursBetweenShifts: 11, maxHoursPerDay: 6 },
+    });
+    render(<ProfileSection />);
+
+    const cap = await screen.findByLabelText(/max hours per day/i);
+    expect(cap).toHaveValue(6);
+    expect(cap).toHaveAttribute('readOnly');
+    expect(cap).toHaveAccessibleDescription(/set by your contract/i);
   });
 
   /**

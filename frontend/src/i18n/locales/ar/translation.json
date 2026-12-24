@@ -1622,6 +1622,8 @@
   "settings.work.limitsNote": "يحدد مديرك حدود وقت عملك. تُعرض هنا لأنها تحدد المناوبات التي يمكن جدولتك فيها.",
   "settings.work.maxHoursPerWeek": "الحد الأقصى للساعات أسبوعيًا",
   "settings.work.maxConsecutiveDays": "الحد الأقصى للأيام المتتالية",
+  "settings.work.maxHoursPerDay": "الحد الأقصى للساعات يوميًا",
+  "settings.work.fromContract": "يحدده عقدك.",
   "settings.work.loading": "جارٍ تحميل حدود وقت عملك…",
   "settings.retention.title": "الاحتفاظ بالبيانات",
   "settings.retention.intro": "تُحذف السجلات الأقدم تلقائيًا ولا يمكن استعادتها. القيمة 0 تحتفظ بها دائمًا.",
