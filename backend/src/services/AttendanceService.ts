@@ -180,7 +180,7 @@ export class AttendanceService {
          JOIN shifts s ON s.id = sa.shift_id
         WHERE sa.user_id = ? AND s.date = COALESCE(?, CURDATE())
           AND ${visibleSchedule([])}
-          AND sa.status IN ('pending', 'confirmed', 'completed')`,
+          AND ${ACTIVE_ASSIGNMENT}`,
       [userId, day]
     );
     return rows.length === 1 ? (rows[0].id as number) : null;
