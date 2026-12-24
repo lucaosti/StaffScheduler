@@ -23,6 +23,7 @@ import { useOrgUnitsQuery } from '../../hooks/useOrg';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import ButtonSpinner from '../../components/ButtonSpinner';
+import ErrorAlert from '../../components/ErrorAlert';
 
 const EMPTY_FORM: CreateDelegationBody = {
   delegateeId: 0,
