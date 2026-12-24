@@ -2581,6 +2581,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
           }
         },
         "requestBody": {
@@ -6752,6 +6755,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The unit has sub-units, members, loans or responsibility rules. Deactivate it instead."
           }
         }
       }
@@ -9242,9 +9248,6 @@
           "200": {
             "description": "Deleted."
           },
-          "400": {
-            "description": "Schedule is not in draft status."
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -9253,6 +9256,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is not a draft, or swap requests or attendance refer to its assignments."
           }
         }
       }
@@ -11086,6 +11092,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
           }
         }
       }

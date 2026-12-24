@@ -52,6 +52,7 @@ import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { assertNoRecords } from './assignmentRecords';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
@@ -434,6 +435,7 @@ export class AssignmentService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        await assertNoRecords(connection, 'sa.id', id);
         const [result] = await connection.execute<ResultSetHeader>(
           'DELETE FROM shift_assignments WHERE id = ?',
           [id]

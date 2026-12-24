@@ -178,6 +178,7 @@ describe('ShiftService.deleteShift affectedRows 0', () => {
   it('throws Shift not found when delete hits no rows', async () => {
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[], null])                    // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_skills
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]); // DELETE shifts — 0 rows

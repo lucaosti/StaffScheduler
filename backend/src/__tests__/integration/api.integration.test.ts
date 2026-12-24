@@ -1177,6 +1177,118 @@ describe('shift-swap and import run against the real schema', () => {
     }
     expect({ endpoint: testCase.name, status: res.status, error: res.body?.error }).not.toMatchObject({ status: 400 });
   });
+
+  describe('deleting planned work keeps what was approved or worked (#832)', () => {
+    /** The swap with the number of its approval items: what a delete must leave as it was. */
+    const history = async (swapId: number): Promise<unknown> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT r.*, (SELECT COUNT(*) FROM pending_approvals pa WHERE pa.shift_swap_request_id = r.id) AS approvals
+           FROM shift_swap_requests r WHERE r.id = ?`,
+        [swapId]
+      );
+      return rows;
+    };
+
+    const remove = async (path: string): Promise<request.Response> =>
+      request(app).delete(`/api/v1${path}`).set('Cookie', await authCookie()).send({});
+
+    it.each(['assignments', 'shifts', 'schedules'] as const)(
+      'refuses to delete from %s what an approved swap refers to',
+      async (kind) => {
+        const swapId = await fileSwap();
+        await admin.query(
+          `UPDATE shift_swap_requests SET status = 'approved' WHERE id = ?;
+           INSERT INTO pending_approvals (shift_swap_request_id, workflow_id, step_id, step_order, status)
+           SELECT ?, workflow_id, id, step_order, 'approved' FROM approval_steps LIMIT 1`,
+          [swapId, swapId]
+        );
+        const [[ids]] = await admin.query<mysql.RowDataPacket[]>(
+          `SELECT sa.id AS assignments, s.id AS shifts, s.schedule_id AS schedules
+             FROM shift_swap_requests r
+             JOIN shift_assignments sa ON sa.id = r.requester_assignment_id
+             JOIN shifts s ON s.id = sa.shift_id
+            WHERE r.id = ?`,
+          [swapId]
+        );
+        // Only a draft gets as far as this check.
+        await admin.query(`UPDATE schedules SET status = 'draft' WHERE id = ?`, [ids.schedules]);
+        const before = await history(swapId);
+        expect(before).toMatchObject([{ status: 'approved', approvals: 1 }]);
+
+        const res = await remove(`/${kind}/${ids[kind]}`);
+
+        expect(res.status).toBe(409);
+        expect(res.body.error.code).toBe('CONFLICT');
+        expect(await history(swapId)).toEqual(before);
+      }
+    );
+
+    it('refuses to delete an assignment with attendance, in the service and in the database', async () => {
+      const assignmentId = await makeAssignment(await makeShift(), delegateeId);
+      await admin.query(
+        `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out, status)
+         VALUES (?, ?, '2026-01-05 09:00:00', '2026-01-05 17:00:00', 'approved')`,
+        [delegateeId, assignmentId]
+      );
+
+      expect((await remove(`/assignments/${assignmentId}`)).status).toBe(409);
+      await expect(admin.query('DELETE FROM shift_assignments WHERE id = ?', [assignmentId])).rejects.toMatchObject({
+        code: 'ER_ROW_IS_REFERENCED_2',
+      });
+    });
+
+    it('still deletes a shift that is only planned, with its assignments', async () => {
+      const shift = await makeShift();
+      await makeAssignment(shift, delegateeId);
+
+      expect((await remove(`/shifts/${shift}`)).status).toBe(200);
+    });
+  });
+});
+
+describe('an org unit in use cannot be deleted (#832)', () => {
+  const makeUnit = async (parentId: number | null = null): Promise<number> => {
+    const [unit] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO org_units (name, parent_id) VALUES ('In use', ?)`,
+      [parentId]
+    );
+    return unit.insertId;
+  };
+
+  const uses: Array<[string, (unitId: number) => Promise<unknown>]> = [
+    ['a sub-unit', (unitId) => makeUnit(unitId)],
+    ['a member', (unitId) =>
+      admin.query(
+        `INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('in-use@example.com', 'x', 'In', 'Use');
+         INSERT INTO user_org_units (user_id, org_unit_id) VALUES (LAST_INSERT_ID(), ?)`,
+        [unitId]
+      )],
+    ['a loan', (unitId) =>
+      admin.query(
+        `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
+         VALUES (?, ?, ?, '2026-01-01', '2026-01-31', 'ended')`,
+        [delegateeId, orgUnitId, unitId]
+      )],
+    ['a responsibility rule', (unitId) =>
+      admin.query(
+        `INSERT INTO responsibility_rules (subject_type, permission_code, responsible_org_unit_id)
+         VALUES ('all', 'schedule.read', ?)`,
+        [unitId]
+      )],
+  ];
+
+  it.each(uses)('because of %s', async (_use, addTo) => {
+    const unitId = await makeUnit();
+    await addTo(unitId);
+
+    const res = await request(app).delete(`/api/v1/org/units/${unitId}`).set('Cookie', await authCookie());
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('CONFLICT');
+    await expect(admin.query('DELETE FROM org_units WHERE id = ?', [unitId])).rejects.toMatchObject({
+      code: 'ER_ROW_IS_REFERENCED_2',
+    });
+  });
 });
 
 /**
@@ -1771,6 +1883,45 @@ describe('replanning a published schedule', () => {
       `SELECT id FROM audit_logs WHERE action = 'schedule.commitment_broken'`
     );
     expect(audits).toHaveLength(1);
+  });
+
+  it('cancels, rather than deletes, an assignment that a swap refers to', async () => {
+    const { scheduleId, shiftId } = await publishedScheduleWithShift();
+    const assign = async (person: number): Promise<number> => {
+      const [r] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+        [shiftId, person]
+      );
+      return r.insertId;
+    };
+    await admin.query(
+      `INSERT INTO shift_swap_requests
+         (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
+       VALUES (?, ?, ?, ?, 'approved')`,
+      [userId, await assign(userId), delegateeId, await assign(delegateeId)]
+    );
+    const id = await proposal(scheduleId, {
+      assignments: [{ shiftId, userId: delegateeId }],
+      brokenCommitments: [],
+      keptCommitments: 1,
+      totalShifts: 1,
+    });
+
+    const applied = await request(app)
+      .post(`/api/v1/schedules/${scheduleId}/replan-proposals/${id}/apply`)
+      .set('Cookie', await authCookie())
+      .send({});
+
+    expect(applied.status).toBe(200);
+    expect(applied.body.data).toMatchObject({ inserted: 0, removed: 1 });
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT user_id, status FROM shift_assignments WHERE shift_id = ? ORDER BY user_id',
+      [shiftId]
+    );
+    expect(rows).toEqual([
+      { user_id: userId, status: 'cancelled' },
+      { user_id: delegateeId, status: 'confirmed' },
+    ]);
   });
 
   it('refuses the whole plan when a shift it names has gone', async () => {

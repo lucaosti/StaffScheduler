@@ -138,10 +138,10 @@ describe('ShiftService.deleteShift', () => {
   it('throws when no row matched', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // delete shift_skills
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]); // delete shift
+      .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValue([{ affectedRows: 0 }, null]); // every delete
     const service = new ShiftService(pool);
-    await expect(service.deleteShift(99)).rejects.toThrow();
+    await expect(service.deleteShift(99)).rejects.toThrow('Shift not found');
   });
 });
 
