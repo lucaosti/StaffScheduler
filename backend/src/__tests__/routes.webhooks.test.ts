@@ -141,7 +141,7 @@ describe('webhooks router', () => {
       (WebhookService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(subscription());
       (WebhookService.prototype.listDeliveries as jest.Mock) = jest
         .fn()
-        .mockResolvedValue([{ id: 1, event_type: 'schedule.published', status: 'sent' }]);
+        .mockResolvedValue([{ id: 1, eventType: 'schedule.published', status: 'sent' }]);
       const res = await request(app()).get('/api/webhooks/1/deliveries?limit=10');
       expect(res.status).toBe(200);
       expect(res.body.data).toHaveLength(1);

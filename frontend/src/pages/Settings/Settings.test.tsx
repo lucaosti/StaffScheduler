@@ -117,6 +117,21 @@ describe('<Settings />', () => {
     mockModules = [];
   });
 
+  it('shows the webhooks tab only to administrators and while integrations are on', async () => {
+    mockModules = ['integrations'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Webhooks' })).toBeInTheDocument();
+    unmount();
+
+    mockUseAuth.mockReturnValue({ user: { id: 2, email: 'planner@x', permissions: ['report.manage'] } });
+    mockModules = ['integrations', 'budgets'];
+    renderSettings();
+    expect(await screen.findByRole('button', { name: 'Cost Plans' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Webhooks' })).not.toBeInTheDocument();
+    mockModules = [];
+  });
+
   it('hides the System tab for non-admin users', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 2, email: 'mgr@x', role: 'manager' },

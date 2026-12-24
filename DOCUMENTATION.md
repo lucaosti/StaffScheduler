@@ -1327,17 +1327,17 @@ token-based variant"). It requests push permission, calls `PushNotifications.reg
 
 ## 7d. Outbound webhooks
 
-An administrator can register HTTP endpoints that receive a signed POST when a `WebhookEventType` fires: `schedule.published`, `assignment.confirmed`, `approval.decided`.
+An administrator can register HTTP endpoints, in Settings → Webhooks while the `integrations` module is on, that receive a signed POST when a `WebhookEventType` fires: `schedule.published`, `assignment.confirmed`, `approval.decided`.
 
 ```text
 GET    /api/webhooks                    list the subscriptions
 POST   /api/webhooks                    create — { url, eventTypes[] } — returns the raw secret ONCE
 PUT    /api/webhooks/:id                update url / eventTypes / isActive
 DELETE /api/webhooks/:id                delete
-GET    /api/webhooks/:id/deliveries     delivery log (status, attempts, response_status, last_error), capped [1, 200]
+GET    /api/webhooks/:id/deliveries     delivery log (status, attempts, responseStatus, lastError), capped [1, 200]
 ```
 
-All routes require `settings.manage`.
+All routes require `settings.manage`. The screen shows the secret once, after the webhook is added; a lost secret means deleting the webhook and adding it again.
 
 **Same transactional-outbox shape as email/push**: `WebhookService.dispatch(eventType, payload, conn?)` enqueues one `webhook_deliveries` row per active matching subscription — the optional `conn` lets a call site enqueue inside its own transaction, the same seam `NotificationService.notifyWithin` offers. `ApprovalDecisionService.decidePendingApproval` uses it, so a decision and its deliveries commit together. `ScheduleService.publishSchedule` and `AssignmentService.confirmAssignment` dispatch after their own commit, best-effort (`.catch(...)`, not awaited).
 

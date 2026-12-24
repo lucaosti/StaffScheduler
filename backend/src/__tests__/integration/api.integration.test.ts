@@ -4436,6 +4436,9 @@ describe('a module that is off leaves the core alone (#755)', () => {
     await setModule('integrations', true);
     await service.dispatch('schedule.published', {});
     expect(await deliveries()).toBe(1);
+    expect(await service.listDeliveries(subscription.id)).toEqual([
+      expect.objectContaining({ eventType: 'schedule.published', status: 'pending', attempts: 0, responseStatus: null, lastError: null }),
+    ]);
   });
 
   it('queues no native push', async () => {
