@@ -144,7 +144,7 @@ const UserAccounts: React.FC = () => {
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}
               >
-                <option value="">{t('admin.userAccounts.form.noRole')}</option>
+                <option value="">{t('admin.userAccounts.form.defaultRole')}</option>
                 {(rbac.data?.roles ?? []).map((r) => (
                   <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
                 ))}

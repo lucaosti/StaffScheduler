@@ -1010,6 +1010,8 @@ export const updateRoleBody = z.object({
   name: name.max(80).optional(),
   description: z.string().max(255).optional(),
   permissionCodes: z.array(permissionCode).optional(),
+  /** Only `true`: the default moves to another role, it is never taken away. */
+  isDefault: z.literal(true).optional(),
 });
 
 export const createOrgUnitBody = z.object({

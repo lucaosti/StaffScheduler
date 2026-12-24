@@ -490,6 +490,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "templateName": {
+            "type": "string"
+          },
           "date": {
             "type": "string",
             "format": "date-time"
@@ -1080,6 +1083,9 @@
           "isSystem": {
             "type": "boolean"
           },
+          "isDefault": {
+            "type": "boolean"
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -1098,7 +1104,8 @@
         "required": [
           "id",
           "name",
-          "isSystem"
+          "isSystem",
+          "isDefault"
         ],
         "additionalProperties": false
       },
@@ -1587,6 +1594,9 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "templateName": {
+                  "type": "string"
                 },
                 "date": {
                   "type": "string"
@@ -9563,6 +9573,7 @@
           "RBAC"
         ],
         "summary": "Update role",
+        "description": "`isDefault: true` makes this the role an account gets when it is created without `roleIds`; the previous default loses it.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9591,6 +9602,10 @@
                       "minLength": 1,
                       "maxLength": 80
                     }
+                  },
+                  "isDefault": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }
@@ -9617,7 +9632,7 @@
           "RBAC"
         ],
         "summary": "Delete role",
-        "description": "Cannot delete built-in roles.",
+        "description": "Cannot delete a built-in role or the default role for new accounts.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9628,13 +9643,16 @@
             "description": "Deleted."
           },
           "400": {
-            "description": "Cannot delete a built-in role."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The role is built in, or is the default for new accounts."
           }
         }
       }
@@ -11607,6 +11625,12 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12153,6 +12177,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"

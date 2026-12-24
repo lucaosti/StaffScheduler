@@ -78,6 +78,8 @@ export const roleSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   isSystem: z.boolean(),
+  /** The role an account gets when it is created without one; at most one role has it. */
+  isDefault: z.boolean(),
   permissions: z.array(z.string()).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
@@ -119,6 +121,7 @@ export const shiftSchema = z.object({
   departmentId: z.number().int(),
   departmentName: z.string().optional(),
   templateId: z.number().int().optional(),
+  templateName: z.string().optional(),
   /** Calendar date, `YYYY-MM-DD`. */
   date: timestamp,
   /** `HH:MM` (24h). */

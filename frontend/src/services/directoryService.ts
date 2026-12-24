@@ -97,6 +97,10 @@ export const previewVcardImport = (vcf: string): Promise<ApiResponse<{ rows: Vca
     { vcf } satisfies ImportPreviewBody
   );
 
+/** The first credential of everyone in a file, as the import endpoints name it. */
+export const importCredential = (credential: InitialCredential) =>
+  'password' in credential ? { defaultPassword: credential.password } : credential;
+
 export const importVcard = (
   vcf: string,
   orgUnitId: number,
@@ -107,6 +111,6 @@ export const importVcard = (
     {
       vcf,
       orgUnitId,
-      ...('password' in credential ? { defaultPassword: credential.password } : credential),
+      ...importCredential(credential),
     } satisfies ImportBody
   );

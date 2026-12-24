@@ -170,7 +170,7 @@ describe('UserDirectoryService.importVcf', () => {
     conn.execute.mockResolvedValueOnce([[{ id: 99 }], null]);
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
-      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n',
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X Y\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n',
       { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(0);
@@ -202,17 +202,34 @@ describe('UserDirectoryService.importVcf', () => {
 });
 
 describe('UserDirectoryService.previewImportVcf', () => {
+  it.each([
+    ['an overlong name', `FN:Long Name\r\nN:Name;${'L'.repeat(101)}`, /^firstName: /],
+    ['a name of one word', 'FN:Mono', /^lastName: /],
+    ['an overlong phone number', `FN:A B\r\nTEL:${'5'.repeat(21)}`, /^phone: /],
+    ['an overlong custom field', `FN:A B\r\nX-NOTE:${'n'.repeat(2001)}`, /value: /],
+  ])('skips a card with %s, as the import does', async (_label, lines, reason) => {
+    const { pool, execute, conn } = makePool();
+    execute.mockResolvedValueOnce([[], null]);
+    const service = new UserDirectoryService(pool);
+    const vcf = `BEGIN:VCARD\r\n${lines}\r\nEMAIL:a@x.com\r\nEND:VCARD\r\n`;
+    const preview = await service.previewImportVcf(vcf);
+    expect(preview.rows).toEqual([expect.objectContaining({ outcome: 'skip', reason: expect.stringMatching(reason) })]);
+    const { inserted, skipped } = await service.importVcf(vcf, { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR });
+    expect({ inserted, skipped }).toEqual({ inserted: 0, skipped: [{ email: 'a@x.com', reason: preview.rows[0].reason }] });
+    expect(conn.execute).not.toHaveBeenCalled();
+  });
+
   it('reports create for a new email, skip for one already in the database, and writes nothing', async () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[{ email: 'dup@x.com' }], null]); // bulk existing-email lookup
     const service = new UserDirectoryService(pool);
     const out = await service.previewImportVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n' +
-        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n'
+        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X Y\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n'
     );
     expect(out.rows).toEqual([
       { email: 'bruno@example.local', name: 'Bruno Demo', outcome: 'create' },
-      { email: 'dup@x.com', name: 'X', outcome: 'skip', reason: 'email already exists' },
+      { email: 'dup@x.com', name: 'X Y', outcome: 'skip', reason: 'email already exists' },
     ]);
     expect(conn.beginTransaction).not.toHaveBeenCalled();
   });
@@ -230,12 +247,12 @@ describe('UserDirectoryService.previewImportVcf', () => {
     execute.mockResolvedValueOnce([[], null]); // neither email exists yet
     const service = new UserDirectoryService(pool);
     const out = await service.previewImportVcf(
-      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:First\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n' +
-        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Second\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n'
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:First One\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n' +
+        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Second One\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n'
     );
     expect(out.rows).toEqual([
-      { email: 'same@x.com', name: 'First', outcome: 'create' },
-      { email: 'same@x.com', name: 'Second', outcome: 'skip', reason: 'email already exists' },
+      { email: 'same@x.com', name: 'First One', outcome: 'create' },
+      { email: 'same@x.com', name: 'Second One', outcome: 'skip', reason: 'email already exists' },
     ]);
   });
 });

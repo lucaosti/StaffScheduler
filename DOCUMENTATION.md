@@ -131,7 +131,7 @@ renders, and a re-render silently undoes them (#840).
 | `schedules` | Period-based plan for a department (draft → published → archived) |
 | `shifts` | Single time-slot within a schedule; has min/max staffing |
 | `shift_assignments` | User assigned to a shift (pending / confirmed / completed / cancelled) |
-| `roles` | Configurable bundles of permissions (data, not code) |
+| `roles` | Configurable bundles of permissions (data, not code). At most one has `is_default`: the role of an account created without one |
 | `permissions` | Fixed capability codes that application code checks |
 | `user_roles` | Scoped, time-bound role grants to users |
 | `delegations` | Temporary permission grants from one user to another |
@@ -352,7 +352,7 @@ or request a page.
 | `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive). Creating, duplicating and changing the dates of a schedule all refuse a period another draft or published schedule of the department covers (`409`) | `schedule.manage` |
 | `/api/schedules/:id/shifts/from-template` | One shift per chosen weekday of a range, from a template of the schedule's department. Drafts only, within the schedule's period, at most 366 at once, all or none. A day that already has a shift of that template is skipped and returned in `skippedDates` | `shift.manage` |
-| `/api/shifts` | Shift CRUD, templates. `requiredSkills` on a shift or a template lists the skills it asks for, each with an optional level for everyone and an optional "at least N people at level L"; an update that leaves it out keeps the stored list, and shifts created from a template copy it | `shift.manage` |
+| `/api/shifts` | Shift CRUD, templates. `requiredSkills` on a shift or a template lists the skills it asks for, each with an optional level for everyone and an optional "at least N people at level L"; an update that leaves it out keeps the stored list, and shifts created from a template copy it. `POST /api/shifts` takes an optional `templateId`, an active template of the same department, which the shift then names. A shift is created, edited and imported only on a day and in the department of its schedule (400), and never in an archived one (409) | `shift.manage` |
 | `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
 | `/api/roles` | Role CRUD + permission assignment | `role.manage` |
 | `/api/permissions` | Permission catalog (read-only) | `role.manage` |
@@ -368,7 +368,7 @@ or request a page.
 | `/api/skill-gap` | Skill gap analysis (`?departmentId=&start=&end=`, dates YYYY-MM-DD) | `report.read` |
 | `/api/audit-logs` | Audit trail viewer | `audit.read` |
 | `/api/notifications` | In-app notifications | authenticated |
-| `/api/import` | Bulk CSV import | `employee.manage` |
+| `/api/import` | CSV import of employees and shifts | `employee.manage` for employees, `shift.manage` for shifts |
 | `/api/calendar` | Calendar subscription tokens and iCal feeds (§7h) | authenticated for tokens; feeds authenticate by token |
 | `/api/events` | Server-sent events stream | authenticated |
 | `/api/directory` | User directory + vCard export/import | `user.read` |
@@ -535,12 +535,40 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
 - **In the web app** `/forgot-password` and `/set-password` are public pages. The
   login page links to the first only when `passwordResetAvailable` is true.
   `/set-password` reads the token once and removes it from the address bar. Both
-  account forms and the vCard import offer an invitation (the default) or an
-  initial password, and show the link when it was not emailed. User accounts has
+  account forms and the CSV and vCard imports offer an invitation (the default) or
+  an initial password, and show the link when it was not emailed. User accounts has
   **Send invitation** for an active account that has never signed in.
 
 On a phone with the native app the link opens in the browser: the app has no
 universal links. The person signs in to the app with the new password.
+
+### Importing files
+
+- **CSV**: employees need the columns `email`, `firstName` and `lastName`
+  and may add `role` (the name of a role; blank means the
+  [default role](#anti-escalation)), `employeeId`, `phone`, `position` and
+  `hourlyRate`; shifts need `scheduleId`, `departmentId`, `date`, `startTime`,
+  `endTime`, `minStaff` and `maxStaff`. Columns may be in any order.
+- **Files of Excel**: the columns are separated by `;` when the header line has
+  one outside quotes, as Excel saves them in Italian, Spanish, German or French,
+  and by `,` otherwise. `21,50` is read as 21.5. The web app refuses a file that
+  is not UTF-8 instead of importing garbled names.
+- **A row is held to the schema of the single create endpoint**
+  (`createUserBody`, `createShiftBody`), so an import accepts nothing the API
+  would refuse. A shift must also fit its schedule and name an active
+  department, as with `POST /shifts`. A CSV is imported whole or not at all:
+  `400 IMPORT_INVALID` lists the first problem of each refused row in
+  `error.details`, by the row number a spreadsheet shows. A vCard file instead
+  skips the refused cards and names the reason of each.
+- **No text of the database reaches the client**: a constraint a row violates is
+  reported in the words of `toAppError`.
+- **In the web app** employees are imported on the Employees page
+  (`employee.manage`) and shifts on the Schedule page (`shift.manage`), in one
+  dialog, `CsvImportModal`: a template to download, the file, and the refused
+  rows. No page shows the ids of a schedule and its department, so the template
+  for shifts holds those of the schedule chosen in the dialog.
+- **A manager limited to one org unit** can import shifts and employees there,
+  but no row may name a role (see [Anti-escalation](#anti-escalation)).
 
 ### Mobile client: token-based variant
 
@@ -617,7 +645,7 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (per
 
 **The state/nonce cookies are `SameSite=Lax`, not `Strict`** — the one deliberate exception to this codebase's usual cookie policy. Every other cookie here is `Strict` (first-party XHR/fetch only), but this cookie must survive the trip TO the identity provider and back: a cross-SITE, top-level redirect FROM the IdP's own domain. `Strict` is never sent on a cross-site navigation, even a top-level GET, so a `Strict` state cookie would make every SSO login fail with a false "state mismatch" — indistinguishable from an actual CSRF attempt. `Lax` is sent on top-level cross-site GETs (exactly what an IdP redirect is) while still refusing it on a cross-site POST or embed.
 
-**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
+**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, or the default role for new accounts (§5) if the provider has none. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
 Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again. A provider that has an `organization_name` links only accounts of that organization.
 
@@ -718,6 +746,7 @@ Every mounted operation's permission, ownership and scope rule is declared in `b
 One rule, enforced by `UserAuthorityService` on every surface that writes accounts — `/users`, `/employees` (single and batch), `POST /import/employees`, `POST /directory/import-vcard` and the directory-field writes under `/directory/users/:id/fields`:
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
+- **The default role**: an account created without `roleIds` (the Employees page, `POST /users`, a new SSO account whose provider has no default role), imported from a CSV row without a `role`, or imported from a vCard that names no known role in `X-ROLE`, gets the role marked as default, organization-wide. It is `Employee` until an administrator picks another in Roles & Permissions (`PUT /roles/:id` with `isDefault: true`), and it cannot be deleted while it is the default. An administrator chose it, so a scoped actor may create such an account, but the actor must hold every permission of that role (`403` otherwise). `roleIds: []` still creates an account with no role.
 - **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all, such as one provisioned by SSO, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
 - **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
@@ -2532,6 +2561,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `csv-import.spec.ts` | Admin imports a CSV file with a wrong row, sees its number and reason, corrects it, and an imported person signs in |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
