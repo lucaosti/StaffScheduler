@@ -662,6 +662,31 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
   });
 });
 
+describe('ApprovalDecisionService.cancelRequest', () => {
+  const cancelSql = 'UPDATE employee_loans';
+
+  it('locks the steps, cancels the request and closes the open step', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+
+    await expect(new ApprovalDecisionService(pool).cancelRequest({ employeeLoanId: 5 }, cancelSql, [5, 7])).resolves.toBe(true);
+
+    expect(execute.mock.calls).toEqual([
+      [expect.stringContaining('employee_loan_id = ? FOR UPDATE'), [5]],
+      [cancelSql, [5, 7]],
+      [expect.stringContaining("employee_loan_id = ? AND status = 'pending'"), ['skipped', 5]],
+    ]);
+  });
+
+  it('leaves the step alone when there was nothing to cancel', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+
+    await expect(new ApprovalDecisionService(pool).cancelRequest({ employeeLoanId: 5 }, cancelSql, [5, 7])).resolves.toBe(false);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('ApprovalDecisionService.processEscalations', () => {
   const overdueRow = (id: number, request: Record<string, number>) => ({
     ...buildPaRow({ id, shift_swap_request_id: null, policy_exception_id: null, ...request }),
