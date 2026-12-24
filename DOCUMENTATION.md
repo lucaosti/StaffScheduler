@@ -2533,7 +2533,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name, who is notified and approves it; an approver who is away delegates time-off decisions for the unit to a deputy, who decides until the delegation is revoked |
-| `live-updates.spec.ts` | With the app open, a person sees the bell announce a shift just assigned to them, without a reload; once read, it stays read |
+| `live-updates.spec.ts` | With "My shifts" open, a person sees a shift just assigned to them, and the bell announcing it, within seconds and without a reload; once read, it stays read |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `organization.spec.ts` | Admin creates a unit, a department and two people, edits each of them, and finds the people in the unit |
