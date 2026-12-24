@@ -117,6 +117,16 @@ describe('<ScheduleList />', () => {
     expect(defaultProps.onArchive).toHaveBeenCalledWith(7);
   });
 
+  it.each([
+    ['draft', ['Edit', 'Duplicate', 'Delete']],
+    ['published', ['Edit', 'Duplicate']],
+    ['archived', ['Duplicate']],
+  ] as const)('offers on a %s schedule only what the server allows', (status, expected) => {
+    const handlers = { onEdit: jest.fn(), onDuplicate: jest.fn(), onDelete: jest.fn() };
+    render(<ScheduleList schedules={[makeSchedule({ status })]} {...handlers} />);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(expected);
+  });
+
   it('does not render departmentName badge when not set', () => {
     const schedule = makeSchedule({ departmentName: undefined });
     render(<ScheduleList {...defaultProps} schedules={[schedule]} />);

@@ -3,7 +3,7 @@
  *
  * API client for schedule management operations:
  *   - list/get schedules
- *   - create / update / delete a schedule
+ *   - create / update / duplicate / delete a schedule
  *   - generate / publish / archive a schedule
  *
  * This service is a pilot for the generated typed client (`../api/client`):
@@ -74,6 +74,15 @@ export const updateSchedule = (
     },
     { params: { id: Number(id) } }
   );
+
+/** Copies the schedule and its shifts, not the assignments, to another period. */
+export const duplicateSchedule = (
+  id: string | number,
+  body: { name: string; startDate: string; endDate: string }
+): Promise<ApiResponse<Schedule>> =>
+  apiClient.post<Schedule, '/schedules/{id}/duplicate'>('/schedules/{id}/duplicate', body, {
+    params: { id: Number(id) },
+  });
 
 export const deleteSchedule = (id: string | number) =>
   apiClient.delete<{ message: string }, '/schedules/{id}'>('/schedules/{id}', {

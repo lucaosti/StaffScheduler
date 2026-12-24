@@ -24,6 +24,7 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 const getContracts = jest.fn();
 const createContract = jest.fn();
+const updateContract = jest.fn();
 const getUserContracts = jest.fn();
 const assignContract = jest.fn();
 
@@ -33,7 +34,7 @@ jest.mock('../../services/employmentContractService', () => ({
   createContract: (...a: unknown[]) => createContract(...a),
   getUserContracts: (...a: unknown[]) => getUserContracts(...a),
   assignContract: (...a: unknown[]) => assignContract(...a),
-  updateContract: jest.fn(),
+  updateContract: (...a: unknown[]) => updateContract(...a),
 }));
 
 const getEmployees = jest.fn();
@@ -61,6 +62,7 @@ beforeEach(() => {
   permissions = ['employee.read', 'preferences.manage'];
   getContracts.mockReset().mockImplementation(() => okResponse([contract()]));
   createContract.mockReset().mockImplementation(() => okResponse(contract({ id: 2 })));
+  updateContract.mockReset().mockImplementation(() => okResponse(contract()));
   getUserContracts.mockReset().mockImplementation(() =>
     okResponse([
       {
@@ -107,6 +109,35 @@ describe('the catalogue', () => {
     await waitFor(() =>
       expect(createContract).toHaveBeenCalledWith({ name: 'Casual', maxHoursPerWeek: 20 })
     );
+  });
+});
+
+describe('editing', () => {
+  it('saves the row in the same form, a cleared limit as null', async () => {
+    render(<EmploymentContracts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Full time');
+
+    await userEvent.clear(screen.getByLabelText('Max hours / week'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Left out, the limit would keep its stored value; the zero is a real one.
+    await waitFor(() =>
+      expect(updateContract).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ name: 'Full time', maxHoursPerWeek: null, minHoursPerWeek: 0, maxHoursPerDay: 8 })
+      )
+    );
+    expect(await screen.findByRole('button', { name: 'Add contract' })).toBeInTheDocument();
+    expect(createContract).not.toHaveBeenCalled();
+  });
+
+  it('goes back to an empty create form on cancel', async () => {
+    render(<EmploymentContracts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Add contract' })).toBeInTheDocument();
   });
 });
 
@@ -170,6 +201,7 @@ describe('permissions', () => {
     // A scheduling manager needs to see why someone can or cannot take a
     // shift; changing the limits is a different authority.
     expect(screen.queryByRole('button', { name: 'Add contract' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Person')).not.toBeInTheDocument();
   });
 

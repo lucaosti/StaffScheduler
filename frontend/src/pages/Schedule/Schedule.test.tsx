@@ -7,6 +7,9 @@ import type { ScheduleWithShifts } from '../../types';
 const mockGetSchedules = jest.fn();
 const mockGetScheduleWithShifts = jest.fn();
 const mockCreateSchedule = jest.fn();
+const mockUpdateSchedule = jest.fn();
+const mockDuplicateSchedule = jest.fn();
+const mockDeleteSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
@@ -20,6 +23,9 @@ jest.mock('../../services/scheduleService', () => ({
   getSchedules: (...args: unknown[]) => mockGetSchedules(...args),
   getScheduleWithShifts: (...args: unknown[]) => mockGetScheduleWithShifts(...args),
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
+  updateSchedule: (...args: unknown[]) => mockUpdateSchedule(...args),
+  duplicateSchedule: (...args: unknown[]) => mockDuplicateSchedule(...args),
+  deleteSchedule: (...args: unknown[]) => mockDeleteSchedule(...args),
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
   publishSchedule: (...args: unknown[]) => mockPublish(...args),
   archiveSchedule: (...args: unknown[]) => mockArchive(...args),
@@ -145,6 +151,9 @@ describe('<Schedule />', () => {
     mockGetScheduleWithShifts.mockResolvedValue(ok(scheduleWithAssignment(1, todayIso)));
 
     mockCreateSchedule.mockResolvedValue(ok({ id: 2 }));
+    mockUpdateSchedule.mockResolvedValue(ok({ id: 1 }));
+    mockDuplicateSchedule.mockResolvedValue(ok({ id: 2 }));
+    mockDeleteSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockGenerateSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockPublish.mockResolvedValue(ok({ id: 1 }));
     mockArchive.mockResolvedValue(ok({ id: 1 }));
@@ -153,6 +162,9 @@ describe('<Schedule />', () => {
   it.each([
     ['New Schedule', 'schedule.manage'],
     ['Archive', 'schedule.manage'],
+    ['Edit', 'schedule.manage'],
+    ['Duplicate', 'schedule.manage'],
+    ['Delete', 'schedule.manage'],
     ['Generate', 'schedule.optimize'],
     ['Publish', 'schedule.publish'],
   ])('offers "%s" only to holders of %s', async (button, code) => {
@@ -209,6 +221,59 @@ describe('<Schedule />', () => {
     await userEvent.type(screen.getByLabelText(/end date \*/i), '2026-04-11');
     await userEvent.click(screen.getByRole('button', { name: /create schedule/i }));
     await waitFor(() => expect(mockCreateSchedule).toHaveBeenCalled());
+  });
+
+  describe('correcting a schedule', () => {
+    beforeEach(() => {
+      mockGetSchedules.mockResolvedValue(
+        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short' }])
+      );
+      render(<Schedule />);
+    });
+
+    it('edits it in the create form, filled with its values', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      expect(screen.getByLabelText('Start Date *')).toHaveValue('2026-05-01');
+      expect(screen.queryByLabelText('Department *')).not.toBeInTheDocument();
+
+      await userEvent.type(screen.getByLabelText('Name *'), ' 2026');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText('Schedule "May 2026" saved.')).toBeInTheDocument();
+      expect(mockUpdateSchedule).toHaveBeenCalledWith(7, {
+        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short',
+      });
+    });
+
+    it('keeps the form open with the reason when the server refuses', async () => {
+      mockUpdateSchedule.mockResolvedValue({ success: false, error: { code: 'CONFLICT', message: 'Period taken' } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await within(screen.getByRole('dialog')).findByText('Period taken')).toBeInTheDocument();
+    });
+
+    it('copies it to a period the planner chooses', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+      expect(screen.getByLabelText('Start Date *')).toHaveValue('');
+
+      await userEvent.type(screen.getByLabelText('Start Date *'), '2026-06-01');
+      await userEvent.type(screen.getByLabelText('End Date *'), '2026-06-30');
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate Schedule' }));
+
+      await waitFor(() =>
+        expect(mockDuplicateSchedule).toHaveBeenCalledWith(7, {
+          name: 'May', startDate: '2026-06-01', endDate: '2026-06-30',
+        })
+      );
+    });
+
+    it('deletes it only once confirmed', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      expect(mockDeleteSchedule).not.toHaveBeenCalled();
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Schedule deleted.')).toBeInTheDocument();
+      expect(mockDeleteSchedule).toHaveBeenCalledWith(7);
+    });
   });
 
   it('renders assignments and covers view toggles + generate modal guard', async () => {

@@ -315,6 +315,9 @@ const Schedule: React.FC = () => {
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}
             onArchive={canManage ? actions.handleArchive : undefined}
+            onEdit={canManage ? actions.openEditModal : undefined}
+            onDuplicate={canManage ? actions.openDuplicateModal : undefined}
+            onDelete={canManage ? actions.handleDelete : undefined}
             onCreateNew={canManage ? actions.openCreateModal : undefined}
           />
         </div>
@@ -322,11 +325,12 @@ const Schedule: React.FC = () => {
 
       <CreateScheduleModal
         show={actions.showCreateModal}
+        source={actions.source}
         departments={departments}
-        isCreating={actions.isCreating}
+        isSaving={actions.isSaving}
         createError={actions.createError}
         onClose={actions.closeCreateModal}
-        onSubmit={actions.handleCreateSchedule}
+        onSubmit={actions.handleSaveSchedule}
       />
 
       <GenerateScheduleModal

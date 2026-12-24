@@ -86,25 +86,25 @@ describe('useScheduleActions', () => {
     });
   });
 
-  describe('handleCreateSchedule', () => {
+  describe('handleSaveSchedule', () => {
     it('closes the modal, sets the info banner, and reloads on success', async () => {
       mockCreateSchedule.mockResolvedValue({ success: true, data: { id: 1 } });
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(mockCreateSchedule).toHaveBeenCalledWith(CREATE_VALUES);
       expect(result.current.showCreateModal).toBe(false);
       expect(result.current.info).toContain('Week 12');
       expect(loadData).toHaveBeenCalled();
-      expect(result.current.isCreating).toBe(false);
+      expect(result.current.isSaving).toBe(false);
     });
 
     it('surfaces an API-level failure without closing the modal', async () => {
       mockCreateSchedule.mockResolvedValue({ success: false, error: { message: 'Name already taken' } });
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Name already taken');
       expect(result.current.showCreateModal).toBe(false); // never opened in this test — stays as initialized
@@ -115,7 +115,7 @@ describe('useScheduleActions', () => {
       mockCreateSchedule.mockRejectedValue(new ApiError('Conflict', 409, 'CONFLICT'));
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Conflict');
     });
@@ -124,7 +124,7 @@ describe('useScheduleActions', () => {
       mockCreateSchedule.mockRejectedValue(new Error('network down'));
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Failed to create schedule.');
     });

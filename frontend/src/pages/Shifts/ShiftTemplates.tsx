@@ -26,6 +26,7 @@ import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import { formatTime } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import RequiredSkillsEditor from './RequiredSkillsEditor';
+import type { ShiftTemplate } from '../../services/shiftService';
 
 /** The shared formatter, with the dash these tables use for an absent time. */
 const shiftTime = (value?: string): string => formatTime(value) || '—';
@@ -44,32 +45,40 @@ const ShiftTemplates: React.FC = () => {
   const [minStaff, setMinStaff] = useState('1');
   const [maxStaff, setMaxStaff] = useState('1');
   const [requiredSkills, setRequiredSkills] = useState<NamedRequiredSkill[]>([]);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   const templates = useShiftTemplatesQuery();
   // Only a manager picks a department here, so the list is not fetched for a
   // reader who can see the templates but not create one.
   const departments = useDepartmentsQuery(canManage);
-  const { create, remove } = useShiftTemplateMutations();
+  const { create, update, remove } = useShiftTemplateMutations();
 
+  const startEdit = (template: ShiftTemplate) => {
+    setEditingId(template.id);
+    setName(template.name);
+    setDepartmentId(String(template.departmentId));
+    setStartTime(template.startTime.slice(0, 5));
+    setEndTime(template.endTime.slice(0, 5));
+    setMinStaff(String(template.minStaff));
+    setMaxStaff(String(template.maxStaff));
+    setRequiredSkills(template.requiredSkills);
+  };
+
+  const stopEdit = () => {
+    setEditingId(null);
+    setName('');
+    setRequiredSkills([]);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await act(
-      create
-        .mutateAsync({
-          name,
-          departmentId: Number(departmentId),
-          startTime,
-          endTime,
-          minStaff: Number(minStaff),
-          maxStaff: Number(maxStaff),
-          requiredSkills,
-        })
-        .then(() => {
-          setName('');
-          setRequiredSkills([]);
-        })
+    const body = { name, startTime, endTime, minStaff: Number(minStaff), maxStaff: Number(maxStaff), requiredSkills };
+    const saved = await act(
+      editingId === null
+        ? create.mutateAsync({ ...body, departmentId: Number(departmentId) })
+        : update.mutateAsync({ id: editingId, ...body })
     );
+    if (saved) stopEdit();
   };
 
   return (
@@ -104,6 +113,8 @@ const ShiftTemplates: React.FC = () => {
               className="form-select"
               value={departmentId}
               onChange={(e) => setDepartmentId(e.target.value)}
+              // A template cannot move to another department.
+              disabled={editingId !== null}
               required
             >
               <option value="">{t('shiftTemplates.form.chooseDepartment')}</option>
@@ -160,9 +171,14 @@ const ShiftTemplates: React.FC = () => {
             <RequiredSkillsEditor value={requiredSkills} onChange={setRequiredSkills} />
           </div>
           <div className="col-auto">
-            <button type="submit" className="btn btn-primary" disabled={create.isPending}>
-              {t('shiftTemplates.form.addTemplate')}
+            <button type="submit" className="btn btn-primary" disabled={create.isPending || update.isPending}>
+              {editingId === null ? t('shiftTemplates.form.addTemplate') : t('common.save')}
             </button>
+            {editingId !== null && (
+              <button type="button" className="btn btn-secondary ms-2" onClick={stopEdit}>
+                {t('common.cancel')}
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -201,6 +217,13 @@ const ShiftTemplates: React.FC = () => {
                 <td>{t2.requiredSkills.map((skill) => skill.skillName).join(', ')}</td>
                 {canManage && (
                   <td className="text-end">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary me-1"
+                      onClick={() => startEdit(t2)}
+                    >
+                      {t('common.edit')}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-outline-danger"
