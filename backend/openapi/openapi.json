@@ -7815,10 +7815,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -7844,14 +7855,14 @@
           "201": {
             "description": "Policy created."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -8233,10 +8244,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -8260,14 +8282,14 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },

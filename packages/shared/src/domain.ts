@@ -282,7 +282,7 @@ export const policySchema = z.object({
   scopeType: z.enum(['global', 'org_unit', 'department', 'user']),
   scopeId: z.number().int().nullable(),
   policyKey: z.string(),
-  /** Shape depends on policyKey; validated by the policy engine, not here. */
+  /** Shape depends on policyKey; see `policyValues` in schemas.ts. */
   policyValue: z.unknown(),
   description: z.string().nullable(),
   imposedByUserId: z.number().int(),

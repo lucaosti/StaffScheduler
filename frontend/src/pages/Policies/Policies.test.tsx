@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 
@@ -113,20 +113,18 @@ describe('<Policies />', () => {
     jest.restoreAllMocks();
   });
 
-  it('creates policy (string payload path), toggles active, deletes, and creates & acts on exceptions', async () => {
+  it('creates policy, toggles active, deletes, and creates & acts on exceptions', async () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
     expect(await screen.findByLabelText('Key')).toBeInTheDocument();
 
-    // Create policy with invalid JSON -> keep string branch
     await userEvent.selectOptions(screen.getByLabelText('Key'), 'max_hours_week');
-    await userEvent.clear(screen.getByPlaceholderText(/value json/i));
-    fireEvent.change(screen.getByPlaceholderText(/value json/i), {
-      target: { value: '{invalid' },
-    });
+    await userEvent.type(screen.getByLabelText('Value'), '45');
     await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
-    expect(mockCreatePolicy).toHaveBeenCalled();
+    expect(mockCreatePolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ policyKey: 'max_hours_week', policyValue: { hours: 45 }, description: null })
+    );
 
     // Toggle active
     await userEvent.click(await screen.findByRole('button', { name: /deactivate/i }));
@@ -152,6 +150,17 @@ describe('<Policies />', () => {
     expect(mockRejectException).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelException).toHaveBeenCalled();
+  });
+
+  it('keeps the form of a policy the server refused, and says why', async () => {
+    mockCreatePolicy.mockRejectedValue(new Error('Not allowed'));
+    render(<Policies />);
+    await userEvent.selectOptions(await screen.findByLabelText('Key'), 'max_hours_week');
+    await userEvent.type(screen.getByLabelText('Value'), '45');
+    await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
+
+    expect(await screen.findByText('Not allowed')).toBeInTheDocument();
+    expect(screen.getByLabelText('Value')).toHaveValue(45);
   });
 
   it('files an exception for the colleague picked', async () => {

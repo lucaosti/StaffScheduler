@@ -34,14 +34,9 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
+import { policyValues } from '../schemas';
 import { PolicyService, Policy } from './PolicyService';
 import { PolicyExceptionService } from './PolicyExceptionService';
-
-/** `policy_value.skillIds` as a clean number array; malformed/missing reads as empty. */
-const asSkillIds = (value: unknown): number[] => {
-  const raw = (value as Record<string, unknown> | null | undefined)?.skillIds;
-  return Array.isArray(raw) ? raw.filter((v): v is number => typeof v === 'number') : [];
-};
 
 interface PolicyViolation {
   policyId: number;
@@ -135,8 +130,8 @@ export class PolicyValidator {
       case 'manual_assignment_locked':
         return 'Manual assignments are locked by policy.';
       case 'skill_required': {
-        const required = asSkillIds(p.policyValue);
-        if (required.length === 0) return null; // malformed/empty config; nothing to enforce
+        const required = policyValues.skill_required.safeParse(p.policyValue).data?.skillIds;
+        if (!required) return null; // saved before the value was checked
         const [rows] = await this.pool.execute<RowDataPacket[]>(
           `SELECT skill_id FROM user_skills WHERE user_id = ? AND skill_id IN (${required.map(() => '?').join(', ')})`,
           [target.userId, ...required]
