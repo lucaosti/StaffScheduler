@@ -1516,6 +1516,31 @@ describe('overnight shifts run against the real schema', () => {
   });
 });
 
+describe("a person's shifts within a range of dates (#1208)", () => {
+  it.each([
+    ['startDate=2046-07-02', ['2046-07-02', '2046-07-03']],
+    ['startDate=2046-07-01&endDate=2046-07-02', ['2046-07-01', '2046-07-02']],
+  ])('%s', async (query, days) => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const person = await insert(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Range', 'Person')`,
+      [`range-${days[0]}-${Date.now()}@example.com`]
+    );
+    for (const day of ['2046-07-01', '2046-07-02', '2046-07-03']) {
+      const shift = await insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         VALUES (?, ?, ?, '09:00', '17:00', 1, 2)`,
+        [scheduleId, departmentId, day]
+      );
+      await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, person]);
+    }
+    const res = await request(app).get(`/api/v1/assignments/user/${person}?${query}`).set('Cookie', await authCookie());
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((a: { shiftDate: string }) => a.shiftDate.slice(0, 10))).toEqual(days);
+  });
+});
+
 describe('a shift stays inside its schedule (#1209)', () => {
   it('refuses another day, another department and an archived schedule, on creation, edit and import', async () => {
     const insert = async (sql: string, params: (string | number)[]): Promise<number> =>

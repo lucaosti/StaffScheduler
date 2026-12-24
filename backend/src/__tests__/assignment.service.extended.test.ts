@@ -377,7 +377,7 @@ describe('AssignmentService read paths', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[assignmentRow()], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect((await svc.getAssignmentsByUser(7, 'pending')).length).toBe(1);
+    expect((await svc.getAssignmentsByUser(7, { status: 'pending' })).length).toBe(1);
     expect((await svc.getAssignmentsByShift(10, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1)).length).toBe(1);

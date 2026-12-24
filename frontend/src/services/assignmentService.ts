@@ -42,9 +42,10 @@ export const getAssignments = (
  * on `assignment.manage`, a permission the default Employee role does not
  * hold.
  */
-export const getMyAssignments = (userId: number): Promise<ApiResponse<ShiftAssignment[]>> =>
+export const getMyAssignments = (userId: number, range?: DateRange): Promise<ApiResponse<ShiftAssignment[]>> =>
   apiClient.get<ShiftAssignment[], '/assignments/user/{userId}'>('/assignments/user/{userId}', {
     params: { userId },
+    query: range,
   });
 
 export const createAssignment = (

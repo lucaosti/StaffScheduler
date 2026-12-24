@@ -63,20 +63,21 @@ describe('useShiftsPageData', () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     (getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 2 }] });
     (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 3 }] });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({
       shifts: [{ id: 1 }],
       schedules: [{ id: 2 }],
       departments: [{ id: 3 }],
     });
+    expect(shiftService.getShifts).toHaveBeenCalledWith({ startDate: '2026-01-01' });
   });
 
   it('throws when the critical shifts call fails', async () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: false });
     (getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [] });
     (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [] });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 
@@ -84,7 +85,7 @@ describe('useShiftsPageData', () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: true, data: [] });
     (getSchedules as jest.Mock).mockResolvedValue({ success: false });
     (getDepartments as jest.Mock).mockResolvedValue({ success: false });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({ shifts: [], schedules: [], departments: [] });
   });

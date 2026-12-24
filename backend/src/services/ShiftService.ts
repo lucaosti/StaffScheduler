@@ -24,7 +24,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
+import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
@@ -296,13 +296,10 @@ export class ShiftService {
       // `s.id` breaks ties between shifts in the same slot, so a page boundary
       // never repeats or skips a shift.
       query += ' GROUP BY s.id ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 2000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'shifts');
 
       const shifts: Shift[] = rows.map((row: any) => ({
         id: row.id,

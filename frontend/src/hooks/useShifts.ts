@@ -13,6 +13,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Shift, Schedule } from '../types';
+import type { DateRange } from '../components/DateRangeFields';
 import * as shiftService from '../services/shiftService';
 import { getSchedules } from '../services/scheduleService';
 import { getDepartments, type Department } from '../services/departmentService';
@@ -57,13 +58,13 @@ export function useShiftsInRange(
   });
 }
 
-/** The Shifts page's three lists as one cached unit. */
-export function useShiftsPageData() {
+/** The Shifts page's three lists as one cached unit, with the shifts of one range of dates. */
+export function useShiftsPageData(range: DateRange) {
   return useQuery({
-    queryKey: shiftsPageKey,
+    queryKey: [...shiftsPageKey, range] as const,
     queryFn: async (): Promise<ShiftsPageData> => {
       const [shiftsResponse, schedulesResponse, departmentsResponse] = await Promise.all([
-        shiftService.getShifts({}),
+        shiftService.getShifts(range),
         getSchedules(),
         getDepartments(),
       ]);
@@ -82,12 +83,12 @@ export function useShiftsPageData() {
   });
 }
 
-/** The stored skills of the shift being edited; nothing is fetched for a new one. */
-export function useShiftRequiredSkills(shiftId?: string | number) {
+/** One shift with its required skills; nothing is fetched without an id. */
+export function useShift(shiftId?: string | number) {
   return useQuery({
-    queryKey: [...shiftsPageKey, 'required-skills', shiftId] as const,
+    queryKey: [...shiftsPageKey, 'shift', shiftId] as const,
     enabled: shiftId !== undefined,
-    queryFn: async () => (await shiftService.getShift(shiftId!)).data?.requiredSkills ?? [],
+    queryFn: async () => (await shiftService.getShift(shiftId!)).data!,
   });
 }
 

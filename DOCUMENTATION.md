@@ -337,7 +337,7 @@ backend `Date` objects, while the wire form is always a string. The shared
 `timestamp` schema is tagged so the generator emits
 `{ type: 'string', format: 'date-time' }` for it.
 
-`GET /api/assignments` additionally refuses — with `400`, rather than
+`GET /api/assignments` and `GET /api/shifts` additionally refuse — with `400`, rather than
 truncating — an unpaginated request matching more than 5000 rows.
 `shift_assignments` grows by one row per person per shift indefinitely, and a
 short list that looks complete hides missing assignments; narrow the filters
@@ -353,7 +353,7 @@ or request a page.
 | `/api/schedules` | Schedule lifecycle (create → publish → archive). Creating, duplicating and changing the dates of a schedule all refuse a period another draft or published schedule of the department covers (`409`) | `schedule.manage` |
 | `/api/schedules/:id/shifts/from-template` | One shift per chosen weekday of a range, from a template of the schedule's department. Drafts only, within the schedule's period, at most 366 at once, all or none. A day that already has a shift of that template is skipped and returned in `skippedDates` | `shift.manage` |
 | `/api/shifts` | Shift CRUD, templates. `requiredSkills` on a shift or a template lists the skills it asks for, each with an optional level for everyone and an optional "at least N people at level L"; an update that leaves it out keeps the stored list, and shifts created from a template copy it. `POST /api/shifts` takes an optional `templateId`, an active template of the same department, which the shift then names. A shift is created, edited and imported only on a day and in the department of its schedule (400), and never in an archived one (409) | `shift.manage` |
-| `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
+| `/api/assignments` | Shift assignment CRUD. `GET /api/assignments/user/{userId}` takes an optional `startDate` and `endDate` | `assignment.manage` |
 | `/api/roles` | Role CRUD + permission assignment | `role.manage` |
 | `/api/permissions` | Permission catalog (read-only) | `role.manage` |
 | `/api/delegations` | Temp authority delegation | authenticated; creating needs `delegation.manage` or `delegation.self` |
