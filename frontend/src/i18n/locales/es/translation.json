@@ -85,8 +85,6 @@
   "dashboard.stats.monthlyCostPlanUnderTarget": "{{amount}} por debajo del objetivo",
   "dashboard.stats.coverageRate": "Tasa de cobertura",
   "dashboard.stats.coverageRateUnit": "turnos cubiertos",
-  "dashboard.stats.employeeSatisfaction": "Satisfacción del empleado",
-  "dashboard.stats.employeeSatisfactionUnit": "tasa de satisfacción",
   "dashboard.attention.understaffedShifts": "Turnos con personal insuficiente",
   "dashboard.attention.shiftSummary": "{{date}} {{start}}–{{end}} — {{department}}",
   "dashboard.attention.staffed": "{{assigned}}/{{min}} cubiertos",

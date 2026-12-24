@@ -85,8 +85,6 @@
   "dashboard.stats.monthlyCostPlanUnderTarget": "{{amount}} دون الهدف",
   "dashboard.stats.coverageRate": "معدل التغطية",
   "dashboard.stats.coverageRateUnit": "ورديات مغطاة",
-  "dashboard.stats.employeeSatisfaction": "رضا الموظفين",
-  "dashboard.stats.employeeSatisfactionUnit": "معدل الرضا",
   "dashboard.attention.understaffedShifts": "ورديات ناقصة العدد",
   "dashboard.attention.shiftSummary": "{{date}} {{start}}–{{end}} — {{department}}",
   "dashboard.attention.staffed": "{{assigned}}/{{min}} مشغول",

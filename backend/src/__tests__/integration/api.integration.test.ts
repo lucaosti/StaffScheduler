@@ -330,6 +330,61 @@ describe('directory and dashboard (real DB)', () => {
     expect(res.body.data.totalEmployees).toBeGreaterThanOrEqual(1);
     expect(res.body.data.monthlyCost).not.toBeUndefined();
   });
+
+  describe('figures of the current month for the units of a manager', () => {
+    let cookie: string;
+    let unitId: number;
+    let department: number;
+    let shiftId: number;
+
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const makeDepartment = (name: string): Promise<number> =>
+      insert('INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)', [name, unitId]);
+    const makeUser = async (name: string): Promise<number> =>
+      insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, hourly_rate, is_active)
+         VALUES (?, ?, 'Dashboard', ?, 10, 1)`,
+        [`dashboard-${name}@example.com`, await bcrypt.hash('itest-dashboard-1', 4), name]
+      );
+    const assign = async (name: string, status: string): Promise<void> => {
+      await insert('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shiftId, await makeUser(name), status]);
+    };
+    const stats = async () => (await request(app).get('/api/v1/dashboard/stats').set('Cookie', cookie)).body.data;
+
+    beforeAll(async () => {
+      unitId = await insert(`INSERT INTO org_units (name) VALUES ('Dashboard unit')`, []);
+      const manager = await makeUser('manager');
+      await insert(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, ? FROM roles WHERE name = 'Manager'`,
+        [manager, unitId]
+      );
+      department = await makeDepartment('Dashboard ward');
+      const schedule = await insert(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, published_at, created_by)
+         VALUES ('Dashboard month', DATE_FORMAT(CURDATE(), '%Y-%m-01'), LAST_DAY(CURDATE()), ?, 'published', NOW(), ?)`,
+        [department, manager]
+      );
+      const shift = (status: string): Promise<number> =>
+        insert(
+          `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+           VALUES (?, ?, CURDATE(), '09:00:00', '17:00:00', 3, 5, ?)`,
+          [schedule, department, status]
+        );
+      shiftId = await shift('open');
+      await shift('cancelled');
+      cookie = await loginCookie('dashboard-manager@example.com', 'itest-dashboard-1');
+    });
+
+    it('counts a shift as covered only with the staff it needs (#1212)', async () => {
+      await assign('one', 'completed');
+      await assign('two', 'confirmed');
+      await assign('gone', 'cancelled');
+      expect((await stats()).coverageRate).toBe(0);
+      await assign('three', 'pending');
+      expect((await stats()).coverageRate).toBe(100);
+    });
+  });
 });
 
 /**

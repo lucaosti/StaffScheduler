@@ -42,7 +42,6 @@ export const defaultDashboardStats = {
   monthlyCost: 24600,
   monthlyCostPlan: 25000,
   coverageRate: 92.0,
-  employeeSatisfaction: 4.4,
 };
 
 const defaultAttentionItems = {

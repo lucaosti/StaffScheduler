@@ -85,8 +85,6 @@
   "dashboard.stats.monthlyCostPlanUnderTarget": "{{amount}} under target",
   "dashboard.stats.coverageRate": "Coverage Rate",
   "dashboard.stats.coverageRateUnit": "shifts covered",
-  "dashboard.stats.employeeSatisfaction": "Employee Satisfaction",
-  "dashboard.stats.employeeSatisfactionUnit": "satisfaction rate",
   "dashboard.attention.understaffedShifts": "Understaffed shifts",
   "dashboard.attention.shiftSummary": "{{date}} {{start}}–{{end}} — {{department}}",
   "dashboard.attention.staffed": "{{assigned}}/{{min}} staffed",

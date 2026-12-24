@@ -85,8 +85,6 @@
   "dashboard.stats.monthlyCostPlanUnderTarget": "{{amount}} sotto l'obiettivo",
   "dashboard.stats.coverageRate": "Tasso di copertura",
   "dashboard.stats.coverageRateUnit": "turni coperti",
-  "dashboard.stats.employeeSatisfaction": "Soddisfazione dipendenti",
-  "dashboard.stats.employeeSatisfactionUnit": "tasso di soddisfazione",
   "dashboard.attention.understaffedShifts": "Turni sotto organico",
   "dashboard.attention.shiftSummary": "{{date}} {{start}}–{{end}} — {{department}}",
   "dashboard.attention.staffed": "{{assigned}}/{{min}} coperti",

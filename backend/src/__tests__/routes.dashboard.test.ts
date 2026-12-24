@@ -64,8 +64,7 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ total_hours: 320 }], null])
       .mockResolvedValueOnce([[{ total_cost: 7200.55 }], null])
       .mockResolvedValueOnce([[{ total_target: 8000 }], null])
-      .mockResolvedValueOnce([[{ total_shifts: 10, covered_shifts: 9 }], null])
-      .mockResolvedValueOnce([[{ total_assignments: 4, preferred_assignments: 1 }], null]);
+      .mockResolvedValueOnce([[{ total_shifts: 10, covered_shifts: 9 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
     expect(res.status).toBe(200);
@@ -74,7 +73,6 @@ describe('GET /api/dashboard/stats', () => {
     expect(res.body.data.todayShifts).toBe(8);
     expect(res.body.data.monthlyHours).toBe(320);
     expect(res.body.data.coverageRate).toBe(90);
-    expect(res.body.data.employeeSatisfaction).toBe(25);
     expect(res.body.data.monthlyCost).toBe(7200.55);
     expect(res.body.data.monthlyCostPlan).toBe(8000);
   });
@@ -105,7 +103,6 @@ describe('GET /api/dashboard/stats', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.totalEmployees).toBe(0);
     expect(res.body.data.coverageRate).toBe(0);
-    expect(res.body.data.employeeSatisfaction).toBe(0);
   });
 
   it('reports a zero rate rather than dividing by zero on an empty month', async () => {
@@ -116,12 +113,10 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ total_hours: 0 }], null])
       .mockResolvedValueOnce([[{ total_cost: 0 }], null])
       .mockResolvedValueOnce([[{ total_target: 0 }], null])
-      .mockResolvedValueOnce([[{ total_shifts: 0, covered_shifts: 0 }], null])
-      .mockResolvedValueOnce([[{ total_assignments: 0, preferred_assignments: 0 }], null]);
+      .mockResolvedValueOnce([[{ total_shifts: 0, covered_shifts: 0 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
     expect(res.body.data.coverageRate).toBe(0);
-    expect(res.body.data.employeeSatisfaction).toBe(0);
   });
 
   it('rounds money to cents and rates to one decimal', async () => {
@@ -132,8 +127,7 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ total_hours: 10.6 }], null])
       .mockResolvedValueOnce([[{ total_cost: 1234.5678 }], null])
       .mockResolvedValueOnce([[{ total_target: 999.999 }], null])
-      .mockResolvedValueOnce([[{ total_shifts: 3, covered_shifts: 1 }], null])
-      .mockResolvedValueOnce([[{ total_assignments: 3, preferred_assignments: 1 }], null]);
+      .mockResolvedValueOnce([[{ total_shifts: 3, covered_shifts: 1 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
     expect(res.body.data.monthlyHours).toBe(11);
@@ -141,7 +135,6 @@ describe('GET /api/dashboard/stats', () => {
     expect(res.body.data.monthlyCostPlan).toBe(1000);
     // 1/3 -> 33.333…% reported as 33.3, not a full float on the wire.
     expect(res.body.data.coverageRate).toBe(33.3);
-    expect(res.body.data.employeeSatisfaction).toBe(33.3);
   });
 
   it('returns 500 on database error', async () => {

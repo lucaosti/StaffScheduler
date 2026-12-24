@@ -54,7 +54,6 @@ export interface DashboardStats {
   /** The admin-set target for the month, under the same gate as `monthlyCost`. */
   monthlyCostPlan: number | null;
   coverageRate: number;
-  employeeSatisfaction: number;
 }
 
 export interface AttentionItems {
@@ -155,35 +154,17 @@ export class DashboardService {
           AND end_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')${inUnits('department_id')}
       `;
 
+    // Covered means staffed to the minimum of the shift. A cancelled shift needs nobody.
     const coverageQuery = `
         SELECT
-          COUNT(DISTINCT s.id) as total_shifts,
-          COUNT(DISTINCT CASE WHEN sa.id IS NOT NULL THEN s.id END) as covered_shifts
+          COUNT(*) as total_shifts,
+          COUNT(CASE WHEN (
+            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
+          ) >= s.min_staff THEN 1 END) as covered_shifts
         FROM shifts s
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status = 'confirmed'
         WHERE ${MONTH_WINDOW}
           AND ${shown}
-      `;
-
-    // Preference-match satisfaction: ratio of this month's assignments where
-    // the assigned shift appears in the employee's preferred_shifts list.
-    const satisfactionQuery = `
-        SELECT
-          COUNT(*) AS total_assignments,
-          SUM(
-            CASE
-              WHEN up.preferred_shifts IS NOT NULL
-                AND JSON_LENGTH(up.preferred_shifts) > 0
-                AND JSON_CONTAINS(up.preferred_shifts, CAST(sa.shift_id AS JSON))
-              THEN 1 ELSE 0
-            END
-          ) AS preferred_assignments
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        LEFT JOIN user_preferences up ON up.user_id = sa.user_id
-        WHERE ${MONTH_WINDOW}
-          AND ${shown}
-          AND sa.status IN ('confirmed', 'completed')
+          AND s.status <> 'cancelled'
       `;
 
     // The aggregates are independent, so run them concurrently.
@@ -195,7 +176,6 @@ export class DashboardService {
       monthlyCostResult,
       monthlyCostPlanResult,
       coverageResult,
-      satisfactionResult,
     ] = await Promise.all([
       this.one<{ count: number }>(totalEmployeesQuery, params),
       this.one<{ count: number }>(activeSchedulesQuery, params),
@@ -204,7 +184,6 @@ export class DashboardService {
       canSeeCost ? this.one<{ total_cost: number }>(monthlyCostQuery, params) : null,
       canSeeCost ? this.one<{ total_target: number }>(monthlyCostPlanQuery, params) : null,
       this.one<{ total_shifts: number; covered_shifts: number }>(coverageQuery, params),
-      this.one<{ total_assignments: number; preferred_assignments: number }>(satisfactionQuery, params),
     ]);
 
     const ratio = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
@@ -222,13 +201,6 @@ export class DashboardService {
       monthlyCostPlan: canSeeCost ? round(monthlyCostPlanResult?.total_target || 0, 2) : null,
       coverageRate: round(
         ratio(coverageResult?.covered_shifts ?? 0, coverageResult?.total_shifts ?? 0),
-        1
-      ),
-      employeeSatisfaction: round(
-        ratio(
-          satisfactionResult?.preferred_assignments ?? 0,
-          satisfactionResult?.total_assignments ?? 0
-        ),
         1
       ),
     };

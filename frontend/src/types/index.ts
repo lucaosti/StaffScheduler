@@ -240,7 +240,6 @@ export interface DashboardStats {
    */
   monthlyCostPlan: number | null;
   coverageRate: number;
-  employeeSatisfaction: number;
 }
 
 interface AttentionUnderstaffedShift {

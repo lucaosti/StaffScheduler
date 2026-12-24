@@ -17,7 +17,7 @@
  * - Total employees and active schedules
  * - Today's shifts and pending approvals
  * - Monthly hours and cost tracking
- * - Coverage rates and satisfaction metrics
+ * - Coverage rates
  * 
  * @author Luca Ostinelli
  */
@@ -208,7 +208,7 @@ const Dashboard: React.FC = () => {
       {/* Secondary Stats */}
       {stats && (
         <div className="row g-4 mb-4">
-          <div className="col-xl-3 col-md-6">
+          <div className="col-xl col-md-6">
             <div className="card border-0 shadow-sm h-100">
               <div className="card-body text-center">
                 <h6 className="card-title text-muted mb-3">{t('dashboard.stats.monthlyHours')}</h6>
@@ -220,7 +220,7 @@ const Dashboard: React.FC = () => {
 
           {/* Labor cost requires report.read; the backend sends null otherwise. */}
           {stats.monthlyCost !== null && (
-            <div className="col-xl-3 col-md-6">
+            <div className="col-xl col-md-6">
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-body text-center">
                   <h6 className="card-title text-muted mb-3">{t('dashboard.stats.monthlyCost')}</h6>
@@ -252,22 +252,12 @@ const Dashboard: React.FC = () => {
             </div>
           )}
 
-          <div className="col-xl-3 col-md-6">
+          <div className="col-xl col-md-6">
             <div className="card border-0 shadow-sm h-100">
               <div className="card-body text-center">
                 <h6 className="card-title text-muted mb-3">{t('dashboard.stats.coverageRate')}</h6>
                 <h2 className="text-info mb-0">{formatPct(stats.coverageRate)}</h2>
                 <small className="text-muted">{t('dashboard.stats.coverageRateUnit')}</small>
-              </div>
-            </div>
-          </div>
-
-          <div className="col-xl-3 col-md-6">
-            <div className="card border-0 shadow-sm h-100">
-              <div className="card-body text-center">
-                <h6 className="card-title text-muted mb-3">{t('dashboard.stats.employeeSatisfaction')}</h6>
-                <h2 className="text-warning mb-0">{formatPct(stats.employeeSatisfaction)}</h2>
-                <small className="text-muted">{t('dashboard.stats.employeeSatisfactionUnit')}</small>
               </div>
             </div>
           </div>
