@@ -48,7 +48,7 @@ const DEFAULT_LIMITS: WorkingTimeLimits = {
   minRestHoursBetweenShifts: 8,
 };
 
-/** The schedule row; carried by ScheduleInputs but unused by the builder. */
+/** The schedule row; the builder reads its dates and status. */
 const SCHEDULE = {
   id: 1,
   department_id: 3,
@@ -387,6 +387,7 @@ describe('buildOptimizationProblem', () => {
 
     it('passes a date already in YYYY-MM-DD through unchanged', () => {
       expect(buildOptimizationProblem(inputs()).shifts[0].date).toBe('2026-05-01');
+      expect(buildOptimizationProblem(inputs()).period).toEqual({ start: '2026-05-01', end: '2026-05-31' });
     });
   });
 

@@ -18,6 +18,13 @@ import type { ValidatedAssignment } from './hardConstraints';
 /** The "YYYY-MM-DD" date of a day counted from the epoch. */
 const dateOfDay = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
 
+/** The first and last day the goals below measure over, or null when there is none. */
+const spanOf = ({ period, shifts }: OptimizationProblem): [number, number] | null => {
+  const days = (period ? [period.start, period.end] : shifts.map((s) => s.date)).sort();
+  if (days.length === 0) return null;
+  return [dateToMs(days[0]) / DAY_MS, dateToMs(days[days.length - 1]) / DAY_MS];
+};
+
 /** A 7-day window in which an employee never got a long enough rest block. */
 export interface RestShortfall {
   employeeId: string;
@@ -52,9 +59,10 @@ export interface RestShortfall {
  * answer is the wrong response to insufficient staff. Both engines are
  * measured by this; neither is required to reach zero.
  *
- * Days outside the schedule's own span are not counted as rest: a window
- * running past the end of the period would otherwise show a free block that
- * is really just absence of data. A window the contract covers only in part is
+ * A day of the schedule without shifts is rest like any other, unless the
+ * person works elsewhere (#1266). Days outside its dates are not counted: a
+ * window running past the end would show a free block that is really just
+ * absence of data. A window the contract covers only in part is
  * not judged either: the contract says nothing about its other days.
  */
 export function restShortfalls(
@@ -64,10 +72,9 @@ export function restShortfalls(
   const shortfalls: RestShortfall[] = [];
   const shiftsById = new Map(problem.shifts.map((s) => [s.id, s]));
 
-  const allDays = [...new Set(problem.shifts.map((s) => s.date))].sort();
-  if (allDays.length === 0) return shortfalls;
-  const firstDay = dateToMs(allDays[0]) / DAY_MS;
-  const lastDay = dateToMs(allDays[allDays.length - 1]) / DAY_MS;
+  const span = spanOf(problem);
+  if (!span) return shortfalls;
+  const [firstDay, lastDay] = span;
 
   for (const emp of problem.employees) {
     const workedDays = new Set<number>();
@@ -109,7 +116,7 @@ export function restShortfalls(
 /** How far an employee's total days off in the period falls short of the contract's rate. */
 export interface DaysOffShortfall {
   employeeId: string;
-  /** Days of the schedule's own span on which the contract is in force. */
+  /** Days of the schedule on which the contract is in force. */
   periodDays: number;
   /** `min_days_off_per_period` prorated to `periodDays`, rounded up. */
   required: number;
@@ -145,10 +152,9 @@ export function daysOffShortfalls(
   const shortfalls: DaysOffShortfall[] = [];
   const shiftsById = new Map(problem.shifts.map((s) => [s.id, s]));
 
-  const allDays = [...new Set(problem.shifts.map((s) => s.date))].sort();
-  if (allDays.length === 0) return shortfalls;
-  const firstDay = dateToMs(allDays[0]) / DAY_MS;
-  const lastDay = dateToMs(allDays[allDays.length - 1]) / DAY_MS;
+  const span = spanOf(problem);
+  if (!span) return shortfalls;
+  const [firstDay, lastDay] = span;
 
   for (const emp of problem.employees) {
     const workedDays = new Set<number>();

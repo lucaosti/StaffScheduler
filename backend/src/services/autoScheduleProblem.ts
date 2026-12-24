@@ -310,6 +310,10 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
   }
 
   return {
+    period: {
+      start: DateUtils.toDateString(inputs.schedule.start_date),
+      end: DateUtils.toDateString(inputs.schedule.end_date),
+    },
     shifts,
     employees: inputs.employees.map((e) => {
       const working = inputs.workingTimeLimits.get(e.id);
