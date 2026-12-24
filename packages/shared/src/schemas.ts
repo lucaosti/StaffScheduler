@@ -222,6 +222,32 @@ export const duplicateScheduleBody = z.object({
   endDate: dateString,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
+/** 1 to 5, as `user_skills.proficiency_level`. */
+const proficiencyLevel = z.number().int().min(1).max(5);
+
+/**
+ * A skill a shift asks for. Everyone on the shift must hold it, at
+ * `minProficiency` or above if given; `minQualifiedStaff` of them must reach
+ * `minQualifiedLevel`.
+ */
+const requiredSkill = z.object({
+  skillId: id,
+  minProficiency: proficiencyLevel.nullish(),
+  minQualifiedLevel: proficiencyLevel.nullish(),
+  minQualifiedStaff: z.number().int().min(1).max(100).nullish(),
+}).refine((skill) => (skill.minQualifiedLevel == null) === (skill.minQualifiedStaff == null), {
+  message: 'minQualifiedLevel and minQualifiedStaff must be given together',
+  path: ['minQualifiedStaff'],
+});
+export type RequiredSkill = z.infer<typeof requiredSkill>;
+/** As the API returns it. */
+export type NamedRequiredSkill = RequiredSkill & { skillName: string };
+
+const requiredSkills = z
+  .array(requiredSkill)
+  .refine((skills) => new Set(skills.map((skill) => skill.skillId)).size === skills.length, 'Skills must not repeat')
+  .optional();
+
 export const createShiftBody = z.object({
   scheduleId: id,
   departmentId: id,
@@ -231,9 +257,21 @@ export const createShiftBody = z.object({
   minStaff: count,
   maxStaff: count.min(1),
   templateId: id.optional(),
-  requiredSkillIds: idList.optional(),
+  requiredSkills,
   notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
+
+export const createShiftsFromTemplateBody = z.object({
+  templateId: id,
+  startDate: dateString,
+  endDate: dateString,
+  /** 0 is Sunday. */
+  daysOfWeek: z
+    .array(z.number().int().min(0).max(6))
+    .min(1, 'Choose at least one weekday')
+    .refine((days) => new Set(days).size === days.length, 'Weekdays must not repeat'),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+export type CreateShiftsFromTemplateRequest = z.infer<typeof createShiftsFromTemplateBody>;
 
 export const createAssignmentBody = z.object({
   shiftId: id,
@@ -789,6 +827,7 @@ export const createShiftTemplateBody = z.object({
   endTime: timeString,
   minStaff: count,
   maxStaff: count.min(1),
+  requiredSkills,
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const updateShiftTemplateBody = z.object({
@@ -798,6 +837,7 @@ export const updateShiftTemplateBody = z.object({
   endTime: timeString.optional(),
   minStaff: count.optional(),
   maxStaff: count.min(1).optional(),
+  requiredSkills,
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 const approvalStepBody = z.object({
@@ -903,7 +943,7 @@ export const updateShiftBody = z.object({
   minStaff: count.optional(),
   maxStaff: count.min(1).optional(),
   status: z.enum(['open', 'assigned', 'confirmed', 'cancelled']).optional(),
-  requiredSkillIds: idList.optional(),
+  requiredSkills,
   notes: note.nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 

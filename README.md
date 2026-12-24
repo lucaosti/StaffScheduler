@@ -36,7 +36,10 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
   `published` to `archived`. Duplicating a schedule and choosing its
   predecessor are API only.
 - Shifts with a time window, minimum and maximum staffing and required skills,
-  including overnight shifts, and reusable shift templates.
+  including overnight shifts. A skill can ask for a level from everyone, or for
+  a number of people at a higher one.
+- Reusable shift templates, which carry the same requirements. Filling a draft
+  schedule from a template over a date range is API only.
 - Assignments checked before they are written for double-booking, skills,
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
