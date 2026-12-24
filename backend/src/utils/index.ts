@@ -147,9 +147,9 @@ export class DateUtils {
     const day = typeof date === 'string' ? date : DateUtils.fromMySQLDate(date);
     const start = new Date(`${day}T${DateUtils.padTime(startTime)}Z`);
     const end = new Date(`${day}T${DateUtils.padTime(endTime)}Z`);
-    // `<=` and not `<`: equal times mean a zero-length shift, which the request
-    // schemas reject, so treating it as a full 24 hours would invent duration
-    // for a shape that cannot be stored.
+    // `<=` and not `<`: the request schemas reject equal times, but if one ever
+    // appears a full day is the safe reading, since a zero-length shift would
+    // conflict with nothing.
     if (end.getTime() <= start.getTime()) end.setUTCDate(end.getUTCDate() + 1);
     return [DateUtils.toMySQLDateTime(start), DateUtils.toMySQLDateTime(end)];
   }
