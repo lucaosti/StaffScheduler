@@ -1,5 +1,5 @@
 /**
- * Per-organization employee field policies.
+ * Employee field policies.
  *
  * `governableCoreFields` travels in the read response and is used as the list of
  * fields the UI offers — deliberately not a constant here. The allowlist is a
@@ -33,23 +33,13 @@ export interface FieldPolicySet {
   governableCoreFields: string[];
 }
 
-/** What a save sends. `organizationName` null is the global fallback row. */
-export interface FieldPolicyInput extends FieldPolicy {
-  organizationName: string | null;
-}
+export const listFieldPolicies = (): Promise<ApiResponse<FieldPolicySet>> =>
+  apiClient.get<FieldPolicySet, '/employee-field-policies'>('/employee-field-policies');
 
-export const listFieldPolicies = (organizationName?: string): Promise<ApiResponse<FieldPolicySet>> =>
-  apiClient.get<FieldPolicySet, '/employee-field-policies'>('/employee-field-policies', {
-    ...(organizationName ? { query: { organizationName } } : {}),
-  });
-
-export const saveFieldPolicy = (input: FieldPolicyInput): Promise<ApiResponse<void>> =>
+export const saveFieldPolicy = (input: FieldPolicy): Promise<ApiResponse<void>> =>
   apiClient.put<void, '/employee-field-policies'>('/employee-field-policies', input);
 
-export const deleteFieldPolicy = (
-  fieldKey: string,
-  organizationName: string | null
-): Promise<ApiResponse<void>> =>
+export const deleteFieldPolicy = (fieldKey: string): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/employee-field-policies'>('/employee-field-policies', {
-    query: { fieldKey, ...(organizationName ? { organizationName } : {}) },
+    query: { fieldKey },
   });

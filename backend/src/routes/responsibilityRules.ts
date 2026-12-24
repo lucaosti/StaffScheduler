@@ -17,7 +17,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import {
   idParam,
@@ -34,7 +34,7 @@ export const createResponsibilityRulesRouter = (pool: Pool): Router => {
   const router = Router();
   const svc = new ResponsibilityRuleService(pool);
 
-  router.use(authenticate, requireModuleForUser('governance'));
+  router.use(authenticate, requireModule('governance'));
 
   // List rules
   router.get('/', requirePermission('responsibility.read'), validateQuery(responsibilityRuleListQuery), async (_req: Request, res: Response) => {

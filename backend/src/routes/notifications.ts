@@ -16,7 +16,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requireModule } from '../middleware/auth';
 import { validateParams, validateQuery, validateBody } from '../middleware/validation';
 import {
   idParam,
@@ -38,7 +38,7 @@ export const createNotificationsRouter = (pool: Pool): Router => {
   const nativePushService = new NativePushService(pool);
 
   router.use(authenticate);
-  router.use('/push/device-token', requireModuleForUser('integrations'));
+  router.use('/push/device-token', requireModule('integrations'));
 
   router.get('/', validateQuery(notificationListQuery), async (req: Request, res: Response) => {
     const { unreadOnly, limit } = res.locals.query;

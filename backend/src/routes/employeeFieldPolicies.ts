@@ -1,5 +1,5 @@
 /**
- * Administering the per-organization employee field rules.
+ * Administering the employee field rules.
  *
  * WHY IT IS GATED ON `settings.manage` AND NOT `employee.manage`. Editing an
  * employee and deciding what an employee record must contain are different acts:
@@ -22,7 +22,6 @@ import { authenticate, requirePermission } from '../middleware/auth';
 import { validateBody, validateQuery } from '../middleware/validation';
 import {
   employeeFieldPolicyBody,
-  employeeFieldPolicyQuery,
   employeeFieldPolicyDeleteQuery,
 } from '../schemas';
 import { NotFoundError } from '../errors';
@@ -37,16 +36,9 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
 
   router.use(authenticate);
 
-  /**
-   * The policies in force, most specific first.
-   *
-   * Defaults to the caller's own organization rather than requiring the
-   * parameter: asking a client to name its own organization invites it to name
-   * a different one, and the answer it needs is almost always its own.
-   */
-  router.get('/', validateQuery(employeeFieldPolicyQuery), async (req: Request, res: Response) => {
-    const organizationName = res.locals.query.organizationName ?? req.user?.organizationName ?? null;
-    const policies = await service.listForOrganization(organizationName);
+  /** The policies in force. */
+  router.get('/', async (_req: Request, res: Response) => {
+    const policies = await service.list();
     res.json({
       success: true,
       data: {
@@ -62,7 +54,6 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
   router.put('/', requirePermission('settings.manage'), validateBody(employeeFieldPolicyBody), async (_req: Request, res: Response) => {
     const body = res.locals.body;
     await service.upsert({
-      organizationName: body.organizationName ?? null,
       fieldKey: body.fieldKey,
       isRequired: body.isRequired ?? false,
       visiblePermission: body.visiblePermission ?? null,
@@ -79,10 +70,7 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
   });
 
   router.delete('/', requirePermission('settings.manage'), validateQuery(employeeFieldPolicyDeleteQuery), async (_req: Request, res: Response) => {
-    const removed = await service.remove(
-      res.locals.query.organizationName ?? null,
-      res.locals.query.fieldKey
-    );
+    const removed = await service.remove(res.locals.query.fieldKey);
     if (!removed) throw new NotFoundError('Field policy not found');
     res.json({ success: true, message: 'Field policy removed' });
   });

@@ -335,6 +335,32 @@ describe('a decision', () => {
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
   });
 
+  it('leaves a webhook delivery only when it is committed', async () => {
+    await admin.query(`UPDATE modules SET is_enabled = TRUE WHERE code = 'integrations'`);
+    const subscription = await insert(
+      `INSERT INTO webhook_subscriptions (url, secret, event_types, created_by)
+       VALUES ('https://example.com/hook', 'secret', 'approval.decided', ?)`,
+      [manager]
+    );
+    const deliveries = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT event_type FROM webhook_deliveries WHERE subscription_id = ?',
+        [subscription]
+      );
+      return rows;
+    };
+
+    await setApprovers(colleague, null);
+    const refused = await fileTimeOff();
+    await expect(services.timeOff.approve(refused.id, colleague)).rejects.toThrow(/next step/);
+    expect(await deliveries()).toEqual([]);
+
+    await setApprovers(colleague);
+    const request = await fileTimeOff();
+    await services.timeOff.approve(request.id, colleague);
+    expect(await deliveries()).toEqual([{ event_type: 'approval.decided' }]);
+  });
+
   it('reaches the requester\'s unit manager in a later step', async () => {
     await setApprovers(colleague, null);
     await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
@@ -759,6 +785,33 @@ describe('an approved absence', () => {
     );
     expect(notices).toEqual([
       { user_id: manager, body: expect.stringContaining(`${date} 09:00-17:00 Dept`), link: `/shifts?staff=${shiftId}` },
+    ]);
+  });
+
+  it('takes the person off call on those days only', async () => {
+    const [date, otherDate] = [nextDate(), nextDate()];
+    const onCall = async (on: string) => {
+      const period = await insert(
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time) VALUES (?, ?, '20:00:00', '08:00:00')`,
+        [department, on]
+      );
+      await insert('INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)', [period, employee]);
+      return period;
+    };
+    await onCall(date);
+    const kept = await onCall(otherDate);
+    await admin.query('DELETE FROM notifications');
+
+    await sickCall(date);
+
+    const [left] = await admin.query<mysql.RowDataPacket[]>('SELECT period_id FROM on_call_assignments WHERE user_id = ?', [employee]);
+    expect(left).toEqual([{ period_id: kept }]);
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body FROM notifications WHERE type LIKE 'on_call.%' ORDER BY id`
+    );
+    expect(notices).toEqual([
+      { user_id: manager, body: `employee Itest is absent and no longer on call: ${date} 20:00–08:00 Dept.` },
+      { user_id: employee, body: `No longer assigned to you: on call ${date} 20:00–08:00.` },
     ]);
   });
 

@@ -22,27 +22,20 @@ const makeWrapper = (client: QueryClient) => {
 beforeEach(() => jest.clearAllMocks());
 
 describe('useFieldPoliciesQuery', () => {
-  it('passes the organization through, defaulting to undefined for the global row', async () => {
+  it('answers an empty set when the server sends none', async () => {
     (listFieldPolicies as jest.Mock).mockResolvedValue({ data: undefined });
-    const { result } = renderHook(() => useFieldPoliciesQuery(null), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useFieldPoliciesQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(listFieldPolicies).toHaveBeenCalledWith(undefined);
     expect(result.current.data).toEqual({ policies: [], governableCoreFields: [] });
-  });
-
-  it('fetches the named organization row', async () => {
-    (listFieldPolicies as jest.Mock).mockResolvedValue({ data: { policies: [], governableCoreFields: ['phone'] } });
-    renderHook(() => useFieldPoliciesQuery('acme'), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() => expect(listFieldPolicies).toHaveBeenCalledWith('acme'));
   });
 });
 
 describe('useSaveFieldPolicy', () => {
-  it('invalidates only the same organization key it was constructed for', async () => {
+  it('saves the rule and reads the list again', async () => {
     (saveFieldPolicy as jest.Mock).mockResolvedValue({ success: true, data: undefined });
     const client = makeClient();
     const spy = jest.spyOn(client, 'invalidateQueries');
-    const { result } = renderHook(() => useSaveFieldPolicy('acme'), { wrapper: makeWrapper(client) });
+    const { result } = renderHook(() => useSaveFieldPolicy(), { wrapper: makeWrapper(client) });
 
     result.current.mutate({
       fieldKey: 'phone',
@@ -56,25 +49,24 @@ describe('useSaveFieldPolicy', () => {
       pattern: null,
       allowedValues: null,
       helpText: null,
-      organizationName: 'acme',
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['field-policies', 'acme'] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['field-policies'] });
   });
 });
 
 describe('useDeleteFieldPolicy', () => {
-  it('passes the organization to the service and invalidates the same key', async () => {
+  it('removes the rule and reads the list again', async () => {
     (deleteFieldPolicy as jest.Mock).mockResolvedValue({ success: true, data: undefined });
     const client = makeClient();
     const spy = jest.spyOn(client, 'invalidateQueries');
-    const { result } = renderHook(() => useDeleteFieldPolicy(null), { wrapper: makeWrapper(client) });
+    const { result } = renderHook(() => useDeleteFieldPolicy(), { wrapper: makeWrapper(client) });
 
     result.current.mutate('phone');
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(deleteFieldPolicy).toHaveBeenCalledWith('phone', null);
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['field-policies', null] });
+    expect(deleteFieldPolicy).toHaveBeenCalledWith('phone');
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['field-policies'] });
   });
 });

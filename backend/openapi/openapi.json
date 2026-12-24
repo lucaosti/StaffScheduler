@@ -286,12 +286,6 @@
               "type": "string"
             }
           },
-          "organizationName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1318,9 +1312,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "organizationName": {
-            "type": "string"
-          },
           "url": {
             "type": "string"
           },
@@ -1345,7 +1336,6 @@
         },
         "required": [
           "id",
-          "organizationName",
           "url",
           "eventTypes",
           "isActive",
@@ -3987,17 +3977,7 @@
           "200": {
             "description": "Available providers."
           }
-        },
-        "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            }
-          }
-        ]
+        }
       }
     },
     "/auth/sso/{id}/login": {
@@ -4021,7 +4001,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the identity provider."
+            "description": "Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4066,10 +4046,10 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the frontend, session established."
+            "description": "Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused."
           },
           "400": {
-            "description": "Missing or mismatched state — the login attempt expired or was not started here."
+            "description": "The id or a query value is malformed."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5726,17 +5706,6 @@
                   },
                   "isActive": {
                     "type": "boolean"
-                  },
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               }
@@ -6106,8 +6075,8 @@
         "tags": [
           "Modules"
         ],
-        "summary": "List the codes of the modules that are on for the caller",
-        "description": "Any signed-in user. The caller's organization override wins over the global switch.",
+        "summary": "List the codes of the modules that are on",
+        "description": "Any signed-in user.",
         "responses": {
           "200": {
             "description": "Module codes."
@@ -6170,151 +6139,6 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
-    "/modules/org/{org}": {
-      "get": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "List feature modules with per-org overrides applied",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Module list with org-specific overrides applied."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/modules/{code}/org/{org}": {
-      "put": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "Create or update a per-org module override",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "isEnabled": {
-                    "type": "boolean"
-                  },
-                  "justification": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "isEnabled"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Module override updated."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "Remove a per-org module override, reverting to the global default",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Override removed."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6485,8 +6309,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 64
+              "enum": [
+                "open",
+                "assigned"
+              ]
             }
           },
           {
@@ -6565,7 +6391,7 @@
                   },
                   "minStaff": {
                     "type": "integer",
-                    "minimum": 0,
+                    "minimum": 1,
                     "maximum": 2147483647
                   },
                   "maxStaff": {
@@ -6656,7 +6482,7 @@
                   },
                   "minStaff": {
                     "type": "integer",
-                    "minimum": 0,
+                    "minimum": 1,
                     "maximum": 2147483647
                   },
                   "maxStaff": {
@@ -6673,14 +6499,6 @@
                       {
                         "type": "null"
                       }
-                    ]
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "open",
-                      "assigned",
-                      "cancelled"
                     ]
                   }
                 }
@@ -6703,6 +6521,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Someone on the period is absent on the new day or works a shift at the new time, or the maximum is below the minimum."
           }
         }
       },
@@ -6778,14 +6599,23 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Assigned."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Period at max capacity."
+            "description": "Period at max capacity, or the person is absent that day or works a shift at that time."
           }
         }
       }
@@ -7664,102 +7494,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      }
-    },
-    "/integrations/payroll/export": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "List payroll export jobs",
-        "responses": {
-          "200": {
-            "description": "Payroll export jobs, newest first."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Trigger a payroll export",
-        "description": "Queues an export of the hours in the attendance periods closed inside the range; PayrollExportWorker delivers it asynchronously to the provider, with retry.",
-        "responses": {
-          "202": {
-            "description": "The queued job."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "409": {
-            "description": "No closed attendance period with hours in this range."
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "startDate": {
-                    "type": "string",
-                    "format": "date",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                  },
-                  "endDate": {
-                    "type": "string",
-                    "format": "date",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                  },
-                  "provider": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 40
-                  }
-                },
-                "required": [
-                  "startDate",
-                  "endDate"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/integrations/payroll/export/{id}": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Get a payroll export job",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2147483647
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The job."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -12216,8 +11950,8 @@
         "tags": [
           "I18n"
         ],
-        "summary": "Get the caller's own organization translation overrides",
-        "description": "Scoped to the caller's own organization (from the authenticated session), falling back to the platform-wide row when the organization has none. Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.",
+        "summary": "Get the translation overrides of a locale",
+        "description": "Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.",
         "responses": {
           "200": {
             "description": "The override map for the requested locale, possibly empty."
@@ -12267,7 +12001,7 @@
           "I18n"
         ],
         "summary": "Create or replace a translation override",
-        "description": "Upserts by (organizationName, locale). Requires settings.manage.",
+        "description": "Upserts by locale. Requires settings.manage.",
         "responses": {
           "201": {
             "description": "The saved override row."
@@ -12289,17 +12023,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "locale": {
                     "type": "string",
                     "minLength": 2,
@@ -12447,7 +12170,7 @@
           "SSO"
         ],
         "summary": "List SSO providers",
-        "description": "Every configured provider, including the client secret — administration only.",
+        "description": "Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.",
         "responses": {
           "200": {
             "description": "Configured providers."
@@ -12478,6 +12201,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12489,17 +12215,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12507,6 +12222,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12535,6 +12251,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {
@@ -12631,6 +12350,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12642,17 +12364,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12660,6 +12371,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12688,6 +12400,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {
@@ -14020,17 +13735,6 @@
                   },
                   "isActive": {
                     "type": "boolean"
-                  },
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               }
@@ -16960,7 +16664,7 @@
           "Settings"
         ],
         "summary": "Employee field policies in force",
-        "description": "Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. Defaults to the caller's own organization. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
+        "description": "Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -16972,27 +16676,13 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        },
-        "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120
-            }
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
@@ -17028,18 +16718,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "fieldKey": {
                     "type": "string",
                     "minLength": 1,
@@ -17174,7 +16852,7 @@
           "Settings"
         ],
         "summary": "Remove one field's policy",
-        "description": "Requires `settings.manage`. Removing an organization's row falls back to the global policy for that field, if one exists. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
+        "description": "Requires `settings.manage`. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -17200,15 +16878,6 @@
           }
         },
         "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120
-            }
-          },
           {
             "name": "fieldKey",
             "in": "query",
@@ -17767,10 +17436,10 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "List the caller's organization's webhook subscriptions",
+        "summary": "List the webhook subscriptions",
         "responses": {
           "200": {
-            "description": "Subscriptions for the caller's organization."
+            "description": "The subscriptions."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -17855,7 +17524,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [
@@ -17915,7 +17584,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [
@@ -17943,7 +17612,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [

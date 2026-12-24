@@ -31,7 +31,8 @@ export interface TimelineBar {
   end: string;
   label: string;
   source: string;
-  status: string;
+  /** Only a shift assignment has one. */
+  status?: string;
 }
 
 export interface Timeline {
