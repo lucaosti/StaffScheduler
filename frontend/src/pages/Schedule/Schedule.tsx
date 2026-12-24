@@ -23,6 +23,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
+import { useHolidaysByDay } from '../../hooks/useOrg';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
@@ -76,6 +77,15 @@ const Schedule: React.FC = () => {
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [selectedDepartment, setSelectedDepartment] = useState('');
+
+  const holidays = useHolidaysByDay(
+    can(user, 'org_unit.read')
+      ? departments
+          .filter((d) => !selectedDepartment || String(d.id) === selectedDepartment)
+          .flatMap((d) => d.orgUnitId ?? [])
+      : []
+  );
+  const holidayOn = (date: Date) => [...(holidays.byDay.get(toLocalDateString(date)) ?? [])].join(', ');
 
   const formatDate = (date: Date) =>
     date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -269,6 +279,7 @@ const Schedule: React.FC = () => {
       </div>
 
       {actions.error && <ErrorAlert message={actions.error} />}
+      {holidays.error && <ErrorAlert error={holidays.error} />}
       {actions.info && (
         <div className="alert alert-success" role="alert">
           <i className="bi bi-check-circle me-2"></i>
@@ -290,6 +301,7 @@ const Schedule: React.FC = () => {
             weekShifts={weekShifts}
             canAssign={canAssign}
             formatDate={formatDate}
+            holidayOn={holidayOn}
           />
         </QueryState>
       )}
@@ -303,6 +315,7 @@ const Schedule: React.FC = () => {
           selectedMonth={selectedWeek}
           todayKey={todayKey}
           formatDate={formatDate}
+          holidayOn={holidayOn}
         />
       )}
 

@@ -17,6 +17,8 @@ interface Props {
   /** Sorted by `day`, the calendar day a shift is shown under. */
   weekShifts: { shift: ScheduleShift; day: string }[];
   formatDate: (date: Date) => string;
+  /** The names of the day's public holidays, or an empty text. */
+  holidayOn: (date: Date) => string;
   canAssign: boolean;
 }
 
@@ -25,6 +27,7 @@ const WeekView: React.FC<Props> = ({
   weekDates,
   weekShifts,
   formatDate,
+  holidayOn,
   canAssign,
 }) => {
   const { t } = useTranslation();
@@ -41,7 +44,10 @@ const WeekView: React.FC<Props> = ({
         ) : (
           weekDates.map((date) => (
             <div className="card" key={date.toISOString()}>
-              <div className="card-header fw-semibold">{formatDate(date)}</div>
+              <div className="card-header fw-semibold">
+                {formatDate(date)}
+                <div className="small text-danger">{holidayOn(date)}</div>
+              </div>
               <ul className="list-group list-group-flush">
                 {weekShifts.filter(({ day }) => day === toLocalDateString(date)).map(({ shift }) => {
                   const shortBy = shift.minStaff - shift.assignments.length;
@@ -92,6 +98,7 @@ const WeekView: React.FC<Props> = ({
                 {weekDates.map((date) => (
                   <th scope="col" key={date.toISOString()} className="text-center">
                     {formatDate(date)}
+                    <div className="small text-danger">{holidayOn(date)}</div>
                   </th>
                 ))}
               </tr>

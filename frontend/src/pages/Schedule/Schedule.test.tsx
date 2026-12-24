@@ -46,6 +46,12 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
 
+const mockListHolidays = jest.fn();
+jest.mock('../../services/orgService', () => ({
+  __esModule: true,
+  listHolidays: (...args: unknown[]) => mockListHolidays(...args),
+}));
+
 let mockPermissions: string[];
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
@@ -480,6 +486,64 @@ describe('<Schedule />', () => {
       expect(
         within(table).queryAllByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes('08:00')).length
       ).toBe(0);
+    });
+  });
+
+  describe('public holidays (#1244)', () => {
+    const holiday = (name: string) => ({ id: 1, orgUnitId: 1, orgUnitName: 'Hospital', date: toLocalDateString(new Date()), name });
+
+    beforeEach(() => {
+      mockPermissions = [...ALL_CODES, 'org_unit.read'];
+      mockGetDepartments.mockResolvedValue(
+        ok([
+          { id: 10, name: 'Emergency Medicine', orgUnitId: 3 },
+          { id: 20, name: 'Operations', orgUnitId: 4 },
+          { id: 30, name: 'Volunteers' },
+        ])
+      );
+      mockListHolidays.mockReset().mockImplementation((unitId: number) =>
+        ok(unitId === 3 ? [holiday('Republic Day')] : [holiday('Republic Day'), holiday('Patron saint')])
+      );
+    });
+
+    it('names those of every department once on their day, and only those of the chosen one', async () => {
+      render(<Schedule />);
+      expect(await screen.findByRole('columnheader', { name: /Republic Day, Patron saint$/ })).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: /month/i }));
+      const table = await screen.findByRole('table', { name: /monthly shift calendar/i });
+      expect(within(table).getByText('Republic Day, Patron saint')).toBeInTheDocument();
+
+      await userEvent.selectOptions(screen.getByRole('combobox'), '10');
+      expect(await within(table).findByText('Republic Day')).toBeInTheDocument();
+      expect(mockListHolidays.mock.calls).toEqual([[3], [4]]);
+    });
+
+    it('says when they could not be loaded', async () => {
+      mockListHolidays.mockRejectedValue(new Error('No holidays today'));
+      render(<Schedule />);
+      expect(await screen.findByText('No holidays today')).toBeInTheDocument();
+    });
+
+    it('does not ask for them on behalf of someone who may not read the organization', async () => {
+      mockPermissions = ALL_CODES;
+      render(<Schedule />);
+      expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+      expect(mockListHolidays).not.toHaveBeenCalled();
+    });
+
+    it('names them in the day lists of a phone', async () => {
+      const matchMedia = window.matchMedia;
+      window.matchMedia = (() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} })) as never;
+      try {
+        render(<Schedule />);
+        expect(await screen.findByText('Republic Day, Patron saint')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: /month/i }));
+        expect(await screen.findAllByText('No shifts')).not.toHaveLength(0);
+        expect(screen.getByText('Republic Day, Patron saint')).toBeInTheDocument();
+      } finally {
+        window.matchMedia = matchMedia;
+      }
     });
   });
 
