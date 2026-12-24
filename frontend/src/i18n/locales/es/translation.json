@@ -1092,7 +1092,6 @@
   "schedule.noShiftsToDisplay": "No hay turnos que mostrar. Crea turnos y un horario para empezar.",
   "schedule.assignStaff": "Asignar personal",
   "schedule.needMore": "Faltan {{count}}",
-  "schedule.unknownEmployee": "Desconocido",
   "schedule.shiftColumnHeader": "Turno",
   "schedule.loadingMonthAriaLabel": "Cargando mes",
   "schedule.noShifts": "Sin turnos",
