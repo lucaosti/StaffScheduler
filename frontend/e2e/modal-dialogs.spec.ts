@@ -10,8 +10,10 @@
  * real browser clicking where a person would: fill a field, then press the
  * dialog's primary button and see the action complete.
  *
- * The steps form one serial chain because a type has one workflow, so it can
- * be created only after the delete confirm removed the seeded one.
+ * The demo data holds a request of every type, so each seeded workflow is in
+ * use: it can be neither deleted nor created again. The two workflow dialogs are
+ * judged by the refusal the server gives, which also leaves the approver of
+ * policies.spec.ts, on the same database, as seeded.
  *
  * @author Luca Ostinelli
  */
@@ -37,25 +39,28 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await admin.context().close();
   });
 
-  test('delete confirm removes a workflow', async () => {
+  test('delete confirm asks the server, which keeps a workflow in use', async () => {
     await admin.goto('/admin/approval-workflows');
 
     await admin.getByRole('button', { name: `Delete workflow ${WORKFLOW_TYPE}` }).click();
     await dialog(admin).getByRole('button', { name: `Confirm delete workflow ${WORKFLOW_TYPE}` }).click();
 
+    await expect(dialog(admin).getByRole('alert')).toContainText('This record is still in use');
+    await dialog(admin).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(admin)).toBeHidden();
-    await expect(admin.getByText(WORKFLOW_TYPE, { exact: true })).toBeHidden();
+    await expect(admin.getByText(WORKFLOW_TYPE, { exact: true })).toBeVisible();
   });
 
-  test('approval workflow modal creates a workflow', async () => {
+  test('approval workflow modal submits its form and closes', async () => {
     await admin.goto('/admin/approval-workflows');
     await admin.getByRole('button', { name: /new workflow/i }).click();
     await dialog(admin).locator('#wfChangeType').selectOption({ label: WORKFLOW_TYPE });
     await dialog(admin).locator('#stepScope-0').selectOption('company_user');
     await dialog(admin).locator('#stepUserId-0').selectOption({ label: MANAGER_NAME });
     await dialog(admin).getByRole('button', { name: 'Create workflow' }).click();
+    await expect(dialog(admin).getByRole('alert')).toContainText('already exists');
+    await dialog(admin).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(admin)).toBeHidden();
-    await expect(admin.getByText(WORKFLOW_TYPE, { exact: true })).toBeVisible();
   });
 
   test('decision modal approves a pending approval', async ({ browser }) => {

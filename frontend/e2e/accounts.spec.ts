@@ -38,6 +38,7 @@ test('an account works with its role until it is deactivated', async ({ browser,
   await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
 
   await row.getByRole('button', { name: 'Deactivate' }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
   await expect(row).toContainText('Deactivated');
   await page.reload();
   await expect(page).toHaveURL(/\/login$/);
