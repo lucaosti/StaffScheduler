@@ -25,7 +25,7 @@ import {
   usePeriodAssignmentsQuery,
   useOnCallMutations,
 } from '../../hooks/useOnCall';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import type { OnCallPeriod } from '../../services/onCallService';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -57,7 +57,7 @@ const OnCall: React.FC = () => {
   // holds `employee.read` in the default roles, so the real list is available
   // — and it is only asked for while a period is open and the caller can
   // actually add someone to it.
-  const employees = useEmployeesQuery('', '', canManage && openPeriod !== null);
+  const employees = usePeopleQuery({ enabled: canManage && openPeriod !== null });
   const { remove, assign, unassign } = useOnCallMutations();
 
 

@@ -38,10 +38,12 @@ export type TwoFactorChallenge = Record<string, unknown> | null;
 export const listTwoFactorMethods = (): Promise<ApiResponse<{ methods: TwoFactorMethodType[] }>> =>
   apiClient.get<{ methods: TwoFactorMethodType[] }, '/auth/2fa/methods'>('/auth/2fa/methods');
 
+/** `proof` is a code from an enabled method, or a recovery code: required once the account has one. */
 export const beginTwoFactorSetup = (
-  methodType: TwoFactorMethodType = 'totp'
+  methodType: TwoFactorMethodType = 'totp',
+  proof?: { currentCode: string; currentMethodType: TwoFactorMethodType }
 ): Promise<ApiResponse<TwoFactorSetup>> =>
-  apiClient.post<TwoFactorSetup, '/auth/2fa/setup'>('/auth/2fa/setup', { methodType });
+  apiClient.post<TwoFactorSetup, '/auth/2fa/setup'>('/auth/2fa/setup', { methodType, ...proof });
 
 export const enableTwoFactor = (
   code: string,
