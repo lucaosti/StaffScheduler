@@ -1255,7 +1255,7 @@
   "settings.retention.title": "الاحتفاظ بالبيانات",
   "settings.retention.intro": "تُحذف السجلات الأقدم تلقائيًا ولا يمكن استعادتها. القيمة 0 تحتفظ بها دائمًا.",
   "settings.retention.notifications_months": "الإشعارات والرسائل المرسلة (بالأشهر)",
-  "settings.retention.attendance_months": "سجلات الحضور التي تمت مراجعتها (بالأشهر)",
+  "settings.retention.attendance_months": "سجلات الحضور في الفترات المغلقة (بالأشهر)",
   "settings.retention.time_off_months": "طلبات الإجازة التي تم البت فيها (بالأشهر)",
   "settings.retention.invalid": "أدخل عددًا صحيحًا من 0 إلى 240.",
   "settings.retention.loading": "جارٍ تحميل فترات الاحتفاظ…",

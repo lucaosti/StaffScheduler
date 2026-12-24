@@ -17,7 +17,7 @@ SELECT r.id, p.id FROM roles r JOIN permissions p ON p.code = 'privacy.manage'
 -- 0 keeps everything, so upgrading deletes nothing.
 INSERT IGNORE INTO system_settings (category, `key`, value, type, default_value, description, is_editable) VALUES
 ('privacy', 'notifications_months', '0', 'number', '0', 'Months to keep notifications and the messages already sent; 0 keeps them', TRUE),
-('privacy', 'attendance_months', '0', 'number', '0', 'Months to keep reviewed attendance records; 0 keeps them', TRUE),
+('privacy', 'attendance_months', '0', 'number', '0', 'Months to keep attendance records of closed periods; 0 keeps them', TRUE),
 ('privacy', 'time_off_months', '0', 'number', '0', 'Months to keep decided time-off requests after their last day; 0 keeps them', TRUE);
 
 -- migrate:down

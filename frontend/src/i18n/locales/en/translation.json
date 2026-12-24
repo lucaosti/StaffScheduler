@@ -1255,7 +1255,7 @@
   "settings.retention.title": "Data retention",
   "settings.retention.intro": "Older records are deleted automatically and cannot be recovered. 0 keeps them forever.",
   "settings.retention.notifications_months": "Notifications and sent messages (months)",
-  "settings.retention.attendance_months": "Reviewed attendance records (months)",
+  "settings.retention.attendance_months": "Attendance records of closed periods (months)",
   "settings.retention.time_off_months": "Decided time-off requests (months)",
   "settings.retention.invalid": "Enter a whole number from 0 to 240.",
   "settings.retention.loading": "Loading retention periods…",

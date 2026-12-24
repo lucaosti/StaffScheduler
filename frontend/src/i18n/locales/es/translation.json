@@ -1255,7 +1255,7 @@
   "settings.retention.title": "Conservación de datos",
   "settings.retention.intro": "Los registros más antiguos se eliminan automáticamente y no se pueden recuperar. 0 los conserva para siempre.",
   "settings.retention.notifications_months": "Notificaciones y mensajes enviados (meses)",
-  "settings.retention.attendance_months": "Registros de asistencia revisados (meses)",
+  "settings.retention.attendance_months": "Registros de asistencia de períodos cerrados (meses)",
   "settings.retention.time_off_months": "Solicitudes de ausencia decididas (meses)",
   "settings.retention.invalid": "Introduce un número entero de 0 a 240.",
   "settings.retention.loading": "Cargando los periodos de conservación…",

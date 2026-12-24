@@ -29,10 +29,10 @@ it('deletes nothing with the periods an upgrade brings', async () => {
   expect(writes).toEqual([]);
 });
 
-it('deletes only the type with a period, and says so in the audit trail', async () => {
+it('deletes only the type with a period, on closed days, and says so in the audit trail', async () => {
   const { pool, writes } = setup({ attendance_months: '24' });
   expect(await deleteExpiredOnce(pool)).toBe(3);
-  expect(writes[0]).toEqual([expect.stringMatching(/^DELETE FROM attendance_records WHERE status <> 'pending'/), [24]]);
+  expect(writes[0]).toEqual([expect.stringMatching(/^DELETE FROM attendance_records AS ar WHERE ar.status <> 'pending' .*EXISTS .*attendance_period_lines/), [24]]);
   expect(audited(writes)).toEqual(['Deleted 3 attendance records older than 24 months']);
 });
 

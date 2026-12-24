@@ -5498,6 +5498,18 @@ describe('personal data requests (#1036)', () => {
     expect((await erase(person, 'Ada Lovelace', as)).status).toBe(403);
   });
 
+  // A new table about people is exported, or deleted by an erasure, or both.
+  it('knows every table with a user_id', async () => {
+    const { SECTIONS, DELETED_FROM } =
+      require('../../services/PersonalDataService') as typeof import('../../services/PersonalDataService');
+    const known = [...DELETED_FROM, ...Object.values(SECTIONS).map((sql) => /FROM (\w+)/.exec(sql)![1])];
+    const [tables] = await admin.query<mysql.RowDataPacket[]>(
+      "SELECT TABLE_NAME AS name FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'user_id'"
+    );
+    expect(tables.length).toBeGreaterThan(0);
+    expect(tables.map(({ name }) => name).filter((name) => !known.includes(name))).toEqual([]);
+  });
+
   it('exports the records of the person, days as days and no secrets', async () => {
     const res = await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', cookie);
     expect(res.status).toBe(200);
@@ -5565,7 +5577,16 @@ describe('personal data requests (#1036)', () => {
     expect((await setPeriod('attendance_months', '12')).status).toBe(200);
     expect((await setPeriod('notifications_months', '12')).status).toBe(200);
     await deleteExpiredOnce(database.getPool());
+    // Nobody has closed that day yet, so its hours exist nowhere else.
+    expect(await count('attendance_records')).toBe(1);
+    const [period] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO attendance_periods (org_unit_id, start_date, end_date) VALUES (?, '2020-03-01', '2020-03-31')",
+      [orgUnitId]
+    );
+    await admin.query('INSERT INTO attendance_period_lines VALUES (?, ?, 8, 0, 0, 0)', [period.insertId, person]);
+    await deleteExpiredOnce(database.getPool());
     expect(await count('attendance_records')).toBe(0);
+    expect(await count('attendance_period_lines')).toBe(1);
     expect(await count('audit_logs', "action = 'retention.delete'")).toBeGreaterThanOrEqual(2);
     for (const key of ['time_off_months', 'attendance_months', 'notifications_months']) await setPeriod(key, '0');
   });

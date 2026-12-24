@@ -17,7 +17,7 @@ jest.mock('../../services/settingsService', () => ({
   updateRetention: (key: string, value: string) => updateRetention(key, value),
 }));
 
-const attendance = () => screen.findByLabelText('Reviewed attendance records (months)');
+const attendance = () => screen.findByLabelText('Attendance records of closed periods (months)');
 const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
 beforeEach(() => {

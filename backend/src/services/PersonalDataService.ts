@@ -28,7 +28,7 @@ const day = (column: string): string => `DATE_FORMAT(${column}, '%Y-%m-%d')`;
  * The sections of an export; each query takes the person's id once. Columns are
  * named, so a secret added to a table later is not published by itself.
  */
-const SECTIONS = {
+export const SECTIONS = {
   customFields: 'SELECT field_key AS `key`, field_value AS value, is_public AS isPublic FROM user_custom_fields WHERE user_id = ?',
   preferences: `SELECT max_hours_per_week AS maxHoursPerWeek, min_hours_per_week AS minHoursPerWeek,
       max_consecutive_days AS maxConsecutiveDays, preferred_shifts AS preferredShifts, avoid_shifts AS avoidShifts, notes
@@ -84,10 +84,10 @@ export type PersonalDataExport = Sections & {
 };
 
 /** Rows that only describe the person or let them in. */
-const DELETED_FROM = [
+export const DELETED_FROM = [
   'refresh_tokens', 'password_tokens', 'two_factor_methods', 'sso_identities', 'calendar_tokens',
   'push_subscriptions', 'device_push_tokens', 'notifications', 'user_custom_fields', 'user_preferences',
-  'user_skills', 'user_roles',
+  'user_skills', 'user_roles', 'employee_pairings',
 ];
 
 /** Free text about the person in records that stay. */
@@ -173,7 +173,7 @@ export class PersonalDataService {
 
       await this.refreshTokens.revokeAllForUser(id, conn);
       for (const table of DELETED_FROM) await conn.execute(`DELETE FROM ${table} WHERE user_id = ?`, [id]);
-      await conn.execute('DELETE FROM employee_pairings WHERE user_id = ? OR other_user_id = ?', [id, id]);
+      await conn.execute('DELETE FROM employee_pairings WHERE other_user_id = ?', [id]);
       await conn.execute('DELETE FROM email_outbox WHERE recipient_email = ? OR password_link_user_id = ?', [person.email, id]);
       await conn.execute(
         'UPDATE delegations SET is_active = FALSE WHERE (delegator_id = ? OR delegatee_id = ?) AND is_active = TRUE',

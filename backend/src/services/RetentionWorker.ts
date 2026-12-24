@@ -15,6 +15,7 @@ import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { createPollingWorker } from './PollingWorker';
 import { readNumbers } from './settingsRegistry';
+import { CLOSED_DAY_SQL } from './TimesheetService';
 
 const HOUR_MS = 3_600_000;
 /** Rows of a table deleted in one run, so that a first run does not lock it for long. */
@@ -35,8 +36,14 @@ const deleteNotifications = async (pool: Pool, months: number): Promise<number> 
   return deleted;
 };
 
+/** Only closed days, whose hours the period keeps: a short setting must not remove hours nobody closed. */
 const deleteAttendance = (pool: Pool, months: number): Promise<number> =>
-  deleteOld(pool, 'attendance_records', "status <> 'pending' AND clock_in < CURRENT_TIMESTAMP - INTERVAL ? MONTH", months);
+  deleteOld(
+    pool,
+    'attendance_records AS ar',
+    `ar.status <> 'pending' AND ar.clock_in < CURRENT_TIMESTAMP - INTERVAL ? MONTH AND ${CLOSED_DAY_SQL}`,
+    months
+  );
 
 /** With the absence it created and its approvals, whose foreign keys refuse a plain delete. */
 const deleteTimeOff = (pool: Pool, months: number): Promise<number> =>
