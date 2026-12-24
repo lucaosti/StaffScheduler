@@ -1089,7 +1089,6 @@
   "schedule.noShiftsToDisplay": "No shifts to display. Create shifts and a schedule to get started.",
   "schedule.assignStaff": "Assign Staff",
   "schedule.needMore": "Need {{count}} more",
-  "schedule.unknownEmployee": "Unknown",
   "schedule.shiftColumnHeader": "Shift",
   "schedule.loadingMonthAriaLabel": "Loading month",
   "schedule.noShifts": "No shifts",

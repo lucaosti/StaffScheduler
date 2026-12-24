@@ -1089,7 +1089,6 @@
   "schedule.noShiftsToDisplay": "لا توجد نوبات لعرضها. أنشئ نوبات وجدولاً للبدء.",
   "schedule.assignStaff": "تعيين موظف",
   "schedule.needMore": "يلزم {{count}} إضافي",
-  "schedule.unknownEmployee": "غير معروف",
   "schedule.shiftColumnHeader": "النوبة",
   "schedule.loadingMonthAriaLabel": "جارٍ تحميل الشهر",
   "schedule.noShifts": "لا توجد نوبات",

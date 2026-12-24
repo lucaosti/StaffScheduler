@@ -29,7 +29,7 @@ import { timelineQuery } from '../schemas';
 import { TimelineService, TIMELINE_SOURCE_KEYS } from '../services/TimelineService';
 import { RbacService } from '../services/RbacService';
 import { resolveVisibleOrgUnits } from '../services/orgScope';
-import { scopeFor } from '../services/access/AccessPolicy';
+import { draftUnits, scopeFor } from '../services/access/AccessPolicy';
 
 export const createTimelineRouter = (pool: Pool) => {
   const router = Router();
@@ -65,6 +65,7 @@ export const createTimelineRouter = (pool: Pool) => {
         from,
         to,
         orgUnitIds,
+        draftUnitIds: draftUnits(user),
         sources: sources ? sources.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
       });
       res.json({ success: true, data });
