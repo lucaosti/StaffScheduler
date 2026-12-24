@@ -216,7 +216,7 @@
   "timeOff.request": "طلب",
   "timeOff.myRequests": "طلباتي",
   "timeOff.loadingMine": "جارٍ تحميل طلباتك…",
-  "timeOff.emptyMine": "ليس لديك طلبات إجازة.",
+  "timeOff.emptyMine": "لا توجد طلبات إجازة في هذه الفترة.",
   "timeOff.columns.period": "الفترة",
   "timeOff.columns.type": "النوع",
   "timeOff.columns.leave": "رصيد الإجازة",

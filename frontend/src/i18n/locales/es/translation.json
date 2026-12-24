@@ -216,7 +216,7 @@
   "timeOff.request": "Solicitar",
   "timeOff.myRequests": "Mis solicitudes",
   "timeOff.loadingMine": "Cargando tus solicitudes…",
-  "timeOff.emptyMine": "No tienes solicitudes de ausencia.",
+  "timeOff.emptyMine": "No hay solicitudes de ausencia en este período.",
   "timeOff.columns.period": "Periodo",
   "timeOff.columns.type": "Tipo",
   "timeOff.columns.leave": "Vacaciones",

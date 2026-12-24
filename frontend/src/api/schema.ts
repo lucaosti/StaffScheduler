@@ -9300,6 +9300,8 @@ export interface paths {
                 query?: {
                     status?: string;
                     userId?: number;
+                    startDate?: string;
+                    endDate?: string;
                     format?: "csv" | "xlsx";
                 };
                 header?: never;
@@ -12576,6 +12578,8 @@ export interface paths {
                 query?: {
                     status?: string;
                     userId?: number;
+                    startDate?: string;
+                    endDate?: string;
                     format?: "csv" | "xlsx";
                 };
                 header?: never;

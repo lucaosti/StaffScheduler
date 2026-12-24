@@ -129,6 +129,15 @@ describe('TimeOffService.list', () => {
     expect(out.length).toBe(1);
   });
 
+  it.each([
+    [{ rangeStart: '2026-05-01' }, 'WHERE r.end_date >= ? ORDER', ['2026-05-01']],
+    [{ rangeEnd: '2026-05-31' }, 'WHERE r.start_date <= ? ORDER', ['2026-05-31']],
+  ])('keeps the requests that overlap %j, open on the other side', async (filters, where, params) => {
+    const { pool, execute } = makePool();
+    await new TimeOffService(pool).list(filters);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining(where), params);
+  });
+
   it('returns rows when no filters are provided', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildRow()], null] as Tuple);

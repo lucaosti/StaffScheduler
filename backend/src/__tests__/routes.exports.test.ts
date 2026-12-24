@@ -328,10 +328,12 @@ describe('time-off export', () => {
 
   it('lets an approver export any request', async () => {
     hasPermission = true;
-    const res = await request(app()).get('/api/time-off/export?status=approved');
+    const res = await request(app()).get('/api/time-off/export?status=approved&startDate=2026-07-01&endDate=2026-07-31');
 
     expectCsvAttachment(res, 'time-off');
-    expect(timeOff.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }));
+    expect(timeOff.list).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'approved', rangeStart: '2026-07-01', rangeEnd: '2026-07-31' })
+    );
   });
 
   it('pins everyone else to their own requests', async () => {

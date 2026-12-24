@@ -216,7 +216,7 @@
   "timeOff.request": "Request",
   "timeOff.myRequests": "My requests",
   "timeOff.loadingMine": "Loading your requests…",
-  "timeOff.emptyMine": "You have no time-off requests.",
+  "timeOff.emptyMine": "No time-off requests in this period.",
   "timeOff.columns.period": "Period",
   "timeOff.columns.type": "Type",
   "timeOff.columns.leave": "Leave",

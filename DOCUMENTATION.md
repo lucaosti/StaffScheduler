@@ -373,8 +373,8 @@ rows are refused with `400` (`assertNotCut` in `backend/src/utils/sql.ts`),
 exports included, because a short list that looks complete hides what is missing
 from it: narrow the filters, or request a page where the endpoint has pages. The
 lists that grow without end take a `startDate` and an `endDate`, and their pages
-open on the current period. `GET /api/time-off` does not follow this yet: it stops
-at the 500 requests that start last.
+open on the current period. Whoever decides attendance records or time off sees all
+that wait for a decision, however old.
 
 ### Core endpoints (summary)
 

@@ -216,7 +216,7 @@
   "timeOff.request": "Richiedi",
   "timeOff.myRequests": "Le mie richieste",
   "timeOff.loadingMine": "Caricamento delle tue richieste…",
-  "timeOff.emptyMine": "Non hai richieste di ferie o permessi.",
+  "timeOff.emptyMine": "Nessuna richiesta di ferie o permessi in questo periodo.",
   "timeOff.columns.period": "Periodo",
   "timeOff.columns.type": "Tipo",
   "timeOff.columns.leave": "Ferie",
