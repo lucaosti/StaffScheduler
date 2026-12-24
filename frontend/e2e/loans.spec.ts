@@ -37,12 +37,12 @@ test('a borrowed person works for the unit on the day of the loan only', async (
 
   await openLoans(admin);
   await admin.getByLabel('Person', { exact: true }).selectOption({ label: `E2E ${borrowed}` });
-  await admin.getByRole('combobox').filter({ hasText: 'From unit…' }).selectOption('Pediatrics');
-  await admin.getByRole('combobox').filter({ hasText: 'To unit…' }).selectOption('Surgery');
-  const days = admin.locator('form input[type="date"]');
-  await days.first().fill(date);
-  await days.last().fill(date);
+  await admin.getByLabel('Lending unit').selectOption('Pediatrics');
+  await admin.getByLabel('Borrowing unit').selectOption('Surgery');
+  await admin.getByLabel('First day').fill(date);
+  await admin.getByLabel('Last day').fill(date);
   await admin.getByRole('button', { name: 'Request loan' }).click();
+  await expect(loan(admin)).toContainText('Pediatrics → Surgery');
   await expect(loan(admin)).toContainText('pending');
 
   // Plans for Surgery alone, so only the loan brings the person within reach.
@@ -70,7 +70,7 @@ test('a borrowed person works for the unit on the day of the loan only', async (
   await panel.getByRole('button', { name: 'Assign someone' }).click();
   await expect(person.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
   await loan(head).getByRole('button', { name: 'End loan' }).click();
-  await expect(loan(head)).toContainText('ended');
+  await expect(loan(head)).toContainText('cancelled');
   await nobodyOffered(borrowing);
 
   for (const page of [admin, planner, head]) await page.context().close();
