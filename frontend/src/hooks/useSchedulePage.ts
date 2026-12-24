@@ -55,8 +55,6 @@ interface SchedulePageData {
   departments: Department[];
 }
 
-// Exported so other features that mutate the same underlying rows (e.g.
-// useAssignments' staffing mutations) can invalidate this cache too.
 export const schedulePageKey = ['schedule-page'] as const;
 
 /**
