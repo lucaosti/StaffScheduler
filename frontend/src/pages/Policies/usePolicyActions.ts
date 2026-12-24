@@ -28,7 +28,6 @@ const EMPTY_POLICY_FORM = {
 };
 
 export function usePolicyActions(
-  isManager: boolean,
   presets: CompliancePreset[],
   refresh: () => void,
   setError: (message: string | null) => void,
@@ -71,7 +70,6 @@ export function usePolicyActions(
 
   const handleCreatePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isManager) return;
     setBusy(true);
     setError(null);
     try {
