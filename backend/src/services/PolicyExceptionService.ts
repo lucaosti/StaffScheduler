@@ -1,15 +1,15 @@
 /**
  * Policy exception requests (deroghe).
  *
- * A user requests a derogation to a specific policy for one person and target.
+ * A user requests a derogation to a specific policy for one person on one shift.
  * The request is routed through the modern `approval_workflows`/`pending_approvals`
  * engine, exactly like time-off, loans, and shift-swap decisions, with the same ordered
  * multi-step routing, structure delegation, and responsibility rules those
  * request types get, including the immediate approval of a policy owner's own
  * request when the workflow allows it.
  *
- * Scheduling code uses `hasApproved()` to know whether a policy violation
- * has been waived for the person on the target.
+ * `PolicyValidator` waives the violation of the person on that shift once the
+ * request is approved, so only a policy that stops them there can have one.
  *
  * @author Luca Ostinelli
  */
@@ -17,11 +17,13 @@
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
+import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
+import { PolicyValidator } from './PolicyValidator';
 import { AuditLogService } from './AuditLogService';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
@@ -46,8 +48,7 @@ interface PolicyExceptionRequest {
 
 interface CreateExceptionInput {
   policyId: number;
-  targetType: string;
-  targetId: number;
+  shiftId: number;
   userId: number;
   reason?: string | null;
   requestedByUserId: number;
@@ -84,6 +85,7 @@ export class PolicyExceptionService {
   private decisions: ApprovalDecisionService;
   private notifications: NotificationService;
   private policies: PolicyService;
+  private validator: PolicyValidator;
   private audit: AuditLogService;
 
   constructor(private pool: Pool) {
@@ -91,6 +93,7 @@ export class PolicyExceptionService {
     this.decisions = new ApprovalDecisionService(pool);
     this.notifications = new NotificationService(pool);
     this.policies = new PolicyService(pool);
+    this.validator = new PolicyValidator(pool);
     this.audit = new AuditLogService(pool);
   }
 
@@ -98,8 +101,15 @@ export class PolicyExceptionService {
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
     if (!policy) throw new NotFoundError('Policy not found');
+    if (!ASSIGNMENT_POLICY_KEYS.includes(policy.policyKey)) {
+      throw new ConflictError(`A '${policy.policyKey}' policy cannot have exceptions: working-time limits apply to everyone.`);
+    }
     const [people] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ?', [input.userId]);
     if (people.length === 0) throw new NotFoundError('User not found');
+    const { violations } = await this.validator.validateAssignment(input);
+    if (!violations.some((v) => v.policyId === policy.id && !v.hasApprovedException)) {
+      throw new ConflictError('This policy does not stop this person from working this shift, so no exception is needed.');
+    }
 
     const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
@@ -116,11 +126,10 @@ export class PolicyExceptionService {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policy_exception_requests
          (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+       VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
       [
         input.policyId,
-        input.targetType,
-        input.targetId,
+        input.shiftId,
         input.userId,
         input.reason ?? null,
         input.requestedByUserId,
@@ -134,7 +143,7 @@ export class PolicyExceptionService {
       action: 'policy_exception.create',
       entityType: 'policy_exception_request',
       entityId: created.id,
-      description: `Policy exception requested for policy ${input.policyId} on ${input.targetType}#${input.targetId} for user ${input.userId}`,
+      description: `Policy exception requested for policy ${input.policyId} on shift ${input.shiftId} for user ${input.userId}`,
       justification: input.reason ?? null,
       after: { id: created.id, status: created.status, policyId: input.policyId },
     });
@@ -206,16 +215,6 @@ export class PolicyExceptionService {
       params
     );
     return rows.map(mapRow);
-  }
-
-  /** True when an approved exception covers the person on the given target. */
-  async hasApproved(policyId: number, targetType: string, targetId: number, userId: number): Promise<boolean> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT COUNT(*) AS c FROM policy_exception_requests
-        WHERE policy_id = ? AND target_type = ? AND target_id = ? AND user_id = ? AND status = 'approved'`,
-      [policyId, targetType, targetId, userId]
-    );
-    return ((rows[0] as { c: number }).c) > 0;
   }
 
   private async findPendingApprovalId(policyExceptionId: number): Promise<number | null> {

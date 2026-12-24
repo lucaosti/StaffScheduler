@@ -1043,8 +1043,7 @@ export const createLoanBody = z.object({
 
 export const createPolicyExceptionBody = z.object({
   policyId: id,
-  targetType: z.string().min(1, 'Target type is required').max(60),
-  targetId: id,
+  shiftId: id,
   // The one person the exception is for.
   userId: id,
   reason: note.nullable().optional(),
@@ -1052,7 +1051,8 @@ export const createPolicyExceptionBody = z.object({
 
 /** Working-time limits are read from global policies only. */
 const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
-const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+/** Checked when a person is put on a shift: the only policies that can have an exception. */
+export const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
 
 /** The policy keys that have an effect in a scope. */
 export const policyKeysFor = (scopeType: string): string[] =>

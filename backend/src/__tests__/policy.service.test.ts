@@ -90,16 +90,6 @@ describe('PolicyService', () => {
 });
 
 describe('PolicyExceptionService', () => {
-  it('hasApproved matches the person as well as the target', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 1 }], null] as Tuple);
-    const service = new PolicyExceptionService(pool);
-    const ok = await service.hasApproved(1, 'shift_assignment', 100, 7);
-    expect(ok).toBe(true);
-    expect(execute.mock.calls[0][0]).toContain('user_id = ?');
-    expect(execute.mock.calls[0][1]).toEqual([1, 'shift_assignment', 100, 7]);
-  });
-
   it('bounds the list by the unit of the shift, or by the units of the requester', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);

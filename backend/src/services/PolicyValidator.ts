@@ -35,7 +35,6 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { PolicyService, Policy } from './PolicyService';
-import { PolicyExceptionService } from './PolicyExceptionService';
 
 /** `policy_value.skillIds` as a clean number array; malformed/missing reads as empty. */
 const asSkillIds = (value: unknown): number[] => {
@@ -66,11 +65,9 @@ interface ValidateAssignmentResult {
 
 export class PolicyValidator {
   private policies: PolicyService;
-  private exceptions: PolicyExceptionService;
 
   constructor(private pool: Pool) {
     this.policies = new PolicyService(pool);
-    this.exceptions = new PolicyExceptionService(pool);
   }
 
   async validateAssignment(input: ValidateAssignmentInput): Promise<ValidateAssignmentResult> {
@@ -98,12 +95,7 @@ export class PolicyValidator {
     for (const p of applicable) {
       const message = await this.evaluate(p, { userId: input.userId, shiftId: input.shiftId });
       if (!message) continue;
-      const hasApprovedException = await this.exceptions.hasApproved(
-        p.id,
-        'shift_assignment',
-        input.shiftId,
-        input.userId
-      );
+      const hasApprovedException = await this.hasApprovedException(p.id, input);
       violations.push({
         policyId: p.id,
         policyKey: p.policyKey,
@@ -116,6 +108,16 @@ export class PolicyValidator {
     }
     const ok = violations.every((v) => v.hasApprovedException);
     return { ok, violations };
+  }
+
+  private async hasApprovedException(policyId: number, { shiftId, userId }: ValidateAssignmentInput): Promise<boolean> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 1 FROM policy_exception_requests
+        WHERE policy_id = ? AND target_type = 'shift_assignment' AND target_id = ? AND user_id = ? AND status = 'approved'
+        LIMIT 1`,
+      [policyId, shiftId, userId]
+    );
+    return rows.length > 0;
   }
 
   /**

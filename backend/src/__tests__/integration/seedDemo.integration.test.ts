@@ -1,5 +1,6 @@
 /**
- * The demo seed, run against a real MySQL, places everyone in the organization.
+ * The demo seed, run against a real MySQL, places everyone in the organization
+ * and files only exceptions that change something.
  *
  * @author Luca Ostinelli
  */
@@ -62,4 +63,19 @@ describe('demo seed organization (#948)', () => {
       )
     ).toEqual(['admin@demo.staffscheduler.local']);
   });
+});
+
+it('files exceptions only to a policy that stops the person on the shift (#1178)', async () => {
+  const { PolicyValidator } = require('../../services/PolicyValidator') as typeof import('../../services/PolicyValidator');
+  const validator = new PolicyValidator(admin as unknown as mysql.Pool);
+  const [exceptions] = await admin.query<mysql.RowDataPacket[]>(
+    'SELECT policy_id, target_id, user_id, status FROM policy_exception_requests ORDER BY id'
+  );
+  expect(exceptions.map((e) => e.status)).toEqual(['pending', 'approved']);
+  for (const e of exceptions) {
+    const { violations } = await validator.validateAssignment({ userId: e.user_id, shiftId: e.target_id });
+    expect(violations).toEqual([
+      expect.objectContaining({ policyId: e.policy_id, hasApprovedException: e.status === 'approved' }),
+    ]);
+  }
 });

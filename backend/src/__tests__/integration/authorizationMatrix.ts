@@ -308,7 +308,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'GET /policies/exceptions': mod('policy_exceptions', h({ requires: [], owner: 'own requests; policy.approve sees its scope', scope: 'filtered' }, 'policy.approve')),
-  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; deciding is scoped to the target')),
+  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; the shift must be visible to the caller')),
   'POST /policies/exceptions/{id}/approve': mod('policy_exceptions', unit('policy.approve')),
   'POST /policies/exceptions/{id}/cancel': mod('policy_exceptions', self('the requester only')),
   'POST /policies/exceptions/{id}/reject': mod('policy_exceptions', unit('policy.approve')),

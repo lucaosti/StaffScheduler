@@ -365,7 +365,8 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /employee-pairings/{id}': [{ params: { id: f.pairingAB }, body: { reason: 'x' } }],
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'POST /policies/exceptions': [
-      { body: { policyId: 1, targetType: 'shift_assignment', targetId: f.shiftB, userId: f.empB } },
+      { body: { policyId: f.policyId, shiftId: f.shiftA, userId: f.empB } },
+      { body: { policyId: f.policyId, shiftId: f.shiftB, userId: f.empA } },
     ],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
@@ -456,7 +457,7 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'GET /org/manager-chain/{userId}': person,
     'PUT /policies/{id}': { ...policy, body: { description: 'x' } },
     'DELETE /policies/{id}': policy,
-    'POST /policies/exceptions': { body: { policyId: f.policyId, targetType: 'shift_assignment', targetId: f.shiftA, userId: f.empA } },
+    'POST /policies/exceptions': { body: { policyId: f.policyId, shiftId: f.shiftA, userId: f.empA } },
     'GET /schedules/user/{userId}': person,
     'PUT /settings/{category}/{key}': { ...setting, body: { value: 'EUR' } },
     'POST /settings/{category}/{key}/reset': setting,
