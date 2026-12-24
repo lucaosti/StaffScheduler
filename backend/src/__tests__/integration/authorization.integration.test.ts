@@ -157,13 +157,24 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /directory/users/{id}/fields': [{ params: { id: f.empB }, body: { fields: [{ key: 'k', value: 'v' }] } }],
     'DELETE /directory/users/{id}/fields/{key}': [{ params: { id: f.empB, key: 'k' } }],
 
-    'POST /employees': [{
-      body: { email: 'authz-new@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', departmentIds: [f.deptB] },
+    'POST /directory/import-vcard': [{
+      body: { vcf: 'BEGIN:VCARD\nVERSION:4.0\nFN:N V\nEMAIL:authz-vcf@example.com\nEND:VCARD', orgUnitId: f.unitB, defaultPassword: 'longenough1' },
     }],
-    'POST /employees/batch': [{
-      body: { employees: [{ email: 'authz-new2@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', departmentIds: [f.deptB] }] },
-      ...failedRow,
-    }],
+
+    'POST /employees': [
+      { body: { email: 'authz-new@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', departmentIds: [f.deptB] } },
+      { body: { email: 'authz-new@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', orgUnitId: f.unitB } },
+    ],
+    'POST /employees/batch': [
+      {
+        body: { employees: [{ email: 'authz-new2@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', departmentIds: [f.deptB] }] },
+        ...failedRow,
+      },
+      {
+        body: { employees: [{ email: 'authz-new2@example.com', password: 'longenough1', firstName: 'N', lastName: 'E', orgUnitId: f.unitB }] },
+        ...failedRow,
+      },
+    ],
     'GET /employees/{id}': [{ params: { id: f.empB } }],
     'PUT /employees/{id}': [
       { params: { id: f.empB }, body: { firstName: 'Moved' } },
@@ -253,10 +264,15 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     ],
     'DELETE /users/{id}': [{ params: { id: f.empB } }],
     'POST /users/{id}/invitation': [{ params: { id: f.empB } }],
-    'POST /users': [{
-      body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', departmentIds: [f.deptB] },
-    }],
+    'POST /users': [
+      { body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', departmentIds: [f.deptB] } },
+      { body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', orgUnitId: f.unitB } },
+    ],
     'GET /users/{id}': [{ params: { id: f.empB } }],
+
+    'POST /import/employees': [{
+      body: { csv: 'email,firstName,lastName,role\nauthz-csv@example.com,N,C,Employee', orgUnitId: f.unitB, defaultPassword: 'longenough1' },
+    }],
 
     // A CSV row naming another unit's schedule or department lands nothing.
     'POST /import/shifts': [

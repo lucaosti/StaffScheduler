@@ -157,13 +157,13 @@ export class UserDirectoryService {
 
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
-   * errors). Custom fields prefixed with X- are stored as user_custom_fields
-   * rows. With `sendInvitations`, `invitationLinks` holds the links that could
-   * not be emailed.
+   * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
+   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
+   * `invitationLinks` holds the links that could not be emailed.
    */
   async importVcf(
     vcfText: string,
-    options: { defaultPasswordHash: string; sendInvitations?: boolean; createdBy: number; actor: User }
+    options: { orgUnitId: number; defaultPasswordHash: string; sendInvitations?: boolean; createdBy: number; actor: User }
   ): Promise<{
     inserted: number;
     skipped: Array<{ email: string; reason: string }>;
@@ -233,6 +233,10 @@ export class UserDirectoryService {
             [userId, cleanKey, v]
           );
         }
+        await conn.execute(
+          'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
+          [userId, options.orgUnitId]
+        );
         const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
         await conn.commit();
         inserted++;

@@ -56,8 +56,9 @@ request "$api/auth/verify"
 
 step "generate a schedule"
 department="$(request_id "$api/departments")"
+unit="$(request_id "$api/org/units" -d '{"name":"Smoke"}')"
 request "$api/employees" -d '{"email":"nurse@yourhospital.com","password":"change_me_immediately",
-  "firstName":"Smoke","lastName":"Nurse","departmentIds":['"$department"']}'
+  "firstName":"Smoke","lastName":"Nurse","departmentIds":['"$department"'],"orgUnitId":'"$unit"'}'
 schedule="$(request_id "$api/schedules" -d '{"name":"Smoke","startDate":"2030-01-07","endDate":"2030-01-13",
   "departmentId":'"$department"'}')"
 request "$api/shifts" -d '{"scheduleId":'"$schedule"',"departmentId":'"$department"',"date":"2030-01-07",

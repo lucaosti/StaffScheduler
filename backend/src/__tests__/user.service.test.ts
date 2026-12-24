@@ -52,6 +52,8 @@ describe('UserService.createUser', () => {
       .mockResolvedValueOnce([[], null]) // dup check
       .mockResolvedValueOnce([{ insertId: 7 }, null]) // insert user
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept link
+      .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // skill link
     execute
       .mockResolvedValueOnce([[buildUserRow()], null]) // refetch base row
@@ -69,6 +71,45 @@ describe('UserService.createUser', () => {
       skillIds: [9],
     } as never);
     expect(created.id).toBe(7);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  const newUser = { email: 'a@x.com', password: 'pw', firstName: 'A', lastName: 'B' };
+  const unitInsert = (conn: { execute: jest.Mock }) =>
+    conn.execute.mock.calls.find(([sql]) => sql.includes('INSERT INTO user_org_units'))?.[1];
+
+  it('makes the chosen org unit primary and adds each department unit once', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([{ insertId: 7 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([[{ org_unit_id: 4 }, { org_unit_id: 5 }, { org_unit_id: 4 }], null]);
+    execute
+      .mockResolvedValueOnce([[buildUserRow()], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[], null]);
+
+    await new UserService(pool).createUser({ ...newUser, orgUnitId: 5, departmentIds: [1, 2, 3] });
+    expect(unitInsert(conn)).toEqual([7, 5, 1, 7, 4, 0]);
+  });
+
+  it('refuses an account that would belong to no org unit', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 7 }, null]);
+    await expect(new UserService(pool).createUser(newUser)).rejects.toThrow(/Choose an org unit/);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('accepts none when the caller says nobody can choose one', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 7 }, null]);
+    execute
+      .mockResolvedValueOnce([[buildUserRow()], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[], null]);
+    await new UserService(pool).createUser({ ...newUser, orgUnitId: null });
+    expect(unitInsert(conn)).toBeUndefined();
     expect(conn.commit).toHaveBeenCalled();
   });
 });

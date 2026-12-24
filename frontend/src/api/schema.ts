@@ -2867,6 +2867,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         vcf: string;
+                        orgUnitId: number;
                         defaultPassword?: string;
                         sendInvitation?: boolean;
                     };
@@ -3210,6 +3211,7 @@ export interface paths {
                         position?: string;
                         hourlyRate?: number;
                         departmentIds?: number[];
+                        orgUnitId?: number;
                         skillIds?: number[];
                     };
                 };
@@ -3639,6 +3641,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         csv: string;
+                        orgUnitId: number;
                         defaultPassword?: string;
                         sendInvitation?: boolean;
                     };
@@ -10270,6 +10273,7 @@ export interface paths {
                         position?: string;
                         hourlyRate?: number;
                         departmentIds?: number[];
+                        orgUnitId?: number;
                         skillIds?: number[];
                     };
                 };
@@ -12993,6 +12997,7 @@ export interface paths {
                             position?: string;
                             hourlyRate?: number;
                             departmentIds?: number[];
+                            orgUnitId?: number;
                             skillIds?: number[];
                         }[];
                     };

@@ -50,6 +50,8 @@
   "credential.setPassword": "تعيين كلمة مرور أولية",
   "credential.password": "كلمة المرور الأولية",
   "credential.passwordHelp": "8 أحرف على الأقل.",
+  "orgUnitSelect.label": "الوحدة التنظيمية",
+  "orgUnitSelect.choose": "اختر وحدة تنظيمية",
   "invitation.emailed": "الدعوة في طريقها إلى {{email}}.",
   "invitation.handOver": "هذا النظام لا يرسل بريدًا إلكترونيًا. سلّم {{email}} هذا الرابط الذي يُستخدم مرة واحدة؛ لن يظهر مرة أخرى.",
   "invitation.send": "إرسال دعوة",

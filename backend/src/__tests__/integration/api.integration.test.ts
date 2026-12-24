@@ -513,6 +513,7 @@ describe('mutations run against the real schema', () => {
         password: 'Password1!',
         firstName: 'Sweep',
         lastName: 'User',
+        orgUnitId,
       }),
     },
     {
@@ -525,6 +526,7 @@ describe('mutations run against the real schema', () => {
         firstName: 'Sweep',
         lastName: 'Employee',
         departmentIds: [departmentId],
+        orgUnitId,
       }),
     },
     {
@@ -1178,6 +1180,7 @@ describe('shift-swap and import run against the real schema', () => {
       // `role` is a required column; without it the import returns 400 with
       // per-row errors — the SQL runs either way, but a clean 200 is a truer check.
       csv: `email,firstName,lastName,role\nimp-${tag()}@example.com,Imp,Ort,Employee`,
+      orgUnitId,
       defaultPassword: 'Password1!',
     }) },
     { name: 'POST /import/shifts', run: async () => drive('post', '/import/shifts', {
@@ -1188,6 +1191,7 @@ describe('shift-swap and import run against the real schema', () => {
     }) },
     { name: 'POST /directory/import-vcard', run: async () => drive('post', '/directory/import-vcard', {
       vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:Imp Ort\nEMAIL:vc-${tag()}@example.com\nEND:VCARD`,
+      orgUnitId,
       defaultPassword: 'Password1!',
     }) },
   ];
@@ -2800,6 +2804,7 @@ describe('database constraint violations are typed errors (#938)', () => {
       password: 'itest-password-123',
       firstName: 'Named',
       lastName: 'Twice',
+      orgUnitId,
       skillIds: [skill.insertId, skill.insertId],
     });
     expect(res.status).toBe(201);
@@ -3051,7 +3056,7 @@ describe('user-management authority (#809, #810)', () => {
     const csv = await request(app)
       .post('/api/v1/import/employees')
       .set('Cookie', cookie)
-      .send({ csv: `email,firstName,lastName,role\n${csvEmail},C,S,Administrator`, defaultPassword: 'Password1!' });
+      .send({ csv: `email,firstName,lastName,role\n${csvEmail},C,S,Administrator`, orgUnitId, defaultPassword: 'Password1!' });
     expect(csv.status).toBe(403);
     expect(await userByEmail(csvEmail)).toBeNull();
 
@@ -3061,6 +3066,7 @@ describe('user-management authority (#809, #810)', () => {
       .set('Cookie', cookie)
       .send({
         vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:V C\nEMAIL:${vcfEmail}\nX-ROLE:Administrator\nEND:VCARD`,
+        orgUnitId,
         defaultPassword: 'Password1!',
       });
     expect(vcf.status).toBe(403);
@@ -3170,7 +3176,8 @@ describe('user-management authority (#809, #810)', () => {
     });
 
     it('cannot mint an organization-wide account by granting an unscoped role', async () => {
-      const manager = await scopedManager(await makeUnit());
+      const unit = await makeUnit();
+      const manager = await scopedManager(unit);
       const cookie = await loginCookie(manager.email, PASSWORD);
       const email = `authority-wide-${tag()}@example.com`;
       const res = await request(app)
@@ -3184,7 +3191,7 @@ describe('user-management authority (#809, #810)', () => {
       const csv = await request(app)
         .post('/api/v1/import/employees')
         .set('Cookie', cookie)
-        .send({ csv: `email,firstName,lastName,role\n${csvEmail},W,C,Manager`, defaultPassword: 'Password1!' });
+        .send({ csv: `email,firstName,lastName,role\n${csvEmail},W,C,Manager`, orgUnitId: unit, defaultPassword: 'Password1!' });
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
     });
@@ -3236,9 +3243,60 @@ describe('user-management authority (#809, #810)', () => {
     const csv = await request(app)
       .post('/api/v1/import/employees')
       .set('Cookie', cookie)
-      .send({ csv: `email,firstName,lastName,role\n${csvEmail},O,K,Employee`, defaultPassword: 'Password1!' });
+      .send({ csv: `email,firstName,lastName,role\n${csvEmail},O,K,Employee`, orgUnitId, defaultPassword: 'Password1!' });
     expect(csv.status).toBe(200);
     expect(await roleNamesOf((await userByEmail(csvEmail))!)).toEqual(['Employee']);
+  });
+
+  describe('the org unit of a new account (#948)', () => {
+    const makeUnit = async (): Promise<number> => {
+      const [res] = await admin.query<mysql.ResultSetHeader>('INSERT INTO org_units (name, is_active) VALUES (?, 1)', [`Home unit ${tag()}`]);
+      return res.insertId;
+    };
+    const unitsOf = async (email: string): Promise<Array<{ unit: number; isPrimary: number }>> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT m.org_unit_id AS unit, m.is_primary AS isPrimary FROM user_org_units m JOIN users u ON u.id = m.user_id
+          WHERE u.email = ? ORDER BY m.is_primary DESC, m.org_unit_id`,
+        [email]
+      );
+      return rows.map(({ unit, isPrimary }) => ({ unit, isPrimary }));
+    };
+    const newEmail = () => `home-unit-${tag()}@example.com`;
+    const send = async (path: string, body: Record<string, unknown>) =>
+      request(app).post(`/api/v1${path}`).set('Cookie', await authCookie()).send(body);
+
+    it.each(['/users', '/employees'])('POST %s takes it from the first department, or as chosen', async (path) => {
+      const [first, second] = [await makeUnit(), await makeUnit()];
+      // Created in the opposite order, so that the answer cannot come from the ids.
+      const inSecond = await makeDepartment(second);
+      const inFirst = await makeDepartment(first);
+      const person = () => ({ email: newEmail(), password: 'Password1!', firstName: 'Home', lastName: 'Unit' });
+
+      const byDepartment = { ...person(), departmentIds: [inFirst, inSecond] };
+      expect((await send(path, byDepartment)).status).toBe(201);
+      expect(await unitsOf(byDepartment.email)).toEqual([{ unit: first, isPrimary: 1 }, { unit: second, isPrimary: 0 }]);
+
+      const chosen = { ...person(), departmentIds: [await makeDepartment()], orgUnitId: second };
+      expect((await send(path, chosen)).status).toBe(201);
+      expect(await unitsOf(chosen.email)).toEqual([{ unit: second, isPrimary: 1 }]);
+
+      const nowhere = { ...person(), departmentIds: [await makeDepartment()] };
+      const refused = await send(path, nowhere);
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.message).toMatch(/org unit/);
+      expect(await userByEmail(nowhere.email)).toBeNull();
+    });
+
+    it.each([
+      ['/import/employees', (email: string) => ({ csv: `email,firstName,lastName,role\n${email},Home,Unit,Employee` })],
+      ['/directory/import-vcard', (email: string) => ({ vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:Home Unit\nEMAIL:${email}\nEND:VCARD` })],
+    ])('POST %s puts everyone in the chosen unit, and needs one', async (path, file) => {
+      const unit = await makeUnit();
+      const email = newEmail();
+      expect((await send(path, { ...file(email), defaultPassword: 'Password1!' })).status).toBe(400);
+      expect((await send(path, { ...file(email), orgUnitId: unit, defaultPassword: 'Password1!' })).status).toBe(200);
+      expect(await unitsOf(email)).toEqual([{ unit, isPrimary: 1 }]);
+    });
   });
 });
 
@@ -4746,7 +4804,7 @@ describe('password links (#732)', () => {
   /** Creates an account by invitation; without email the answer carries the link. */
   const invite = async (): Promise<{ id: number; email: string; invitationLink: string | null }> => {
     const res = await request(app).post('/api/v1/users').set('Cookie', await authCookie())
-      .send({ email: newEmail(), firstName: 'Link', lastName: 'User', sendInvitation: true });
+      .send({ email: newEmail(), firstName: 'Link', lastName: 'User', orgUnitId, sendInvitation: true });
     expect(res.status).toBe(201);
     return res.body.data;
   };
@@ -4889,7 +4947,7 @@ describe('password links (#732)', () => {
     ['/api/v1/directory/import-vcard', (email: string) => ({ vcf: `BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Link User\r\nEMAIL:${email}\r\nEND:VCARD\r\n` })],
   ])('POST %s invites every person it creates', async (path, file) => {
     const email = newEmail();
-    const res = await request(app).post(path).set('Cookie', await authCookie()).send({ ...file(email), sendInvitation: true });
+    const res = await request(app).post(path).set('Cookie', await authCookie()).send({ ...file(email), orgUnitId, sendInvitation: true });
     expect(res.status).toBe(200);
     expect(res.body.data.invitationLinks).toEqual([{ email, link: expect.stringMatching(LINK) }]);
 

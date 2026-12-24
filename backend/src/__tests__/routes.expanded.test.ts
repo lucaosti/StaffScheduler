@@ -1920,7 +1920,7 @@ describe('bulk-import router (extended)', () => {
       .mockResolvedValue({ inserted: 2, errors: [] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
@@ -1929,7 +1929,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(400);
   });
 
@@ -1939,7 +1939,7 @@ describe('bulk-import router (extended)', () => {
       .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(400);
     expect(res.body).toEqual({
       success: false,
@@ -1951,7 +1951,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(500);
   });
 
@@ -1959,7 +1959,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new ForbiddenError('You cannot assign a role with permissions you do not hold'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
@@ -1996,15 +1996,18 @@ describe('bulk-import router (extended)', () => {
   });
 
   // #895: IMPORT_FAILED used to carry the raw message of whatever was thrown.
-  it.each(['employees', 'shifts'] as const)(
+  it.each([
+    ['employees', { csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' }],
+    ['shifts', { csv: 'x' }],
+  ])(
     'POST /%s renders an unexpected fault as the generic 500, without the driver text',
-    async (kind) => {
+    async (kind, body) => {
       const fault = Object.assign(new Error("Unknown column 'x' in 'field list'"), { code: 'ER_BAD_FIELD_ERROR' });
       (BulkImportService.prototype.importEmployees as jest.Mock) = jest.fn().mockRejectedValue(fault);
       (BulkImportService.prototype.importShifts as jest.Mock) = jest.fn().mockRejectedValue(fault);
       const res = await request(app())
         .post(`/api/import/${kind}`)
-        .send({ csv: 'x', defaultPassword: 'Pass123!' });
+        .send(body);
       expect(res.status).toBe(500);
       expect(res.body.error).toEqual({ code: 'INTERNAL_ERROR', message: 'An internal error occurred' });
     }
@@ -2110,7 +2113,7 @@ describe('directory router (extended)', () => {
     const weakPassword = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'pw' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'pw' });
     expect(weakPassword.status).toBe(400);
 
     (UserDirectoryService.prototype.importVcf as jest.Mock) = jest
@@ -2119,7 +2122,7 @@ describe('directory router (extended)', () => {
     const ok = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'initial-password-1' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'initial-password-1' });
     expect(ok.status).toBe(200);
   });
 

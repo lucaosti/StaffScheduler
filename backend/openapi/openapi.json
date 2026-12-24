@@ -5101,6 +5101,11 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
@@ -5110,7 +5115,8 @@
                   }
                 },
                 "required": [
-                  "vcf"
+                  "vcf",
+                  "orgUnitId"
                 ]
               }
             }
@@ -5518,6 +5524,11 @@
                       "exclusiveMinimum": 0,
                       "maximum": 2147483647
                     }
+                  },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
                   },
                   "skillIds": {
                     "type": "array",
@@ -5974,6 +5985,11 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
@@ -5983,7 +5999,8 @@
                   }
                 },
                 "required": [
-                  "csv"
+                  "csv",
+                  "orgUnitId"
                 ]
               }
             }
@@ -13793,6 +13810,11 @@
                       "maximum": 2147483647
                     }
                   },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "skillIds": {
                     "type": "array",
                     "items": {
@@ -17383,6 +17405,11 @@
                             "exclusiveMinimum": 0,
                             "maximum": 2147483647
                           }
+                        },
+                        "orgUnitId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 2147483647
                         },
                         "skillIds": {
                           "type": "array",

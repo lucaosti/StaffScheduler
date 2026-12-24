@@ -100,18 +100,19 @@ describe('importVcard', () => {
     [{ password: 'Temp1234!' }, { defaultPassword: 'Temp1234!' }],
     [{ sendInvitation: true as const }, { sendInvitation: true }],
   ])('POSTs the vcf and the first credential to the import endpoint', async (credential, sent) => {
-    await importVcard('BEGIN:VCARD...', credential);
+    await importVcard('BEGIN:VCARD...', 4, credential);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/directory\/import-vcard$/);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({
       vcf: 'BEGIN:VCARD...',
+      orgUnitId: 4,
       ...sent,
     });
   });
 
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(400, 'VALIDATION_ERROR', 'malformed vcf'));
-    await expect(importVcard('bad', { password: 'pw' })).rejects.toBeInstanceOf(ApiError);
+    await expect(importVcard('bad', 4, { password: 'pw' })).rejects.toBeInstanceOf(ApiError);
   });
 });

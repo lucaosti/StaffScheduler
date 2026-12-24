@@ -181,7 +181,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /departments/{id}/users': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
   'DELETE /departments/{id}/users/{userId}': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
 
-  'POST /directory/import-vcard': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'user.manage'),
+  'POST /directory/import-vcard': unit('user.manage'),
   'POST /directory/import-vcard/preview': org('parses a file of accounts for the whole organization; writes nothing', 'user.manage'),
   'GET /directory/me': self('the caller\'s own profile'),
   'GET /directory/users/{id}': unit('user.read'),
@@ -235,7 +235,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   // CSV rows of employees name no unit (accounts are created in none, roles go
   // through UserAuthorityService); CSV rows of shifts name a schedule and a
   // department, each checked against the importer's scope.
-  'POST /import/employees': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'employee.manage'),
+  'POST /import/employees': unit('employee.manage'),
   'POST /import/shifts': unit('shift.manage'),
 
   'GET /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),

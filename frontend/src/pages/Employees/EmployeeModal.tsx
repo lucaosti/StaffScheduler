@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import CredentialChoice from '../../components/CredentialChoice';
+import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { Department, Employee, InitialCredential } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 
@@ -23,6 +24,9 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
   const [primaryDepartmentId, ...otherDepartmentIds] = editingEmployee?.departmentIds ?? [];
   const [departmentId, setDepartmentId] = useState<number | undefined>(primaryDepartmentId);
   const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
+  const [orgUnitId, setOrgUnitId] = useState<number>();
+  // Otherwise the new person belongs to their department's unit.
+  const asksOrgUnit = !editingEmployee && !departments.find((d) => d.id === departmentId)?.orgUnitId;
 
   return (
     <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
@@ -58,6 +62,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
                   position: position || undefined,
                   hourlyRate,
                   departmentIds: departmentId ? [departmentId] : undefined,
+                  orgUnitId: asksOrgUnit ? orgUnitId : undefined,
                 });
                 return;
               }
@@ -154,6 +159,12 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
                   </select>
                 </div>
               </div>
+
+              {asksOrgUnit && (
+                <div className="mb-3">
+                  <OrgUnitSelect value={orgUnitId} onChange={setOrgUnitId} />
+                </div>
+              )}
 
               <div className="row">
                 <div className="col-md-6 mb-3">

@@ -199,6 +199,8 @@ export const createUserBody = z.object({
   position: z.string().max(100).optional(),
   hourlyRate: money.optional(),
   departmentIds: idList.optional(),
+  /** The primary org unit. Required unless a chosen department belongs to one. */
+  orgUnitId: id.optional(),
   skillIds: idList.optional(),
 }).refine((data) => oneCredential(data.password, data.sendInvitation), {
   message: ONE_CREDENTIAL_MESSAGE,
@@ -1224,6 +1226,7 @@ export const respondToShiftSwapBody = z.object({
 
 export const bulkImportEmployeesBody = z.object({
   csv: z.string().min(1, 'csv is required'),
+  orgUnitId: id,
   defaultPassword: newPassword.optional(),
   sendInvitation: z.boolean().optional(),
 }).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {
@@ -1237,6 +1240,7 @@ export const bulkImportShiftsBody = z.object({
 
 export const importVcardBody = z.object({
   vcf: z.string().min(1, 'vcf is required'),
+  orgUnitId: id,
   defaultPassword: newPassword.optional(),
   sendInvitation: z.boolean().optional(),
 }).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {
