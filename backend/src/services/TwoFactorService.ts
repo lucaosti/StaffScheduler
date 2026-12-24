@@ -2,7 +2,7 @@
  * Two-factor authentication service (F15) — method-registry dispatcher.
  *
  * Delegates enrollment/verification to a `TwoFactorMethodProvider` keyed by
- * `TwoFactorMethodType`. TOTP, email, WebAuthn and SMS are all registered —
+ * `TwoFactorMethodType`. TOTP, email and WebAuthn are all registered —
  * a further method type is a new class implementing the interface plus one
  * line in this map, with no change needed here or in the routes. Recovery
  * codes stay here, centrally, one set per user regardless of how many
@@ -27,7 +27,6 @@ import { TwoFactorMethodProvider, TwoFactorMethodType, TwoFactorSetupPayload } f
 import { TotpProvider } from './TotpProvider';
 import { EmailCodeProvider } from './EmailCodeProvider';
 import { WebAuthnProvider } from './WebAuthnProvider';
-import { SmsCodeProvider } from './SmsCodeProvider';
 
 interface TwoFactorEnablePayload {
   /** Only non-empty the FIRST time any method is enabled for the user — a second method reuses the existing recovery codes. */
@@ -38,16 +37,10 @@ export class TwoFactorService {
   private readonly providers: Partial<Record<TwoFactorMethodType, TwoFactorMethodProvider>>;
 
   constructor(private pool: Pool) {
-    // Partial: SmsCodeProvider is registered with no SmsProvider injected —
-    // no vendor is implemented yet, so isSmsConfigured() is always false and
-    // every send-capable operation on it refuses before it would need one.
-    // The Partial type itself stays, ready for a future method that has no
-    // provider registered at all, the way SMS looked before this.
     this.providers = {
       totp: new TotpProvider(pool),
       email: new EmailCodeProvider(pool),
       webauthn: new WebAuthnProvider(pool),
-      sms: new SmsCodeProvider(pool),
     };
   }
 
@@ -58,8 +51,8 @@ export class TwoFactorService {
   }
 
   /**
-   * Requests a fresh challenge for an already-enabled method (email and SMS
-   * send it out of band and return nothing; WebAuthn has no delivery
+   * Requests a fresh challenge for an already-enabled method (email
+   * sends it out of band and returns nothing; WebAuthn has no delivery
    * channel — the challenge itself is what the caller returns to the
    * client). Throws for a method whose provider doesn't implement this,
    * same as an unregistered method type.
@@ -83,14 +76,14 @@ export class TwoFactorService {
    *
    * Checked here rather than in each provider: it is one rule for every
    * method, a future provider gets it without remembering to, and it runs
-   * before email/SMS setup would deliver a code nobody should receive. Each
+   * before email setup would deliver a code nobody should receive. Each
    * provider's upsert also leaves an enabled row untouched, as the backstop
    * for a setup racing a concurrent enable past this check.
    *
    * That backstop means a setup losing such a race stored nothing, so the
    * method is re-read after the provider runs and the same 409 is returned
    * instead of setup data (a TOTP secret/QR, WebAuthn options) that could
-   * never be confirmed. Email/SMS will already have sent their code by then;
+   * never be confirmed. Email will already have sent its code by then;
    * that is accepted rather than reordered, because the code is useless —
    * `confirmEnable` refuses an enabled row — and checking before sending is
    * exactly what the first read already does for every non-racing call.

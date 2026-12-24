@@ -3011,8 +3011,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3048,8 +3047,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3096,8 +3094,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3173,8 +3170,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 }
@@ -3218,8 +3214,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3306,8 +3301,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3363,8 +3357,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -5537,14 +5530,35 @@
                     "type": "string"
                   },
                   "phone": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "position": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "hourlyRate": {
-                    "type": "number",
-                    "minimum": 0
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "departmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
                   },
                   "isActive": {
                     "type": "boolean"
@@ -12967,14 +12981,35 @@
                     "type": "string"
                   },
                   "phone": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "position": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "hourlyRate": {
-                    "type": "number",
-                    "minimum": 0
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "departmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
                   },
                   "isActive": {
                     "type": "boolean"
@@ -16224,7 +16259,7 @@
           "Attendance"
         ],
         "summary": "Punch a clock-in or clock-out from a shared kiosk device",
-        "description": "Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out.",
+        "description": "Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out. A punch less than 10 seconds after the previous one, in either direction, is a double tap: nothing is recorded and the earlier punch is returned. Kiosk punches are exempt from department geofences and record `source: kiosk` and the device id.",
         "responses": {
           "200": {
             "description": "Punch recorded; `action` is `clocked_in` or `clocked_out`."
@@ -16234,6 +16269,9 @@
           },
           "404": {
             "description": "No active employee with that id in this device's department."
+          },
+          "409": {
+            "description": "A simultaneous punch for this employee was recorded first."
           }
         },
         "requestBody": {
