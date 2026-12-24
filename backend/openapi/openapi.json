@@ -5288,6 +5288,7 @@
           "Directory"
         ],
         "summary": "Single-user vCard 4.0",
+        "description": "One's own card, or with `user.read` that of a person in scope.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5309,6 +5310,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"

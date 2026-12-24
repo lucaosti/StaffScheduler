@@ -898,7 +898,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /departments/{id}/geofences | undocumented-status | 400': 903,
   'GET /departments/{id}/kiosks | undocumented-status | 400': 903,
   'GET /departments/{id}/stats | undocumented-status | 400': 903,
-  'GET /directory/users/{id}/vcard | undocumented-status | 403': 903,
   'GET /directory/vcard.vcf | undocumented-status | 400': 903,
   'GET /employee-pairings | undocumented-status | 400': 903,
   'GET /employee-pairings/{id} | undocumented-status | 400': 903,

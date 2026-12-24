@@ -187,7 +187,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /directory/users/{id}': unit('user.read'),
   'PUT /directory/users/{id}/fields': unit('user.manage'),
   'DELETE /directory/users/{id}/fields/{key}': unit('user.manage'),
-  'GET /directory/users/{id}/vcard': unit('user.read'),
+  'GET /directory/users/{id}/vcard': owned('the user themselves, or user.read over a unit they belong to'),
   'GET /directory/vcard.vcf': unit('user.read'),
 
   'GET /employee-field-policies': h(org('the caller\'s organization field rules')),
