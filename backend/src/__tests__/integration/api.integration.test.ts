@@ -1494,7 +1494,7 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
-    it('leaves out a person missing a skill the shift requires', async () => {
+    it('leaves out a person missing a skill the shift requires, or below its level', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
@@ -1504,6 +1504,18 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(shift)).toBe(false);
 
       await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
+      expect(await isOffered(shift)).toBe(true);
+
+      await admin.query(`UPDATE shift_skills SET min_proficiency = 3 WHERE shift_id = ?`, [shift]);
+      const holdAt = (level: number | null) =>
+        admin.query(`UPDATE user_skills SET proficiency_level = ? WHERE user_id = ? AND skill_id = ?`, [
+          level, userId, skill.insertId,
+        ]);
+      await holdAt(null); // never recorded, which is not a low level
+      expect(await isOffered(shift)).toBe(true);
+      await holdAt(2);
+      expect(await isOffered(shift)).toBe(false);
+      await holdAt(3);
       expect(await isOffered(shift)).toBe(true);
     });
   });
