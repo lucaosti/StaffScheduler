@@ -136,6 +136,9 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /assignments/shift/{shiftId}/available-employees': [{ params: { shiftId: f.shiftB } }],
     'GET /assignments/user/{userId}': [{ params: { userId: f.empB } }],
 
+    'POST /attendance': [{
+      body: { userId: f.empB, clockIn: '2026-03-06T09:00:00Z', clockOut: '2026-03-06T17:00:00Z', reason: 'Forgot to punch' },
+    }],
     'GET /attendance/{id}': [{ params: { id: f.attB } }],
     'POST /attendance/{id}/approve': [{ params: { id: f.attB }, body: {} }],
     'POST /attendance/{id}/reject': [{ params: { id: f.attB }, body: {} }],

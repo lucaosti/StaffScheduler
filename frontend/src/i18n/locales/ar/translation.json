@@ -237,6 +237,7 @@
   "attendance.nothingWaiting": "لا توجد سجلات بهذه الحالة.",
   "attendance.approveRecord": "اعتماد السجل {{id}}",
   "attendance.rejectRecord": "رفض السجل {{id}}",
+  "attendance.addRecord": "إضافة تسجيل مفقود",
   "attendance.correctRecord": "تصحيح السجل {{id}}",
   "attendance.correctTitle": "تصحيح الأوقات",
   "attendance.correctReason": "السبب",

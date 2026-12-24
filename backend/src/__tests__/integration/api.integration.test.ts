@@ -4370,6 +4370,49 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(other.lines.map(hoursOf)).toEqual([[0, 0, 0, 0]]);
     });
 
+    it('counts a day a reviewer adds once it is approved, and refuses one in a closed period (#1191)', async () => {
+      const cookie = await authCookie();
+      const personId = await newPerson();
+      const period = { orgUnitId: await newUnit(personId), startDate: '2025-08-04', endDate: '2025-08-10' };
+      const post = (path: string, body: object) =>
+        request(app).post(`/api/v1/attendance${path}`).set('Cookie', cookie).send(body);
+      const add = (day: string) =>
+        post('', { userId: personId, clockIn: `${day}T08:00:00Z`, clockOut: `${day}T16:00:00Z`, reason: 'Forgot to punch' });
+      const hours = async () => (await timesheets().getTimesheet(period)).lines.map(hoursOf);
+
+      const added = await add('2025-08-05').expect(201);
+      expect(added.body.data).toMatchObject({ userId: personId, status: 'pending', source: 'manual' });
+      expect(await hours()).toEqual([[0, 0, 0, 0]]);
+      await add('2025-08-05').expect(409);
+
+      await post(`/${added.body.data.id}/approve`, {}).expect(200);
+      expect(await hours()).toEqual([[8, 0, 0, 0]]);
+      const log = await request(app)
+        .get(`/api/v1/audit-logs?action=attendance.add&entityId=${added.body.data.id}`)
+        .set('Cookie', cookie);
+      expect(log.body.data.items).toEqual([expect.objectContaining({ userId, justification: 'Forgot to punch' })]);
+
+      await post('/periods', period).expect(201);
+      const refused = await add('2025-08-06').expect(409);
+      expect(refused.body.error.message).toMatch(/closed attendance period/);
+    });
+
+    it('never closes over a record added at the same time to a person who has none (#1191)', async () => {
+      for (let day = 1; day <= 5; day++) {
+        const date = `2025-09-0${day}`;
+        const personId = await newPerson();
+        const orgUnitId = await newUnit(personId);
+        const times = { clockIn: new Date(`${date}T08:00:00Z`), clockOut: new Date(`${date}T09:00:00Z`), reason: 'x' };
+
+        const outcomes = await Promise.allSettled([
+          timesheets().close({ orgUnitId, startDate: date, endDate: date }, userId),
+          attendanceService().add(personId, userId, times),
+        ]);
+
+        expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
+    });
+
     it('never closes over a correction made at the same time', async () => {
       for (let day = 1; day <= 5; day++) {
         const date = `2025-07-0${day}`;

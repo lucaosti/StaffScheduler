@@ -135,8 +135,8 @@ export interface AttendanceRecord {
   clockOut?: string | Date | null;
   /** The geofence that contained the punch; null when none was checked. */
   geofenceId?: ID | null;
-  /** Where the record was opened: the employee's own device or a shared kiosk. */
-  source?: 'self' | 'kiosk';
+  /** Where the record was opened: the employee's own device, a shared kiosk, or added by a reviewer. */
+  source?: 'self' | 'kiosk' | 'manual';
   kioskDeviceId?: ID | null;
   status: 'pending' | 'approved' | 'rejected';
   reviewerId?: ID | null;

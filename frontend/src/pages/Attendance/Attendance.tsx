@@ -23,7 +23,7 @@ import {
 } from '../../hooks/useAttendance';
 import { useEnabledModules } from '../../hooks/useModules';
 import type { AttendanceRecord } from '../../types';
-import CorrectRecordModal from './CorrectRecordModal';
+import RecordModal from './RecordModal';
 import Timesheets from './Timesheets';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -49,7 +49,8 @@ const Attendance: React.FC = () => {
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewStatus, setReviewStatus] = useState<AttendanceRecord['status']>('pending');
-  const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
+  // The open form: with a record it corrects it, without one it adds one.
+  const [editing, setEditing] = useState<{ record?: AttendanceRecord } | null>(null);
 
   // Server state via TanStack Query; queries are gated by permission so a
   // non-approver never fetches the queue and a caller without attendance.read never fetches
@@ -59,7 +60,7 @@ const Attendance: React.FC = () => {
   const recordsQuery = useMyAttendanceQuery(userId);
   const reviewQuery = useAttendanceReviewQuery(canApprove, reviewStatus);
   const costQuery = useAttendanceCostQuery(canReadCost, todayIso(-30), todayIso());
-  const { clockInMutation, clockOutMutation, decisionMutation, correctMutation } = useAttendanceMutations();
+  const { clockInMutation, clockOutMutation, decisionMutation, saveMutation } = useAttendanceMutations();
 
   const myRecords = recordsQuery.data ?? [];
   const toReview = reviewQuery.data ?? [];
@@ -119,9 +120,9 @@ const Attendance: React.FC = () => {
     }
   };
 
-  const openCorrection = (record: AttendanceRecord) => {
-    correctMutation.reset();
-    setCorrecting(record);
+  const openForm = (record?: AttendanceRecord) => {
+    saveMutation.reset();
+    setEditing({ record });
   };
 
   return (
@@ -200,8 +201,11 @@ const Attendance: React.FC = () => {
 
       {canApprove && (
         <div className="card mb-4">
-          <div className="card-header d-flex justify-content-between align-items-center">
-            {t('attendance.review')}
+          <div className="card-header d-flex align-items-center gap-2">
+            <span className="me-auto">{t('attendance.review')}</span>
+            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => openForm()}>
+              {t('attendance.addRecord')}
+            </button>
             <select
               className="form-select form-select-sm w-auto"
               aria-label={t('attendance.columns.status')}
@@ -246,7 +250,7 @@ const Attendance: React.FC = () => {
                           <button
                             className="btn btn-sm btn-outline-secondary me-1"
                             disabled={acting}
-                            onClick={() => openCorrection(r)}
+                            onClick={() => openForm(r)}
                             aria-label={t('attendance.correctRecord', { id: r.id })}
                           >
                             <i className="bi bi-pencil" aria-hidden="true"></i>
@@ -282,14 +286,14 @@ const Attendance: React.FC = () => {
         </div>
       )}
 
-      {correcting && (
-        <CorrectRecordModal
-          record={correcting}
-          isSaving={correctMutation.isPending}
-          error={correctMutation.error}
-          onClose={() => setCorrecting(null)}
-          onSubmit={(correction) =>
-            correctMutation.mutate({ id: correcting.id, correction }, { onSuccess: () => setCorrecting(null) })
+      {editing && (
+        <RecordModal
+          record={editing.record}
+          isSaving={saveMutation.isPending}
+          error={saveMutation.error}
+          onClose={() => setEditing(null)}
+          onSubmit={(personId, times) =>
+            saveMutation.mutate({ id: editing.record?.id, userId: personId, times }, { onSuccess: () => setEditing(null) })
           }
         />
       )}
