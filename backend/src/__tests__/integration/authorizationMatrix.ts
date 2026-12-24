@@ -339,6 +339,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /responsibility-rules/bulk': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
   'GET /responsibility-rules/matrix': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/my-responsibilities': mod('governance', self('the caller\'s own responsibilities')),
+  'GET /responsibility-rules/options': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/resolve': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
 
   'GET /roles': org(RBAC, 'role.manage'),

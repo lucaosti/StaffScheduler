@@ -386,6 +386,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
+    '/responsibility-rules/options',
     '/roles',
     '/schedules',
     '/settings',
@@ -597,6 +598,7 @@ describe('mutations run against the real schema', () => {
       path: '/responsibility-rules',
       body: () => ({
         subjectType: 'department',
+        subjectId: departmentId,
         permissionCode: 'schedule.read',
         responsibleOrgUnitId: orgUnitId,
       }),
@@ -1277,6 +1279,34 @@ describe('shift-swap and import run against the real schema', () => {
 
       expect((await remove(`/shifts/${shift}`)).status).toBe(200);
     });
+  });
+});
+
+describe('a responsibility rule names what exists (#1198)', () => {
+  const save = async (path: string, rule: Record<string, unknown>) =>
+    request(app)
+      .post(`/api/v1/responsibility-rules${path}`)
+      .set('Cookie', await authCookie())
+      .send({ subjectType: 'department', responsibleOrgUnitId: orgUnitId, ...rule });
+
+  it('saves a rule made of the offered options', async () => {
+    const options = await request(app).get('/api/v1/responsibility-rules/options').set('Cookie', await authCookie());
+
+    expect(options.body.data.permissionCodes).toContain('timeoff.approve');
+    expect(options.body.data.roles).toContainEqual({ id: expect.any(Number), name: 'Manager' });
+    const department = options.body.data.departments.find((d: { id: number }) => d.id === departmentId);
+    expect(department).toEqual({ id: departmentId, name: expect.any(String), isActive: true });
+    expect((await save('', { subjectId: department.id, permissionCode: 'timeoff.approve' })).status).toBe(201);
+  });
+
+  it.each([
+    ['permission code', { permissionCode: 'timeoff.aprove' }],
+    ['subject', { subjectId: 999_999 }],
+  ])('answers 400 for an unknown %s', async (_what, wrong) => {
+    const { subjectId, permissionCode } = { subjectId: departmentId, permissionCode: 'timeoff.approve', ...wrong };
+
+    expect((await save('', { subjectId, permissionCode })).status).toBe(400);
+    expect((await save('/bulk', { subjectIds: [subjectId], permissionCodes: [permissionCode] })).status).toBe(400);
   });
 });
 

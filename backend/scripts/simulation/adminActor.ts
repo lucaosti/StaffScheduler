@@ -150,6 +150,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   // Responsibility rules.
   ok(await c.get('/responsibility-rules'), 'responsibility.list');
   ok(await c.get('/responsibility-rules/matrix'), 'responsibility.matrix');
+  ok(await c.get('/responsibility-rules/options'), 'responsibility.options');
   ok(await c.get('/responsibility-rules/resolve', { permissionCode: 'timeoff.approve', orgUnitId: dept.orgUnitId }), 'responsibility.resolve');
   const rule = await c.post<{ id: number }>('/responsibility-rules', {
     subjectType: 'org_unit',
