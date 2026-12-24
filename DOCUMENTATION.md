@@ -2528,9 +2528,13 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name; the colleague is notified and approves it |
+| `live-updates.spec.ts` | With the app open, a person sees the bell announce a shift just assigned to them, without a reload; once read, it stays read |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
+| `organization.spec.ts` | Admin creates a unit, a department and two people, edits each of them, and finds the people in the unit |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
+| `roles.spec.ts` | A role created by the administrator opens the reports to the person who gets it, and closes them when revoked |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `schedule-lifecycle.spec.ts` | Manager creates, staffs, generates, reviews and publishes a schedule; the assigned person sees the shift |
 | `session.spec.ts` | A new employee keeps working past the access token's life, turns on two-factor sign-in, signs out (the old cookies are refused), signs in with a code, and uses a recovery code once |
