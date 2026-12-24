@@ -84,7 +84,6 @@ export type ScopedKind =
   | 'onCallPeriod'
   | 'shiftTemplate'
   | 'pairing'
-  | 'changeRequest'
   | 'policyException'
   | 'placeableUser';
 
@@ -323,13 +322,6 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
           UNION ALL
           SELECT p.id, uou.org_unit_id AS unit, NULL AS owner, p.other_user_id AS party FROM employee_pairings p
             LEFT JOIN user_org_units uou ON uou.user_id = p.other_user_id WHERE p.id IN (${ids})`,
-  },
-  // A change request is about its proposer's own situation — the same subject
-  // the approval routing resolves (resolveSubjectContext).
-  changeRequest: {
-    label: 'Change request',
-    sql: (ids) => `SELECT c.id, uou.org_unit_id AS unit, NULL AS owner, NULL AS party FROM change_requests c
-            LEFT JOIN user_org_units uou ON uou.user_id = c.proposer_user_id WHERE c.id IN (${ids})`,
   },
   // An exception to a policy for a shift lives in that shift's unit; any other
   // target is judged by the requester's units.

@@ -50,6 +50,16 @@ describe('runBatch', () => {
     });
   });
 
+  it('reports a database constraint violation as a typed error', async () => {
+    const result = await runBatch([1], async () => {
+      throw Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' });
+    });
+
+    expect(result.results).toEqual([
+      { index: 0, success: false, error: { code: 'CONFLICT', message: 'A record with the same values already exists' } },
+    ]);
+  });
+
   it('preserves input order in the results array regardless of failure position', async () => {
     const result = await runBatch(['a', 'b', 'c', 'd'], async (s, i) => {
       if (i % 2 === 0) throw new ConflictError(`bad ${s}`);

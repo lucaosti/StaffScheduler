@@ -141,8 +141,8 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'audit_logs',
     'notifications',
     // Instance data for the generic approval engine — must go before the
-    // entity tables below (change_requests, time_off_requests,
-    // employee_loans, shift_swap_requests) so a reseed never leaves
+    // entity tables below (time_off_requests, employee_loans,
+    // shift_swap_requests) so a reseed never leaves
     // orphaned pending_approvals/decision_reassignments rows pointing at
     // entity ids that no longer exist once those tables are truncated.
     // (approval_workflows/approval_steps are static config seeded once by
@@ -150,7 +150,6 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     // wiped here.)
     'decision_reassignments',
     'pending_approvals',
-    'change_requests',
     'shift_swap_requests',
     'time_off_requests',
     'on_call_assignments',
@@ -1021,6 +1020,8 @@ export async function seedDemo(): Promise<void> {
     await conn.beginTransaction();
 
     await wipeAll(conn);
+    // The dataset includes on-call periods, loans and exceptions, so the demo shows every module.
+    await conn.query('UPDATE modules SET is_enabled = TRUE');
 
     const roleIds     = await loadRoleIds(conn);
     const deptIds     = await insertDepartments(conn, fixture);
