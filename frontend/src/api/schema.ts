@@ -5538,7 +5538,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The policy cannot have exceptions, does not stop this person on this shift, or has no approver. */
+                /** @description The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them. */
                 409: {
                     headers: {
                         [name: string]: unknown;

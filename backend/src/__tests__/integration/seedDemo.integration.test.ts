@@ -1,6 +1,6 @@
 /**
  * The demo seed, run against a real MySQL, places everyone in the organization
- * and files only exceptions that change something.
+ * and files only exceptions that change something and can be decided.
  *
  * @author Luca Ostinelli
  */
@@ -19,14 +19,15 @@ const emails = async (sql: string): Promise<string[]> => {
   return rows.map((row) => row.email as string);
 };
 
+const connection = {
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+};
+
 beforeAll(async () => {
-  admin = await mysql.createConnection({
-    host: process.env.DB_HOST || 'localhost',
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    multipleStatements: true,
-  });
+  admin = await mysql.createConnection({ ...connection, multipleStatements: true });
   await admin.query(`DROP DATABASE IF EXISTS \`${SEED_DB}\``);
   await admin.query(`CREATE DATABASE \`${SEED_DB}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await admin.query(`USE \`${SEED_DB}\``);
@@ -78,4 +79,14 @@ it('files exceptions only to a policy that stops the person on the shift (#1178)
       expect.objectContaining({ policyId: e.policy_id, hasApprovedException: e.status === 'approved' }),
     ]);
   }
+});
+
+it('leaves the pending exception to the owner of its policy, who can approve it (#1178)', async () => {
+  const { PolicyExceptionService } = require('../../services/PolicyExceptionService') as typeof import('../../services/PolicyExceptionService');
+  const pool = mysql.createPool({ ...connection, database: SEED_DB });
+  const exceptions = new PolicyExceptionService(pool);
+  const [pending] = await exceptions.list({ status: 'pending' });
+  const [[policy]] = await admin.query<mysql.RowDataPacket[]>('SELECT imposed_by_user_id AS owner FROM policies WHERE id = ?', [pending.policyId]);
+  expect(await exceptions.approve(pending.id, policy.owner)).toMatchObject({ status: 'approved' });
+  await pool.end();
 });

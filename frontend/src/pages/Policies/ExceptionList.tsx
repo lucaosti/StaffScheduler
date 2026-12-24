@@ -12,6 +12,7 @@ import EmptyState from '../../components/EmptyState';
 import PersonOptions from '../../components/PersonOptions';
 import ShiftSelect from '../../components/ShiftSelect';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import { formatDate, formatTime } from '../../utils/format';
 
 interface ExceptionFormState {
   policyId: string;
@@ -136,12 +137,20 @@ const ExceptionList: React.FC<Props> = ({
           <tbody>
             {exceptions.map((e) => (
               <tr key={e.id}>
-                <td>{e.policyId}</td>
+                <td>{e.policyKey}</td>
                 <td>
-                  {e.targetType}#{e.targetId}
+                  {e.shift
+                    ? t('shiftSwaps.shiftOptionLabel', {
+                        shift: `${formatDate(e.shift.date)} ${t('common.timeRange', {
+                          start: formatTime(e.shift.startTime),
+                          end: formatTime(e.shift.endTime),
+                        })}`,
+                        department: e.shift.departmentName,
+                      })
+                    : t('common.emptyValue')}
                 </td>
-                <td>{e.userId}</td>
-                <td>{e.requestedByUserId}</td>
+                <td>{e.userName ?? t('common.emptyValue')}</td>
+                <td>{e.requestedByName}</td>
                 <td>
                   <span
                     className={`badge ${

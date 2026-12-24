@@ -735,11 +735,19 @@ const insertOrgTreeAndPolicies = async (
       ORDER BY s.date LIMIT 2`,
     [nightTemplateId, nurseId]
   );
-  await conn.execute(
+  const [pendingRes] = await conn.execute<mysql.ResultSetHeader>(
     `INSERT INTO policy_exception_requests
        (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
      VALUES (?, 'shift_assignment', ?, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
     [triageRes.insertId, nights[0].id, nurseId, managerId]
+  );
+  await conn.execute(
+    `INSERT INTO pending_approvals
+       (policy_exception_id, workflow_id, step_id, step_order, assigned_to_user_id, status)
+     SELECT ?, s.workflow_id, s.id, s.step_order, ?, 'pending'
+       FROM approval_steps s JOIN approval_workflows w ON w.id = s.workflow_id
+      WHERE w.change_type = 'Policy.Exception' AND s.step_order = 1`,
+    [pendingRes.insertId, adminId]
   );
   await conn.execute(
     `INSERT INTO policy_exception_requests

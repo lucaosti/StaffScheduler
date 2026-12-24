@@ -251,6 +251,22 @@ describe('an approved policy exception', () => {
     await expect(fileException({ shiftId: 2_000_000_000 })).rejects.toMatchObject({ status: 404, message: 'Shift not found' });
   });
 
+  it('cannot be asked for again while the first request waits, and is listed with its names', async () => {
+    await setAutoApprove('Policy.Exception', false);
+    const { id } = await fileException();
+    await expect(fileException()).rejects.toMatchObject({ status: 409, message: expect.stringContaining('waiting for a decision') });
+    await fileException({ userId: employee });
+    const listed = await services.exceptions.list({ targetId: shiftId });
+    expect(listed.find((e) => e.id === id)).toMatchObject({
+      policyKey: 'manual_assignment_locked',
+      userName: 'colleague Itest',
+      requestedByName: 'manager Itest',
+      shift: { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' },
+    });
+    await services.exceptions.cancel(id, manager);
+    expect(await fileException()).toMatchObject({ status: 'pending' });
+  });
+
   it('cannot be asked for when the policy only limits working time, or does not stop the person', async () => {
     const policyOf = (key: string, value: object) =>
       insert('INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES (?, ?, ?, ?)', [

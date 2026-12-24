@@ -7980,7 +7980,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The policy cannot have exceptions, does not stop this person on this shift, or has no approver."
+            "description": "The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them."
           }
         }
       }

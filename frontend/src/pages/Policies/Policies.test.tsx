@@ -78,11 +78,15 @@ describe('<Policies />', () => {
         {
           id: 10,
           policyId: 1,
+          policyKey: 'manual_assignment_locked',
           targetType: 'shift_assignment',
           targetId: 123,
-          userId: null,
+          shift: { date: '2026-03-09', startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Emergency' },
+          userId: 5,
+          userName: 'Eve Colleague',
           status: 'pending',
           requestedByUserId: 1,
+          requestedByName: 'Ada Admin',
           createdAt: 'x',
         },
       ])
@@ -173,6 +177,14 @@ describe('<Policies />', () => {
     await userEvent.selectOptions(screen.getByLabelText('Shift'), await screen.findByRole('option', { name: '09:00–17:00 — Emergency' }));
     await userEvent.click(screen.getByRole('button', { name: /^request$/i }));
     expect(mockCreateException).toHaveBeenLastCalledWith(expect.objectContaining({ shiftId: 123, userId: 5 }));
+  });
+
+  it('names the policy, the shift and the people of each request', async () => {
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /exceptions/i }));
+    expect(
+      await screen.findByRole('row', { name: /^manual_assignment_locked .*2026 09:00–17:00 — Emergency Eve Colleague Ada Admin / })
+    ).toBeInTheDocument();
   });
 
   it('offers only the active policies that can have an exception', async () => {
