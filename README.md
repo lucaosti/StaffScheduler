@@ -118,7 +118,8 @@ are API only.
 ### Optional modules
 
 An administrator turns a module on in Settings → Modules, for everyone or for
-one organization. While it is off, its API routes answer 404.
+one organization. While it is off, its pages are hidden and its API routes
+answer 404.
 
 | Module | What it adds | State |
 |---|---|---|

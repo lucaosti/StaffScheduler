@@ -40,7 +40,9 @@ jest.mock('../../services/calendarService', () => ({
   buildFeedUrl: jest.fn((t: string) => `http://localhost/feed.ics?token=${t}`),
 }));
 
+let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
   listModules: jest.fn().mockResolvedValue({ success: true, data: [] }),
   listModulesForOrg: jest.fn().mockResolvedValue({ success: true, data: [] }),
   setModuleEnabled: jest.fn().mockResolvedValue({ success: true, data: {} }),
@@ -104,6 +106,18 @@ describe('<Settings />', () => {
     const themeSelect = screen.getByLabelText(/^theme$/i) as HTMLSelectElement;
     await userEvent.selectOptions(themeSelect, 'dark');
     expect(themeSelect.value).toBe('dark');
+  });
+
+  it('shows the kiosk and budget tabs only while their modules are on', async () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 1, email: 'admin@x', permissions: ['settings.manage', 'report.manage'] },
+    });
+    mockModules = ['kiosk'];
+    renderSettings();
+    expect(await screen.findByRole('button', { name: 'Geofences' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kiosk Devices' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cost Plans' })).not.toBeInTheDocument();
+    mockModules = [];
   });
 
   it('hides the System tab for non-admin users', () => {

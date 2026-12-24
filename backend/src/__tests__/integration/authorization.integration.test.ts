@@ -838,6 +838,11 @@ describe('optional modules (#755)', () => {
       expect({ code, answered: await reachable(moduleOperations(code, true), orgCookie) }).toEqual({ code, answered: [] });
     }
     expect((await call('admin', 'GET /on-call/periods')).status).toBe(200);
+
+    const enabledFor = async (cookie: string): Promise<string[]> =>
+      (await request(app).get(`${API}/modules/enabled`).set('Cookie', cookie)).body.data;
+    expect(await enabledFor(orgCookie)).toEqual([]);
+    expect((await enabledFor(cookies.admin!)).sort()).toEqual(seededModules.map((m) => m.code).sort());
   });
 });
 

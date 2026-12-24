@@ -35,6 +35,11 @@ jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
 }));
 
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
 const Policies = require('./Policies').default;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -42,6 +47,7 @@ const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 describe('<Policies />', () => {
   beforeEach(() => {
     mockPermissions = ALL_CODES;
+    mockModules = ['policy_exceptions'];
     mockListPolicies.mockResolvedValue(
       ok([
         {
@@ -158,6 +164,15 @@ describe('<Policies />', () => {
 
     await openTab(['policy.read', code]);
     expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
+  });
+
+  it('has no exceptions tab and asks for no exceptions while the module is off', async () => {
+    mockModules = [];
+    mockListExceptions.mockClear();
+    render(<Policies />);
+    expect(await screen.findByRole('button', { name: /^policies$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /exceptions/i })).not.toBeInTheDocument();
+    expect(mockListExceptions).not.toHaveBeenCalled();
   });
 
   it('loads a compliance preset after confirmation', async () => {

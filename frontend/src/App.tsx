@@ -97,9 +97,9 @@ const App: React.FC = () => {
           {/* Default redirect to dashboard */}
           <Route index element={<Navigate to="/dashboard" replace />} />
           
-          {APP_ROUTES.map(({ path, page: Page, anyOf }) => (
+          {APP_ROUTES.map(({ path, page: Page, anyOf, module }) => (
             <Route key={path} path={path} element={
-              <PermissionRoute anyOf={anyOf}>
+              <PermissionRoute anyOf={anyOf} module={module}>
                 <Page />
               </PermissionRoute>
             } />

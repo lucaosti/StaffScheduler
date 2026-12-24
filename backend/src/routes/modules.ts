@@ -2,6 +2,7 @@
  * Module Routes
  *
  * GET  /api/modules           — list all modules (admin)
+ * GET  /api/modules/enabled   — codes of the modules that are on for the caller
  * PUT  /api/modules/:code     — enable / disable a module (admin)
  *
  * @author Luca Ostinelli
@@ -26,6 +27,10 @@ export const createModulesRouter = (_pool: Pool): Router => {
   router.get('/', authenticate, requirePermission('settings.manage'), async (_req: Request, res: Response) => {
     const modules = await moduleService.list();
     res.json({ success: true, data: modules });
+  });
+
+  router.get('/enabled', authenticate, async (req: Request, res: Response) => {
+    res.json({ success: true, data: await moduleService.listEnabled(req.user!.organizationName ?? null) });
   });
 
   router.put('/:code', authenticate, requirePermission('settings.manage'), validateParams(codeParam), validateBody(moduleEnabledBody), async (req: Request, res: Response) => {

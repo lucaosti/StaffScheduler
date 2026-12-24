@@ -238,6 +238,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /integrations/payroll/export/{id}': mod('integrations', org(PAYROLL, 'payroll.manage')),
 
   'GET /modules': org(CONFIG, 'settings.manage'),
+  'GET /modules/enabled': self('the modules of the caller\'s own organization'),
   'PUT /modules/{code}': org(CONFIG, 'settings.manage'),
   'PUT /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),
   'DELETE /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),

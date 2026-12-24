@@ -21,6 +21,7 @@ import {
   useAttendanceCostQuery,
   useAttendanceMutations,
 } from '../../hooks/useAttendance';
+import { useEnabledModules } from '../../hooks/useModules';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -38,7 +39,8 @@ const Attendance: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canApprove = can(user, 'attendance.approve');
-  const canReadCost = can(user, 'attendance.read');
+  const { isModuleOn } = useEnabledModules();
+  const canReadCost = can(user, 'attendance.read') && isModuleOn('budgets');
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ const Attendance: React.FC = () => {
   const myRecords = recordsQuery.data ?? [];
   const pending = pendingQuery.data ?? [];
   const cost = costQuery.data ?? null;
-  // 404 means the payroll module is disabled — a "panel not available" note, not a banner.
+  // A failed estimate hides the panel; it is no reason for a banner on the punch page.
   const costError = costQuery.isError ? (costQuery.error as Error).message : null;
   const acting = clockInMutation.isPending || clockOutMutation.isPending || decisionMutation.isPending;
 
