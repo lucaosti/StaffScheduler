@@ -23,7 +23,7 @@ import { NotFoundError } from '../errors';
 import { CalendarService } from '../services/CalendarService';
 import { RbacService } from '../services/RbacService';
 import { resolveVisibleOrgUnits } from '../services/orgScope';
-import { scopeFor } from '../services/access/AccessPolicy';
+import { draftUnits, scopeFor } from '../services/access/AccessPolicy';
 import { User } from '../types';
 
 const writeIcsResponse = (
@@ -149,6 +149,7 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
 
     const { body, etag } = await service.buildAggregateFeed({
       visibleOrgUnitIds,
+      draftUnitIds: draftUnits(owner),
       ...(departmentId ? { departmentIds: departmentId } : {}),
       ...(roleId ? { roleIds: roleId } : {}),
       ...(userId ? { userIds: userId } : {}),

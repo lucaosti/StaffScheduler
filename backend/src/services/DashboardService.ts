@@ -20,6 +20,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { SHIFT_HOURS_SQL, inClause } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { PendingApprovalService } from './PendingApprovalService';
+import { visibleSchedule } from './access/AccessPolicy';
 
 /**
  * Sargable month window: [first day of current month, first day of next month).
@@ -100,9 +101,12 @@ export class DashboardService {
    * rates, and the plan target is the other half of the same comparison, so
    * they carry one gate between them and are reported as null — not zero —
    * when it is closed. A zero would be a claim about the data rather than
-   * about what this caller may see.
+   * about what this caller may see. Drafts count only in `draftUnitIds`
+   * (AccessPolicy.draftUnits; absent = all).
    */
-  async getStats(canSeeCost: boolean): Promise<DashboardStats> {
+  async getStats(canSeeCost: boolean, draftUnitIds?: number[]): Promise<DashboardStats> {
+    const visible = visibleSchedule(draftUnitIds);
+
     // Every active user is schedulable staff, so the headcount is the count of
     // active users.
     const totalEmployeesQuery = 'SELECT COUNT(*) as count FROM users WHERE is_active = TRUE';
@@ -112,14 +116,15 @@ export class DashboardService {
 
     const todayShiftsQuery = `
         SELECT COUNT(*) as count
-        FROM shifts
-        WHERE date = CURDATE() AND status IN ('open', 'assigned', 'confirmed')
+        FROM shifts s
+        WHERE s.date = CURDATE() AND s.status IN ('open', 'assigned', 'confirmed') AND ${visible}
       `;
 
     const pendingApprovalsQuery = `
         SELECT COUNT(*) as count
-        FROM shift_assignments
-        WHERE status = 'pending'
+        FROM shift_assignments sa
+        JOIN shifts s ON sa.shift_id = s.id
+        WHERE sa.status = 'pending' AND ${visible}
       `;
 
     const monthlyHoursQuery = `
@@ -127,6 +132,7 @@ export class DashboardService {
         FROM shift_assignments sa
         JOIN shifts s ON sa.shift_id = s.id
         WHERE ${MONTH_WINDOW}
+          AND ${visible}
           AND sa.status = 'confirmed'
       `;
 
@@ -136,6 +142,7 @@ export class DashboardService {
         JOIN shifts s ON sa.shift_id = s.id
         JOIN users u ON sa.user_id = u.id
         WHERE ${MONTH_WINDOW}
+          AND ${visible}
           AND sa.status = 'confirmed'
       `;
 
@@ -158,6 +165,7 @@ export class DashboardService {
         FROM shifts s
         LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status = 'confirmed'
         WHERE ${MONTH_WINDOW}
+          AND ${visible}
       `;
 
     // Preference-match satisfaction: ratio of this month's assignments where
@@ -177,6 +185,7 @@ export class DashboardService {
         JOIN shifts s ON sa.shift_id = s.id
         LEFT JOIN user_preferences up ON up.user_id = sa.user_id
         WHERE ${MONTH_WINDOW}
+          AND ${visible}
           AND sa.status IN ('confirmed', 'completed')
       `;
 
@@ -249,7 +258,8 @@ export class DashboardService {
    */
   async getAttentionItems(
     userId: number,
-    visibleOrgUnitIds: number[] | null
+    visibleOrgUnitIds: number[] | null,
+    draftUnitIds?: number[]
   ): Promise<AttentionItems> {
     const understaffedRows =
       visibleOrgUnitIds !== null && visibleOrgUnitIds.length === 0
@@ -273,6 +283,7 @@ export class DashboardService {
              WHERE s.date >= CURDATE()
                AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
                AND s.status IN ('open', 'assigned', 'confirmed')
+               AND ${visibleSchedule(draftUnitIds)}
                ${visibleOrgUnitIds !== null ? `AND d.org_unit_id IN (${inClause(visibleOrgUnitIds)})` : ''}
              GROUP BY s.id, s.date, s.start_time, s.end_time, s.min_staff, d.name
             HAVING assigned_staff < s.min_staff

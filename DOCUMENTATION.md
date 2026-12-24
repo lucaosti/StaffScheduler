@@ -480,7 +480,9 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
   deactivated or deleted, and drops the cached auth context. Access tokens
   already issued stay valid until they expire (at most `JWT_EXPIRES_IN`) after
   a password change; a deactivated account's are rejected at once, because
-  `authenticate` checks `is_active`.
+  `authenticate` checks `is_active`. Deactivation also revokes the person's
+  calendar feeds and every delegation they gave or received; reactivating the
+  account does not bring them back.
 
 The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and
@@ -619,6 +621,8 @@ A role granted with `user_roles.scope_org_unit_id = X` limits the user to data w
 
 **How routes declare it.** Routes keep `requirePermission` and add a declaration from `middleware/accessScope.ts` after their `validate*` middleware — `scope.reach('schedule.manage', 'schedule', 'params.id')` for a row, `scope.ownerOr('assignment.manage', 'assignment', 'params.id')` where the owner passes without the permission. Ids named in request bodies are declared the same way (`body.shiftId`, `body.userId`, `body.departmentId`, `body.assignments[].shiftId`), so a record cannot be created in, or moved into, another unit — this covers `POST /users` and `POST /employees` (`departmentIds`), department writes (`PUT /departments/:id` with a new `orgUnitId`, `POST /departments`, adding or removing a department member), and `POST /import/shifts`, which requires `shift.manage` and checks every CSV row's schedule and department before writing anything. On-call periods (create, edit, delete, assign), shift templates, a person's contract assignment and preferences, employee pairings, and the decisions on policy exceptions are scoped the same way. An id list is resolved in chunks of 1,000, so a large import stays far below MySQL's placeholder limit. A guard reading a value that has not been parsed yet, or that is not an id, fails closed with a `500` rather than checking nothing. All ids at one path cost one query; batch endpoints with one outcome per row resolve the whole batch once and check each row against it. List and aggregate endpoints (schedules, shifts, assignments, employees, time-off, attendance, loans, cost plans, reports, the timeline and the aggregate calendar feed) pass `scopeFilter(user, code)` (or `scopeFor`) to the service, and an empty scope matches no rows.
 
+**A draft is hidden by its state, not by a permission.** Every employee holds `schedule.read`, so a schedule that was never published (a draft, or a draft archived without publishing) is shown only to holders of a planning permission (`schedule.manage`, `schedule.publish`, `schedule.optimize`, `shift.manage`, `assignment.manage`) in the units where they hold it. `AccessPolicy.draftUnits(user)` returns those units and `AccessPolicy.visibleSchedule(...)` is the SQL condition that the schedule, shift and assignment lists, the timeline, the dashboard and the aggregate calendar feed all use. A single row is checked by the same guards as its scope, so a hidden draft answers `404`, and so do confirming, declining and swapping an assignment on it. The personal and department calendar feeds, shift swaps, department shift counts and the shift linked to a clock-in use published schedules only, for everyone.
+
 **Out of scope is `404`, not `403`.** An out-of-scope row — in the path or in the body — gets exactly the response a missing one gets, so a scoped caller cannot enumerate other units' ids or learn which unit owns them. `403` stays for what the caller already knows about themselves: lacking the permission, or acting on someone else's record without the authority to.
 
 Every mounted operation's permission, ownership and scope rule is declared in `backend/src/__tests__/integration/authorizationMatrix.ts`, and `authorization.integration.test.ts` holds the real app to it for an Administrator, a scoped and an unscoped Manager, an Employee, a delegatee and an unauthenticated caller — including other units' ids in paths and bodies. A route (or a method on it) without an entry fails that suite, every `unit` operation must be probed with another unit's ids and every `filtered` one list-probed, and `org`, `shared` and `gap` entries must state their reason. `shared` is allowed only on reads, and a signed-in operation with no route gate that is neither self-service nor owner-decided must declare the codes its handler checks. Operations whose scope is not enforced yet — reads only, today — are declared `gap` and tracked in #926.
@@ -736,10 +740,12 @@ python3 backend/optimization-scripts/schedule_optimizer.py --help
 # 'or-tools' is already the default; set OPTIMIZATION_ENGINE=greedy to force draft mode
 ```
 
-**Container image**: `backend/Dockerfile` installs neither Python nor OR-Tools and
-does not copy `optimization-scripts/`, so a backend running from that image always
-takes the signalled greedy fallback (`engine: "greedy"`, `degraded: true`). CP-SAT
-runs only where the solver is installed alongside the Node process.
+**Container image**: the backend image contains the solver, in a virtual
+environment first on `PATH`, so the Compose deployment runs CP-SAT. Compose
+forwards `OPTIMIZATION_ENGINE` and `OPTIMIZATION_TIMEOUT` from `.env`. The image is
+Debian bookworm, for the Python 3.11 and glibc that CI runs the parity suite on.
+`scripts/smoke-deploy.sh` fails unless the deployed stack returns
+`engine: "or-tools"` and `degraded: false`.
 
 ### Constraint parity between the engines
 
@@ -1606,7 +1612,7 @@ Rules:
   - Today that is `assignment.manage`, `attendance.approve`, `attendance.read`, `loan.approve`, `loan.request`, `oncall.manage`, `report.manage`, `schedule.manage`, `schedule.optimize`, `schedule.publish`, `schedule.read`, `shift.manage`, `shiftswap.approve`, `timeline.read`, `timeline.read_all` and `timeoff.approve` — served to the Delegations page by `GET /delegations/delegable-for-unit`, which offers only those codes once a unit is set.
   - Not delegable for one unit, besides the administrative codes (`role.manage`, `settings.manage`, `audit.read`, `approval.manage`, `policy.*`, `payroll.manage`, `responsibility.*`, `org_unit.manage`): `employee.read` and `employee.manage` (the organization-wide skills catalog, contract catalog reads and employee imports), `user.read` and `user.manage` (the account list and directory export, vCard import), `report.read` (the skill-gap aggregate and dashboard counts), `org_unit.read` (the org tree and other people's authority profiles), `department.manage` (department reads and the department sub-resources still unscoped) and `preferences.manage` (the contract catalog). Each admits an operation that is organization-wide or a known unscoped gap, so a scope on the delegation would not bound it. They become delegable for one unit as the gaps tracked in #926 close — the list is derived from the authorization matrix, not maintained by hand.
 - Only one's own authority passes on: a code the delegator holds only through someone else's delegation cannot be delegated again (`422`), consistent with resolution, which caps each delegation at the delegator's role codes.
-- Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one.
+- Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one, and a deactivated delegator hands out nothing.
 - A delegated approval permission also covers the requests waiting on the delegator: the delegatee sees them in the approvals inbox and may decide them (§9b).
 - Self-delegation is rejected.
 - Expired delegations are excluded automatically from `getEffectivePermissions`.
@@ -1886,8 +1892,10 @@ job runs weekly (and whenever the backup scripts or migrations change): it appli
 the migrations, seeds a marker row, runs the real `backup.sh`, DROPs the database,
 runs the real `restore.sh --latest`, and asserts the marker survived the
 round-trip. A broken restore path is therefore a red CI check, not a discovery
-made during an incident. The failure paths, which a healthy server never
-produces, are covered by `scripts/backup-scripts.test.mjs` (part of
+made during an incident. That job connects as root. `scripts/smoke-deploy.sh`, on
+every pull request, does the same round-trip on the Compose stack as the
+application user, whose privileges are the ones a real restore has. The failure
+paths, which a healthy server never produces, are covered by `scripts/backup-scripts.test.mjs` (part of
 `npm run test:scripts`): both scripts run against stub `mysqldump`/`mysql`
 clients that die mid-dump, truncate silently, or reject the replay.
 
