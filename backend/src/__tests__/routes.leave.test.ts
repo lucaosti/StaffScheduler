@@ -75,6 +75,15 @@ describe('GET /time-off/leave', () => {
   });
 });
 
+it('takes a period of five years, and refuses a longer one asked for or only counted', async () => {
+  leave.usage.mockResolvedValue([[]]);
+  const count = (endDate: string) => request(app).get(`/time-off/leave?startDate=2026-01-01&endDate=${endDate}`);
+  expect((await count('2031-01-01')).status).toBe(200);
+  expect((await count('2032-01-01')).status).toBe(400);
+  const sent = await request(app).post('/time-off').send({ startDate: '1000-01-01', endDate: '9999-12-31' });
+  expect(sent.status).toBe(400);
+});
+
 describe('POST /time-off with hours', () => {
   const body = { startDate: '2026-05-04', endDate: '2026-05-04', startTime: '08:00', endTime: '12:00' };
 

@@ -171,6 +171,14 @@ const DATE_ORDER_MESSAGE = {
   path: ['endDate'],
 };
 
+/** Leave is counted year by year, so an absence cannot span more than five. */
+const leaveLength = (data: { startDate: string; endDate: string }): boolean =>
+  Date.parse(data.endDate) - Date.parse(data.startDate) <= 5 * 366 * 86_400_000;
+const LEAVE_LENGTH_MESSAGE = {
+  message: 'An absence cannot be longer than five years',
+  path: ['endDate'],
+};
+
 const staffOrder = (data: { minStaff?: number; maxStaff?: number }): boolean =>
   data.minStaff === undefined || data.maxStaff === undefined || data.minStaff <= data.maxStaff;
 const STAFF_ORDER_MESSAGE = {
@@ -651,7 +659,7 @@ export const leaveUsageQuery = z.object({
   startDate: dateString,
   endDate: dateString,
   partOfDay: booleanFlag,
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
+}).refine(dateOrder, DATE_ORDER_MESSAGE).refine(leaveLength, LEAVE_LENGTH_MESSAGE);
 
 /**
  * Free-text audit justification on a destructive action (role revocation,
@@ -918,6 +926,7 @@ export const createTimeOffBody = z.object({
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),
   reason: note.optional(),
 }).refine(dateOrder, DATE_ORDER_MESSAGE)
+  .refine(leaveLength, LEAVE_LENGTH_MESSAGE)
   .refine((data) => (data.startTime === undefined) === (data.endTime === undefined), {
     message: 'startTime and endTime go together',
     path: ['endTime'],
