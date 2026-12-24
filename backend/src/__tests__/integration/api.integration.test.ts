@@ -34,7 +34,7 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { Express } from 'express';
-import { migrationUpSql } from '../helpers/schema';
+import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
 
@@ -3692,5 +3692,75 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+});
+
+describe('a role is granted once per person and scope (#821)', () => {
+  const grants = async (personId: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT ur.scope_org_unit_id AS scope, DATE_FORMAT(ur.expires_at, '%Y-%m-%d') AS expires
+         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = ? AND r.name = 'Employee' ORDER BY ur.id`,
+      [personId]
+    );
+    return rows.map(({ scope, expires }) => ({ scope, expires }));
+  };
+
+  const addPerson = async (email: string): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Role', 'Grant')`,
+      [email]
+    );
+    return person.insertId;
+  };
+
+  it('granting a permanent role again with an expiry replaces it, apart from the scoped grant', async () => {
+    const personId = await addPerson(`grant-${Date.now()}@example.com`);
+    const cookie = await authCookie();
+    const [[role]] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM roles WHERE name = 'Employee'`);
+    const grant = (body: object) =>
+      request(app).post(`/api/v1/roles/users/${personId}`).set('Cookie', cookie).send({ roleId: role.id, ...body });
+
+    expect((await grant({})).status).toBe(201);
+    expect((await grant({ scopeOrgUnitId: orgUnitId })).status).toBe(201);
+    expect((await grant({ expiresAt: '2030-06-15T12:00:00+00:00' })).status).toBe(201);
+
+    expect(await grants(personId)).toEqual([
+      { scope: null, expires: '2030-06-15' },
+      { scope: orgUnitId, expires: null },
+    ]);
+  });
+
+  it('the upgrade keeps the latest of the duplicates already stored', async () => {
+    const files = migrationFiles();
+    const fix = files.indexOf('20261223150000_prevent_duplicate_role_grants.sql');
+    const upgradeDb = `${ITEST_DB}_upgrade`;
+    await admin.query(
+      `DROP DATABASE IF EXISTS \`${upgradeDb}\`;
+       CREATE DATABASE \`${upgradeDb}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+       USE \`${upgradeDb}\``
+    );
+    try {
+      await admin.query(migrationUpSql(files.slice(0, fix)));
+      const personId = await addPerson('duplicate@example.com');
+      await admin.query(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
+         SELECT ?, r.id, g.scope, g.expires FROM roles r
+           JOIN (SELECT 1 AS n, NULL AS scope, NULL AS expires
+                 UNION ALL SELECT 2, 7, NULL
+                 UNION ALL SELECT 3, NULL, '2030-06-15 12:00:00') g
+          WHERE r.name = 'Employee' ORDER BY g.n`,
+        [personId]
+      );
+
+      await admin.query(migrationUpSql(files.slice(fix)));
+
+      expect(await grants(personId)).toEqual([
+        { scope: 7, expires: null },
+        { scope: null, expires: '2030-06-15' },
+      ]);
+    } finally {
+      await admin.query(`DROP DATABASE \`${upgradeDb}\`; USE \`${ITEST_DB}\``);
+    }
   });
 });

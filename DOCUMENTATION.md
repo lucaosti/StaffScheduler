@@ -575,7 +575,8 @@ The authorization model is **permission-based**. Application code checks permiss
 permissions  — fixed catalog of capability codes (cannot be added at runtime)
 roles        — configurable named bundles (Administrator, Manager, Employee + any custom)
 role_permissions — M:N, which permissions a role grants
-user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound
+user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound;
+               one per user, role and scope, so granting again replaces the expiry
 ```
 
 `RbacService` owns all queries against these tables and is the only place where permission resolution logic lives.
