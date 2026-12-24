@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useEmployeesPage,
-  useEmployeesQuery,
+  usePeopleQuery,
   useDepartmentsQuery,
   useDeleteEmployee,
   useSaveEmployee,
@@ -30,16 +30,23 @@ const makeWrapper = (client: QueryClient) => {
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('useEmployeesQuery', () => {
-  it('asks for everyone, not one page, so a picker can offer them all', async () => {
+describe('usePeopleQuery', () => {
+  it('asks for everyone, without a page size', async () => {
     (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
-    const { result } = renderHook(() => useEmployeesQuery(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.data).toEqual([{ id: 1 }]));
-    expect(employeeService.getEmployees).toHaveBeenCalledWith({});
+    expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: undefined });
+  });
+
+  it('asks for the members of one department', async () => {
+    (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
+    const { result } = renderHook(() => usePeopleQuery({ departmentId: 3 }), { wrapper: makeWrapper(makeClient()) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: '3' });
   });
 
   it('does not fetch when explicitly disabled', () => {
-    renderHook(() => useEmployeesQuery(false), { wrapper: makeWrapper(makeClient()) });
+    renderHook(() => usePeopleQuery({ enabled: false }), { wrapper: makeWrapper(makeClient()) });
     expect(employeeService.getEmployees).not.toHaveBeenCalled();
   });
 
@@ -48,7 +55,7 @@ describe('useEmployeesQuery', () => {
       success: false,
       error: { message: 'no access' },
     });
-    const { result } = renderHook(() => useEmployeesQuery(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as Error).message).toBe('no access');
   });

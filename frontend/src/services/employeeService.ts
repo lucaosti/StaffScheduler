@@ -22,7 +22,7 @@
  *     caller sending them got a 201 and silently lost the data.
  *   - `EmployeeFilters` declared `position`, `sortBy`, `sortOrder` and
  *     `limit`, none of which this endpoint accepts, and omitted `pageSize`.
- *     `useEmployeesQuery` sent `limit: 50` believing it capped the list; the
+ *     the list hook sent `limit: 50` believing it capped the list; the
  *     endpoint's key is `pageSize`, so the cap did nothing and the request
  *     fetched every row.
  *

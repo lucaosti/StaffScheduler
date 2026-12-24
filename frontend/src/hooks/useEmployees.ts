@@ -48,21 +48,6 @@ const fetchEmployees = async (filters: EmployeeFilters) => {
   return { employees: res.data, total: res.meta?.total ?? res.data.length };
 };
 
-/**
- * Everyone the caller may see, for the pickers.
- *
- * @param enabled false when the caller has no use for the list yet — an
- * employee picker that is not on screen is a request for an answer nobody
- * reads.
- */
-export function useEmployeesQuery(enabled = true) {
-  return useQuery({
-    enabled,
-    queryKey: employeeKeys.list({}),
-    queryFn: async () => (await fetchEmployees({})).employees,
-  });
-}
-
 /** One page of employees, filtered by the server, with the total that match. */
 export function useEmployeesPage(filters: EmployeeFilters) {
   return useQuery({
@@ -73,6 +58,24 @@ export function useEmployeesPage(filters: EmployeeFilters) {
     // this preserves the old "don't show the full-page loader on filter change"
     // behaviour without a manual showLoading flag.
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Everyone the caller may see, or the members of one department. For pickers
+ * and member lists, which the paged list above would cut off. shortcut: the
+ * server stops at 1000 people, make the pickers search on the server when an
+ * organization outgrows that.
+ *
+ * @param enabled false when the caller has no use for the list yet — an
+ * employee picker that is not on screen is a request for an answer nobody
+ * reads.
+ */
+export function usePeopleQuery({ departmentId, enabled = true }: { departmentId?: number; enabled?: boolean } = {}) {
+  return useQuery({
+    enabled,
+    queryKey: [...employeeKeys.all, 'people', departmentId ?? null],
+    queryFn: async () => (await fetchEmployees({ department: departmentId?.toString() })).employees,
   });
 }
 

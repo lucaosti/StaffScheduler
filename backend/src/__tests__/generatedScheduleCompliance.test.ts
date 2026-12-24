@@ -70,7 +70,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   pinned: [],
   held: [],
   pairings: [],
-  contractLimits: new Map(),
+  contracts: new Map(),
   workingTimeLimits: new Map(),
   unavailableByUser: new Map(),
   externalAssignmentsByUser: new Map(),

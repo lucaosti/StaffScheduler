@@ -69,6 +69,16 @@ export const deleteDepartment = (id: number | string) =>
     params: { id: Number(id) },
   });
 
+export const addDepartmentMember = (departmentId: number, userId: number) =>
+  apiClient.post<unknown, '/departments/{id}/users'>('/departments/{id}/users', { userId }, {
+    params: { id: departmentId },
+  });
+
+export const removeDepartmentMember = (departmentId: number, userId: number) =>
+  apiClient.delete<unknown, '/departments/{id}/users/{userId}'>('/departments/{id}/users/{userId}', {
+    params: { id: departmentId, userId },
+  });
+
 // ── Geofences ──────────────────────────────────────────────────────────────
 
 export type CreateGeofenceData =

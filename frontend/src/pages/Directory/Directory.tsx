@@ -37,7 +37,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
 
@@ -60,7 +60,7 @@ const Directory: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
-  const others = useEmployeesQuery(canReadOthers);
+  const others = usePeopleQuery({ enabled: canReadOthers });
   const selected = useProfileQuery(selectedId ? Number(selectedId) : null, canReadOthers);
   const { saveFields, removeField, previewImport, runImport } = useDirectoryMutations();
 
