@@ -34,6 +34,7 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { Express } from 'express';
+import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
@@ -286,6 +287,31 @@ describe('delegations (real DB) — regression for the missing delegation.manage
     const me = await request(app).get('/api/v1/auth/verify').set('Cookie', cookie);
     expect(me.status).toBe(200);
     expect(me.body.data.permissions).not.toContain('schedule.read');
+  });
+});
+
+describe('departments (real DB)', () => {
+  it('gives a member the same department fields an administrator gets', async () => {
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, manager_id, org_unit_id, is_active) VALUES ('Member view', ?, ?, 1)`,
+      [delegateeId, orgUnitId]
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?), (?, ?)`, [
+      delegateeId, dept.insertId, userId, dept.insertId,
+    ]);
+
+    const list = async (cookie: string) => {
+      const res = await request(app).get('/api/v1/departments').set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      return res.body.data.find((d: { id: number }) => d.id === dept.insertId);
+    };
+    const asAdmin = await list(await authCookie());
+    const asMember = await list(await loginCookie(DELEGATEE_EMAIL, DELEGATEE_PASSWORD));
+    await admin.query(`DELETE FROM departments WHERE id = ?`, [dept.insertId]);
+
+    const expected = { managerId: delegateeId, managerName: 'Itest Delegatee', orgUnitId, employeeCount: 2 };
+    expect(asAdmin).toMatchObject(expected);
+    expect(asMember).toMatchObject(expected);
   });
 });
 
@@ -3247,6 +3273,57 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     await withPolicy('max_consecutive_days', { days: 2 }, async () => {
       expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
     });
+  });
+});
+
+// #998: the schedule grid had no names because this route sent only a count.
+describe('GET /schedules/:id/shifts names the people on each shift', () => {
+  const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+
+  it('matches the shared contract and leaves out cancelled assignments', async () => {
+    const tag = `${Date.now()}${process.hrtime()[1]}`;
+    const person = (first: string, last: string) =>
+      insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', ?, ?, 1)`,
+        [`${first}-${tag}@example.com`, first, last]
+      );
+    const scheduleId = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2041-05-01', '2041-05-07', ?, 'draft', ?)`,
+      [`grid-${tag}`, departmentId, userId]
+    );
+    const shift = (day: string) =>
+      insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
+        [scheduleId, departmentId, day]
+      );
+    const staffed = await shift('2041-05-02');
+    const empty = await shift('2041-05-03');
+    const assign = (user: number, status: string) =>
+      insert('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [staffed, user, status]);
+    const ada = await person('Ada', 'Lovelace');
+    const grace = await person('Grace', 'Hopper');
+    const adaAssignment = await assign(ada, 'confirmed');
+    const graceAssignment = await assign(grace, 'pending');
+    await assign(await person('Alan', 'Turing'), 'cancelled');
+
+    const res = await request(app).get(`/api/v1/schedules/${scheduleId}/shifts`).set('Cookie', await authCookie());
+
+    expect(res.status).toBe(200);
+    expect(scheduleWithShiftsSchema.parse(res.body.data).shifts).toEqual([
+      expect.objectContaining({
+        id: staffed,
+        date: '2041-05-02',
+        assignedStaff: 2,
+        assignments: [
+          { id: graceAssignment, shiftId: staffed, userId: grace, userName: 'Grace Hopper', shiftDate: '2041-05-02', status: 'pending' },
+          { id: adaAssignment, shiftId: staffed, userId: ada, userName: 'Ada Lovelace', shiftDate: '2041-05-02', status: 'confirmed' },
+        ],
+      }),
+      expect.objectContaining({ id: empty, assignedStaff: 0, assignments: [] }),
+    ]);
   });
 });
 

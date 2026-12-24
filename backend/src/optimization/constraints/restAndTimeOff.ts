@@ -13,7 +13,11 @@
 
 import type { OptimizationProblem } from '../types';
 import { DAY_MS, dateToMs } from '../shiftTime';
+import { contractTermsFor } from './hardConstraints';
 import type { ValidatedAssignment } from './hardConstraints';
+
+/** The "YYYY-MM-DD" date of a day counted from the epoch. */
+const dateOfDay = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
 
 /** A 7-day window in which an employee never got a long enough rest block. */
 export interface RestShortfall {
@@ -51,7 +55,8 @@ export interface RestShortfall {
  *
  * Days outside the schedule's own span are not counted as rest: a window
  * running past the end of the period would otherwise show a free block that
- * is really just absence of data.
+ * is really just absence of data. A window the contract covers only in part is
+ * not judged either: the contract says nothing about its other days.
  */
 export function restShortfalls(
   problem: OptimizationProblem,
@@ -66,9 +71,6 @@ export function restShortfalls(
   const lastDay = dateToMs(allDays[allDays.length - 1]) / DAY_MS;
 
   for (const emp of problem.employees) {
-    const required = emp.min_consecutive_days_off;
-    if (!required) continue;
-
     const workedDays = new Set<number>();
     for (const a of assignments) {
       if (a.employeeId !== emp.id) continue;
@@ -82,6 +84,9 @@ export function restShortfalls(
 
     // Only windows that fit entirely inside the period are judged.
     for (let start = firstDay; start + 6 <= lastDay; start += 1) {
+      const windowStart = dateOfDay(start);
+      const required = contractTermsFor(emp, windowStart, dateOfDay(start + 6))?.min_consecutive_days_off;
+      if (!required) continue;
       let longest = 0;
       let run = 0;
       for (let d = start; d <= start + 6; d += 1) {
@@ -91,7 +96,7 @@ export function restShortfalls(
       if (longest < required) {
         shortfalls.push({
           employeeId: emp.id,
-          windowStart: new Date(start * DAY_MS).toISOString().slice(0, 10),
+          windowStart,
           required,
           longestRest: longest,
         });
@@ -178,7 +183,7 @@ export function timeOffAdjacencies(
 /** How far an employee's total days off in the period falls short of the contract's rate. */
 export interface DaysOffShortfall {
   employeeId: string;
-  /** Distinct days spanned by the schedule's own shifts. */
+  /** Days of the schedule's own span on which the contract is in force. */
   periodDays: number;
   /** `min_days_off_per_period` prorated to `periodDays`, rounded up. */
   required: number;
@@ -200,10 +205,8 @@ export interface DaysOffShortfall {
  * WHY THE CONTRACT STORES A RATE, NOT AN ABSOLUTE COUNT. A contract has no
  * fixed schedule length to be absolute about — the period is decided per run.
  * `min_days_off_per_period` is a rate per 7-day reference period, prorated
- * here against whatever the schedule's own span turns out to be
- * (`ceil(rate * periodDays / 7)`), the same way `min_consecutive_days_off` is
- * evaluated against whatever period the schedule spans rather than a fixed
- * one.
+ * here against the days of the schedule the contract covers
+ * (`ceil(rate * periodDays / 7)`).
  *
  * WHY SOFT. Made hard, an understaffed period becomes unsolvable — the same
  * reasoning that keeps coverage and rest blocks soft. Both engines are
@@ -220,30 +223,34 @@ export function daysOffShortfalls(
   if (allDays.length === 0) return shortfalls;
   const firstDay = dateToMs(allDays[0]) / DAY_MS;
   const lastDay = dateToMs(allDays[allDays.length - 1]) / DAY_MS;
-  const periodDays = lastDay - firstDay + 1;
 
   for (const emp of problem.employees) {
-    const rate = emp.min_days_off_per_period;
-    if (!rate) continue;
-    const required = Math.ceil((rate * periodDays) / 7);
-
     const workedDays = new Set<number>();
     for (const a of assignments) {
       if (a.employeeId !== emp.id) continue;
       const shift = shiftsById.get(a.shiftId);
       if (shift) workedDays.add(dateToMs(shift.date) / DAY_MS);
     }
-    // Work on other schedules occupies the day just as much — but only the
-    // portion that actually falls inside this period's own span; an external
-    // shift outside it says nothing about this period's days off.
+    // Work on other schedules occupies the day just as much.
     for (const ext of emp.existing_assignments ?? []) {
-      const extDay = dateToMs(ext.date) / DAY_MS;
-      if (extDay >= firstDay && extDay <= lastDay) workedDays.add(extDay);
+      workedDays.add(dateToMs(ext.date) / DAY_MS);
     }
 
-    const actual = periodDays - workedDays.size;
-    if (actual < required) {
-      shortfalls.push({ employeeId: emp.id, periodDays, required, actual });
+    for (const { from, to, min_days_off_per_period: rate } of emp.contract_terms ?? []) {
+      if (!rate) continue;
+      const first = from ? Math.max(firstDay, dateToMs(from) / DAY_MS) : firstDay;
+      const last = to ? Math.min(lastDay, dateToMs(to) / DAY_MS) : lastDay;
+      if (last < first) continue;
+
+      const periodDays = last - first + 1;
+      const required = Math.ceil((rate * periodDays) / 7);
+      // Only days inside the span count: work outside it says nothing about
+      // the days off within it.
+      const worked = [...workedDays].filter((day) => day >= first && day <= last).length;
+      const actual = periodDays - worked;
+      if (actual < required) {
+        shortfalls.push({ employeeId: emp.id, periodDays, required, actual });
+      }
     }
   }
 
