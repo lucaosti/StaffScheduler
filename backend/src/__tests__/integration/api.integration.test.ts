@@ -4975,6 +4975,58 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(await picker()).toEqual([[busy, full], [second, full], [absent, full]]);
   });
 
+  it('shows on the open board only the offers a person can take for a shift of theirs (#1257)', async () => {
+    const { ShiftSwapOfferService } =
+      require('../../services/ShiftSwapOfferService') as typeof import('../../services/ShiftSwapOfferService');
+    const { ShiftSwapService } = require('../../services/ShiftSwapService') as typeof import('../../services/ShiftSwapService');
+    const { database } = require('../../config/database');
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department(true);
+    const [owner, me] = [await person(dept.id), await person(dept.id)];
+    const id = await draft(dept.id, 370, 385);
+    const offered = async (day: number): Promise<number> => {
+      const on = await shift(id, dept.id, day, '09:00:00', '17:00:00');
+      await hold(on, owner);
+      await admin.query(
+        `INSERT INTO shift_swap_offers (assignment_id, user_id, status)
+         SELECT id, user_id, 'open' FROM shift_assignments WHERE shift_id = ?`,
+        [on]
+      );
+      return on;
+    };
+
+    const free = await offered(370);
+    const swappable = await offered(373);
+    await hold(await shift(id, dept.id, 373, '10:00:00', '18:00:00'), me);
+    // Giving one of the two back still leaves the other.
+    const clashing = await offered(376);
+    await hold(await shift(id, dept.id, 376, '08:00:00', '11:00:00'), me);
+    await hold(await shift(id, dept.id, 376, '14:00:00', '18:00:00'), me);
+    const away = await offered(379);
+    await admin.query(
+      `INSERT INTO user_unavailability (user_id, start_date, end_date) SELECT ?, date, date FROM shifts WHERE id = ?`,
+      [me, away]
+    );
+    const skilled = await offered(382);
+    const skill = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`board-${tag()}`]);
+    await insert('INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?)', [skilled, skill]);
+    await publish(id);
+
+    const pool = database.getPool();
+    const offers = new ShiftSwapOfferService(pool, new ShiftSwapService(pool));
+    const board = async (): Promise<number[]> =>
+      (await offers.listOpenOffers(me, [dept.orgUnitId!])).map((offer) => offer.shiftId);
+    expect(await board()).toEqual([free, swappable]);
+
+    await admin.query('DELETE FROM user_unavailability WHERE user_id = ?', [me]);
+    await insert('INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)', [me, skill]);
+    expect(await board()).toEqual([free, swappable, away, skilled]);
+    expect((await offers.listOpenOffers(owner, [], true)).map((offer) => offer.shiftId)).toEqual([
+      free, swappable, clashing, away, skilled,
+    ]);
+  });
+
   it('holds every way of giving a shift to the skill policy, until an exception is approved (#1204)', async () => {
     const { findUnplaceable } = require('../../services/placement') as typeof import('../../services/placement');
     const { AssignmentValidator } =

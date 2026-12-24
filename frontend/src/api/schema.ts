@@ -8010,7 +8010,7 @@ export interface paths {
         };
         /**
          * List open shift-board offers
-         * @description Offers currently open to be claimed, scoped to the org units the caller may see (the same scope SwapCandidateService uses), enriched with the offered shift's details. `mine=1` restricts the list to the caller's own posted offers instead — there is no reason to show someone their own offer as something to claim, so the default excludes it.
+         * @description Offers currently open to be claimed, scoped to the org units the caller may see (the same scope SwapCandidateService uses), enriched with the offered shift's details, without those the caller cannot take for one of their own shifts. `mine=1` restricts the list to the caller's own posted offers instead — there is no reason to show someone their own offer as something to claim, so the default excludes it.
          */
         get: {
             parameters: {
