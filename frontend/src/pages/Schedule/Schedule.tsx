@@ -19,6 +19,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { ScheduleAssignment } from '../../types';
 import { useScheduleAssignments, useSchedulePageData } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
@@ -37,6 +39,11 @@ import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
 const Schedule: React.FC = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const canManage = can(user, 'schedule.manage');
+  const canGenerate = can(user, 'schedule.optimize');
+  const canPublish = can(user, 'schedule.publish');
+  const canAssign = can(user, 'assignment.manage');
   // Server state is owned by the hooks in hooks/useSchedulePage: the four page
   // lists here, the visible week's assignments below, and the mutations inside
   // useScheduleActions. Only genuinely local UI state lives in this component.
@@ -206,24 +213,28 @@ const Schedule: React.FC = () => {
               <p className="text-muted mb-0">{t('schedule.subtitle')}</p>
             </div>
             <div className="d-flex flex-wrap gap-2">
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={actions.openCreateModal}
-                data-testid="open-create-schedule"
-              >
-                <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
-                {t('schedule.newSchedule')}
-              </button>
-              <button
-                className="btn btn-success"
-                type="button"
-                disabled={schedules.length === 0}
-                onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
-              >
-                <i className="bi bi-magic me-2" aria-hidden="true"></i>
-                {t('schedule.generate')}
-              </button>
+              {canManage && (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={actions.openCreateModal}
+                  data-testid="open-create-schedule"
+                >
+                  <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
+                  {t('schedule.newSchedule')}
+                </button>
+              )}
+              {canGenerate && (
+                <button
+                  className="btn btn-success"
+                  type="button"
+                  disabled={schedules.length === 0}
+                  onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
+                >
+                  <i className="bi bi-magic me-2" aria-hidden="true"></i>
+                  {t('schedule.generate')}
+                </button>
+              )}
               <div className="btn-group" role="group">
                 <button
                   type="button"
@@ -305,6 +316,7 @@ const Schedule: React.FC = () => {
           filteredShifts={filteredShifts}
           departmentNameById={departmentNameById}
           getAssignmentsForDateAndShift={getAssignmentsForDateAndShift}
+          canAssign={canAssign}
           formatDate={formatDate}
         />
       )}
@@ -326,10 +338,10 @@ const Schedule: React.FC = () => {
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           <ScheduleList
             schedules={schedules}
-            onGenerate={(schedule) => actions.openGenerateModal(schedule.id)}
-            onPublish={actions.handlePublish}
-            onArchive={actions.handleArchive}
-            onCreateNew={actions.openCreateModal}
+            onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
+            onPublish={canPublish ? actions.handlePublish : undefined}
+            onArchive={canManage ? actions.handleArchive : undefined}
+            onCreateNew={canManage ? actions.openCreateModal : undefined}
           />
         </div>
       </div>

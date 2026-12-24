@@ -13,6 +13,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { Employee } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -44,6 +46,8 @@ import {
  */
 const Employees: React.FC = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const canManage = can(user, 'employee.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -140,13 +144,15 @@ const Employees: React.FC = () => {
               disabled={filteredEmployees.length === 0}
               className="btn btn-outline-secondary"
             />
-            <button
-              className="btn btn-primary"
-              onClick={() => setShowAddModal(true)}
-            >
-              <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
-              {t('employees.addEmployee')}
-            </button>
+            {canManage && (
+              <button
+                className="btn btn-primary"
+                onClick={() => setShowAddModal(true)}
+              >
+                <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
+                {t('employees.addEmployee')}
+              </button>
+            )}
             </div>
           </div>
         </div>
@@ -206,6 +212,7 @@ const Employees: React.FC = () => {
               employees={filteredEmployees}
               searchTerm={searchTerm}
               selectedDepartment={selectedDepartment}
+              canManage={canManage}
               onEdit={setEditingEmployee}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}

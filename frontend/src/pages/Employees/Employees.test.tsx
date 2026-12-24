@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
@@ -22,9 +22,9 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
 
-// Always allow page render for role-gated UI.
+let mockPermissions: string[];
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, email: 'admin@x', role: 'admin' } }),
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
 }));
 
 const Employees = require('./Employees').default;
@@ -33,6 +33,7 @@ const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
 describe('<Employees />', () => {
   beforeEach(() => {
+    mockPermissions = ['employee.read', 'employee.manage'];
     jest.spyOn(window, 'alert').mockImplementation(() => undefined);
 
     mockGetEmployees.mockResolvedValue(
@@ -82,6 +83,19 @@ describe('<Employees />', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('offers a reader no write action, on the list or when it is empty', async () => {
+    mockPermissions = ['employee.read'];
+    render(<Employees />);
+    expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+
+    mockGetEmployees.mockResolvedValue(ok([]));
+    cleanup();
+    render(<Employees />);
+    expect(await screen.findByText('No employees found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add/i })).not.toBeInTheDocument();
   });
 
   it('filters, opens modals, and triggers create/update/delete flows', async () => {

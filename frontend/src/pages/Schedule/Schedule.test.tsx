@@ -1,4 +1,4 @@
-import { screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { toLocalDateString } from '../../utils/format';
@@ -39,6 +39,13 @@ jest.mock('../../services/departmentService', () => ({
   __esModule: true,
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
+
+let mockPermissions: string[];
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
+}));
+
+const ALL_CODES = ['schedule.read', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
 
 const Schedule = require('./Schedule').default;
 
@@ -85,6 +92,7 @@ describe('<Schedule />', () => {
   });
 
   beforeEach(() => {
+    mockPermissions = ALL_CODES;
     const today = new Date();
     // The LOCAL calendar day, which is what the page keys its cells on. The
     // UTC day (`toISOString()`) differs from it for the offset's worth of
@@ -140,6 +148,35 @@ describe('<Schedule />', () => {
     mockGenerateSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockPublish.mockResolvedValue(ok({ id: 1 }));
     mockArchive.mockResolvedValue(ok({ id: 1 }));
+  });
+
+  it.each([
+    ['New Schedule', 'schedule.manage'],
+    ['Archive', 'schedule.manage'],
+    ['Generate', 'schedule.optimize'],
+    ['Publish', 'schedule.publish'],
+  ])('offers "%s" only to holders of %s', async (button, code) => {
+    mockPermissions = ALL_CODES.filter((c) => c !== code);
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: 'Recent Schedules' });
+    expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read', code];
+    render(<Schedule />);
+    expect((await screen.findAllByRole('button', { name: button })).length).toBeGreaterThan(0);
+  });
+
+  it('invites only those who may assign people to staff an empty cell', async () => {
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: 'Recent Schedules' });
+    expect(screen.queryByText('Assign Staff')).not.toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read', 'assignment.manage'];
+    render(<Schedule />);
+    expect((await screen.findAllByText('Assign Staff')).length).toBeGreaterThan(0);
   });
 
   it('covers create modal validation + success path', async () => {
