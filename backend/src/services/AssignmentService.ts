@@ -39,7 +39,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
@@ -252,7 +252,7 @@ export class AssignmentService {
         if (written.affectedRows === 0) throw new ConflictError('User has already completed this shift');
 
         const assignmentId = written.insertId;
-        await connection.commit();
+        await commit(connection);
         logger.info(`Assignment created successfully: ${assignmentId}`);
 
         const newAssignment = await this.getAssignmentById(assignmentId);
@@ -415,7 +415,7 @@ export class AssignmentService {
           connection.execute<ResultSetHeader>('DELETE FROM shift_assignments WHERE id = ?', [id])
         );
         if (result.affectedRows === 0) throw new NotFoundError('Assignment not found');
-        await connection.commit();
+        await commit(connection);
         logger.info(`Assignment deleted successfully: ${id}`);
         await this.audit.write({
           actorId: actorId ?? null,

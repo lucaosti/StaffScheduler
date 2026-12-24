@@ -11,9 +11,10 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { withTransaction } from '../utils/transaction';
+import { afterCommit, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { logger } from '../config/logger';
+import { eventBus } from './EventBus';
 import { isEmailConfigured } from './MailerService';
 import { isPushConfigured } from './PushService';
 import { isNativePushConfigured } from './NativePushService';
@@ -139,6 +140,7 @@ export class NotificationService {
         }
       }
     }
+    afterCommit(conn, () => eventBus.publish(input.userId, { type: 'notification' }));
     return res.insertId;
   }
 

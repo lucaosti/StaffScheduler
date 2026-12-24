@@ -30,6 +30,8 @@ const I18N_ENFORCED_FILES = [
   'src/pages/Auth/Login.tsx',
   'src/pages/Dashboard/Dashboard.tsx',
   'src/pages/Settings/ProfileSection.tsx',
+  'src/pages/Settings/GeofenceSection.tsx',
+  'src/pages/Settings/KioskDevicesSection.tsx',
   'src/pages/Settings/WebhookDeliveries.tsx',
   'src/pages/Settings/WebhookModal.tsx',
   'src/pages/Settings/WebhooksSection.tsx',

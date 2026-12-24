@@ -5523,6 +5523,29 @@ describe('notices about published shifts (#1031)', () => {
     expect(await newNotices()).toEqual(notice(`No longer assigned to you: ${shift.date} 10:00–18:00.`));
   });
 
+  it('sends an event to the open pages of the person once each change is saved', async () => {
+    const { eventBus } = require('../../services/EventBus') as typeof import('../../services/EventBus');
+    const saved: Array<Promise<number>> = [];
+    const publish = jest.spyOn(eventBus, 'publish').mockImplementation((to) => {
+      if (to === person) {
+        saved.push(
+          admin
+            .query<mysql.RowDataPacket[]>('SELECT id FROM notifications WHERE user_id = ?', [person])
+            .then(([rows]) => rows.length)
+        );
+      }
+    });
+    const shift = await makeShift('published');
+    const { id } = await send('post', '/assignments', { shiftId: shift.id, userId: person });
+    await send('put', `/shifts/${shift.id}`, { startTime: '10:00', endTime: '18:00' });
+    await send('delete', `/assignments/${id}`);
+    await send('post', '/assignments', { shiftId: shift.id, userId: person });
+    await send('delete', `/shifts/${shift.id}`);
+    publish.mockRestore();
+    expect(await Promise.all(saved)).toEqual([1, 2, 3, 4, 5]);
+    await newNotices();
+  });
+
   it('tells the person when the assignment or the shift is cancelled or deleted', async () => {
     const endings: Array<(shift: number, assignment: number) => Promise<unknown>> = [
       (shift) => send('delete', `/shifts/${shift}`),

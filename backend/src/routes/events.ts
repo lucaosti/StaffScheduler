@@ -3,6 +3,9 @@
  *
  *   GET /api/events/stream     authenticated; long-lived response
  *
+ * `useLiveUpdates` in the web client reads it. An event says only that something
+ * changed; the client then asks the API, which checks what the person may see.
+ *
  * Heartbeat comments every 30s keep proxies from closing the connection.
  *
  * @author Luca Ostinelli
@@ -20,7 +23,8 @@ export const createEventsRouter = (): Router => {
   router.get('/stream', authenticate, (req: Request, res: Response) => {
     res.set({
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      // no-transform keeps `compression` from holding events back in its buffer.
+      'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
