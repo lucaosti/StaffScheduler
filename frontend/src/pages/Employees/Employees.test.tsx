@@ -24,6 +24,11 @@ jest.mock('../../services/employeeService', () => ({
   removeEmployeeSkill: (...args: unknown[]) => mockRemoveEmployeeSkill(...args),
 }));
 
+jest.mock('../../services/userAccountService', () => ({
+  __esModule: true,
+  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2 } }),
+}));
+
 jest.mock('../../services/skillService', () => ({
   __esModule: true,
   getSkills: (...args: unknown[]) => mockGetSkills(...args),
@@ -207,7 +212,7 @@ describe('<Employees />', () => {
     await userEvent.click(delBtn);
     // ConfirmModal should now be visible
     const confirmModal = await screen.findByRole('dialog');
-    expect(confirmModal).toBeInTheDocument();
+    expect(await within(confirmModal).findByText(/Future shifts left without this person: 2\./)).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
   });

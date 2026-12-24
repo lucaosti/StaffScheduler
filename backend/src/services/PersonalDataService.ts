@@ -18,6 +18,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { invalidateAuthContext } from './cacheStore';
+import { cancelFutureAssignments } from './futureShifts';
 import { unusablePassword } from './PasswordTokenService';
 import { PersonHistoryService, PersonHistorySnapshot } from './PersonHistoryService';
 import { RefreshTokenService } from './RefreshTokenService';
@@ -160,6 +161,7 @@ export class PersonalDataService {
    */
   async erase(id: number, name: string, actorId: number): Promise<void> {
     await withTransaction(this.pool, async (conn) => {
+      const cancelledAssignments = await cancelFutureAssignments(conn, id);
       await this.assertAnotherAdministrator(id, conn);
       const [[person]] = await conn.execute<RowDataPacket[]>(
         'SELECT email, first_name, last_name, erased_at FROM users WHERE id = ? FOR UPDATE',
@@ -190,7 +192,15 @@ export class PersonalDataService {
         [`erased-${id}@erased.invalid`, unusablePassword(), `person ${id}`, id]
       );
       await this.audit.write(
-        { actorId, action: 'user.erase', entityType: 'user', entityId: id, description: 'Personal data erased', throwOnFailure: true },
+        {
+          actorId,
+          action: 'user.erase',
+          entityType: 'user',
+          entityId: id,
+          description: 'Personal data erased',
+          after: { cancelledAssignments },
+          throwOnFailure: true,
+        },
         conn
       );
     });

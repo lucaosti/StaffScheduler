@@ -21,6 +21,7 @@ import { Employee, Invited } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { useFreedShiftsText } from '../../hooks/useUserAccounts';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -80,6 +81,7 @@ const Employees: React.FC = () => {
   const departmentsQuery = useDepartmentsQuery();
   const deleteEmployee = useDeleteEmployee();
   const saveEmployee = useSaveEmployee();
+  const freedShifts = useFreedShiftsText(confirmDelete.employeeId === null ? undefined : Number(confirmDelete.employeeId));
 
   const { employees, total } = employeesQuery.data ?? { employees: [], total: 0 };
   const departments = departmentsQuery.data ?? [];
@@ -235,7 +237,7 @@ const Employees: React.FC = () => {
       <ConfirmModal
         show={confirmDelete.open}
         title={t('employees.deleteModal.title')}
-        message={t('employees.deleteModal.message')}
+        message={`${t('employees.deleteModal.message')} ${freedShifts}`}
         confirmLabel={t('common.delete')}
         onConfirm={executeDelete}
         onCancel={() => setConfirmDelete({ open: false, employeeId: null })}

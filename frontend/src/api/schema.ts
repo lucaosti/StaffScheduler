@@ -10329,7 +10329,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description User object. */
+                /** @description User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -10388,7 +10388,7 @@ export interface paths {
         post?: never;
         /**
          * Delete user
-         * @description Permanently deletes a user. Admin only.
+         * @description Deactivates the account and cancels its assignments on shifts that have not started. The row stays.
          */
         delete: {
             parameters: {
@@ -13835,6 +13835,7 @@ export interface components {
             updatedAt?: string;
             /** Format: date-time */
             erasedAt?: string;
+            futureShifts?: number;
         };
         Department: {
             id: number;

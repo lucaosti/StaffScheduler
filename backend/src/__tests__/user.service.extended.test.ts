@@ -21,6 +21,11 @@ import { invalidateAuthContext } from '../services/cacheStore';
 jest.mock('bcrypt');
 jest.mock('../services/cacheStore', () => ({ invalidateAuthContext: jest.fn() }));
 
+const mockCancelFutureAssignments = jest.fn();
+jest.mock('../services/futureShifts', () => ({
+  cancelFutureAssignments: (...args: unknown[]) => mockCancelFutureAssignments(...args),
+}));
+
 type Tuple = [unknown, unknown];
 
 const userRow = {
@@ -287,6 +292,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       events.push(REVOKE_ALL.test(sql) ? 'revoke' : 'sql');
       return [{ affectedRows: 1 }, null];
     });
+    mockCancelFutureAssignments.mockImplementation(async () => { events.push('free shifts'); return [40]; });
     conn.commit.mockImplementation(async () => { events.push('commit'); });
     (invalidateAuthContext as jest.Mock).mockImplementation(async () => { events.push('invalidate'); });
     return events;
@@ -302,8 +308,8 @@ describe('UserService ends sessions on a credential or activation change (#818)'
   it.each([
     // The last statement drops an outstanding password link.
     ['a password change', { password: 'new-password' }, ['sql', 'sql', 'revoke', 'sql', 'commit', 'invalidate']],
-    // The two statements after the sessions end the calendar feeds and the delegations.
-    ['a deactivation', { isActive: false }, ['sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
+    // The shifts come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
+    ['a deactivation', { isActive: false }, ['free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
   ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, order) => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
@@ -334,7 +340,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
   });
 });
 

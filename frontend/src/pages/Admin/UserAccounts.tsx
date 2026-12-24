@@ -24,13 +24,14 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import ConfirmModal from '../../components/ConfirmModal';
 import CredentialChoice from '../../components/CredentialChoice';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import InvitationNotice from '../../components/InvitationNotice';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
-import { useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
+import { useFreedShiftsText, useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import type { UserAccount } from '../../services/userAccountService';
 import type { InitialCredential, Invited } from '../../types';
@@ -55,6 +56,8 @@ const UserAccounts: React.FC = () => {
   const [orgUnitId, setOrgUnitId] = useState<number>();
   const [invited, setInvited] = useState<({ email: string } & Invited) | null>(null);
   const [erasing, setErasing] = useState<UserAccount | null>(null);
+  const [deactivating, setDeactivating] = useState<UserAccount | null>(null);
+  const freedShifts = useFreedShiftsText(deactivating?.id);
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
   const rbac = useRolesAndPermissionsQuery(canListRoles);
@@ -107,6 +110,23 @@ const UserAccounts: React.FC = () => {
       <InvitationNotice account={invited} />
 
       {erasing && <ErasePersonModal account={erasing} onClose={() => setErasing(null)} />}
+
+      {deactivating && (
+        <ConfirmModal
+          show
+          title={t('admin.userAccounts.deactivateTitle', {
+            name: `${deactivating.firstName} ${deactivating.lastName}`.trim(),
+          })}
+          message={`${t('admin.userAccounts.deactivateWarning')} ${freedShifts}`}
+          confirmLabel={t('admin.userAccounts.deactivate')}
+          cancelLabel={t('common.cancel')}
+          onConfirm={() => {
+            setDeactivating(null);
+            act(deactivate.mutateAsync(deactivating.id));
+          }}
+          onCancel={() => setDeactivating(null)}
+        />
+      )}
 
       {canManage && (
         <form className="row g-2 align-items-end mb-4" onSubmit={submit}>
@@ -230,7 +250,7 @@ const UserAccounts: React.FC = () => {
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-danger"
-                        onClick={() => act(deactivate.mutateAsync(a.id))}
+                        onClick={() => setDeactivating(a)}
                         disabled={deactivate.isPending}
                       >
                         {t('admin.userAccounts.deactivate')}

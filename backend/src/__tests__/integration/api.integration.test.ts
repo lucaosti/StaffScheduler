@@ -5591,6 +5591,73 @@ describe('a role is granted once per person and scope (#821)', () => {
   });
 });
 
+describe('the shifts of a person whose account ends (#1227)', () => {
+  let cookie: string;
+  const statuses = async (person: number): Promise<string[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT sa.status FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE sa.user_id = ? ORDER BY s.date, s.start_time',
+      [person]
+    );
+    return rows.map((row) => row.status as string);
+  };
+  /** A person on a shift of yesterday, two ahead, and one ahead in an archived schedule. */
+  const addPersonWithShifts = async (): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Grace', 'Hopper', 1)",
+      [`leaver-${Date.now()}-${Math.random()}@example.com`]
+    );
+    const [archived] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Archived', CURDATE(), CURDATE() + INTERVAL 27 DAY, ?, 'archived', ?)`,
+      [departmentId, userId]
+    );
+    for (const [schedule, days, status] of [
+      [scheduleId, -1, 'confirmed'],
+      [scheduleId, 5, 'pending'],
+      [scheduleId, 6, 'confirmed'],
+      [archived.insertId, 7, 'confirmed'],
+    ]) {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 3)`,
+        [schedule, departmentId, days]
+      );
+      await admin.query('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shift.insertId, person.insertId, status]);
+    }
+    return person.insertId;
+  };
+  const FREED = ['confirmed', 'cancelled', 'cancelled', 'confirmed'];
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+  });
+
+  it.each([
+    ['PUT /users/:id', (id: number) => request(app).put(`/api/v1/users/${id}`).send({ isActive: false })],
+    ['DELETE /users/:id', (id: number) => request(app).delete(`/api/v1/users/${id}`)],
+    ['DELETE /employees/:id', (id: number) => request(app).delete(`/api/v1/employees/${id}`)],
+    ['POST /users/:id/erase', (id: number) => request(app).post(`/api/v1/users/${id}/erase`).send({ name: 'Grace Hopper' })],
+  ])('%s frees the shifts ahead, as many as the account said', async (_route, end) => {
+    const person = await addPersonWithShifts();
+    const futureShifts = async () =>
+      (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data.futureShifts;
+    expect(await futureShifts()).toBe(2);
+    expect((await end(person).set('Cookie', cookie)).status).toBe(200);
+    expect(await statuses(person)).toEqual(FREED);
+    expect(await futureShifts()).toBe(0);
+  });
+
+  it('frees nothing when the change is refused or keeps the account', async () => {
+    const person = await addPersonWithShifts();
+    const before = await statuses(person);
+    const erase = await request(app).post(`/api/v1/users/${person}/erase`).set('Cookie', cookie).send({ name: 'Ada Lovelace' });
+    expect(erase.status).toBe(400);
+    const edit = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ lastName: 'Murray' });
+    expect(edit.status).toBe(200);
+    expect(await statuses(person)).toEqual(before);
+  });
+});
+
 describe('personal data requests (#1036)', () => {
   const EMAIL = `personal-${Date.now()}@example.com`;
   const PERSON_PASSWORD = 'personal-password-1';
