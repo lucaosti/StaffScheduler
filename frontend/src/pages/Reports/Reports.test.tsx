@@ -104,7 +104,7 @@ describe('<Reports />', () => {
         HttpResponse.json({
           success: true,
           data: [
-            { departmentId: 7, departmentName: 'Emergency', hours: 200, cost: 5000 },
+            { departmentId: 7, departmentName: 'Emergency', hours: 200, cost: 5000, withoutRate: 3 },
           ],
         })
       )
@@ -114,13 +114,16 @@ describe('<Reports />', () => {
     // By role: each name now appears twice, once in the chart and once in the
     // table, which is the intended pairing rather than a duplicate.
     expect(await screen.findByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Emergency' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^Emergency 200\.0 .* 3$/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'People without a rate' })).toBeInTheDocument();
+    expect(screen.getByText('Scheduled hours by user')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader', { name: 'Scheduled hours' })).toHaveLength(2);
     expect(screen.getByText(/Total:/i)).toBeInTheDocument();
 
     // The table is the accessible view of the numbers; the chart is the
     // ranking. Neither replaces the other, which is why both are asserted
     // against the same fixture rather than in separate tests that could drift.
-    expect(screen.getByRole('group', { name: /hours worked per person/i })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /scheduled hours per person/i })).toBeInTheDocument();
     expect(
       screen.getByRole('group', { name: /labour cost per department/i })
     ).toBeInTheDocument();
@@ -141,7 +144,7 @@ describe('<Reports />', () => {
     // An empty chart frame reads as a load that failed rather than as an
     // absence of data; the "no data" row in the table says it properly.
     expect(
-      screen.queryByRole('group', { name: /hours worked per person/i })
+      screen.queryByRole('group', { name: /scheduled hours per person/i })
     ).not.toBeInTheDocument();
   });
 

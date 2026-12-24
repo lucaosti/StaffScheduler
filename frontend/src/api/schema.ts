@@ -5997,7 +5997,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Cost breakdown. */
+                /** @description Cost breakdown. `withoutRate` counts the people whose hours add no cost, because their account has no hourly rate. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6148,7 +6148,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hours worked report */
+        /**
+         * Scheduled hours per person
+         * @description Confirmed and completed shifts in the range, future ones included. Punches are in `GET /attendance/timesheet`.
+         */
         get: {
             parameters: {
                 query: {
@@ -12048,7 +12051,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the hours-worked report as CSV
+         * Export the scheduled hours per person as CSV
          * @description Requires `report.read`. Same range and department filters as `GET /reports/hours-worked`, and the same underlying query — the file and the screen cannot disagree. Unpaginated. The export is recorded in the audit log with the filters that produced it.
          */
         get: {

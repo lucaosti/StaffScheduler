@@ -26,6 +26,7 @@ export interface CostByDepartmentRow {
   departmentName: string;
   hours: number;
   cost: number;
+  withoutRate: number;
 }
 
 export interface FairnessReport {

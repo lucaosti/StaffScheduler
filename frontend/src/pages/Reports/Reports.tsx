@@ -2,7 +2,7 @@
  * Reports Page Component (F08).
  *
  * Wires the reports API exposed by the backend (`/api/reports/*`):
- *   - hours-worked: total hours per user in a date range
+ *   - hours-worked: scheduled hours per user in a date range
  *   - cost-by-department: hours and labour cost rolled up by department
  *   - fairness: workload distribution stats for a selected schedule
  *
@@ -188,12 +188,13 @@ const Reports: React.FC = () => {
                     <th scope="col">{t('reports.columns.department')}</th>
                     <th scope="col" className="text-end">{t('reports.columns.hours')}</th>
                     <th scope="col" className="text-end">{t('reports.columns.cost')}</th>
+                    <th scope="col" className="text-end">{t('reports.columns.withoutRate')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cost.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="text-muted">{t('reports.noDataForRange')}</td>
+                      <td colSpan={4} className="text-muted">{t('reports.noDataForRange')}</td>
                     </tr>
                   ) : (
                     cost.map((row) => (
@@ -201,6 +202,7 @@ const Reports: React.FC = () => {
                         <td>{row.departmentName}</td>
                         <td className="text-end">{row.hours.toFixed(1)}</td>
                         <td className="text-end">{formatCurrency(row.cost)}</td>
+                        <td className="text-end">{row.withoutRate}</td>
                       </tr>
                     ))
                   )}

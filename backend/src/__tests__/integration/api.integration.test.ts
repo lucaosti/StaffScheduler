@@ -5274,8 +5274,11 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
 
       const dept = await department();
       const id = await draft(dept.id, 0, 0);
-      for (const status of ['pending', 'confirmed', 'completed']) {
-        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), await person(dept.id), status);
+      // Only the one confirmed has a rate; the pending one is not counted as missing it either.
+      for (const [status, rate] of [['pending', 0], ['confirmed', 10], ['completed', 0]] as const) {
+        const userId = await person(dept.id);
+        await admin.query('UPDATE users SET hourly_rate = ? WHERE id = ?', [rate, userId]);
+        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), userId, status);
       }
       await publish(id);
 
@@ -5284,11 +5287,9 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       );
       const range = `startDate=${today}&endDate=${today}`;
       const people: Array<{ hours: number }> = await get(`/reports/hours-worked?${range}&departmentId=${dept.id}`);
-      const departments: Array<{ departmentId: number; hours: number }> = await get(
-        `/reports/cost-by-department?${range}`
-      );
+      const departments: Array<{ departmentId: number }> = await get(`/reports/cost-by-department?${range}`);
       expect(people.map((p) => p.hours)).toEqual([8, 8]);
-      expect(departments.find((d) => d.departmentId === dept.id)!.hours).toBe(16);
+      expect(departments.find((d) => d.departmentId === dept.id)).toMatchObject({ hours: 16, cost: 80, withoutRate: 1 });
       expect((await get('/dashboard/stats')).monthlyHours - before).toBe(16);
     });
   });

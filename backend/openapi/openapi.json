@@ -1968,7 +1968,7 @@
     },
     {
       "name": "Reports",
-      "description": "Hours-worked, cost-by-department, and fairness reports."
+      "description": "Scheduled hours, cost by department, and fairness reports."
     },
     {
       "name": "Audit Logs",
@@ -8541,7 +8541,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cost breakdown."
+            "description": "Cost breakdown. `withoutRate` counts the people whose hours add no cost, because their account has no hourly rate."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8701,7 +8701,8 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Hours worked report",
+        "summary": "Scheduled hours per person",
+        "description": "Confirmed and completed shifts in the range, future ones included. Punches are in `GET /attendance/timesheet`.",
         "parameters": [
           {
             "name": "startDate",
@@ -16004,7 +16005,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Export the hours-worked report as CSV",
+        "summary": "Export the scheduled hours per person as CSV",
         "description": "Requires `report.read`. Same range and department filters as `GET /reports/hours-worked`, and the same underlying query — the file and the screen cannot disagree. Unpaginated. The export is recorded in the audit log with the filters that produced it.",
         "responses": {
           "200": {

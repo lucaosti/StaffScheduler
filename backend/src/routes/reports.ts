@@ -51,7 +51,7 @@ export const createReportsRouter = (pool: Pool, readPool: Pool = pool): Router =
     const rows = await service.hoursWorkedByUser(startDate, endDate, departmentId, units(req));
     await exporter.send(res, {
       actorId: req.user?.id ?? null,
-      dataset: 'hours-worked',
+      dataset: 'scheduled-hours',
       rows,
       columns: hoursWorkedColumns,
       filters: { startDate, endDate, departmentId },
