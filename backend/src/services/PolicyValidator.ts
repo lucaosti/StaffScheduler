@@ -134,6 +134,7 @@ export class PolicyValidator {
     switch (p.policyKey) {
       case 'manual_assignment_locked':
         return 'Manual assignments are locked by policy.';
+      // LACKS_POLICY_SKILL_SQL (requiredSkills.ts) states this rule and its scopes for the engines and swaps.
       case 'skill_required': {
         const required = asSkillIds(p.policyValue);
         if (required.length === 0) return null; // malformed/empty config; nothing to enforce

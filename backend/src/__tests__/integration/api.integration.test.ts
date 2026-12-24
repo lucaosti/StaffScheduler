@@ -4824,6 +4824,9 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId: day, userId: a });
     expect((await assign()).status).toBe(409);
     expect((await generate(id)).assignmentsCreated).toBe(0);
+    const offered = async () =>
+      (await request(app).get(`/api/v1/assignments/shift/${day}/available-employees`).set('Cookie', cookie)).body.data;
+    expect(await offered()).toEqual([]);
 
     for (const waived of [unitPolicy, schedulePolicy]) {
       await insert(
@@ -4833,6 +4836,7 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       );
     }
     expect([await canTake(a), await canTake(outsider)]).toEqual([true, false]);
+    expect((await offered()).map((p: { userId: number }) => p.userId)).toEqual([a]);
     expect((await generate(id)).assignmentsCreated).toBe(1);
   });
 
