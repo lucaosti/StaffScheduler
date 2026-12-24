@@ -20,6 +20,7 @@ const row = {
   user_id: REQUESTER,
   requested_by: REQUESTER,
   requester_user_id: REQUESTER,
+  target_user_id: 8,
   requested_by_user_id: REQUESTER,
   start_date: '2026-05-10',
   end_date: '2026-05-15',
