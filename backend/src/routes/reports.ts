@@ -108,17 +108,12 @@ export const createReportsRouter = (pool: Pool, readPool: Pool = pool): Router =
     res.json({ success: true, data });
   });
 
-  // No `/export` sibling yet and no frontend chart: this is the backend shape
-  // for the decision-support dashboard's compliance-trend slice, landing on
-  // its own before anything is built to consume it.
   router.get('/compliance-violations-trend', validateQuery(reportRangeQuery), async (req: Request, res: Response) => {
     const { startDate, endDate } = res.locals.query;
     const data = await service.complianceViolationsTrend(startDate, endDate, units(req));
     res.json({ success: true, data });
   });
 
-  // Same shape as compliance-violations-trend: backend aggregation first, no
-  // frontend surface until this is settled.
   router.get('/attendance-anomalies', validateQuery(reportRangeQuery), async (req: Request, res: Response) => {
     const { startDate, endDate } = res.locals.query;
     const data = await attendance.detectAnomalies(startDate, endDate, units(req));

@@ -666,6 +666,7 @@ describe('AttendanceService.detectAnomalies', () => {
   const anomalyRow = (overrides: Record<string, unknown> = {}) => ({
     id: 1,
     user_id: 5,
+    full_name: 'Ada Lovelace',
     clock_in: '2026-07-10 09:00:00',
     clock_out: '2026-07-10 17:00:00',
     shift_assignment_id: 10,
@@ -687,7 +688,7 @@ describe('AttendanceService.detectAnomalies', () => {
     const anomalies = await new AttendanceService(pool).detectAnomalies('2026-07-01', '2026-07-31');
 
     expect(anomalies).toEqual([
-      { attendanceRecordId: 1, userId: 5, type: 'unmatched_punch', minutes: null, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
+      { attendanceRecordId: 1, userId: 5, fullName: 'Ada Lovelace', type: 'unmatched_punch', minutes: null, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
     ]);
   });
 
@@ -700,7 +701,7 @@ describe('AttendanceService.detectAnomalies', () => {
     const anomalies = await new AttendanceService(pool).detectAnomalies('2026-07-01', '2026-07-31');
 
     expect(anomalies).toEqual([
-      { attendanceRecordId: 1, userId: 5, type: 'late_clock_in', minutes: 25, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
+      { attendanceRecordId: 1, userId: 5, fullName: 'Ada Lovelace', type: 'late_clock_in', minutes: 25, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
     ]);
   });
 
@@ -722,7 +723,7 @@ describe('AttendanceService.detectAnomalies', () => {
     const anomalies = await new AttendanceService(pool).detectAnomalies('2026-07-01', '2026-07-31');
 
     expect(anomalies).toEqual([
-      { attendanceRecordId: 1, userId: 5, type: 'early_clock_out', minutes: 45, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
+      { attendanceRecordId: 1, userId: 5, fullName: 'Ada Lovelace', type: 'early_clock_out', minutes: 45, clockIn: '2026-07-10 09:00:00', clockOut: '2026-07-10 17:00:00' },
     ]);
   });
 
@@ -738,7 +739,7 @@ describe('AttendanceService.detectAnomalies', () => {
     const anomalies = await new AttendanceService(pool).detectAnomalies('2026-07-01', '2026-07-31');
 
     expect(anomalies).toEqual([
-      { attendanceRecordId: 1, userId: 5, type: 'missing_clock_out', minutes: null, clockIn: '2026-07-10 09:00:00', clockOut: null },
+      { attendanceRecordId: 1, userId: 5, fullName: 'Ada Lovelace', type: 'missing_clock_out', minutes: null, clockIn: '2026-07-10 09:00:00', clockOut: null },
     ]);
   });
 
