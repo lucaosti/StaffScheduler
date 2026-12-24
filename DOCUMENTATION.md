@@ -1815,6 +1815,9 @@ logged in as the application's database user.
   the shared `backend_logs` volume and ships it to Loki, so logs are queryable in
   Grafana alongside the metrics.
 
+The backend also writes its log to the console, one JSON object per line, so
+`docker compose logs backend` works without this profile.
+
 The bundled profile leaves `METRICS_TOKEN` unset and relies on network isolation.
 To require a token, set `METRICS_TOKEN` and add a matching `authorization` block
 to `ops/prometheus/prometheus.yml`.
@@ -1881,8 +1884,17 @@ failures is visible only there and in the age of the newest dump.
    curl -fsS http://localhost:3001/api/v1/health
    ```
 
-To validate a backup **without** touching production data, point `DB_NAME` at a
-scratch database before running `restore.sh`.
+To validate a backup **without** touching production data, restore one of the
+dumps listed in step 1 into a scratch database. Name the file: `--latest` looks
+for dumps of the database it restores into. Connect as root, because the
+application user has no rights on any other database:
+
+```bash
+docker compose exec -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD=<MYSQL_ROOT_PASSWORD> \
+  backup /scripts/restore.sh /backups/staff_scheduler_YYYYMMDDTHHMMSSZ.sql.gz
+```
+
+Drop `restore_check` when done.
 
 **Restores are tested, not assumed.** The `.github/workflows/backup-restore.yml`
 job runs weekly (and whenever the backup scripts or migrations change): it applies
