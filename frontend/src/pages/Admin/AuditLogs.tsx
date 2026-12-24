@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import { buildExportUrl, AuditLogFilters } from '../../services/auditLogService';
 import { useAuditLogsQuery } from '../../hooks/useAuditLogs';
 import ErrorAlert from '../../components/ErrorAlert';
+import Pagination from '../../components/Pagination';
 import type { Timestamp } from '../../types';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
@@ -352,33 +353,7 @@ const AuditLogs: React.FC = () => {
             </table>
           </div>
         </div>
-        {totalPages > 1 && (
-          <div className="card-footer d-flex align-items-center justify-content-between">
-            <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-              aria-label={t('admin.auditLogs.pagination.previousAriaLabel')}
-            >
-              <i className="bi bi-chevron-left" aria-hidden="true"></i> {t('admin.auditLogs.pagination.previous')}
-            </button>
-            <small className="text-muted">
-              {t('admin.auditLogs.pagination.showing', {
-                from: Math.min((page - 1) * PAGE_SIZE + 1, total),
-                to: Math.min(page * PAGE_SIZE, total),
-                total,
-              })}
-            </small>
-            <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              aria-label={t('admin.auditLogs.pagination.nextAriaLabel')}
-            >
-              {t('admin.auditLogs.pagination.next')} <i className="bi bi-chevron-right" aria-hidden="true"></i>
-            </button>
-          </div>
-        )}
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
       </div>
     </div>
   );

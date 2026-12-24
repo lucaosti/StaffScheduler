@@ -621,6 +621,37 @@
         ],
         "additionalProperties": false
       },
+      "EmployeeSkill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proficiencyLevel": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "proficiencyLevel"
+        ],
+        "additionalProperties": false
+      },
       "TimeOffRequest": {
         "type": "object",
         "properties": {
@@ -1630,6 +1661,16 @@
             }
           }
         }
+      },
+      "ReferenceNotFound": {
+        "description": "A record named in the request does not exist (`REFERENCE_NOT_FOUND`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
       }
     },
     "parameters": {
@@ -2513,7 +2554,13 @@
                 "type": "object",
                 "properties": {
                   "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "confirmed",
+                      "completed",
+                      "cancelled"
+                    ]
                   },
                   "notes": {
                     "type": "string"
@@ -2530,6 +2577,9 @@
         "responses": {
           "200": {
             "description": "Updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3173,13 +3223,16 @@
           "Auth"
         ],
         "summary": "Begin 2FA setup for a method",
-        "description": "`methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active.",
+        "description": "`methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active. Once the account has an enabled method, `currentCode` must hold a code for it (`currentMethodType`, `totp` by default) or a recovery code.",
         "responses": {
           "200": {
             "description": "Provider-specific setup payload."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The account already has an enabled method and `currentCode` is missing or invalid (`FORBIDDEN`)."
           },
           "409": {
             "description": "The method is already enabled — disable it with a valid code before setting it up again — or is not available (`CONFLICT`)."
@@ -3193,6 +3246,18 @@
                 "type": "object",
                 "properties": {
                   "methodType": {
+                    "type": "string",
+                    "enum": [
+                      "totp",
+                      "webauthn",
+                      "email"
+                    ]
+                  },
+                  "currentCode": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currentMethodType": {
                     "type": "string",
                     "enum": [
                       "totp",
@@ -4331,6 +4396,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -5251,7 +5319,25 @@
         ],
         "responses": {
           "200": {
-            "description": "Skill list."
+            "description": "The skills the employee holds, with the level of each.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmployeeSkill"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5265,7 +5351,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Add skill to employee",
+        "summary": "Give a skill to an employee, or change its level",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5299,7 +5385,7 @@
         },
         "responses": {
           "201": {
-            "description": "Skill added."
+            "description": "Skill saved."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10999,6 +11085,9 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -11350,6 +11439,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -11496,6 +11588,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -12892,6 +12987,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -13848,6 +13946,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -15737,6 +15838,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
