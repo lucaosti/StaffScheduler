@@ -27,7 +27,7 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { NotFoundError } from '../errors';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import {
   Shift,
   CreateShiftRequest,
@@ -245,6 +245,7 @@ export class ShiftService {
     endDate?: string;
     status?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<Shift[]> {
     try {
       let query = `
@@ -292,6 +293,7 @@ export class ShiftService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
       if (conditions.length > 0) {
         query += ' WHERE ' + conditions.join(' AND ');
@@ -341,6 +343,7 @@ export class ShiftService {
     endDate?: string;
     status?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }): Promise<number> {
     try {
       let query = `SELECT COUNT(DISTINCT s.id) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
@@ -355,6 +358,7 @@ export class ShiftService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
       if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
 
@@ -733,7 +737,7 @@ export class ShiftService {
     return this.getAllShifts({ scheduleId });
   }
 
-  async getShiftsByDepartment(departmentId: number): Promise<Shift[]> {
-    return this.getAllShifts({ departmentId });
+  async getShiftsByDepartment(departmentId: number, draftUnitIds?: number[]): Promise<Shift[]> {
+    return this.getAllShifts({ departmentId, draftUnitIds });
   }
 }
