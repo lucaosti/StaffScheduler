@@ -99,7 +99,7 @@ beforeAll(async () => {
      VALUES ('global', NULL, 'itest', '1', ?, 1)`,
     [manager]
   );
-  department = await insert(`INSERT INTO departments (name, is_active) VALUES ('Dept', 1)`);
+  department = await insert(`INSERT INTO departments (name, org_unit_id, is_active) VALUES ('Dept', ?, 1)`, [unit]);
   schedule = await insert(
     `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
      VALUES ('Schedule', '2031-01-01', '2035-12-31', ?, 'published', ?)`,
@@ -411,8 +411,8 @@ describe('a shift swap', () => {
     const [first, second] = [await makeAssignment(colleague), await makeAssignment(standIn)];
 
     const claims = await Promise.allSettled([
-      services.offers.claimOpenOffer(offer.id, colleague, first),
-      services.offers.claimOpenOffer(offer.id, standIn, second),
+      services.offers.claimOpenOffer(offer.id, colleague, first, [unit]),
+      services.offers.claimOpenOffer(offer.id, standIn, second, [unit]),
     ]);
 
     expect(claims.map((claim) => claim.status).sort()).toEqual(['fulfilled', 'rejected']);
@@ -480,7 +480,7 @@ describe('a shift swap', () => {
         const offer = await services.offers.createOpenOffer(employee, offered);
         await (blocked === 'claimer' ? block(colleague, offered) : block(employee, given));
 
-        await expect(services.offers.claimOpenOffer(offer.id, colleague, given)).rejects.toMatchObject(refusal);
+        await expect(services.offers.claimOpenOffer(offer.id, colleague, given, [unit])).rejects.toMatchObject(refusal);
 
         expect((await services.offers.getOpenOfferById(offer.id))?.status).toBe('open');
         expect(await holderOf(offered)).toBe(employee);
