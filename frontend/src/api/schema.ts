@@ -9096,7 +9096,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clock in (self) */
+        /**
+         * Clock in (self)
+         * @description `latitude` and `longitude` are only compared with the geofences of the caller's departments and are never stored; the record keeps the id of the fence that contained them.
+         */
         post: {
             parameters: {
                 query?: never;
