@@ -21,6 +21,8 @@ import type {
   User as SharedUser,
   Department as SharedDepartment,
   ShiftAssignment as SharedShiftAssignment,
+  NamedRequiredSkill,
+  RequiredSkill,
 } from '@staff-scheduler/shared';
 export type { Permission, Role, UserRoleAssignment };
 
@@ -259,12 +261,10 @@ export interface UpdateScheduleRequest {
 
 export interface Shift extends SharedShift {
   /**
-   * Server-side enrichments that do not cross the wire in the shared contract:
-   * the skills a shift demands and its current assignments. Kept here rather
-   * than in @staff-scheduler/shared because the UI never reads them and they
-   * reference backend-only types.
+   * Sent only when a single shift is read: the skills it demands and its
+   * current assignments.
    */
-  requiredSkills?: Skill[];
+  requiredSkills?: NamedRequiredSkill[];
   assignments?: ShiftAssignment[];
 }
 
@@ -277,7 +277,7 @@ export interface CreateShiftRequest {
   endTime: string;
   minStaff: number;
   maxStaff: number;
-  requiredSkillIds?: number[];
+  requiredSkills?: RequiredSkill[];
   notes?: string;
 }
 
@@ -288,7 +288,7 @@ export interface UpdateShiftRequest {
   minStaff?: number;
   maxStaff?: number;
   status?: 'open' | 'assigned' | 'confirmed' | 'cancelled';
-  requiredSkillIds?: number[];
+  requiredSkills?: RequiredSkill[];
   notes?: string;
 }
 
@@ -302,6 +302,7 @@ export interface ShiftTemplate {
   endTime: string;
   minStaff: number;
   maxStaff: number;
+  requiredSkills: NamedRequiredSkill[];
   isActive?: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -315,6 +316,7 @@ export interface CreateShiftTemplateRequest {
   endTime: string;
   minStaff: number;
   maxStaff: number;
+  requiredSkills?: RequiredSkill[];
 }
 
 export interface UpdateShiftTemplateRequest {
@@ -324,6 +326,7 @@ export interface UpdateShiftTemplateRequest {
   endTime?: string;
   minStaff?: number;
   maxStaff?: number;
+  requiredSkills?: RequiredSkill[];
 }
 
 // ============================================================================

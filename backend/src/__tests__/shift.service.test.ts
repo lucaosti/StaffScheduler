@@ -102,8 +102,8 @@ describe('ShiftService.createShift', () => {
       endTime: '16:00',
       minStaff: 1,
       maxStaff: 5,
-      requiredSkillIds: [9],
-    } as never);
+      requiredSkills: [{ skillId: 9 }],
+    });
     expect(shift.id).toBe(11);
     expect(conn.commit).toHaveBeenCalled();
   });

@@ -1,44 +1,36 @@
 /**
  * WeekView — the week grid of the Schedule page: a day-by-day agenda list on
  * narrow viewports, a shift × day table on wide ones. Both render the same
- * underlying shifts/assignments, just laid out differently — see Schedule.tsx.
+ * underlying shifts and people, just laid out differently — see Schedule.tsx.
  *
  * @author Luca Ostinelli
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScheduleAssignment, Shift } from '../../types';
+import type { ScheduleShift } from '../../hooks/useSchedulePage';
 import { formatTime, toLocalDateString } from '../../utils/format';
 
 interface Props {
   isNarrow: boolean;
   weekDates: Date[];
-  filteredShifts: Shift[];
-  departmentNameById: Map<number, string>;
-  getAssignmentsForDateAndShift: (date: Date, shiftId: string | number) => ScheduleAssignment[];
+  /** Sorted by `day`, the calendar day a shift is shown under. */
+  weekShifts: { shift: ScheduleShift; day: string }[];
   formatDate: (date: Date) => string;
 }
 
 const WeekView: React.FC<Props> = ({
   isNarrow,
   weekDates,
-  filteredShifts,
-  departmentNameById,
-  getAssignmentsForDateAndShift,
+  weekShifts,
   formatDate,
 }) => {
   const { t } = useTranslation();
 
-  const deptNameOf = (shift: Shift) =>
-    shift.departmentName ||
-    (shift.departmentId ? departmentNameById.get(Number(shift.departmentId)) : '') ||
-    '';
-
   if (isNarrow) {
     return (
       <div className="d-flex flex-column gap-3">
-        {filteredShifts.length === 0 ? (
+        {weekShifts.length === 0 ? (
           <div className="card">
             <div className="card-body text-center text-muted py-4">
               {t('schedule.noShiftsToDisplay')}
@@ -49,19 +41,17 @@ const WeekView: React.FC<Props> = ({
             <div className="card" key={date.toISOString()}>
               <div className="card-header fw-semibold">{formatDate(date)}</div>
               <ul className="list-group list-group-flush">
-                {filteredShifts.map((shift) => {
-                  const deptName = deptNameOf(shift);
-                  const dayAssignments = getAssignmentsForDateAndShift(date, shift.id!);
-                  const shortBy = (shift.minStaff ?? 0) - dayAssignments.length;
+                {weekShifts.filter(({ day }) => day === toLocalDateString(date)).map(({ shift }) => {
+                  const shortBy = shift.minStaff - shift.assignments.length;
                   return (
                     <li className="list-group-item" key={shift.id}>
                       <div className="d-flex justify-content-between align-items-start gap-2">
                         <small className="text-muted">{`${formatTime(shift.startTime)} - ${formatTime(shift.endTime)}`}</small>
-                        {deptName && <span className="badge bg-primary">{deptName}</span>}
+                        {shift.departmentName && <span className="badge bg-primary">{shift.departmentName}</span>}
                       </div>
-                      {dayAssignments.length > 0 ? (
+                      {shift.assignments.length > 0 ? (
                         <div className="d-flex flex-wrap gap-1 mt-2">
-                          {dayAssignments.map((assignment) => (
+                          {shift.assignments.map((assignment) => (
                             <span key={assignment.id} className="badge bg-success">
                               {assignment.userName}
                             </span>
@@ -105,62 +95,54 @@ const WeekView: React.FC<Props> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredShifts.length === 0 ? (
+              {weekShifts.length === 0 ? (
                 <tr>
                   <td colSpan={weekDates.length + 1} className="text-center text-muted py-4">
                     {t('schedule.noShiftsToDisplay')}
                   </td>
                 </tr>
               ) : (
-                filteredShifts.map((shift) => {
-                  const deptName = deptNameOf(shift);
-                  return (
-                    <tr key={shift.id}>
-                      <td className="align-middle">
-                        <div>
-                          <strong>{toLocalDateString(shift.date)}</strong>
-                          <br />
-                          <small className="text-muted">{`${formatTime(shift.startTime)} - ${formatTime(shift.endTime)}`}</small>
-                          <br />
-                          {deptName && <span className="badge bg-primary">{deptName}</span>}
-                        </div>
-                      </td>
-                      {weekDates.map((date) => {
-                        const dayAssignments = getAssignmentsForDateAndShift(date, shift.id!);
-                        return (
-                          <td key={date.toISOString()} className="align-middle text-center">
-                            {dayAssignments.length > 0 ? (
-                              <div className="d-flex flex-column gap-1">
-                                {dayAssignments.map((assignment) => (
-                                  <div
-                                    key={assignment.id}
-                                    className="badge bg-success text-wrap"
-                                    style={{ fontSize: '0.75em' }}
-                                  >
-                                    {assignment.userName}
-                                  </div>
-                                ))}
-                                {dayAssignments.length < (shift.minStaff ?? 0) && (
-                                  <small className="text-danger">
-                                    {t('schedule.needMore', {
-                                      count: (shift.minStaff ?? 0) - dayAssignments.length,
-                                    })}
-                                  </small>
-                                )}
+                weekShifts.map(({ shift, day }) => (
+                  <tr key={shift.id}>
+                    <td className="align-middle">
+                      <div>
+                        <strong>{shift.date}</strong>
+                        <br />
+                        <small className="text-muted">{`${formatTime(shift.startTime)} - ${formatTime(shift.endTime)}`}</small>
+                        <br />
+                        {shift.departmentName && <span className="badge bg-primary">{shift.departmentName}</span>}
+                      </div>
+                    </td>
+                    {weekDates.map((date) => (
+                      <td key={date.toISOString()} className="align-middle text-center">
+                        {toLocalDateString(date) !== day ? null : shift.assignments.length > 0 ? (
+                          <div className="d-flex flex-column gap-1">
+                            {shift.assignments.map((assignment) => (
+                              <div
+                                key={assignment.id}
+                                className="badge bg-success text-wrap"
+                                style={{ fontSize: '0.75em' }}
+                              >
+                                {assignment.userName}
                               </div>
-                            ) : (
-                              <div className="text-muted">
-                                <i className="bi bi-plus-circle"></i>
-                                <br />
-                                <small>{t('schedule.assignStaff')}</small>
-                              </div>
+                            ))}
+                            {shift.assignments.length < shift.minStaff && (
+                              <small className="text-danger">
+                                {t('schedule.needMore', { count: shift.minStaff - shift.assignments.length })}
+                              </small>
                             )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })
+                          </div>
+                        ) : (
+                          <div className="text-muted">
+                            <i className="bi bi-plus-circle"></i>
+                            <br />
+                            <small>{t('schedule.assignStaff')}</small>
+                          </div>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))
               )}
             </tbody>
           </table>

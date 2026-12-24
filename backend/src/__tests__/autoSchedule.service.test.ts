@@ -259,7 +259,8 @@ describe('AutoScheduleService.generate', () => {
     expect(out.status).toBe('OK');
     expect(out.totalShifts).toBe(2);
     expect(out.assignmentsCreated).toBe(2);
-    expect(out.coveragePercentage).toBe(100);
+    // Two of the three required seats, not two people over two shifts (#980).
+    expect(out.coveragePercentage).toBe(66);
     expect(out.engine).toBe('greedy');
     expect(out.degraded).toBe(false);
     expect(conn.commit).toHaveBeenCalled();
@@ -904,6 +905,63 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     expect(out.engine).toBe('or-tools');
     expect(out.degraded).toBe(false);
     expect(out.degradedReason).toBeUndefined();
+  });
+
+  it('reports a time-limited result as such, with everything it leaves short (#980)', async () => {
+    config.optimization.engine = 'or-tools';
+    (ScheduleOptimizer as jest.Mock).mockImplementation(() => ({
+      optimize: jest.fn().mockResolvedValue({
+        status: 'FEASIBLE',
+        optimalityGap: 0.25,
+        assignments: [{ shiftId: '10', employeeId: '1' }],
+      }),
+    }));
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, {
+      shifts: [{ ...SHIFT_ROW, min_staff: 3, qualified_staff: 'Triage:3:1' }],
+      employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
+      // Employee 2 already works twelve hours that day elsewhere.
+      external: [{ user_id: 2, date: '2026-05-01', start_time: '06:00', end_time: '18:00' }],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+
+    const out = await new AutoScheduleService(pool).generate(1, 7);
+
+    expect(out).toMatchObject({
+      engine: 'or-tools',
+      degraded: false,
+      solverStatus: 'FEASIBLE',
+      optimalityGap: 0.25,
+      coveragePercentage: 33,
+      understaffedShifts: [{ shiftId: 10, missing: 2 }],
+      qualifiedStaffShortfalls: [{ shiftId: 10, skill: 'Triage', level: 3, missing: 1 }],
+      overCommittedEmployees: [{ userId: 2, rule: 'daily-hours', detail: expect.stringContaining('12h') }],
+    });
+  });
+
+  it('counts a withheld assignment as an unfilled seat', async () => {
+    const { pool, execute } = makePool();
+    primeQueries(execute, {
+      recheck: [{ user_id: 1, date: driverDate('2026-04-30'), start_time: '23:00', end_time: '07:00' }],
+    });
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+
+    const out = await new AutoScheduleService(pool).generate(1, 7);
+
+    expect(out.coveragePercentage).toBe(0);
+    expect(out.understaffedShifts).toEqual([{ shiftId: 10, missing: 1 }]);
+    warn.mockRestore();
+  });
+
+  it('does not count an assignment the database skipped as a filled seat', async () => {
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute);
+    // The person's cancelled row on the same shift makes INSERT IGNORE skip it.
+    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+
+    const out = await new AutoScheduleService(pool).generate(1, 7);
+
+    expect(out.coveragePercentage).toBe(0);
   });
 
   it('signals a degraded greedy fallback when CP-SAT is unavailable', async () => {

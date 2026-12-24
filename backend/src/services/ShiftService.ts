@@ -7,13 +7,12 @@
  * combination and need de-duplication in application code for a result that
  * two indexed round trips already give cleanly.
  *
- * Required skills are always replaced wholesale (delete then re-insert) on
- * update, rather than diffed — the set is small and the caller already sends
- * the complete desired list, so a diff would add complexity without changing
- * what gets written.
+ * Required skills go through `requiredSkills.ts`, which replaces the whole list
+ * on update rather than diffing it: the set is small and the caller already
+ * sends all of it.
  *
- * `createShiftsFromTemplate` expands a template across a date range and
- * day-of-week filter, copying the template's skill requirements onto every
+ * `createShiftsFromTemplate` fills a draft schedule from a template across a
+ * date range and day-of-week filter, copying the template's skill requirements onto every
  * generated shift in one batched INSERT per shift rather than one row at a
  * time — the same "N inserts become one" shape used everywhere else in this
  * service for skill rows. It reads `shift_templates` directly rather than
@@ -26,9 +25,12 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
-import { NotFoundError } from '../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { DateUtils } from '../utils';
+import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
+import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import {
   Shift,
   CreateShiftRequest,
@@ -37,6 +39,9 @@ import {
 } from '../types';
 import { logger } from '../config/logger';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import type { CreateShiftsFromTemplateRequest } from '../schemas';
+
+const MAX_SHIFTS_PER_TEMPLATE_RUN = 366;
 
 /**
  * ShiftService Class
@@ -49,12 +54,16 @@ import { DAY_MS, dateToMs } from '../optimization/shiftTime';
  * - Integration with schedules
  */
 export class ShiftService {
+  private audit: AuditLogService;
+
   /**
    * Creates a new ShiftService instance
    * 
    * @param pool - MySQL connection pool for database operations
    */
-  constructor(private pool: Pool) {}
+  constructor(private pool: Pool) {
+    this.audit = new AuditLogService(pool);
+  }
 
   /**
    * Creates a new shift
@@ -107,13 +116,7 @@ export class ShiftService {
 
         const shiftId = result.insertId;
 
-        if (shiftData.requiredSkillIds && shiftData.requiredSkillIds.length > 0) {
-          const ph = shiftData.requiredSkillIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${ph}`,
-            shiftData.requiredSkillIds.flatMap(skillId => [shiftId, skillId])
-          );
-        }
+        await addRequiredSkills(connection, 'shift', shiftId, shiftData.requiredSkills);
 
         await connection.commit();
 
@@ -170,13 +173,7 @@ export class ShiftService {
 
       const row = rows[0];
 
-      const [skillRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT sk.id, sk.name, sk.description, sk.is_active, sk.created_at
-        FROM shift_skills ss
-        JOIN skills sk ON ss.skill_id = sk.id
-        WHERE ss.shift_id = ? AND sk.is_active = 1`,
-        [id]
-      );
+      const requiredSkills = await readRequiredSkills(this.pool, 'shift', [id]);
 
       const [assignmentRows] = await this.pool.execute<RowDataPacket[]>(
         `SELECT 
@@ -202,13 +199,7 @@ export class ShiftService {
         minStaff: row.min_staff,
         maxStaff: row.max_staff,
         assignedStaff: row.assigned_staff || 0,
-        requiredSkills: skillRows.map((sr: any) => ({
-          id: sr.id,
-          name: sr.name,
-          description: sr.description,
-          isActive: Boolean(sr.is_active),
-          createdAt: sr.created_at
-        })),
+        requiredSkills: requiredSkills.get(id) ?? [],
         assignments: assignmentRows.map((ar: any) => ({
           id: ar.id,
           shiftId: ar.shift_id,
@@ -435,16 +426,7 @@ export class ShiftService {
           );
         }
 
-        if (shiftData.requiredSkillIds !== undefined) {
-          await connection.execute('DELETE FROM shift_skills WHERE shift_id = ?', [id]);
-          if (shiftData.requiredSkillIds.length > 0) {
-            const ph = shiftData.requiredSkillIds.map(() => '(?, ?)').join(', ');
-            await connection.execute(
-              `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${ph}`,
-              shiftData.requiredSkillIds.flatMap(skillId => [id, skillId])
-            );
-          }
-        }
+        await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
 
         await connection.commit();
 
@@ -508,97 +490,100 @@ export class ShiftService {
   }
 
   /**
-   * Creates shifts from a template for a date range
-   * 
-   * @param templateId - Shift template ID
-   * @param scheduleId - Schedule ID
-   * @param startDate - First calendar day, "YYYY-MM-DD"
-   * @param endDate - Last calendar day (inclusive), "YYYY-MM-DD"
-   * @param daysOfWeek - Days of week to create shifts (0=Sunday, 6=Saturday)
-   * @returns Promise resolving to array of created shift IDs
+   * Fills a schedule from a template: one shift on each chosen weekday of the
+   * range, all of them or none.
    *
-   * The range is taken as calendar-day strings and walked in UTC, never as
-   * `Date` objects. The earlier signature took two Dates, read the weekday with
-   * the LOCAL `getDay()` and wrote the day with the UTC `toISOString()` — two
-   * calendars for one value, so the weekday filter and the stored date disagreed
-   * by a day on every server not running in UTC, in a direction that depended
-   * on which side of UTC it was.
+   * Only a draft can be filled: a published schedule is what people were told.
+   * A day that already has a shift of this template is skipped and reported, so
+   * a repeated request adds nothing.
    */
   async createShiftsFromTemplate(
-    templateId: number,
     scheduleId: number,
-    startDate: string,
-    endDate: string,
-    daysOfWeek: number[]
-  ): Promise<number[]> {
+    { templateId, startDate, endDate, daysOfWeek }: CreateShiftsFromTemplateRequest,
+    actorId: number
+  ): Promise<{ shiftIds: number[]; skippedDates: string[] }> {
     return usingConnection(this.pool, async (connection) => {
-    
       try {
         await connection.beginTransaction();
+
+        // The lock makes a concurrent run see this one's shifts and skip them.
+        const [scheduleRows] = await connection.execute<RowDataPacket[]>(
+          'SELECT department_id, status, start_date, end_date FROM schedules WHERE id = ? FOR UPDATE',
+          [scheduleId]
+        );
+        if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
+        const schedule = scheduleRows[0];
+        if (schedule.status !== 'draft') {
+          throw new ConflictError('Shifts can be added from a template only while the schedule is a draft');
+        }
+        if (
+          startDate < DateUtils.toDateString(schedule.start_date) ||
+          endDate > DateUtils.toDateString(schedule.end_date)
+        ) {
+          throw new ValidationError("The dates must be within the schedule's period");
+        }
 
         const [templateRows] = await connection.execute<RowDataPacket[]>(
           `SELECT * FROM shift_templates WHERE id = ? AND is_active = 1 LIMIT 1`,
           [templateId]
         );
-
-        if (templateRows.length === 0) {
-          throw new NotFoundError('Shift template not found');
+        if (templateRows.length === 0) throw new NotFoundError('Shift template not found');
+        const template = templateRows[0];
+        if (template.department_id !== schedule.department_id) {
+          throw new ValidationError("The template must belong to the schedule's department");
         }
 
-        const template = templateRows[0];
-
-        const [skillRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT skill_id FROM shift_template_skills WHERE template_id = ?',
-          [templateId]
-        );
-
-        const skillIds = skillRows.map((row: any) => row.skill_id);
-
-        const createdShiftIds: number[] = [];
-        const lastDayMs = dateToMs(endDate);
-
-        for (let dayMs = dateToMs(startDate); dayMs <= lastDayMs; dayMs += DAY_MS) {
+        const dates: string[] = [];
+        for (let dayMs = dateToMs(startDate); dayMs <= dateToMs(endDate); dayMs += DAY_MS) {
           const day = new Date(dayMs);
-          const dayOfWeek = day.getUTCDay();
+          if (daysOfWeek.includes(day.getUTCDay())) dates.push(day.toISOString().slice(0, 10));
+        }
+        if (dates.length > MAX_SHIFTS_PER_TEMPLATE_RUN) {
+          throw new ValidationError(`At most ${MAX_SHIFTS_PER_TEMPLATE_RUN} shifts can be created at once`);
+        }
 
-          if (daysOfWeek.includes(dayOfWeek)) {
-            const [result] = await connection.execute<ResultSetHeader>(
-              `INSERT INTO shifts (
-                schedule_id, department_id, template_id, date, start_time, end_time,
-                min_staff, max_staff, status
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                scheduleId,
-                template.department_id,
-                templateId,
-                day.toISOString().slice(0, 10),
-                template.start_time,
-                template.end_time,
-                template.min_staff,
-                template.max_staff,
-                'open'
-              ]
-            );
+        const requiredSkills = await readRequiredSkills(connection, 'template', [templateId]);
+        const [takenRows] = await connection.execute<RowDataPacket[]>(
+          'SELECT date FROM shifts WHERE schedule_id = ? AND template_id = ?',
+          [scheduleId, templateId]
+        );
+        const taken = new Set(takenRows.map((row) => DateUtils.toDateString(row.date)));
 
-            const shiftId = result.insertId;
-            createdShiftIds.push(shiftId);
-
-            // Add required skills in one multi-row INSERT per shift.
-            if (skillIds.length > 0) {
-              const placeholders = skillIds.map(() => '(?, ?)').join(', ');
-              await connection.execute(
-                `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${placeholders}`,
-                skillIds.flatMap((skillId) => [shiftId, skillId])
-              );
-            }
-          }
+        const shiftIds: number[] = [];
+        for (const date of dates.filter((day) => !taken.has(day))) {
+          const [result] = await connection.execute<ResultSetHeader>(
+            `INSERT INTO shifts (
+              schedule_id, department_id, template_id, date, start_time, end_time,
+              min_staff, max_staff, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+            [
+              scheduleId,
+              template.department_id,
+              templateId,
+              date,
+              template.start_time,
+              template.end_time,
+              template.min_staff,
+              template.max_staff,
+            ]
+          );
+          shiftIds.push(result.insertId);
+          await addRequiredSkills(connection, 'shift', result.insertId, requiredSkills.get(templateId));
         }
 
         await connection.commit();
+        logger.info(`Created ${shiftIds.length} shifts from template ${templateId}`);
 
-        logger.info(`Created ${createdShiftIds.length} shifts from template ${templateId}`);
+        await this.audit.write({
+          actorId,
+          action: 'shift.created_from_template',
+          entityType: 'schedule',
+          entityId: scheduleId,
+          description: `${shiftIds.length} shift(s) created from template ${template.name}`,
+          after: { templateId, startDate, endDate, daysOfWeek, created: shiftIds.length },
+        });
 
-        return createdShiftIds;
+        return { shiftIds, skippedDates: dates.filter((day) => taken.has(day)) };
       } catch (error) {
         await connection.rollback();
         logger.error('Failed to create shifts from template:', error);

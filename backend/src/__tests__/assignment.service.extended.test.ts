@@ -197,8 +197,7 @@ describe('AssignmentService.createAssignment guards', () => {
       .mockResolvedValueOnce([[{ id: 7 }], null])
       .mockResolvedValueOnce([[], null]) // checkConflicts
       .mockResolvedValueOnce([[], null]) // availability
-      .mockResolvedValueOnce([[{ skill_id: 1 }, { skill_id: 2 }], null]) // shift_skills
-      .mockResolvedValueOnce([[{ skill_id: 1 }], null]); // user_skills (missing one)
+      .mockResolvedValueOnce([[{ 1: 1 }], null]); // lacks a required skill
     const svc = new AssignmentService(pool);
     await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
       /required skills/

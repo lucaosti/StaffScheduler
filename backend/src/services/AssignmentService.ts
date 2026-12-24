@@ -43,6 +43,7 @@ import { usingConnection, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { logger } from '../config/logger';
 import { evaluateAssignmentCompliance } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
@@ -188,25 +189,12 @@ export class AssignmentService {
 
         if (!isAvailable) throw new ConflictError('User is not available during this time');
 
-        const [requiredSkills] = await connection.execute<RowDataPacket[]>(
-          'SELECT skill_id FROM shift_skills WHERE shift_id = ?',
-          [assignmentData.shiftId]
+        const [lacking] = await connection.execute<RowDataPacket[]>(
+          `SELECT 1 FROM users u WHERE u.id = ? AND ${LACKS_REQUIRED_SKILL_SQL}`,
+          [assignmentData.userId, assignmentData.shiftId]
         );
-
-        // If the shift requires skills, verify the user holds all of them.
-        // execute() uses prepared statements that do not expand arrays, so
-        // placeholders are built manually. When skillIds is empty the check
-        // is skipped entirely — no skills required means no restriction.
-        const skillIds = requiredSkills.map((rs: any) => rs.skill_id);
-        if (skillIds.length > 0) {
-          const placeholders = skillIds.map(() => '?').join(', ');
-          const [userSkills] = await connection.execute<RowDataPacket[]>(
-            `SELECT skill_id FROM user_skills WHERE user_id = ? AND skill_id IN (${placeholders})`,
-            [assignmentData.userId, ...skillIds]
-          );
-          if ((userSkills as RowDataPacket[]).length < requiredSkills.length) {
-            throw new ConflictError('User does not have all required skills for this shift');
-          }
+        if (lacking.length > 0) {
+          throw new ConflictError('User does not have all required skills for this shift at the required level');
         }
 
         // Block the assignment if it would exceed configured compliance limits.

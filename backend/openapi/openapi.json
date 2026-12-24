@@ -1586,6 +1586,191 @@
           "shifts"
         ],
         "additionalProperties": false
+      },
+      "GenerationResult": {
+        "type": "object",
+        "properties": {
+          "scheduleId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "assignmentsCreated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalShifts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "coveragePercentage": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string"
+          },
+          "proposalId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "proposedAssignments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "or-tools",
+              "greedy"
+            ]
+          },
+          "solverStatus": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE"
+            ]
+          },
+          "optimalityGap": {
+            "type": "number"
+          },
+          "understaffedShifts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "missing": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "shiftId",
+                "missing"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "qualifiedStaffShortfalls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "missing": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "shiftId",
+                "skill",
+                "level",
+                "missing"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "overCommittedEmployees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "userId",
+                "rule",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "keptCommitments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "brokenCommitments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "userId",
+                "shiftId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "degradedReason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduleId",
+          "assignmentsCreated",
+          "totalShifts",
+          "coveragePercentage",
+          "status",
+          "engine",
+          "understaffedShifts",
+          "qualifiedStaffShortfalls",
+          "overCommittedEmployees",
+          "keptCommitments",
+          "brokenCommitments",
+          "degraded"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -9362,41 +9547,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Generation result.",
+            "description": "Generation result. `coveragePercentage` is the filled share of the required seats, rounded down, and stays 0 for a `PROPOSED` plan. With `or-tools`, `solverStatus` says whether the schedule is proven optimal and `optimalityGap` how far it may be from the optimum. `degraded` marks a draft.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "assignmentsCreated": {
-                      "type": "integer"
-                    },
-                    "totalShifts": {
-                      "type": "integer"
-                    },
-                    "coveragePercentage": {
-                      "type": "number"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "engine": {
-                      "type": "string",
-                      "enum": [
-                        "or-tools",
-                        "greedy"
-                      ],
-                      "description": "Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine."
-                    },
-                    "degraded": {
-                      "type": "boolean",
-                      "description": "True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum."
-                    },
-                    "degradedReason": {
-                      "type": "string",
-                      "description": "Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule)."
-                    }
-                  }
+                  "$ref": "#/components/schemas/GenerationResult"
                 }
               }
             }
@@ -9706,6 +9861,118 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/schedules/{id}/shifts/from-template": {
+      "post": {
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Create shifts from a template",
+        "description": "Creates one shift on each chosen weekday (0 is Sunday) of the date range, all of them or none. A day that already has a shift of the template is skipped and reported. Requires `shift.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "templateId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "daysOfWeek": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  }
+                },
+                "required": [
+                  "templateId",
+                  "startDate",
+                  "endDate",
+                  "daysOfWeek"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The shifts created and the days skipped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "shiftIds",
+                        "skippedDates"
+                      ],
+                      "properties": {
+                        "shiftIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "skippedDates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "date"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is not a draft (`CONFLICT`)."
           }
         }
       }
@@ -10655,12 +10922,56 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "requiredSkillIds": {
+                  "requiredSkills": {
                     "type": "array",
                     "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "type": "object",
+                      "properties": {
+                        "skillId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minProficiency": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedLevel": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedStaff": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "skillId"
+                      ]
                     }
                   },
                   "notes": {
@@ -10692,6 +11003,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -10821,6 +11135,58 @@
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "requiredSkills": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "skillId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minProficiency": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedLevel": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedStaff": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "skillId"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -10844,6 +11210,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -10912,6 +11281,58 @@
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "requiredSkills": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "skillId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minProficiency": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedLevel": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedStaff": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "skillId"
+                      ]
+                    }
                   }
                 }
               }
@@ -10933,6 +11354,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       },
@@ -11033,12 +11457,56 @@
                       "cancelled"
                     ]
                   },
-                  "requiredSkillIds": {
+                  "requiredSkills": {
                     "type": "array",
                     "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "type": "object",
+                      "properties": {
+                        "skillId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minProficiency": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedLevel": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minQualifiedStaff": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "skillId"
+                      ]
                     }
                   },
                   "notes": {
@@ -11067,6 +11535,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       },
@@ -13443,39 +13914,14 @@
                           "type": "number"
                         },
                         "result": {
-                          "type": "object",
-                          "properties": {
-                            "assignmentsCreated": {
-                              "type": "integer"
-                            },
-                            "totalShifts": {
-                              "type": "integer"
-                            },
-                            "coveragePercentage": {
-                              "type": "number"
-                            },
-                            "status": {
-                              "type": "string"
-                            },
-                            "engine": {
-                              "type": "string",
-                              "enum": [
-                                "or-tools",
-                                "greedy"
-                              ],
-                              "description": "Engine that produced the schedule."
-                            },
-                            "degraded": {
-                              "type": "boolean",
-                              "description": "True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments."
-                            },
-                            "degradedReason": {
-                              "type": "string"
-                            }
-                          }
+                          "$ref": "#/components/schemas/GenerationResult"
                         },
                         "failedReason": {
                           "type": "string"
+                        },
+                        "overdue": {
+                          "type": "boolean",
+                          "description": "True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling."
                         }
                       }
                     }

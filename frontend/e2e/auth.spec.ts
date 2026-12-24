@@ -1,26 +1,13 @@
 /**
- * Smoke: login flows for admin and manager accounts.
- *
- * Confirms the JWT auth contract (frontend → backend → frontend) by completing
- * a real form submission and asserting the post-login redirect.
+ * Smoke: a refused login. `global-setup.ts` signs every demo account in through
+ * the same form, so the successful login is proven before any spec runs.
  *
  * @author Luca Ostinelli
  */
 
 import { expect, test } from '@playwright/test';
-import { ADMIN, MANAGER, login } from './helpers';
 
 test.describe('authentication', () => {
-  test('admin can sign in', async ({ page }) => {
-    await login(page, ADMIN.email, ADMIN.password);
-    await expect(page.getByRole('heading', { level: 5, name: /staff scheduler/i })).toBeVisible();
-  });
-
-  test('manager can sign in', async ({ page }) => {
-    await login(page, MANAGER.email, MANAGER.password);
-    await expect(page.getByRole('heading', { level: 5, name: /staff scheduler/i })).toBeVisible();
-  });
-
   test('invalid credentials surface an error message', async ({ page }) => {
     await page.goto('/login');
     await page.getByLabel('Email').fill('nobody@example.invalid');

@@ -2,15 +2,16 @@
  * Extended ShiftService coverage targeting:
  *   - getShiftById row mapping (with skills + assignments)
  *   - getAllShifts mapping
- *   - updateShift dynamic field building (incl. requiredSkillIds)
+ *   - updateShift dynamic field building (incl. requiredSkills)
  *   - deleteShift happy path
- *   - createShiftsFromTemplate (template lookup, day filter, skill propagation)
+ *   - createShiftsFromTemplate (refusals, day filter, skipped days, skill propagation)
  *   - getUnassignedShifts and getShiftsByDateRange
  *
  * @author Luca Ostinelli
  */
 
 import { ShiftService } from '../services/ShiftService';
+import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -40,11 +41,12 @@ const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const skillRow = {
-  id: 1,
+  owner_id: 1,
+  skill_id: 4,
   name: 'CPR',
-  description: '',
-  is_active: 1,
-  created_at: 't',
+  min_proficiency: 2,
+  min_qualified_level: 5,
+  min_qualified_staff: 1,
 };
 
 const assignmentRow = {
@@ -96,7 +98,9 @@ describe('ShiftService.getShiftById (full mapping)', () => {
       .mockResolvedValueOnce([[assignmentRow], null] as Tuple);
     const svc = new ShiftService(pool);
     const r = await svc.getShiftById(1);
-    expect(r?.requiredSkills?.length).toBe(1);
+    expect(r?.requiredSkills).toEqual([
+      { skillId: 4, skillName: 'CPR', minProficiency: 2, minQualifiedLevel: 5, minQualifiedStaff: 1 },
+    ]);
     expect(r?.assignments?.length).toBe(1);
   });
 
@@ -156,8 +160,11 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
-    const r = await svc.updateShift(1, { requiredSkillIds: [9] } as never);
+    const r = await svc.updateShift(1, {
+      requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
+    });
     expect(r.id).toBe(1);
+    expect(conn.execute.mock.calls[1][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
   });
 
   it('throws when refresh returns null', async () => {
@@ -184,67 +191,79 @@ describe('ShiftService.deleteShift happy', () => {
 });
 
 describe('ShiftService.createShiftsFromTemplate', () => {
-  it('throws when template missing', async () => {
+  const draft = {
+    department_id: 3,
+    status: 'draft',
+    start_date: driverDate('2026-03-01'),
+    end_date: driverDate('2026-05-31'),
+  };
+  /** The reads in the order the service makes them, then every write. */
+  const poolWith = ({ schedule = {}, template = [templateRow], skills = [], taken = [] }: {
+    schedule?: Partial<typeof draft>;
+    template?: object[];
+    skills?: object[];
+    taken?: object[];
+  }) => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ ...draft, ...schedule }], null])
+      .mockResolvedValueOnce([template, null])
+      .mockResolvedValueOnce([skills, null])
+      .mockResolvedValueOnce([taken, null])
+      .mockResolvedValue([{ insertId: 11 }, null]);
+    return { svc: new ShiftService(pool), conn };
+  };
+  const inserted = (conn: ReturnType<typeof makePool>['conn'], table: string) =>
+    conn.execute.mock.calls.filter(([sql]) => sql.includes(`INSERT INTO ${table} (`)).map(([, params]) => params);
+  // 2026-03-23 .. 2026-04-05 spans the European daylight-saving change
+  // (29 March), where a local-time walk has a 23-hour day.
+  const mondays = { templateId: 1, startDate: '2026-03-23', endDate: '2026-04-05', daysOfWeek: [1] };
+
+  it('creates a shift with its skills on each chosen weekday, both ends included', async () => {
+    const { svc, conn } = poolWith({ skills: [skillRow] });
+    const result = await svc.createShiftsFromTemplate(5, mondays, 9);
+    expect(inserted(conn, 'shifts').map((params) => params[3])).toEqual(['2026-03-23', '2026-03-30']);
+    expect(inserted(conn, 'shift_skills')).toEqual([[11, 4, 2, 5, 1], [11, 4, 2, 5, 1]]);
+    expect(result).toEqual({ shiftIds: [11, 11], skippedDates: [] });
+  });
+
+  it('skips and reports a day that already has a shift of the template', async () => {
+    const { svc, conn } = poolWith({ taken: [{ date: driverDate('2026-03-23') }] });
+    const result = await svc.createShiftsFromTemplate(5, mondays, 9);
+    expect(inserted(conn, 'shifts').map((params) => params[3])).toEqual(['2026-03-30']);
+    expect(result.skippedDates).toEqual(['2026-03-23']);
+  });
+
+  it('creates nothing when no day matches', async () => {
+    const { svc } = poolWith({});
+    const friday = { ...mondays, startDate: '2026-05-01', endDate: '2026-05-01' };
+    expect(await svc.createShiftsFromTemplate(5, friday, 9)).toEqual({ shiftIds: [], skippedDates: [] });
+  });
+
+  it.each([
+    ['a missing or inactive template', { template: [] }, /template not found/],
+    ["another department's template", { template: [{ ...templateRow, department_id: 4 }] }, /schedule's department/],
+    ['a published schedule', { schedule: { status: 'published' } }, /draft/],
+    ['an archived schedule', { schedule: { status: 'archived' } }, /draft/],
+    ['a range starting before the schedule', { schedule: { start_date: driverDate('2026-03-24') } }, /schedule's period/],
+    ['a range ending after the schedule', { schedule: { end_date: driverDate('2026-04-04') } }, /schedule's period/],
+  ])('refuses %s and writes nothing', async (_case, rows, message) => {
+    const { svc, conn } = poolWith(rows);
+    await expect(svc.createShiftsFromTemplate(5, mondays, 9)).rejects.toThrow(message);
+    expect(inserted(conn, 'shifts')).toEqual([]);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('refuses a missing schedule', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]);
-    const svc = new ShiftService(pool);
-    await expect(
-      svc.createShiftsFromTemplate(99, 1, '2026-05-01', '2026-05-01', [4])
-    ).rejects.toThrow(/template not found/);
+    await expect(new ShiftService(pool).createShiftsFromTemplate(5, mondays, 9)).rejects.toThrow(/Schedule not found/);
   });
 
-  it('inserts only on selected days', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[templateRow], null]) // template
-      .mockResolvedValueOnce([[{ skill_id: 1 }], null]) // template skills
-      .mockResolvedValueOnce([{ insertId: 11 }, null]) // INSERT shift
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT shift_skills
-    const svc = new ShiftService(pool);
-    // 2026-05-01 is a Friday (5). daysOfWeek=[5] selects it.
-    const ids = await svc.createShiftsFromTemplate(
-      1,
-      1,
-      '2026-05-01',
-      '2026-05-01',
-      [5]
-    );
-    expect(ids).toEqual([11]);
-    // The stored day is the calendar day that was asked for. The weekday
-    // filter and the INSERT used to read two different calendars (local and
-    // UTC), so one of the two was a day off on any server not in UTC.
-    expect(conn.execute.mock.calls[2][1][3]).toBe('2026-05-01');
-  });
-
-  it('walks the whole range inclusively, one shift per matching weekday', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[templateRow], null]) // template
-      .mockResolvedValueOnce([[], null]) // no template skills
-      .mockResolvedValue([{ insertId: 1 }, null]); // every INSERT shift
-    const svc = new ShiftService(pool);
-    // 2026-03-23 .. 2026-04-05 spans the European daylight-saving change
-    // (29 March), where a local-time walk has a 23-hour day. Mondays (1) in
-    // range: 23 and 30 March.
-    await svc.createShiftsFromTemplate(1, 1, '2026-03-23', '2026-04-05', [1]);
-    const insertedDays = conn.execute.mock.calls.slice(2).map((call) => call[1][3]);
-    expect(insertedDays).toEqual(['2026-03-23', '2026-03-30']);
-  });
-
-  it('returns empty when no days match', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[templateRow], null])
-      .mockResolvedValueOnce([[], null]);
-    const svc = new ShiftService(pool);
-    const ids = await svc.createShiftsFromTemplate(
-      1,
-      1,
-      '2026-05-01',
-      '2026-05-01',
-      [0] // Sunday only
-    );
-    expect(ids).toEqual([]);
+  it('refuses more shifts than one call may create', async () => {
+    const { svc } = poolWith({ schedule: { end_date: driverDate('2027-12-31') } });
+    const everyDay = { ...mondays, endDate: '2027-12-31', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] };
+    await expect(svc.createShiftsFromTemplate(5, everyDay, 9)).rejects.toThrow(/At most 366/);
   });
 });
 

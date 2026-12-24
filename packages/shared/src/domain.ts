@@ -108,10 +108,9 @@ export type UserRoleAssignment = z.infer<typeof userRoleAssignmentSchema>;
  * that cannot happen.
  *
  * This interface is therefore the API's actual contract: required where the
- * server always sends a value. Backend-only enrichments that never cross the
- * wire in this form (`requiredSkills: Skill[]`, `assignments`) stay on the
- * backend's own type, which extends this one — so the shared fields cannot
- * drift while the richer server model is preserved.
+ * server always sends a value. What only a single-shift read adds
+ * (`requiredSkills`, `assignments`) stays on the backend's own type, which
+ * extends this one, so the shared fields cannot drift.
  */
 export const shiftSchema = z.object({
   id: z.number().int(),
@@ -469,6 +468,52 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
   ),
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
+
+/** What a generation run did, and how good its schedule is. */
+export const generationResultSchema = z.object({
+  scheduleId: z.number().int(),
+  assignmentsCreated: z.number().int(),
+  totalShifts: z.number().int(),
+  /** Filled share of the seats the schedule requires, rounded down so that only a full schedule reads 100. */
+  coveragePercentage: z.number().int(),
+  /** `PROPOSED`: the schedule was published, so the run recorded a plan for approval instead of writing it. */
+  status: z.string(),
+  proposalId: z.number().int().optional(),
+  proposedAssignments: z.number().int().optional(),
+  /** The engine that actually produced this schedule. */
+  engine: z.enum(['or-tools', 'greedy']),
+  /** Set with or-tools: OPTIMAL is proven, FEASIBLE is the best one found when the time limit stopped the search. */
+  solverStatus: z.enum(['OPTIMAL', 'FEASIBLE']).optional(),
+  /** Relative distance from the best objective still possible: 0 when OPTIMAL, and it can exceed 1. */
+  optimalityGap: z.number().optional(),
+  /** Shifts the generated plan leaves below their minimum staff. */
+  understaffedShifts: z.array(z.object({ shiftId: z.number().int(), missing: z.number().int() })),
+  /** Shifts the generated plan leaves without the qualified people a skill requires. */
+  qualifiedStaffShortfalls: z.array(
+    z.object({
+      shiftId: z.number().int(),
+      skill: z.string(),
+      level: z.number().int(),
+      missing: z.number().int(),
+    })
+  ),
+  /** People whose other work already exceeds a limit, so the run could not use them. */
+  overCommittedEmployees: z.array(
+    z.object({ userId: z.number().int(), rule: z.string(), detail: z.string() })
+  ),
+  /** Reported next to the broken ones: an empty broken list alone could mean the diff was never computed. */
+  keptCommitments: z.number().int(),
+  /** Published assignments this run had to break: someone was told they were working and now is not. */
+  brokenCommitments: z.array(z.object({ userId: z.number().int(), shiftId: z.number().int() })),
+  /**
+   * True when or-tools was requested but the greedy schedule was used, or when
+   * the compliance check withheld assignments (#963). False for a greedy draft
+   * chosen on purpose.
+   */
+  degraded: z.boolean(),
+  degradedReason: z.string().optional(),
+});
+export type GenerationResult = z.infer<typeof generationResultSchema>;
 
 /**
  * The envelope every paginated listing returns alongside `data`.

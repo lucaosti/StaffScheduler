@@ -6856,27 +6856,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Generation result. */
+                /** @description Generation result. `coveragePercentage` is the filled share of the required seats, rounded down, and stays 0 for a `PROPOSED` plan. With `or-tools`, `solverStatus` says whether the schedule is proven optimal and `optimalityGap` how far it may be from the optimum. `degraded` marks a draft. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            assignmentsCreated?: number;
-                            totalShifts?: number;
-                            coveragePercentage?: number;
-                            status?: string;
-                            /**
-                             * @description Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine.
-                             * @enum {string}
-                             */
-                            engine?: "or-tools" | "greedy";
-                            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
-                            degraded?: boolean;
-                            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
-                            degradedReason?: string;
-                        };
+                        "application/json": components["schemas"]["GenerationResult"];
                     };
                 };
                 /** @description Optimization queued; poll the optimization endpoint for status. */
@@ -7214,6 +7200,73 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/schedules/{id}/shifts/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create shifts from a template
+         * @description Creates one shift on each chosen weekday (0 is Sunday) of the date range, all of them or none. A day that already has a shift of the template is skipped and reported. Requires `shift.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        templateId: number;
+                        startDate: string;
+                        endDate: string;
+                        daysOfWeek: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The shifts created and the days skipped. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                            data: {
+                                shiftIds: number[];
+                                skippedDates: string[];
+                            };
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule is not a draft (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -8070,7 +8123,12 @@ export interface paths {
                         minStaff: number;
                         maxStaff: number;
                         templateId?: number;
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string;
                     };
                 };
@@ -8086,6 +8144,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8227,6 +8286,12 @@ export interface paths {
                         endTime: string;
                         minStaff: number;
                         maxStaff: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8240,6 +8305,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8297,6 +8363,12 @@ export interface paths {
                         endTime?: string;
                         minStaff?: number;
                         maxStaff?: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8312,6 +8384,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -8394,7 +8467,12 @@ export interface paths {
                         maxStaff?: number;
                         /** @enum {string} */
                         status?: "open" | "assigned" | "confirmed" | "cancelled";
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string | null;
                     };
                 };
@@ -8411,6 +8489,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -10390,21 +10469,10 @@ export interface paths {
                                 /** @enum {string} */
                                 state?: "waiting" | "active" | "completed" | "failed" | "unknown";
                                 progress?: number;
-                                result?: {
-                                    assignmentsCreated?: number;
-                                    totalShifts?: number;
-                                    coveragePercentage?: number;
-                                    status?: string;
-                                    /**
-                                     * @description Engine that produced the schedule.
-                                     * @enum {string}
-                                     */
-                                    engine?: "or-tools" | "greedy";
-                                    /** @description True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments. */
-                                    degraded?: boolean;
-                                    degradedReason?: string;
-                                };
+                                result?: components["schemas"]["GenerationResult"];
                                 failedReason?: string;
+                                /** @description True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling. */
+                                overdue?: boolean;
                             };
                         };
                     };
@@ -13256,6 +13324,42 @@ export interface components {
                     shiftDate: string;
                 }[];
             }[];
+        };
+        GenerationResult: {
+            scheduleId: number;
+            assignmentsCreated: number;
+            totalShifts: number;
+            coveragePercentage: number;
+            status: string;
+            proposalId?: number;
+            proposedAssignments?: number;
+            /** @enum {string} */
+            engine: "or-tools" | "greedy";
+            /** @enum {string} */
+            solverStatus?: "OPTIMAL" | "FEASIBLE";
+            optimalityGap?: number;
+            understaffedShifts: {
+                shiftId: number;
+                missing: number;
+            }[];
+            qualifiedStaffShortfalls: {
+                shiftId: number;
+                skill: string;
+                level: number;
+                missing: number;
+            }[];
+            overCommittedEmployees: {
+                userId: number;
+                rule: string;
+                detail: string;
+            }[];
+            keptCommitments: number;
+            brokenCommitments: {
+                userId: number;
+                shiftId: number;
+            }[];
+            degraded: boolean;
+            degradedReason?: string;
         };
     };
     responses: {
