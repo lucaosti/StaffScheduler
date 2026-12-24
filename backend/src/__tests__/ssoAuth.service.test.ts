@@ -17,7 +17,7 @@ import { SsoAuthService } from '../services/SsoAuthService';
 import type { SsoSignInProvider } from '../services/SsoProviderService';
 import { UserService } from '../services/UserService';
 import { TwoFactorService } from '../services/TwoFactorService';
-import { ConflictError, ForbiddenError } from '../errors';
+import { ConflictError } from '../errors';
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -351,9 +351,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[{ user_id: 42 }], null] as [RowDataPacket[], null]);
     jest.spyOn(UserService.prototype, 'getUserById').mockResolvedValueOnce({ id: 42, isActive: false } as never);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toBeInstanceOf(
-      ForbiddenError
-    );
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_ACCOUNT_INACTIVE' });
   });
 
   it('links an existing account found by email, on first federated login', async () => {
@@ -374,9 +372,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
     jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce({ ...anna, isActive: false } as never);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toBeInstanceOf(
-      ForbiddenError
-    );
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_ACCOUNT_INACTIVE' });
   });
 
   it.each([{ ...profile, emailVerified: false }, { sub: profile.sub, email: profile.email }])(
@@ -386,9 +382,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
       execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
       const jitProvider = { ...provider, jitProvisioningEnabled: true };
 
-      await expect(new SsoAuthService(pool).findOrCreateUser(jitProvider, unverified)).rejects.toBeInstanceOf(
-        ForbiddenError
-      );
+      await expect(new SsoAuthService(pool).findOrCreateUser(jitProvider, unverified)).rejects.toMatchObject({ code: 'SSO_EMAIL_UNVERIFIED' });
       expect(execute).toHaveBeenCalledTimes(1);
     }
   );
@@ -399,7 +393,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     jest.spyOn(UserService.prototype, 'getUserById').mockResolvedValueOnce(anna as never);
     hasAnyEnabled.mockResolvedValue(true);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toThrow(/two-factor/);
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_TWO_FACTOR' });
     expect(hasAnyEnabled).toHaveBeenCalledWith(7);
   });
 
@@ -409,7 +403,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce(anna as never);
     hasAnyEnabled.mockResolvedValue(true);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toThrow(/two-factor/);
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_TWO_FACTOR' });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -418,7 +412,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
     await expect(
       new SsoAuthService(pool).findOrCreateUser(provider, { sub: 'x' })
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ code: 'SSO_EMAIL_UNVERIFIED' });
   });
 
   it('refuses to create an account when JIT provisioning is disabled', async () => {
@@ -428,7 +422,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
 
     await expect(
       new SsoAuthService(pool).findOrCreateUser({ ...provider, jitProvisioningEnabled: false }, profile)
-    ).rejects.toBeInstanceOf(ForbiddenError);
+    ).rejects.toMatchObject({ code: 'SSO_NO_ACCOUNT' });
   });
 
   it('JIT-provisions a new account, with the default role, when enabled', async () => {

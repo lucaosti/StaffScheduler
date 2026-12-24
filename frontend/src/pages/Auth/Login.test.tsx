@@ -14,12 +14,13 @@ import { render } from '../../test-utils/renderWithClient';
 // under test so the mocks are in place.
 const mockNavigate = jest.fn();
 const mockLogin = jest.fn();
+let mockSearch = '';
 const mockRequestLoginChallenge = jest.fn();
 
 jest.mock('react-router', () => ({
   Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
   useNavigate: () => mockNavigate,
-  useLocation: () => ({ state: null, pathname: '/login' }),
+  useLocation: () => ({ state: null, pathname: '/login', search: mockSearch }),
 }));
 
 jest.mock('../../contexts/AuthContext', () => ({
@@ -40,6 +41,7 @@ import { ApiError } from '../../services/apiUtils';
 describe('<Login />', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
+    mockSearch = '';
     mockLogin.mockReset();
     mockRequestLoginChallenge.mockReset();
     mockGetSystemInfo.mockReset().mockResolvedValue({ success: true, data: { passwordResetAvailable: false } });
@@ -55,6 +57,19 @@ describe('<Login />', () => {
     render(<Login />);
     await waitFor(() => expect(mockGetSystemInfo).toHaveBeenCalled());
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['SSO_STATE_MISMATCH', /cancelled or took too long/i],
+    ['SSO_EMAIL_UNVERIFIED', /did not confirm your email address/i],
+    ['SSO_ACCOUNT_INACTIVE', /not active/i],
+    ['SSO_TWO_FACTOR', /sign in with your password and code/i],
+    ['SSO_NO_ACCOUNT', /ask an administrator to create one/i],
+    ['SOMETHING_ELSE', /single sign-on did not work/i],
+  ])('says what to do after a single sign-on that failed with %s (#1181)', (code, message) => {
+    mockSearch = `?ssoError=${code}`;
+    render(<Login />);
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
   });
 
   it('renders the email + password fields', () => {

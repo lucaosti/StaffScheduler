@@ -13,8 +13,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { createSsoAuthRouter } from '../routes/authSso';
 import { config } from '../config';
-import { NotFoundError } from '../errors';
-import { errorHandler } from '../middleware/errorHandler';
+import { AppError, NotFoundError } from '../errors';
 
 jest.mock('../middleware/auth', () => ({
   ...jest.requireActual('../middleware/auth'),
@@ -40,12 +39,14 @@ import { SsoProviderService } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { RefreshTokenService } from '../services/RefreshTokenService';
 
+/** Where a failed attempt sends the browser. */
+const failedWith = (code: string): string => `${config.cors.origin}/login?ssoError=${code}`;
+
 const buildApp = () => {
   const app = express();
   app.use(express.json());
   app.use(cookieParser());
   app.use('/api/v1/auth', createSsoAuthRouter({} as never));
-  app.use(errorHandler);
   return app;
 };
 
@@ -104,10 +105,10 @@ describe('GET /sso/providers', () => {
 });
 
 describe('GET /sso/:id/login', () => {
-  it('404s for a provider that is unknown or off', async () => {
+  it('returns to the sign-in page for a provider that is unknown or off', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockRejectedValue(new NotFoundError('SSO provider not found'));
     const res = await request(buildApp()).get('/api/v1/auth/sso/99/login');
-    expect(res.status).toBe(404);
+    expect(res.headers.location).toBe(failedWith('NOT_FOUND'));
   });
 
   it('redirects to the identity provider and sets state/nonce cookies', async () => {
@@ -164,43 +165,42 @@ describe('GET /sso/:id/callback', () => {
   const withStateCookies = (req: request.Test, state: string, nonce: string) =>
     req.set('Cookie', [`sso_state=${state}`, `sso_nonce=${nonce}`]);
 
-  it('404s for an unknown provider and still clears any state cookie', async () => {
+  it('returns to the sign-in page for an unknown provider and still clears any state cookie', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockRejectedValue(new NotFoundError('SSO provider not found'));
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=s1'),
       's1',
       'n1'
     );
-    expect(res.status).toBe(404);
+    expect(res.headers.location).toBe(failedWith('NOT_FOUND'));
     const cleared = cookiesFrom(res).filter((c) => c.name === 'sso_state');
     expect(cleared.length).toBeGreaterThan(0);
   });
 
-  it('400s when no code/state cookie was set (the callback was not started here)', async () => {
+  it('refuses when no code/state cookie was set (the callback was not started here)', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=s1');
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('SSO_STATE_MISMATCH');
+    expect(res.headers.location).toBe(failedWith('SSO_STATE_MISMATCH'));
   });
 
-  it('400s when the returned state does not match the cookie', async () => {
+  it('refuses when the returned state does not match the cookie', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=attacker-state'),
       'real-state',
       'n1'
     );
-    expect(res.status).toBe(400);
+    expect(res.headers.location).toBe(failedWith('SSO_STATE_MISMATCH'));
   });
 
-  it('400s when no authorization code was returned', async () => {
+  it('refuses when no authorization code was returned', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?state=s1'),
       's1',
       'n1'
     );
-    expect(res.status).toBe(400);
+    expect(res.headers.location).toBe(failedWith('SSO_STATE_MISMATCH'));
   });
 
   it('clears the state/nonce cookies once the callback resolves, on both success and failure', async () => {
@@ -242,26 +242,21 @@ describe('GET /sso/:id/callback', () => {
     expect(cookies.some((c) => c.name === 'refresh_token')).toBe(true);
   });
 
-  it('propagates a rejection (e.g. nonce mismatch) to the central error handler rather than issuing a session', async () => {
+  it.each([
+    ['its own code', new AppError('This account is not active', 403, 'SSO_ACCOUNT_INACTIVE'), 'SSO_ACCOUNT_INACTIVE'],
+    ['a general code when it is not a known refusal', new Error('getaddrinfo ENOTFOUND idp.internal'), 'SSO_FAILED'],
+  ])('sends a failure back to the sign-in page with %s, and no session (#1181)', async (_case, error, code) => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
-    (SsoAuthService.prototype.exchangeCodeForIdToken as jest.Mock) = jest.fn().mockResolvedValue('id-token-xyz');
-    (SsoAuthService.prototype.verifyIdToken as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new (require('../errors').ConflictError)('ID token nonce did not match the login attempt'));
+    (SsoAuthService.prototype.exchangeCodeForIdToken as jest.Mock) = jest.fn().mockRejectedValue(error);
 
-    // Express 5 forwards a rejected async handler on its own; no explicit
-    // errorHandler is mounted in this bare test app, so the framework's
-    // default error handling takes over — asserting only that no 302/200
-    // "success" response was produced is enough to prove the branch was
-    // reached and no session was issued.
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=auth-code&state=s1'),
       's1',
       'n1'
     );
 
-    expect(res.status).not.toBe(302);
-    const setCookie = res.headers['set-cookie'] as unknown as string[] | undefined;
-    expect(setCookie?.some((c) => c.startsWith('token=')) ?? false).toBe(false);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(failedWith(code));
+    expect(cookiesFrom(res).some((c) => c.name === 'token')).toBe(false);
   });
 });

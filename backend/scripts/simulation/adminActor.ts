@@ -229,12 +229,11 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     ok(await c.get(`/sso/providers/${id}`), 'sso.get');
     ok(await c.put(`/sso/providers/${id}`, { name: `SIM IdP ${tag} (edited)` }), 'sso.update');
     // The login leg redirects to the IdP (3xx); the callback needs a real
-    // IdP's signed token, so a bogus code must be refused — not accepted.
+    // IdP's signed token, so a bogus code must return to the sign-in page as refused.
     const anon = world.newClient();
     world.outcome(admin, await anon.get(`/auth/sso/${id}/login`), 'sso.login');
     const cb = await anon.get(`/auth/sso/${id}/callback`, { code: 'bogus', state: 'bogus' });
-    if (cb.status >= 200 && cb.status < 300) world.dbFinding(`SSO provider #${id}`, 'the callback accepted a forged code');
-    else if (cb.status >= 500) world.dbFinding(`SSO provider #${id}`, `the callback answered ${cb.status} to a forged code`);
+    if (!cb.headers.get('location')?.endsWith('ssoError=SSO_STATE_MISMATCH')) world.dbFinding(`SSO provider #${id}`, `the callback answered ${cb.status} to a forged code`);
     state.disposable.push(['DELETE', `/sso/providers/${id}`]);
   }
   await webhooks(world);

@@ -54,7 +54,7 @@ import jwt, { JwtHeader, JwtPayload, SigningKeyCallback } from 'jsonwebtoken';
 import type { JwksClient } from 'jwks-rsa';
 import { TwoFactorService } from './TwoFactorService';
 import { UserService } from './UserService';
-import { ConflictError, ForbiddenError } from '../errors';
+import { AppError, ConflictError } from '../errors';
 import { logger } from '../config/logger';
 import type { User } from '../types';
 import type { SsoProvider, SsoSignInProvider } from './SsoProviderService';
@@ -230,10 +230,10 @@ export class SsoAuthService {
     }
 
     if (!profile.email) {
-      throw new ConflictError('The identity provider did not supply an email address');
+      throw new AppError('The identity provider did not supply an email address', 403, 'SSO_EMAIL_UNVERIFIED');
     }
     if (!profile.emailVerified) {
-      throw new ForbiddenError('The identity provider has not verified this email address');
+      throw new AppError('The identity provider has not verified this email address', 403, 'SSO_EMAIL_UNVERIFIED');
     }
 
     const existingUser = await userService.getUserByEmail(profile.email);
@@ -241,7 +241,7 @@ export class SsoAuthService {
       // The email column ignores accents and trailing spaces when it compares,
       // so the row found may belong to somebody else's address.
       if (existingUser.email.toLowerCase() !== profile.email.toLowerCase()) {
-        throw new ForbiddenError('No account exists for this identity');
+        throw new AppError('No account exists for this identity', 403, 'SSO_NO_ACCOUNT');
       }
       await this.admit(existingUser);
       await this.linkIdentity(existingUser.id as number, provider.id, profile);
@@ -249,8 +249,10 @@ export class SsoAuthService {
     }
 
     if (!provider.jitProvisioningEnabled) {
-      throw new ForbiddenError(
-        'No account exists for this identity, and just-in-time provisioning is disabled for this provider'
+      throw new AppError(
+        'No account exists for this identity, and just-in-time provisioning is disabled for this provider',
+        403,
+        'SSO_NO_ACCOUNT'
       );
     }
 
@@ -271,10 +273,12 @@ export class SsoAuthService {
 
   /** Returns the account if SSO alone may open a session for it. */
   private async admit(user: User | null): Promise<User> {
-    if (!user?.isActive) throw new ForbiddenError('This account is not active');
+    if (!user?.isActive) throw new AppError('This account is not active', 403, 'SSO_ACCOUNT_INACTIVE');
     if (await new TwoFactorService(this.pool).hasAnyEnabled(user.id)) {
-      throw new ForbiddenError(
-        'This account uses two-factor authentication. Sign in with your password and code instead'
+      throw new AppError(
+        'This account uses two-factor authentication. Sign in with your password and code instead',
+        403,
+        'SSO_TWO_FACTOR'
       );
     }
     return user;

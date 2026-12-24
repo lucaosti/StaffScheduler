@@ -1766,7 +1766,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the identity provider. */
+                /** @description Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used. */
                 302: {
                     headers: {
                         [name: string]: unknown;
@@ -1809,14 +1809,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the frontend, session established. */
+                /** @description Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused. */
                 302: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Missing or mismatched state — the login attempt expired or was not started here. */
+                /** @description The id or a query value is malformed. */
                 400: {
                     headers: {
                         [name: string]: unknown;

@@ -1475,7 +1475,7 @@ export const updateSsoProviderBody = z.object({
  * The identity provider's own redirect back to the callback endpoint.
  * Both are genuinely optional at the schema level — an IdP can redirect back
  * with neither (a user cancelling consent) or with `error`/`error_description`
- * instead, and the route itself is what turns "missing" into a 400.
+ * instead, and the route itself is what refuses a missing one.
  */
 export const ssoCallbackQuery = z.object({
   code: z.string().max(2048).optional(),

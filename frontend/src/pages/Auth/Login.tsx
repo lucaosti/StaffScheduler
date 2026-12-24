@@ -65,7 +65,6 @@ const Login: React.FC = () => {
     code: '',
   });
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
   const [availableMethods, setAvailableMethods] = useState<TwoFactorMethodType[] | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<TwoFactorMethodType | null>(null);
   const [challengeRequested, setChallengeRequested] = useState(false);
@@ -74,6 +73,11 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  // A single sign-on that failed comes back here with a code.
+  const ssoError = new URLSearchParams(location.search).get('ssoError');
+  const [error, setError] = useState(() =>
+    ssoError ? t([`auth.sso.errors.${ssoError}`, 'auth.sso.errors.SSO_FAILED']) : ''
+  );
   const resetAvailable = usePasswordResetAvailable();
 
   // The path the visitor originally asked for, which reached router state

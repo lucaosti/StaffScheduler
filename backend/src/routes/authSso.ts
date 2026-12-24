@@ -18,7 +18,7 @@
  */
 
 import crypto from 'crypto';
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import { Pool } from 'mysql2/promise';
 import { requireModule } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
@@ -26,6 +26,8 @@ import { idParam, ssoCallbackQuery } from '../schemas';
 import { SsoProviderService, ssoCallbackPath } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { config } from '../config';
+import { logger } from '../config/logger';
+import { AppError } from '../errors';
 import { createSessionCookies } from './authSession';
 
 const isProduction = config.server.env === 'production';
@@ -107,9 +109,8 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    * issues the SAME session cookies `/login` issues on a password sign-in.
    *
    * This is a top-level BROWSER NAVIGATION (the identity provider redirects
-   * the user's browser here), not an XHR/fetch call — on success it
-   * redirects to the frontend rather than returning JSON, the same
-   * expectation the browser already has for this request.
+   * the user's browser here), not an XHR/fetch call, so success and
+   * failure both redirect to the frontend rather than returning JSON.
    *
    * @route GET /api/auth/sso/:id/callback
    */
@@ -126,10 +127,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
     // UUID with no secret comparison timing to leak; a plain equality check
     // is what every OAuth client library does for this exact comparison.
     if (!code || !state || !cookieState || !cookieNonce || state !== cookieState) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'SSO_STATE_MISMATCH', message: 'This login attempt has expired or was not started here' },
-      });
+      throw new AppError('This login attempt has expired or was not started here', 400, 'SSO_STATE_MISMATCH');
     }
 
     const idToken = await ssoAuth.exchangeCodeForIdToken(provider, code);
@@ -139,6 +137,16 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
     setAccessCookie(res, user);
     await setRefreshCookie(req, res, user.id);
     res.redirect(config.cors.origin);
+  });
+
+  /*
+   * Both steps are browser navigations, so a failure returns to the sign-in
+   * page. The URL carries only the code: the details go to the log.
+   */
+  router.use('/sso/:id/:step', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    logger.warn('SSO sign-in failed:', err);
+    const code = err instanceof AppError ? err.code : 'SSO_FAILED';
+    res.redirect(`${config.cors.origin}/login?ssoError=${code}`);
   });
 
   return router;
