@@ -114,8 +114,9 @@ export type AttendanceAnomalyType =
 export interface AttendanceAnomaly {
   attendanceRecordId: number;
   userId: number;
+  fullName: string;
   type: AttendanceAnomalyType;
-  /** Minutes past the configured grace threshold; null where a minute figure does not apply. */
+  /** Minutes from the start or end of the shift; null where a minute figure does not apply. */
   minutes: number | null;
   clockIn: string;
   clockOut: string | null;
@@ -597,7 +598,8 @@ export class AttendanceService {
     const scope = memberCondition('ar.user_id', orgUnitIds);
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT ar.id, ar.user_id, ar.clock_in, ar.clock_out, ar.shift_assignment_id,
+      `SELECT ar.id, ar.user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name,
+              ar.clock_in, ar.clock_out, ar.shift_assignment_id,
               TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.date, s.start_time), ar.clock_in) AS late_minutes,
               CASE WHEN ar.clock_out IS NOT NULL
                    THEN TIMESTAMPDIFF(MINUTE, ar.clock_out, ${SHIFT_ABS_END_SQL})
@@ -606,16 +608,18 @@ export class AttendanceService {
                    THEN TIMESTAMPDIFF(MINUTE, ${SHIFT_ABS_END_SQL}, NOW())
                    ELSE NULL END AS overdue_minutes
          FROM attendance_records ar
+         JOIN users u ON u.id = ar.user_id
          LEFT JOIN shift_assignments sa ON sa.id = ar.shift_assignment_id
          LEFT JOIN shifts s ON s.id = sa.shift_id
-        WHERE DATE(ar.clock_in) BETWEEN ? AND ?${scope ? ` AND ${scope.sql}` : ''}`,
+        WHERE DATE(ar.clock_in) BETWEEN ? AND ?${scope ? ` AND ${scope.sql}` : ''}
+        ORDER BY ar.clock_in, ar.id`,
       [rangeStart, rangeEnd, ...(scope?.params ?? [])]
     );
 
     const anomalies: AttendanceAnomaly[] = [];
     for (const row of rows) {
       const attendanceRecordId = row.id as number;
-      const userId = row.user_id as number;
+      const person = { userId: row.user_id as number, fullName: row.full_name as string };
       const clockIn = row.clock_in as string;
       const clockOut = (row.clock_out as string | null) ?? null;
 
@@ -623,26 +627,26 @@ export class AttendanceService {
       // this is the one anomaly type that stands alone rather than combining
       // with the others.
       if (row.shift_assignment_id == null) {
-        anomalies.push({ attendanceRecordId, userId, type: 'unmatched_punch', minutes: null, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'unmatched_punch', minutes: null, clockIn, clockOut });
         continue;
       }
 
       const lateMinutes = row.late_minutes != null ? Number(row.late_minutes) : null;
       if (lateMinutes !== null && lateMinutes > thresholds.lateClockInGraceMinutes) {
-        anomalies.push({ attendanceRecordId, userId, type: 'late_clock_in', minutes: lateMinutes, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'late_clock_in', minutes: lateMinutes, clockIn, clockOut });
       }
 
       if (clockOut === null) {
         const overdueMinutes = row.overdue_minutes != null ? Number(row.overdue_minutes) : null;
         if (overdueMinutes !== null && overdueMinutes > thresholds.earlyClockOutGraceMinutes) {
-          anomalies.push({ attendanceRecordId, userId, type: 'missing_clock_out', minutes: null, clockIn, clockOut });
+          anomalies.push({ attendanceRecordId, ...person, type: 'missing_clock_out', minutes: null, clockIn, clockOut });
         }
         continue; // nothing to compare for "early" without a clock-out
       }
 
       const earlyMinutes = row.early_minutes != null ? Number(row.early_minutes) : null;
       if (earlyMinutes !== null && earlyMinutes > thresholds.earlyClockOutGraceMinutes) {
-        anomalies.push({ attendanceRecordId, userId, type: 'early_clock_out', minutes: earlyMinutes, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'early_clock_out', minutes: earlyMinutes, clockIn, clockOut });
       }
     }
 

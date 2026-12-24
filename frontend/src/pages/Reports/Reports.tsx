@@ -6,8 +6,9 @@
  *   - cost-by-department: hours and labour cost rolled up by department
  *   - fairness: workload distribution stats for a selected schedule
  *
- * The user picks a date range; the first two reports refresh together.
- * The fairness section requires selecting a schedule.
+ * The user picks a date range; the first two reports refresh together, and
+ * ControlReports shows three more for the same dates. The fairness section
+ * requires selecting a schedule.
  *
  * @author Luca Ostinelli
  */
@@ -20,10 +21,12 @@ import ExportCsvLink from '../../components/ExportCsvLink';
 import { errorMessage } from '../../utils/notify';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import ControlReports from './ControlReports';
 import {
   useRangeReportsQuery,
   useReportSchedulesQuery,
   useFairnessQuery,
+  useReloadReports,
 } from '../../hooks/useReports';
 
 
@@ -47,9 +50,9 @@ const Reports: React.FC = () => {
   const schedules = schedulesQuery.data ?? [];
   const fairness = fairnessQuery.data ?? null;
 
-  // Explicit "reload" from the form submit; the range query already reacts to
+  // Explicit "reload" from the form submit; the queries already react to
   // date changes, so this covers re-running with the same dates.
-  const reload = () => rangeQuery.refetch();
+  const reload = useReloadReports();
 
   const totalCost = useMemo(() => cost.reduce((acc, r) => acc + (r.cost || 0), 0), [cost]);
 
@@ -207,6 +210,8 @@ const Reports: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <ControlReports start={start} end={end} />
 
       {/* Fairness report */}
       <div className="card">

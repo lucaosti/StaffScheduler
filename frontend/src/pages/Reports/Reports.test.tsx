@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -11,7 +11,87 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'bypass' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
+const reply = (path: string, data: unknown) =>
+  http.get(`${API_URL}${path}`, () => HttpResponse.json({ success: true, data }));
+
+// Every section reads on its own, so a test sets only what it is about.
+beforeEach(() =>
+  server.use(
+    ...['/reports/hours-worked', '/reports/cost-by-department', '/reports/attendance-anomalies',
+      '/reports/compliance-violations-trend', '/schedules', '/departments'].map((path) => reply(path, []))
+  )
+);
+
 describe('<Reports />', () => {
+  it('lists the unusual punches, with the person and the minutes', async () => {
+    const punch = { attendanceRecordId: 4, userId: 1, fullName: 'Ada Lovelace', clockIn: '2026-07-10T09:25:00', clockOut: null };
+    server.use(
+      reply('/reports/attendance-anomalies', [
+        { ...punch, type: 'late_clock_in', minutes: 25 },
+        { ...punch, type: 'missing_clock_out', minutes: null },
+      ])
+    );
+    render(<Reports />);
+    const section = within(screen.getByRole('region', { name: 'Unusual punches' }));
+    const late = await section.findByRole('row', { name: /Late clock-in/ });
+    expect(late).toHaveTextContent('Ada Lovelace');
+    expect(within(late).getByRole('cell', { name: '25' })).toBeInTheDocument();
+    expect(late).toHaveTextContent('09:25');
+    expect(section.getByRole('row', { name: /No clock-out after the end/ })).toBeInTheDocument();
+    expect(section.getByText(/more than the minutes the organization allows/)).toBeInTheDocument();
+  });
+
+  it('adds up each broken rule in the chart and keeps the days in the table', async () => {
+    server.use(
+      reply('/reports/compliance-violations-trend', [
+        { date: '2026-07-10', code: 'MIN_REST_HOURS', count: 2 },
+        { date: '2026-07-11', code: 'MIN_REST_HOURS', count: 3 },
+        { date: '2026-07-11', code: 'NEW_RULE', count: 1 },
+      ])
+    );
+    render(<Reports />);
+    const section = within(screen.getByRole('region', { name: 'Broken working-time rules' }));
+    const chart = await section.findByRole('group', { name: /Broken rules in these dates/ });
+    expect(within(chart).getByText('5')).toBeInTheDocument();
+    expect(section.getAllByRole('row')).toHaveLength(4);
+    // A rule without a name yet shows its code.
+    expect(section.getByRole('cell', { name: 'NEW_RULE' })).toBeInTheDocument();
+  });
+
+  it('asks for the skills of a department only once one is chosen', async () => {
+    let asked = '';
+    server.use(
+      reply('/departments', [{ id: 7, name: 'Emergency' }]),
+      http.get(`${API_URL}/skill-gap`, ({ request }) => {
+        asked = new URL(request.url).search;
+        return HttpResponse.json({
+          success: true,
+          data: { entries: [{ skillId: 3, skillName: 'Triage', demand: 9, supply: 2, gap: 7 }] },
+        });
+      })
+    );
+    render(<Reports />);
+    const section = within(screen.getByRole('region', { name: 'Skills needed and available' }));
+    await section.findByRole('option', { name: 'Emergency' });
+    expect(asked).toBe('');
+    await userEvent.selectOptions(section.getByLabelText('Department'), 'Emergency');
+
+    expect(await section.findByRole('row', { name: 'Triage 9 2 7' })).toBeInTheDocument();
+    expect(asked).toMatch(/departmentId=7&start=\d{4}-\d\d-01&end=/);
+  });
+
+  it('says which section could not be read, and leaves the others', async () => {
+    server.use(
+      http.get(`${API_URL}/reports/attendance-anomalies`, () =>
+        HttpResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Not allowed' } }, { status: 403 })
+      )
+    );
+    render(<Reports />);
+    const section = within(screen.getByRole('region', { name: 'Unusual punches' }));
+    expect(await section.findByRole('alert')).toHaveTextContent('Not allowed');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
   it('renders the populated tables on success', async () => {
     server.use(
       http.get(`${API_URL}/reports/hours-worked`, () =>
