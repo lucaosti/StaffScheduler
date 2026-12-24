@@ -30,7 +30,7 @@ import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 
-type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'ended';
+type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
 interface EmployeeLoan {
   id: number;
@@ -257,8 +257,7 @@ export class EmployeeLoanService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -274,8 +273,7 @@ export class EmployeeLoanService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -294,7 +292,7 @@ export class EmployeeLoanService {
     if (!refreshed) throw new Error('Failed to refresh loan');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedBy, note, organizationName)
+        this.approve(id, existing.requestedBy, note)
       );
     }
     logger.info(`Loan approved: id=${id} reviewer=${reviewerId}`);
@@ -319,8 +317,7 @@ export class EmployeeLoanService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -336,8 +333,7 @@ export class EmployeeLoanService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE employee_loans
@@ -380,7 +376,7 @@ export class EmployeeLoanService {
     const cancelled = await this.decisions.cancelRequest(
       { employeeLoanId: id },
       `UPDATE employee_loans
-          SET status = IF(status = 'approved', 'ended', 'cancelled')
+          SET status = 'cancelled'
         WHERE id = ? AND (status = 'approved' OR (status = 'pending' AND requested_by = ?))`,
       [id, actorId]
     );
@@ -392,15 +388,17 @@ export class EmployeeLoanService {
     }
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to refresh loan');
+    // Of the loans that can be cancelled, only an approved one has been reviewed.
+    const ended = refreshed.reviewedAt !== null;
     await this.audit.write({
       actorId,
       action: 'loan.cancel',
       entityType: 'employee_loan',
       entityId: id,
-      description: `Employee loan ${refreshed.status}`,
+      description: `Employee loan ${ended ? 'ended' : 'cancelled'}`,
       after: { status: refreshed.status },
     });
-    if (refreshed.status === 'ended') {
+    if (ended) {
       this.notifications.notifyAsync({
         userId: refreshed.userId,
         type: 'loan.ended',

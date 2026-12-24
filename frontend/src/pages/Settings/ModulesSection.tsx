@@ -1,32 +1,23 @@
 /**
  * ModulesSection — Settings tab for managing runtime feature modules.
  *
- * Shows the global enabled/disabled state of every module and lets admins
- * toggle them (with optional justification). A secondary panel allows
- * per-organisation overrides: type an org name, load its effective module
- * states, and set or remove overrides individually.
+ * Shows whether each module is on and lets admins switch it (with optional
+ * justification).
  *
  * @author Luca Ostinelli
  */
 
 import React, { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { listModulesForOrg } from '../../services/moduleService';
-import { useModulesQuery, useModuleMutations } from '../../hooks/useModules';
+import { useModulesQuery, useSetModuleEnabled } from '../../hooks/useModules';
 import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
-import { ModuleWithOrgOverride } from '../../types';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
 interface PendingToggle {
   code: string;
   targetEnabled: boolean;
-  scope: 'global' | 'org';
-  org?: string;
 }
 
 const ModulesSection: React.FC = () => {
-  const { user } = useAuth();
-
   const modulesQuery = useModulesQuery();
   const modules = modulesQuery.data ?? [];
   const loading = modulesQuery.isLoading;
@@ -35,69 +26,25 @@ const ModulesSection: React.FC = () => {
     ? (modulesQuery.error as Error).message ?? 'Failed to load modules.'
     : actionError;
 
-  // Org-override panel state
-  const [orgName, setOrgName] = useState<string>(user?.organizationName ?? '');
-  const [orgModules, setOrgModules] = useState<ModuleWithOrgOverride[]>([]);
-  const [orgLoading, setOrgLoading] = useState(false);
-  const [orgError, setOrgError] = useState<string | null>(null);
-
   // Justification modal state
   const [pendingToggle, setPendingToggle] = useState<PendingToggle | null>(null);
   const [justification, setJustification] = useState('');
-  const { setGlobal, setOrgOverride, removeOrgOverride } = useModuleMutations();
-  const saving = setGlobal.isPending || setOrgOverride.isPending || removeOrgOverride.isPending;
+  const setEnabled = useSetModuleEnabled();
 
-  const loadOrgModules = async () => {
-    if (!orgName.trim()) return;
-    setOrgLoading(true);
-    setOrgError(null);
-    try {
-      const res = await listModulesForOrg(orgName.trim());
-      if (res.success && res.data) setOrgModules(res.data);
-      else setOrgError('Failed to load org modules.');
-    } catch (e) {
-      setOrgError((e as Error).message ?? 'Failed to load org modules.');
-    } finally {
-      setOrgLoading(false);
-    }
-  };
-
-  const requestToggle = (code: string, targetEnabled: boolean, scope: 'global' | 'org', org?: string) => {
-    setPendingToggle({ code, targetEnabled, scope, org });
+  const requestToggle = (code: string, targetEnabled: boolean) => {
+    setPendingToggle({ code, targetEnabled });
     setJustification('');
   };
 
   const confirmToggle = async () => {
     if (!pendingToggle) return;
-    const { code, targetEnabled, scope, org } = pendingToggle;
+    const { code, targetEnabled } = pendingToggle;
     const ok = await run(
-      async () => {
-        if (scope === 'global') {
-          await setGlobal.mutateAsync({ code, isEnabled: targetEnabled, justification: justification || undefined });
-          if (orgModules.length > 0 && orgName) await loadOrgModules();
-        } else if (scope === 'org' && org) {
-          await setOrgOverride.mutateAsync({ code, org, isEnabled: targetEnabled, justification: justification || undefined });
-          await loadOrgModules();
-        }
-      },
-      scope === 'global'
-        ? `Module '${code}' ${targetEnabled ? 'enabled' : 'disabled'} globally.`
-        : `Module '${code}' override set for org '${org}'.`,
+      () => setEnabled.mutateAsync({ code, isEnabled: targetEnabled, justification: justification || undefined }),
+      `Module '${code}' ${targetEnabled ? 'enabled' : 'disabled'}.`,
       'Failed to update module.'
     );
     if (ok) setPendingToggle(null);
-  };
-
-  const handleRemoveOverride = async (code: string) => {
-    if (!orgName.trim()) return;
-    await run(
-      async () => {
-        await removeOrgOverride.mutateAsync({ code, org: orgName.trim() });
-        await loadOrgModules();
-      },
-      `Override for module '${code}' removed; global default now applies.`,
-      'Failed to remove override.'
-    );
   };
 
   return (
@@ -117,11 +64,10 @@ const ModulesSection: React.FC = () => {
           </div>
         )}
 
-        {/* Global modules */}
-        <div className="card mb-4">
+        <div className="card">
           <div className="card-header d-flex align-items-center justify-content-between">
             <h5 className="mb-0">
-              <i className="bi bi-toggles me-2" aria-hidden="true"></i>Global Modules
+              <i className="bi bi-toggles me-2" aria-hidden="true"></i>Modules
             </h5>
           </div>
           <div className="card-body p-0">
@@ -158,7 +104,7 @@ const ModulesSection: React.FC = () => {
                         <td className="text-center">
                           <button
                             className={`btn btn-sm ${m.isEnabled ? 'btn-outline-danger' : 'btn-outline-success'}`}
-                            onClick={() => requestToggle(m.code, !m.isEnabled, 'global')}
+                            onClick={() => requestToggle(m.code, !m.isEnabled)}
                             aria-label={`${m.isEnabled ? 'Disable' : 'Enable'} module ${m.name}`}
                           >
                             {m.isEnabled ? (
@@ -167,127 +113,6 @@ const ModulesSection: React.FC = () => {
                               <><i className="bi bi-toggle-on me-1" aria-hidden="true"></i>Enable</>
                             )}
                           </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Per-org overrides */}
-        <div className="card">
-          <div className="card-header">
-            <h5 className="mb-0">
-              <i className="bi bi-building me-2" aria-hidden="true"></i>Per-Organisation Overrides
-            </h5>
-          </div>
-          <div className="card-body">
-            <p className="text-muted small mb-3">
-              An override takes priority over the global state. Remove the override to revert to the global default.
-            </p>
-            <div className="row g-2 align-items-end mb-3">
-              <div className="col-md-6">
-                <label htmlFor="orgNameInput" className="form-label">Organisation name</label>
-                <input
-                  id="orgNameInput"
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. General Hospital"
-                  value={orgName}
-                  onChange={(e) => setOrgName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') void loadOrgModules(); }}
-                />
-              </div>
-              <div className="col-auto">
-                <button
-                  className="btn btn-outline-primary"
-                  onClick={() => void loadOrgModules()}
-                  disabled={!orgName.trim() || orgLoading}
-                >
-                  {orgLoading ? (
-                    <><ButtonSpinner />Loading…</>
-                  ) : (
-                    <><i className="bi bi-search me-1" aria-hidden="true"></i>Load</>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {orgError && (
-              <div className="alert alert-warning" role="alert">
-                <i className="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>{orgError}
-              </div>
-            )}
-
-            {orgModules.length > 0 && (
-              <div className="table-responsive">
-                <table className="table table-sm table-hover mb-0">
-                  <thead className="table-light">
-                    <tr>
-                      <th scope="col">Module</th>
-                      <th scope="col" className="text-center">Global</th>
-                      <th scope="col" className="text-center">Org Override</th>
-                      <th scope="col" className="text-center">Effective</th>
-                      <th scope="col" className="text-center">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orgModules.map((m) => (
-                      <tr key={m.code}>
-                        <td>
-                          <span className="fw-semibold">{m.name}</span>
-                          <small className="text-muted font-monospace ms-2">{m.code}</small>
-                        </td>
-                        <td className="text-center">
-                          <span className={`badge ${m.isEnabled ? 'bg-success' : 'bg-secondary'} bg-opacity-50`}>
-                            {m.isEnabled ? 'On' : 'Off'}
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          {m.orgOverride !== null ? (
-                            <span className={`badge ${m.orgOverride ? 'bg-success' : 'bg-danger'}`}>
-                              {m.orgOverride ? 'On' : 'Off'}
-                            </span>
-                          ) : (
-                            <span className="text-muted small">—</span>
-                          )}
-                        </td>
-                        <td className="text-center">
-                          <span className={`badge ${m.effectiveEnabled ? 'bg-success' : 'bg-secondary'}`}>
-                            {m.effectiveEnabled ? 'Enabled' : 'Disabled'}
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          <div className="btn-group btn-group-sm" role="group">
-                            <button
-                              className="btn btn-outline-success"
-                              onClick={() => requestToggle(m.code, true, 'org', orgName.trim())}
-                              disabled={m.orgOverride === true}
-                              aria-label={`Set org override enabled for ${m.name}`}
-                            >
-                              Enable
-                            </button>
-                            <button
-                              className="btn btn-outline-danger"
-                              onClick={() => requestToggle(m.code, false, 'org', orgName.trim())}
-                              disabled={m.orgOverride === false}
-                              aria-label={`Set org override disabled for ${m.name}`}
-                            >
-                              Disable
-                            </button>
-                            {m.orgOverride !== null && (
-                              <button
-                                className="btn btn-outline-secondary"
-                                onClick={() => void handleRemoveOverride(m.code)}
-                                aria-label={`Reset override for ${m.name}`}
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </div>
                         </td>
                       </tr>
                     ))}
@@ -311,7 +136,6 @@ const ModulesSection: React.FC = () => {
                 <div className="modal-header">
                   <h5 className="modal-title" id="justificationModalLabel">
                     {pendingToggle.targetEnabled ? 'Enable' : 'Disable'} module &quot;{pendingToggle.code}&quot;
-                    {pendingToggle.scope === 'org' && ` for org '${pendingToggle.org}'`}
                   </h5>
                   <button
                     type="button"
@@ -346,9 +170,9 @@ const ModulesSection: React.FC = () => {
                     type="button"
                     className={`btn ${pendingToggle.targetEnabled ? 'btn-success' : 'btn-danger'}`}
                     onClick={() => void confirmToggle()}
-                    disabled={saving}
+                    disabled={setEnabled.isPending}
                   >
-                    {saving ? (
+                    {setEnabled.isPending ? (
                       <><ButtonSpinner />Saving…</>
                     ) : (
                       pendingToggle.targetEnabled ? 'Enable' : 'Disable'

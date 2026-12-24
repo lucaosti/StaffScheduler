@@ -79,7 +79,7 @@ Constraints, objective levels and the fallback rules are in
 ### Workforce
 
 - Employees with skills, hourly rate, position and contact data. They are
-  deactivated, never deleted. Each organization can set its own field rules.
+  deactivated, never deleted. An administrator sets the field rules.
 - Employment contracts with working-time limits and an effective date. Pairing
   rules between employees are API only.
 - Departments, and an org-unit tree with memberships and an org chart.
@@ -140,13 +140,13 @@ answer 404.
 | Kiosk and geofence | a shared tablet for clocking in, and clock-in bound to a place | the mobile app does not ask for the location permission, so people in a geofenced department cannot clock in from it |
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
-| Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Single sign-on | sign-in through OIDC providers | sign-in does not use PKCE yet ([#874](https://github.com/lucaosti/StaffScheduler/issues/874)); not in the mobile app |
+| Integrations | signed webhooks, native push | native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
 - English, Italian, Spanish and Arabic (right to left), with translation
-  overrides per organization.
+  overrides.
 - A Capacitor project that wraps the app for iOS and Android. It has not been
   run on a device or simulator yet
   ([#961](https://github.com/lucaosti/StaffScheduler/issues/961)).
@@ -429,10 +429,11 @@ Defaults worth knowing:
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
+| `SSO_SECRET_KEY` | unset | 64 hexadecimal digits (`openssl rand -hex 32`) that encrypt the client secrets of the identity providers; single sign-on needs it |
 
-Email, push, payroll, tracing, metrics authentication and the read
-replica are off until their variables are set; each is described where it is
-documented in [`DOCUMENTATION.md`](./DOCUMENTATION.md).
+Email, push, tracing, metrics authentication and the read replica are off
+until their variables are set; each is described where it is documented in
+[`DOCUMENTATION.md`](./DOCUMENTATION.md).
 
 The SPA reads its API base from `REACT_APP_API_URL` at **build time** (default
 `/api/v1`, served through the dev proxy or nginx). Set it in the build

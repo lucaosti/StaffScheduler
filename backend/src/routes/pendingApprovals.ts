@@ -56,15 +56,14 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
     id: number,
     userId: number,
     decision: 'approved' | 'rejected',
-    note: string | null,
-    organizationName: string | null
-  ): Promise<unknown> => dispatchPendingApprovalDecision(pool, id, userId, decision, note, organizationName);
+    note: string | null
+  ): Promise<unknown> => dispatchPendingApprovalDecision(pool, id, userId, decision, note);
 
   // POST /:id/approve — approve, whichever entity this decision belongs to
   router.post('/:id/approve', authenticate, validateParams(idParam), validateBody(decisionBody), async (req, res) => {
     const id = res.locals.params.id;
     const note = res.locals.body.note ?? null;
-    const result = await dispatchDecision(id, req.user!.id, 'approved', note, req.user!.organizationName ?? null);
+    const result = await dispatchDecision(id, req.user!.id, 'approved', note);
     res.json({ success: true, data: result });
   });
 
@@ -72,7 +71,7 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
   router.post('/:id/reject', authenticate, validateParams(idParam), validateBody(decisionBody), async (req, res) => {
     const id = res.locals.params.id;
     const note = res.locals.body.note ?? null;
-    const result = await dispatchDecision(id, req.user!.id, 'rejected', note, req.user!.organizationName ?? null);
+    const result = await dispatchDecision(id, req.user!.id, 'rejected', note);
     res.json({ success: true, data: result });
   });
 

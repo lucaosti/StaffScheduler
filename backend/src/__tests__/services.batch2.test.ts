@@ -21,6 +21,12 @@ import { OrgUnitService } from '../services/OrgUnitService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { DepartmentService } from '../services/DepartmentService';
 import { ApprovalWorkflowService } from '../services/ApprovalWorkflowService';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 jest.mock('../services/ComplianceEngine', () => ({
   evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),

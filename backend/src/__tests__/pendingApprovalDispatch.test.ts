@@ -66,7 +66,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (TimeOffService.prototype.approve as jest.Mock).mockResolvedValueOnce({ id: 7 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null);
-    expect(TimeOffService.prototype.approve).toHaveBeenCalledWith(7, 9, null, null);
+    expect(TimeOffService.prototype.approve).toHaveBeenCalledWith(7, 9, null);
     expect(TimeOffService.prototype.reject).not.toHaveBeenCalled();
   });
 
@@ -78,7 +78,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (TimeOffService.prototype.reject as jest.Mock).mockResolvedValueOnce({ id: 7 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'rejected', 'no');
-    expect(TimeOffService.prototype.reject).toHaveBeenCalledWith(7, 9, 'no', null);
+    expect(TimeOffService.prototype.reject).toHaveBeenCalledWith(7, 9, 'no');
   });
 
   it('dispatches approved to EmployeeLoanService.approve (previously untested branch)', async () => {
@@ -89,7 +89,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (EmployeeLoanService.prototype.approve as jest.Mock).mockResolvedValueOnce({ id: 3 });
 
     const result = await dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null);
-    expect(EmployeeLoanService.prototype.approve).toHaveBeenCalledWith(3, 9, null, null);
+    expect(EmployeeLoanService.prototype.approve).toHaveBeenCalledWith(3, 9, null);
     expect(result).toEqual({ id: 3 });
   });
 
@@ -101,7 +101,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (EmployeeLoanService.prototype.reject as jest.Mock).mockResolvedValueOnce({ id: 3 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'rejected', null);
-    expect(EmployeeLoanService.prototype.reject).toHaveBeenCalledWith(3, 9, null, null);
+    expect(EmployeeLoanService.prototype.reject).toHaveBeenCalledWith(3, 9, null);
   });
 
   it('dispatches approved to ShiftSwapService.approve', async () => {
@@ -112,7 +112,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (ShiftSwapService.prototype.approve as jest.Mock).mockResolvedValueOnce({ id: 2 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null);
-    expect(ShiftSwapService.prototype.approve).toHaveBeenCalledWith(2, 9, null, null);
+    expect(ShiftSwapService.prototype.approve).toHaveBeenCalledWith(2, 9, null);
   });
 
   it('dispatches rejected to ShiftSwapService.decline, not .reject', async () => {
@@ -123,7 +123,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (ShiftSwapService.prototype.decline as jest.Mock).mockResolvedValueOnce({ id: 2 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'rejected', null);
-    expect(ShiftSwapService.prototype.decline).toHaveBeenCalledWith(2, 9, null, null);
+    expect(ShiftSwapService.prototype.decline).toHaveBeenCalledWith(2, 9, null);
   });
 
   it('dispatches approved to PolicyExceptionService.approve', async () => {
@@ -134,7 +134,7 @@ describe('dispatchPendingApprovalDecision', () => {
     (PolicyExceptionService.prototype.approve as jest.Mock).mockResolvedValueOnce({ id: 6 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null);
-    expect(PolicyExceptionService.prototype.approve).toHaveBeenCalledWith(6, 9, null, null);
+    expect(PolicyExceptionService.prototype.approve).toHaveBeenCalledWith(6, 9, null);
   });
 
   it('dispatches rejected to PolicyExceptionService.reject', async () => {
@@ -145,6 +145,6 @@ describe('dispatchPendingApprovalDecision', () => {
     (PolicyExceptionService.prototype.reject as jest.Mock).mockResolvedValueOnce({ id: 6 });
 
     await dispatchPendingApprovalDecision(pool, 1, 9, 'rejected', null);
-    expect(PolicyExceptionService.prototype.reject).toHaveBeenCalledWith(6, 9, null, null);
+    expect(PolicyExceptionService.prototype.reject).toHaveBeenCalledWith(6, 9, null);
   });
 });

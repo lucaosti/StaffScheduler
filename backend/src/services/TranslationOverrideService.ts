@@ -1,13 +1,10 @@
 /**
- * Organization translation overrides (`translation_overrides`) — CRUD, and
- * the resolution an authenticated caller's own frontend uses to render
- * itself.
+ * Translation overrides (`translation_overrides`) — CRUD, and the lookup an
+ * authenticated caller's own frontend uses to render itself.
  *
- * Per-organization data, not a deployment-wide file in `./locales`: see the
- * migration's own header for why this is a table and not a JSON asset. The
- * whole override map for one organization+locale lives in a single JSON
- * column, matching `applyOrganizationOverrides(locale, overrides)`'s
- * existing frontend signature exactly.
+ * Data an administrator edits, not a file in `./locales`. The whole override
+ * map for one locale lives in a single JSON column, the shape
+ * `applyOrganizationOverrides(locale, overrides)` takes in the frontend.
  *
  * @author Luca Ostinelli
  */
@@ -18,7 +15,6 @@ import { NotFoundError } from '../errors';
 
 export interface TranslationOverride {
   id: number;
-  organizationName: string | null;
   locale: string;
   overrides: Record<string, string>;
   createdAt: string;
@@ -26,14 +22,12 @@ export interface TranslationOverride {
 }
 
 export interface CreateTranslationOverrideInput {
-  organizationName?: string | null;
   locale: string;
   overrides: Record<string, string>;
 }
 
 const mapRow = (row: RowDataPacket): TranslationOverride => ({
   id: row.id as number,
-  organizationName: (row.organization_name as string | null) ?? null,
   locale: row.locale as string,
   // A corrupted override set falls back to none, so the UI shows the shipped
   // translations for that locale instead of failing the whole list.
@@ -52,7 +46,7 @@ export class TranslationOverrideService {
   /** Every override row, for administration. */
   async list(): Promise<TranslationOverride[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM translation_overrides ORDER BY locale, organization_name IS NULL DESC, organization_name`
+      `SELECT * FROM translation_overrides ORDER BY locale`
     );
     return rows.map(mapRow);
   }
@@ -65,33 +59,21 @@ export class TranslationOverrideService {
     return rows.length === 0 ? null : mapRow(rows[0]);
   }
 
-  /**
-   * The override map an authenticated caller's own frontend should apply for
-   * `locale`: the organization's own row if it has one, otherwise the
-   * platform-wide (`organization_name IS NULL`) row, otherwise an empty map.
-   * Same visibility shape as `SsoProviderService.listPublic` — the org's own
-   * row wins over the platform-wide fallback.
-   */
-  async resolveForOrganization(
-    organizationName: string | null,
-    locale: string
-  ): Promise<Record<string, string>> {
+  /** The overrides a frontend applies for `locale`; an empty map when there are none. */
+  async forLocale(locale: string): Promise<Record<string, string>> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM translation_overrides
-        WHERE locale = ? AND (organization_name IS NULL OR organization_name = ?)
-        ORDER BY organization_name IS NULL ASC
-        LIMIT 1`,
-      [locale, organizationName]
+      `SELECT * FROM translation_overrides WHERE locale = ?`,
+      [locale]
     );
     return rows.length === 0 ? {} : mapRow(rows[0]).overrides;
   }
 
   async create(input: CreateTranslationOverrideInput): Promise<TranslationOverride> {
     const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO translation_overrides (organization_name, locale, overrides)
-       VALUES (?, ?, ?)
+      `INSERT INTO translation_overrides (locale, overrides)
+       VALUES (?, ?)
        ON DUPLICATE KEY UPDATE overrides = VALUES(overrides), id = LAST_INSERT_ID(id)`,
-      [input.organizationName ?? null, input.locale, JSON.stringify(input.overrides)]
+      [input.locale, JSON.stringify(input.overrides)]
     );
     const created = await this.getById(res.insertId);
     if (!created) throw new Error('Failed to create translation override');

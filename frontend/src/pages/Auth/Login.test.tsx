@@ -14,12 +14,13 @@ import { render } from '../../test-utils/renderWithClient';
 // under test so the mocks are in place.
 const mockNavigate = jest.fn();
 const mockLogin = jest.fn();
+let mockSearch = '';
 const mockRequestLoginChallenge = jest.fn();
 
 jest.mock('react-router', () => ({
   Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
   useNavigate: () => mockNavigate,
-  useLocation: () => ({ state: null, pathname: '/login' }),
+  useLocation: () => ({ state: null, pathname: '/login', search: mockSearch }),
 }));
 
 jest.mock('../../contexts/AuthContext', () => ({
@@ -34,15 +35,52 @@ jest.mock('../../services/twoFactorService', () => ({
 const mockGetSystemInfo = jest.fn();
 jest.mock('../../services/systemService', () => ({ getSystemInfo: () => mockGetSystemInfo() }));
 
+const mockListSsoSignInOptions = jest.fn();
+jest.mock('../../services/ssoProviderService', () => ({
+  ...jest.requireActual('../../services/ssoProviderService'),
+  listSsoSignInOptions: () => mockListSsoSignInOptions(),
+}));
+
+const mockIsNative = jest.fn();
+jest.mock('../../services/mobileAuthStorage', () => ({
+  ...jest.requireActual('../../services/mobileAuthStorage'),
+  isNativePlatform: () => mockIsNative(),
+}));
+
 import Login from './Login';
-import { ApiError } from '../../services/apiUtils';
+import { API_BASE_URL, ApiError } from '../../services/apiUtils';
 
 describe('<Login />', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
+    mockSearch = '';
     mockLogin.mockReset();
     mockRequestLoginChallenge.mockReset();
     mockGetSystemInfo.mockReset().mockResolvedValue({ success: true, data: { passwordResetAvailable: false } });
+    mockListSsoSignInOptions.mockReset().mockResolvedValue({ success: true, data: [] });
+    mockIsNative.mockReset().mockReturnValue(false);
+  });
+
+  it('offers one button per single sign-on provider (#886)', async () => {
+    mockListSsoSignInOptions.mockResolvedValue({ success: true, data: [{ id: 3, name: 'Contoso' }] });
+    render(<Login />);
+    expect(await screen.findByRole('link', { name: 'Sign in with Contoso' })).toHaveAttribute(
+      'href',
+      `${API_BASE_URL}/auth/sso/3/login`
+    );
+  });
+
+  it('offers only the password when single sign-on is off or in the mobile app', async () => {
+    mockListSsoSignInOptions.mockRejectedValue(new ApiError('Not Found', 404, 'NOT_FOUND'));
+    const { unmount } = render(<Login />);
+    await waitFor(() => expect(mockListSsoSignInOptions).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    unmount();
+
+    mockIsNative.mockReturnValue(true);
+    render(<Login />);
+    expect(mockListSsoSignInOptions).toHaveBeenCalledTimes(1);
   });
 
   it('links to the password reset when the system can email one', async () => {
@@ -55,6 +93,19 @@ describe('<Login />', () => {
     render(<Login />);
     await waitFor(() => expect(mockGetSystemInfo).toHaveBeenCalled());
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['SSO_STATE_MISMATCH', /cancelled or took too long/i],
+    ['SSO_EMAIL_UNVERIFIED', /did not confirm your email address/i],
+    ['SSO_ACCOUNT_INACTIVE', /not active/i],
+    ['SSO_TWO_FACTOR', /sign in with your password and code/i],
+    ['SSO_NO_ACCOUNT', /ask an administrator to create one/i],
+    ['SOMETHING_ELSE', /single sign-on did not work/i],
+  ])('says what to do after a single sign-on that failed with %s (#1181)', (code, message) => {
+    mockSearch = `?ssoError=${code}`;
+    render(<Login />);
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
   });
 
   it('renders the email + password fields', () => {

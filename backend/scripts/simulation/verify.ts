@@ -68,7 +68,7 @@ async function verifyLoan(world: World, req: SubmittedRequest): Promise<void> {
   );
   const onLoan = Number(active.n) > 0;
   if (status === 'approved') check(world, onLoan, subject, `approved and in force on ${mid}`, `approved but not in force on ${mid}`);
-  else if (status === 'rejected' || status === 'cancelled' || status === 'ended') {
+  else if (status === 'rejected' || status === 'cancelled') {
     // Another approved loan of the same person to the same unit may cover the
     // date; only this row's own status is asserted then.
     check(world, true, subject, `${status}`, '');
@@ -140,7 +140,7 @@ export async function verifyLedger(world: World, ledger: Ledger): Promise<void> 
   }
 
   for (const [periodId, users] of ledger.onCall) {
-    const stored = new Set((await rows(pool, `SELECT user_id FROM on_call_assignments WHERE period_id = ? AND status <> 'cancelled'`, [periodId])).map((r) => r.user_id as number));
+    const stored = new Set((await rows(pool, `SELECT user_id FROM on_call_assignments WHERE period_id = ?`, [periodId])).map((r) => r.user_id as number));
     const ok = stored.size === users.size && [...users].every((u) => stored.has(u));
     check(world, ok, `on-call period #${periodId}`, `${users.size} assignee(s) as decided`, `expected ${JSON.stringify([...users])}, stored ${JSON.stringify([...stored])}`);
   }
