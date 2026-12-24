@@ -80,4 +80,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 
 EXPOSE 3001
 
-CMD ["npm", "start"]
+# Not `npm start`: npm would receive the stop signal in place of the server.
+CMD ["node", "dist/index.js"]
