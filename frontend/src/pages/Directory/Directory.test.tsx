@@ -133,7 +133,7 @@ describe('custom fields', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
   });
 
-  it('adds a field with user.manage', async () => {
+  it('adds a field, private unless marked visible', async () => {
     permissions = ['user.read', 'user.manage'];
     render(<Directory />);
     await screen.findByText('Ada Lovelace');
@@ -141,9 +141,16 @@ describe('custom fields', () => {
     await userEvent.type(screen.getByLabelText('Field'), 'Desk');
     await userEvent.type(screen.getByLabelText('Value'), '4B');
     await userEvent.click(screen.getByRole('button', { name: 'Save field' }));
-
     await waitFor(() =>
-      expect(saveProfileFields).toHaveBeenCalledWith(5, [{ key: 'Desk', value: '4B' }])
+      expect(saveProfileFields).toHaveBeenLastCalledWith(5, [{ key: 'Desk', value: '4B', isPublic: false }])
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Field')).toHaveValue(''));
+    await userEvent.type(screen.getByLabelText('Field'), 'Desk');
+    await userEvent.click(screen.getByLabelText('Visible to colleagues'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save field' }));
+    await waitFor(() =>
+      expect(saveProfileFields).toHaveBeenLastCalledWith(5, [{ key: 'Desk', value: '', isPublic: true }])
     );
   });
 

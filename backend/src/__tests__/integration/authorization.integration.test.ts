@@ -154,7 +154,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /cost-plans/{id}': [{ as: 'scopedAdmin', params: { id: f.cpB }, body: { targetAmount: 5 } }],
     'DELETE /cost-plans/{id}': [{ as: 'scopedAdmin', params: { id: f.cpB } }],
 
-    'PUT /directory/users/{id}/fields': [{ params: { id: f.empB }, body: { fields: [{ key: 'k', value: 'v' }] } }],
+    'PUT /directory/users/{id}/fields': [{ params: { id: f.empB }, body: { fields: [{ key: 'k', value: 'v', isPublic: false }] } }],
     'DELETE /directory/users/{id}/fields/{key}': [{ params: { id: f.empB, key: 'k' } }],
 
     'POST /directory/import-vcard': [{

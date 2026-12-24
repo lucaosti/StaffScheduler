@@ -61,7 +61,7 @@ describe('getProfile', () => {
 
 describe('saveProfileFields', () => {
   it('PUTs the fields to /directory/users/:id/fields', async () => {
-    const fields = [{ key: 'phone', value: '555-1234' }];
+    const fields = [{ key: 'phone', value: '555-1234', isPublic: false }];
     await saveProfileFields(9, fields);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/directory\/users\/9\/fields$/);

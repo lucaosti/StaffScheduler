@@ -18,10 +18,10 @@ import { ApiResponse, InitialCredential } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
-interface DirectoryField {
+export interface DirectoryField {
   key: string;
   value: string;
-  /** Whether the field is visible beyond the people who administer it. */
+  /** Whether the field appears in the exported vCard. */
   isPublic: boolean;
 }
 
@@ -73,7 +73,7 @@ export const getProfile = (id: number): Promise<ApiResponse<DirectoryProfile>> =
 
 export const saveProfileFields = (
   id: number,
-  fields: Array<{ key: string; value: string }>
+  fields: DirectoryField[]
 ): Promise<ApiResponse<DirectoryProfile>> =>
   apiClient.put<DirectoryProfile, '/directory/users/{id}/fields'>(
     '/directory/users/{id}/fields',

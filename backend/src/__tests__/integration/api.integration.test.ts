@@ -333,6 +333,22 @@ describe('directory and dashboard (real DB)', () => {
     expect(res.body.data.totalEmployees).toBeGreaterThanOrEqual(1);
     expect(res.body.data.monthlyCost).not.toBeUndefined();
   });
+
+  it('keeps a private field out of the vCard when it is saved again (#1186)', async () => {
+    const cookie = await authCookie();
+    const profile = `/api/v1/directory/users/${userId}`;
+    const save = (field: object) =>
+      request(app).put(`${profile}/fields`).set('Cookie', cookie).send({ fields: [field] });
+
+    expect((await save({ key: 'locker', value: 'first-value', isPublic: false })).status).toBe(200);
+    expect((await save({ key: 'locker', value: 'second-value' })).status).toBe(400);
+    const saved = await save({ key: 'locker', value: 'second-value', isPublic: false });
+    expect(saved.body.data.fields).toContainEqual({ key: 'locker', value: 'second-value', isPublic: false });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).not.toContain('second-value');
+
+    await save({ key: 'locker', value: 'second-value', isPublic: true });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).toContain('X-LOCKER:second-value');
+  });
 });
 
 /**
@@ -867,7 +883,7 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/employees/${u}/skills/${sk}` };
     } },
     // Directory fields
-    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest' }] } }) },
+    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest', isPublic: false }] } }) },
     { name: 'DELETE /directory/users/:id/fields/:key', method: 'delete', setup: async () => {
       const u = await make.user();
       await admin.query(`INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public) VALUES (?, 'nickname', 'x', 1)`, [u]);
@@ -3260,7 +3276,7 @@ describe('user-management authority (#809, #810)', () => {
     const put = await request(app)
       .put(`/api/v1/directory/users/${target.id}/fields`)
       .set('Cookie', cookie)
-      .send({ fields: [{ key: 'badge', value: 'x' }] });
+      .send({ fields: [{ key: 'badge', value: 'x', isPublic: false }] });
     expect(put.status).toBe(403);
     const del = await request(app).delete(`/api/v1/directory/users/${target.id}/fields/badge`).set('Cookie', cookie);
     expect(del.status).toBe(403);
