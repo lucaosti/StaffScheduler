@@ -13,6 +13,12 @@
 import { stubCancel } from './helpers/stubCancel';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import * as Compliance from '../services/ComplianceEngine';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 jest.mock('../services/ComplianceEngine', () => ({
   ...jest.requireActual('../services/ComplianceEngine'),
@@ -559,7 +565,7 @@ describe('ShiftSwapService.approve — non-final step', () => {
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('FOR UPDATE')]); // only the lock
   });
 });

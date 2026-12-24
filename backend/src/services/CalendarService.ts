@@ -232,7 +232,7 @@ export class CalendarService {
          FROM on_call_assignments a
          JOIN on_call_periods p ON a.period_id = p.id
          LEFT JOIN departments d ON p.department_id = d.id
-        WHERE a.user_id = ? AND a.status IN ('pending', 'confirmed')
+        WHERE a.user_id = ?
         ORDER BY p.date ASC, p.start_time ASC`,
       [userId]
     );

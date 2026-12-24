@@ -1,13 +1,8 @@
 /**
  * Field policies enforced on the employee write paths.
  *
- * Two properties, and both are about the seam between Zod and the policy:
- *
- *  - the policy runs AFTER the schema and BEFORE the service, so a refusal
- *    never reaches the database and never masquerades as a contract error;
- *  - the organization judged against is the ACTOR's, never a value from the
- *    payload — otherwise a caller could pick whose rules to be judged by, which
- *    is the entire ruleset defeated by one field.
+ * The policy runs AFTER the schema and BEFORE the service, so a refusal never
+ * reaches the database and never masquerades as a contract error.
  *
  * The create/update asymmetry is the other case that earns its place. A field
  * absent from an update is not being cleared, so requiring it there would make
@@ -22,10 +17,10 @@ import request from 'supertest';
 
 export {};
 
-const listForOrganization = jest.fn();
+const list = jest.fn();
 jest.mock('../services/EmployeeFieldPolicyService', () => {
   const actual = jest.requireActual('../services/EmployeeFieldPolicyService');
-  return { ...actual, EmployeeFieldPolicyService: jest.fn().mockImplementation(() => ({ listForOrganization })) };
+  return { ...actual, EmployeeFieldPolicyService: jest.fn().mockImplementation(() => ({ list })) };
 });
 
 const createEmployee = jest.fn();
@@ -53,13 +48,11 @@ jest.mock('../services/access/UserAuthorityService', () => ({
   })),
 }));
 
-let organizationName: string | null = 'Acme';
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     (req as unknown as { user: unknown }).user = {
       id: 7,
       ...require('./helpers/permissions').orgWide(['employee.manage']),
-      organizationName,
     };
     next();
   },
@@ -106,8 +99,7 @@ const newEmployee = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  organizationName = 'Acme';
-  listForOrganization.mockResolvedValue([]);
+  list.mockResolvedValue([]);
   createEmployee.mockResolvedValue({ id: 1 });
   updateEmployee.mockResolvedValue({ id: 1 });
 });
@@ -121,7 +113,7 @@ describe('creating an employee', () => {
   });
 
   it('is refused when a required field is missing', async () => {
-    listForOrganization.mockResolvedValue([policy()]);
+    list.mockResolvedValue([policy()]);
     const res = await request(mount()).post('/api/employees').send(newEmployee);
 
     expect(res.status).toBe(400);
@@ -133,7 +125,7 @@ describe('creating an employee', () => {
   });
 
   it('succeeds once the required field is supplied', async () => {
-    listForOrganization.mockResolvedValue([policy()]);
+    list.mockResolvedValue([policy()]);
     const res = await request(mount())
       .post('/api/employees')
       .send({ ...newEmployee, phone: '+39 02 1234' });
@@ -142,7 +134,7 @@ describe('creating an employee', () => {
   });
 
   it('applies a validation rule to a supplied value', async () => {
-    listForOrganization.mockResolvedValue([
+    list.mockResolvedValue([
       policy({ isRequired: false, minLength: 8, helpText: 'Include the area code.' }),
     ]);
     const res = await request(mount()).post('/api/employees').send({ ...newEmployee, phone: '123' });
@@ -150,29 +142,11 @@ describe('creating an employee', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.message).toContain('Include the area code.');
   });
-
-  it('judges against the ACTOR\'s organization, not one from the payload', async () => {
-    organizationName = 'Acme';
-    listForOrganization.mockResolvedValue([]);
-    await request(mount())
-      .post('/api/employees')
-      .send({ ...newEmployee, organizationName: 'Somewhere Else' });
-
-    // Letting the payload choose would be the whole ruleset defeated by one
-    // field.
-    expect(listForOrganization).toHaveBeenCalledWith('Acme');
-  });
-
-  it('uses the global policy for a caller with no organization', async () => {
-    organizationName = null;
-    await request(mount()).post('/api/employees').send(newEmployee);
-    expect(listForOrganization).toHaveBeenCalledWith(null);
-  });
 });
 
 describe('updating an employee', () => {
   it('does not require a field the update does not mention', async () => {
-    listForOrganization.mockResolvedValue([policy()]);
+    list.mockResolvedValue([policy()]);
     const res = await request(mount()).put('/api/employees/1').send({ position: 'Nurse' });
 
     // The record most in need of updating is the incomplete one.
@@ -181,7 +155,7 @@ describe('updating an employee', () => {
   });
 
   it('refuses an update that CLEARS a required field', async () => {
-    listForOrganization.mockResolvedValue([policy()]);
+    list.mockResolvedValue([policy()]);
     const res = await request(mount()).put('/api/employees/1').send({ phone: '' });
 
     expect(res.status).toBe(400);
@@ -189,7 +163,7 @@ describe('updating an employee', () => {
   });
 
   it('applies validation to a field the update does mention', async () => {
-    listForOrganization.mockResolvedValue([policy({ isRequired: false, pattern: '^\\+' })]);
+    list.mockResolvedValue([policy({ isRequired: false, pattern: '^\\+' })]);
     const res = await request(mount()).put('/api/employees/1').send({ phone: '021234' });
 
     expect(res.status).toBe(400);

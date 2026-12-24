@@ -68,14 +68,7 @@ export function useOnCallMutations() {
 
   return {
     create: useMutation({
-      mutationFn: (body: {
-        departmentId: number;
-        date: string;
-        startTime: string;
-        endTime: string;
-        minStaff?: number;
-        maxStaff?: number;
-      }) => createOnCallPeriod(body),
+      mutationFn: (body: Parameters<typeof createOnCallPeriod>[0]) => createOnCallPeriod(body),
       onSuccess: invalidate,
     }),
     update: useMutation({

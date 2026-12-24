@@ -1733,9 +1733,7 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    organizationName?: string;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1781,7 +1779,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the identity provider. */
+                /** @description Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used. */
                 302: {
                     headers: {
                         [name: string]: unknown;
@@ -1824,14 +1822,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the frontend, session established. */
+                /** @description Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused. */
                 302: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Missing or mismatched state — the login attempt expired or was not started here. */
+                /** @description The id or a query value is malformed. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3347,7 +3345,6 @@ export interface paths {
                         hourlyRate?: number | null;
                         departmentIds?: number[];
                         isActive?: boolean;
-                        organizationName?: string | null;
                     };
                 };
             };
@@ -3776,8 +3773,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the codes of the modules that are on for the caller
-         * @description Any signed-in user. The caller's organization override wins over the global switch.
+         * List the codes of the modules that are on
+         * @description Any signed-in user.
          */
         get: {
             parameters: {
@@ -3851,126 +3848,6 @@ export interface paths {
         };
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/modules/org/{org}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List feature modules with per-org overrides applied
-         * @description Requires `settings.manage`.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    org: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Module list with org-specific overrides applied. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/modules/{code}/org/{org}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Create or update a per-org module override
-         * @description Requires `settings.manage`.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    code: string;
-                    org: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        isEnabled: boolean;
-                        justification?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Module override updated. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-            };
-        };
-        post?: never;
-        /**
-         * Remove a per-org module override, reverting to the global default
-         * @description Requires `settings.manage`.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    code: string;
-                    org: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Override removed. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-            };
-        };
         options?: never;
         head?: never;
         patch?: never;
@@ -4174,7 +4051,7 @@ export interface paths {
             parameters: {
                 query?: {
                     departmentId?: number;
-                    status?: string;
+                    status?: "open" | "assigned";
                     start?: string;
                     end?: string;
                 };
@@ -4290,8 +4167,6 @@ export interface paths {
                         minStaff?: number;
                         maxStaff?: number;
                         notes?: string | null;
-                        /** @enum {string} */
-                        status?: "open" | "assigned" | "cancelled";
                     };
                 };
             };
@@ -4307,6 +4182,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Someone on the period is absent on the new day or works a shift at the new time, or the maximum is below the minimum. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -4369,14 +4251,17 @@ export interface paths {
             };
             responses: {
                 /** @description Assigned. */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Period at max capacity. */
+                /** @description Period at max capacity, or the person is absent that day or works a shift at that time. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5296,118 +5181,6 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/integrations/payroll/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List payroll export jobs */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Payroll export jobs, newest first. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-            };
-        };
-        put?: never;
-        /**
-         * Trigger a payroll export
-         * @description Queues an export of the hours in the attendance periods closed inside the range; PayrollExportWorker delivers it asynchronously to the provider, with retry.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** Format: date */
-                        startDate: string;
-                        /** Format: date */
-                        endDate: string;
-                        provider?: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description The queued job. */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                /** @description No closed attendance period with hours in this range. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/integrations/payroll/export/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a payroll export job */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The job. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
-            };
-        };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8922,8 +8695,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get the caller's own organization translation overrides
-         * @description Scoped to the caller's own organization (from the authenticated session), falling back to the platform-wide row when the organization has none. Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.
+         * Get the translation overrides of a locale
+         * @description Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.
          */
         get: {
             parameters: {
@@ -8989,7 +8762,7 @@ export interface paths {
         put?: never;
         /**
          * Create or replace a translation override
-         * @description Upserts by (organizationName, locale). Requires settings.manage.
+         * @description Upserts by locale. Requires settings.manage.
          */
         post: {
             parameters: {
@@ -9001,7 +8774,6 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        organizationName?: string | null;
                         locale: string;
                         overrides: {
                             [key: string]: string;
@@ -9141,7 +8913,7 @@ export interface paths {
         };
         /**
          * List SSO providers
-         * @description Every configured provider, including the client secret — administration only.
+         * @description Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.
          */
         get: {
             parameters: {
@@ -9175,7 +8947,6 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        organizationName?: string | null;
                         name: string;
                         issuer: string;
                         clientId: string;
@@ -9187,6 +8958,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                     };
                 };
@@ -9202,6 +8974,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -9255,7 +9034,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        organizationName?: string | null;
                         name?: string;
                         issuer?: string;
                         clientId?: string;
@@ -9267,6 +9045,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl?: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                         isActive?: boolean;
                     };
@@ -9284,6 +9063,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -10412,7 +10198,6 @@ export interface paths {
                         hourlyRate?: number | null;
                         departmentIds?: number[];
                         isActive?: boolean;
-                        organizationName?: string | null;
                     };
                 };
             };
@@ -12732,13 +12517,11 @@ export interface paths {
         };
         /**
          * Employee field policies in force
-         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. Defaults to the caller's own organization. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         get: {
             parameters: {
-                query?: {
-                    organizationName?: string;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -12754,7 +12537,6 @@ export interface paths {
                         "application/json": Record<string, never>;
                     };
                 };
-                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -12773,7 +12555,6 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        organizationName?: string | null;
                         fieldKey: string;
                         isRequired?: boolean;
                         visiblePermission?: string | null;
@@ -12806,12 +12587,11 @@ export interface paths {
         post?: never;
         /**
          * Remove one field's policy
-         * @description Requires `settings.manage`. Removing an organization's row falls back to the global policy for that field, if one exists. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Requires `settings.manage`. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         delete: {
             parameters: {
                 query: {
-                    organizationName?: string;
                     fieldKey: string;
                 };
                 header?: never;
@@ -13326,7 +13106,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's organization's webhook subscriptions */
+        /** List the webhook subscriptions */
         get: {
             parameters: {
                 query?: never;
@@ -13336,7 +13116,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Subscriptions for the caller's organization. */
+                /** @description The subscriptions. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -13426,7 +13206,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Not found, or belongs to a different organization. */
+                /** @description Not found. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -13458,7 +13238,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Not found, or belongs to a different organization. */
+                /** @description Not found. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -13505,7 +13285,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Not found, or belongs to a different organization. */
+                /** @description Not found. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -13774,7 +13554,6 @@ export interface components {
                 expiresAt?: string | null;
             }[];
             permissions?: string[];
-            organizationName?: string | null;
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -13989,7 +13768,6 @@ export interface components {
         };
         WebhookSubscription: {
             id: number;
-            organizationName: string;
             url: string;
             eventTypes: ("schedule.published" | "assignment.confirmed" | "approval.decided")[];
             isActive: boolean;
