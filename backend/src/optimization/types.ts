@@ -123,6 +123,8 @@ export interface Employee {
    */
   skill_levels?: Record<string, number>;
   unavailable_dates: string[];
+  /** Shifts this person may not work: a policy without an approved exception, or a required skill not valid that day. */
+  barred_shift_ids?: string[];
   /** Shifts an absence of some hours of their day overlaps. */
   unavailable_shift_ids?: string[];
   max_consecutive_days?: number;
@@ -229,6 +231,13 @@ export interface Preference {
 }
 
 export interface OptimizationProblem {
+  /**
+   * The schedule's own first and last day, which the days-off goals measure
+   * over: a day without shifts is a day off. `existing_assignments` must cover
+   * it, or work elsewhere would pass for a free day. Absent means from the
+   * first shift to the last.
+   */
+  period?: { start: string; end: string };
   shifts: Shift[];
   employees: Employee[];
   /**

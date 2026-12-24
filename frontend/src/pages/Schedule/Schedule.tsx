@@ -183,6 +183,13 @@ const Schedule: React.FC = () => {
   const todayKey = toLocalDateString(new Date());
   const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
 
+  // Read from the live shifts rather than kept from the last generation, so the
+  // list survives a reload and loses each shift as soon as it is staffed.
+  const upcomingQuery = useScheduleShifts(openSchedules, { startDate: todayKey, endDate: '9999-12-31' });
+  const shortShifts = upcomingQuery.shifts.filter(
+    (s) => s.date >= todayKey && s.status !== 'cancelled' && s.assignedStaff < s.minStaff
+  );
+
   return (
     <div className="container-fluid py-4 schedule-page">
       <QueryState
@@ -347,9 +354,13 @@ const Schedule: React.FC = () => {
       <div className="row mt-4">
         <div className="col-12">
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
+          {upcomingQuery.error && <ErrorAlert message={t('schedule.shortShifts.loadFailed')} onRetry={loadData} />}
           <ScheduleList
             schedules={schedules}
             onFillFromTemplate={canFill ? actions.openFillModal : undefined}
+            shortShifts={shortShifts}
+            canAssign={canAssign}
+            showSoftRules={canGenerate}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}
@@ -395,10 +406,12 @@ const Schedule: React.FC = () => {
         schedules={openSchedules}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
+        stop={actions.stop}
         generateError={actions.generateError}
         onSelectSchedule={actions.setSelectedScheduleId}
         onClose={actions.closeGenerateModal}
         onSubmit={actions.handleGenerateSchedule}
+        onStop={actions.handleStopGeneration}
       />
 
       {showImport && (

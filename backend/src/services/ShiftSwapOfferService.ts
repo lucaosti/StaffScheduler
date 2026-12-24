@@ -267,7 +267,7 @@ export class ShiftSwapOfferService {
       !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
       !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
     ) {
-      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill that it or a policy requires');
     }
 
     // Resolve the approval gate BEFORE creating the swap request — same dry

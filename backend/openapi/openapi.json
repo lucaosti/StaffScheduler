@@ -82,11 +82,14 @@
               },
               "details": {
                 "type": "array",
-                "description": "Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID).",
+                "description": "Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`).",
                 "items": {
                   "type": "object",
                   "properties": {
                     "field": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     },
                     "message": {
@@ -652,13 +655,27 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "validFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "name",
           "description",
-          "proficiencyLevel"
+          "proficiencyLevel",
+          "validFrom",
+          "validUntil"
         ],
         "additionalProperties": false
       },
@@ -1993,6 +2010,50 @@
           "email"
         ],
         "additionalProperties": false
+      },
+      "SoftRuleBreach": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "consecutiveDaysOff",
+              "daysOff",
+              "restAfterNight",
+              "weekendsInARow",
+              "nightsInARow"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userName": {
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "type": "number"
+          },
+          "actual": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rule",
+          "userId",
+          "userName",
+          "date",
+          "required",
+          "actual"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -2743,7 +2804,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Compliance or policy violation."
+            "description": "Compliance or policy violation: `COMPLIANCE_<rule>` or `POLICY_<key>`, with every violated rule in `error.details`."
           }
         }
       }
@@ -2888,7 +2949,7 @@
           "Assignments"
         ],
         "summary": "Available employees for shift",
-        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.",
+        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.",
         "parameters": [
           {
             "name": "shiftId",
@@ -6008,7 +6069,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The skills the employee holds, with the level of each.",
+            "description": "The skills the employee holds, with the level of each and the days it is valid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6040,7 +6101,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Give a skill to an employee, or change its level",
+        "summary": "Give a skill to an employee, or replace its level and the dates it is valid",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -6062,6 +6123,30 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 5
+                  },
+                  "validFrom": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "validUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -10147,7 +10232,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first.",
+            "description": "CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10158,6 +10243,16 @@
           },
           "500": {
             "description": "OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did), or an engine returned an assignment to a shift or person it was never given. Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue stopped answering, and the run may or may not have been queued. Retry after `Retry-After` seconds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10181,6 +10276,52 @@
         "responses": {
           "200": {
             "description": "Candidate predecessors, newest first."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/schedules/{id}/soft-rule-breaches": {
+      "get": {
+        "summary": "List the soft rules a schedule breaks",
+        "description": "The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each breach, with the person, what the rule asks for and what the person has.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SoftRuleBreach"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10252,7 +10393,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, the schedule is archived, or the plan refers to shifts or people that have since changed."
+            "description": "Already decided, the schedule is archived, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
           }
         },
         "requestBody": {
@@ -11172,7 +11313,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The swap is not pending, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift."
+            "description": "The swap is not pending, a schedule is archived, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -12090,7 +12231,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The schedule is archived."
+            "description": "The schedule is archived, or PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -15030,6 +15171,7 @@
                             "active",
                             "completed",
                             "failed",
+                            "cancelled",
                             "unknown"
                           ]
                         },
@@ -15064,6 +15206,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       },
@@ -15072,7 +15224,7 @@
           "Schedules"
         ],
         "summary": "Cancel optimization job",
-        "description": "Cancels the schedule's in-flight or retained optimization job. Requires schedule.optimize.",
+        "description": "Cancels the schedule's optimization job. A job that has not started is removed (200). A running job is asked to stop (202): the solver is stopped and nothing is written, and the job then reports state `cancelled`; a run whose solve had already finished completes. A job that already completed or failed cannot be cancelled (409 `OPTIMIZATION_NOT_CANCELLABLE`). Requires schedule.optimize.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -15080,7 +15232,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cancelled.",
+            "description": "The job had not started and was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15088,6 +15240,46 @@
                   "properties": {
                     "success": {
                       "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The job is running; it was asked to stop and ends in state `cancelled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelling"
+                          ]
+                        }
+                      }
                     },
                     "message": {
                       "type": "string"
@@ -15108,6 +15300,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The job already completed or failed and cannot be cancelled (`OPTIMIZATION_NOT_CANCELLABLE`)."
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }

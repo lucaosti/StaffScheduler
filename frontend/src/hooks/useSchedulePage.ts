@@ -139,10 +139,20 @@ export function useScheduleShifts(
   });
 }
 
+/** The soft rules a schedule breaks as it stands, read only while the planner looks at them. */
+export function useSoftRuleBreaches(scheduleId: ScheduleType['id'], enabled: boolean) {
+  return useQuery({
+    queryKey: [...schedulePageKey, 'soft-rules', scheduleId] as const,
+    queryFn: async () => (await scheduleService.getSoftRuleBreaches(scheduleId)).data ?? [],
+    enabled,
+  });
+}
+
 /**
  * The engine-provenance subset of an optimization result the UI cares about.
- * Enough to tell the user whether they got the optimum, a signalled draft, or
- * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision.
+ * Enough to tell the user whether they got the optimum, a signalled draft,
+ * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision,
+ * or (`'CANCELLED'`) nothing.
  */
 export interface OptimizationOutcome {
   status?: string;
@@ -154,6 +164,8 @@ export interface OptimizationOutcome {
 }
 
 const POLL_MS = 2000;
+/** How long the server may be unable to tell a job's state before the page stops asking. */
+const UNKNOWN_FOR_MS = 60_000;
 
 const abortError = () => new DOMException('Optimization polling aborted', 'AbortError');
 
@@ -172,24 +184,45 @@ const wait = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 
+/** Translated messages for a job that did not end well (the hook has no `t`). */
+interface GenerateMessages {
+  failed: string;
+  timedOut: string;
+  unknown: string;
+}
+
 /**
  * Polls the optimization job until it finishes or the server reports it
  * overdue, so a stuck job never hangs the UI; stops at once when `signal`
  * aborts. Throws ApiError on a failed or timed-out job (its reason is safe to
- * show); on 'completed' returns the job result so the caller can say which engine ran.
+ * show), or once the server could not tell its state for UNKNOWN_FOR_MS (status
+ * 503: it may still be running). On 'completed' returns the job result so the
+ * caller can say which engine ran, and `status: 'CANCELLED'` for a job somebody stopped.
  */
 const waitForOptimization = async (
   scheduleId: number,
-  messages: { failed: string; timedOut: string },
+  messages: GenerateMessages,
   signal?: AbortSignal
 ): Promise<OptimizationOutcome | undefined> => {
+  let lastAnswer = Date.now();
   for (;;) {
     await wait(POLL_MS, signal);
-    const status = await scheduleService.getOptimizationStatus(scheduleId);
+    const status = await scheduleService.getOptimizationStatus(scheduleId).catch((error: unknown) => {
+      // A job stopped before it started is removed from the queue.
+      if (error instanceof ApiError && error.status === 404) return 'gone' as const;
+      // The queue does not answer (#970), which says nothing about the job.
+      if (error instanceof ApiError && error.status === 503) return 'unknown' as const;
+      throw error;
+    });
     if (signal?.aborted) throw abortError();
-    const state = status.data?.state;
-    if (state === 'completed') return status.data?.result;
-    if (state === 'failed') throw new ApiError(status.data?.failedReason || messages.failed);
+    if (status === 'unknown') {
+      if (Date.now() - lastAnswer >= UNKNOWN_FOR_MS) throw new ApiError(messages.unknown, 503);
+      continue;
+    }
+    lastAnswer = Date.now();
+    if (status === 'gone' || status.data?.state === 'cancelled') return { status: 'CANCELLED' };
+    if (status.data?.state === 'completed') return status.data.result;
+    if (status.data?.state === 'failed') throw new ApiError(status.data.failedReason || messages.failed);
     // 'waiting' / 'active' / 'unknown' → keep polling.
     if (status.data?.overdue) throw new ApiError(messages.timedOut);
   }
@@ -198,8 +231,9 @@ const waitForOptimization = async (
 export interface GenerateVariables {
   scheduleId: string | number;
   signal?: AbortSignal;
-  /** Translated fallbacks for a failed / timed-out job (the hook has no `t`). */
-  messages?: { failed: string; timedOut: string };
+  /** Called once there is a job to stop; a server without a queue has none. */
+  onQueued?: () => void;
+  messages?: GenerateMessages;
 }
 
 /**
@@ -304,27 +338,37 @@ export function useScheduleMutations() {
       mutationFn: (id: string | number) => ensureSuccess(scheduleService.archiveSchedule(id)),
       onSuccess,
     }),
+    // Refreshes nothing: the generation it stops does, when its poll ends.
+    stopGeneration: useMutation({
+      mutationFn: (id: string | number) => ensureSuccess(scheduleService.cancelOptimization(id)),
+    }),
     generate: useMutation({
-      mutationFn: async ({ scheduleId, signal, messages }: GenerateVariables) => {
+      mutationFn: async ({ scheduleId, signal, onQueued, messages }: GenerateVariables) => {
         const response = await ensureSuccess(scheduleService.generateSchedule(scheduleId));
         // Async path: the backend queued the solve (202 { jobId }); poll until
         // it finishes so the UI reports the real result. Sync path (no Redis):
         // the result is already in the response.
         const data = response.data as ({ jobId?: string } & OptimizationOutcome) | undefined;
+        if (data?.jobId) onQueued?.();
         return data?.jobId
           ? waitForOptimization(
               Number(scheduleId),
-              messages ?? { failed: 'Optimization failed', timedOut: 'Optimization timed out' },
+              messages ?? {
+                failed: 'Optimization failed',
+                timedOut: 'Optimization timed out',
+                unknown: 'Optimization state unknown',
+              },
               signal
             )
           : data;
       },
       onSuccess,
       onError: (error, { scheduleId }) => {
-        // Abandoned, not failed: the page went away and the job runs on
-        // server-side, changing what the dependent views show — see
-        // `useFinishedOptimizationRefresh`.
-        if (error instanceof DOMException && error.name === 'AbortError') {
+        // Not failed: the page went away, or the server could not tell the job's
+        // state (503). It may run on, changing what the dependent views show —
+        // see `useFinishedOptimizationRefresh`.
+        const abandoned = error instanceof DOMException && error.name === 'AbortError';
+        if (abandoned || (error instanceof ApiError && error.status === 503)) {
           unfinishedOptimizations.add(Number(scheduleId));
           void invalidateScheduleDependents(queryClient);
         }
@@ -368,7 +412,7 @@ export function useFinishedOptimizationRefresh() {
         .getOptimizationStatus(scheduleId)
         .then((status) => {
           const state = status.data?.state;
-          if (state !== 'completed' && state !== 'failed') return;
+          if (state !== 'completed' && state !== 'failed' && state !== 'cancelled') return;
           unfinishedOptimizations.delete(scheduleId);
           void invalidateScheduleDependents(queryClient);
         })

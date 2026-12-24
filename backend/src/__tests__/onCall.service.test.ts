@@ -147,7 +147,7 @@ const ACTOR = 99;
 
 interface State {
   period?: Record<string, unknown> | null;
-  people?: Array<{ id: number; name: string }>;
+  people?: Array<{ id: number }>;
   assigned?: number[];
   absent?: boolean;
   clash?: Record<string, unknown>;
@@ -156,13 +156,13 @@ interface State {
 
 /** Answers each statement of a transaction from `state`, whatever their order. */
 const transactionOn = (state: State) => {
-  const { period = lockedPeriod(), people = [{ id: 7, name: 'Ada Lovelace' }], assigned = [], absent, clash, draft } = state;
+  const { period = lockedPeriod(), people = [{ id: 7 }], assigned = [], absent, clash, draft } = state;
   const { pool, execute, conn } = makePool();
   conn.execute.mockImplementation(async (sql: string) => {
     if (sql.includes('FROM on_call_periods')) return [period ? [period] : []];
     if (sql.includes('FROM users WHERE id IN')) return [people];
     if (sql.includes('FROM on_call_assignments')) return [assigned.map((user_id) => ({ user_id }))];
-    if (sql.includes('FROM user_unavailability')) return [absent ? [{ id: 1 }] : []];
+    if (sql.includes('FROM user_unavailability')) return [[{ name: 'Ada Lovelace', absent: absent ? 1 : 0 }]];
     if (sql.includes('FROM shift_assignments')) return [clash ? [clash] : []];
     if (sql.includes('FROM schedules')) return [draft ? [{}] : []];
     return [{ affectedRows: 1, insertId: 5 }];
@@ -216,7 +216,7 @@ describe('OnCallService.assign', () => {
     ['the period does not exist', { period: null }, /On-call period not found/],
     ['the person is not active', { people: [] }, /User not found or inactive/],
     ['the period is full', { assigned: [1, 2, 3, 4] }, /max capacity/],
-    ['the person is absent that day', { absent: true }, /Ada Lovelace is absent on 2026-05-01/],
+    ['the person is absent at that time', { absent: true }, /Ada Lovelace is absent on 2026-05-01/],
     ['the person works a shift then', { clash: CLASH }, /Ada Lovelace works a shift at that time: 2026-05-02 07:00–15:00/],
   ])('refuses when %s', async (_case, state, message) => {
     const { service, conn, statement } = transactionOn(state);
@@ -273,7 +273,7 @@ describe('OnCallService.listForUser', () => {
 });
 
 describe('what the people on a period are told', () => {
-  const people = [{ id: 7, name: 'Ada Lovelace' }, { id: ACTOR, name: 'The Actor' }];
+  const people = [{ id: 7 }, { id: ACTOR }];
   const changes: Array<[string, (service: OnCallService) => Promise<unknown>, string]> = [
     ['moved', (s) => s.updatePeriod(1, { startTime: '21:00' }, ACTOR), 'Moved: on call 2026-05-01 20:00–08:00 is now on call 2026-05-01 21:00–08:00.'],
     ['deleted', (s) => s.deletePeriod(1, ACTOR), 'No longer assigned to you: on call 2026-05-01 20:00–08:00.'],

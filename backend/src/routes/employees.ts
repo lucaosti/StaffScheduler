@@ -238,9 +238,8 @@ router.get('/:id/skills', authenticate, requirePermission('employee.read'), vali
 
 router.post('/:id/skills', authenticate, requirePermission('employee.manage'), validateParams(idParam), validateBody(addEmployeeSkillBody), scope.reach('employee.manage', 'user', 'params.id'), async (_req: Request, res: Response) => {
   const { id } = res.locals.params;
-  const { skillId, proficiencyLevel } = res.locals.body;
 
-  await employeeService.addEmployeeSkill(id, skillId, proficiencyLevel);
+  await employeeService.addEmployeeSkill(id, res.locals.body);
 
   res.status(201).json({
     success: true,

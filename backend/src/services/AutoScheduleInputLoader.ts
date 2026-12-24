@@ -26,6 +26,7 @@ import { ACTIVE_ASSIGNMENT, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
+import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
 import {
   carriedLoads,
   type CategoryLoad,
@@ -341,7 +342,7 @@ export class AutoScheduleInputLoader {
       `SELECT sa.user_id, sa.shift_id, sa.is_pinned, sa.status = 'completed' AS completed,
               (SELECT GROUP_CONCAT(CONCAT(sk.name, ':', COALESCE(us.proficiency_level, '')) ORDER BY sk.name)
                  FROM user_skills us JOIN skills sk ON sk.id = us.skill_id
-                WHERE us.user_id = sa.user_id) AS skill_levels
+                WHERE us.user_id = sa.user_id AND ${SKILL_VALID_SQL}) AS skill_levels
          -- assignments already held on this schedule
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
@@ -370,6 +371,16 @@ export class AutoScheduleInputLoader {
                 SELECT user_id FROM user_departments WHERE department_id = ?
               )`,
       [schedule.department_id, schedule.department_id]
+    );
+
+    const barredRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT u.id AS user_id, s.id AS shift_id
+         -- shifts a skill policy or a lapsed skill bars each candidate from
+         FROM users u
+         JOIN shifts s ON s.schedule_id = ?
+        WHERE u.id IN (${ids}) AND (${LACKS_POLICY_SKILL_SQL} OR ${REQUIRED_SKILL_LAPSED_SQL})`,
+      [scheduleId]
     );
 
     // Equity history: category days worked in the window BEFORE this period,
@@ -438,7 +449,7 @@ export class AutoScheduleInputLoader {
 
     // Assignments this employee already holds elsewhere, within reach of this
     // schedule's rolling-window checks (±14 days, matching
-    // ComplianceEngine.evaluateAssignmentCompliance's own lookback/lookahead).
+    // the placement check's own lookback/lookahead).
     // Without this, back-to-back schedule periods are optimized in total
     // isolation from each other — each can look individually compliant while
     // an employee assigned late in period N and early in period N+1 quietly
@@ -515,6 +526,7 @@ export class AutoScheduleInputLoader {
       workingTimeLimits,
       unavailableByUser,
       unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
+      barredShiftsByUser: shiftsByUser(barredRows),
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({
@@ -545,7 +557,7 @@ const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
   return byUser;
 };
 
-/** The shifts that absences of some hours keep each user off. */
+/** The shifts named by rows of `user_id` and `shift_id`, by user. */
 const shiftsByUser = (rows: RowDataPacket[]): Map<number, string[]> => {
   const byUser = new Map<number, string[]>();
   for (const { user_id: userId, shift_id: shiftId } of rows) {

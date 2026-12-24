@@ -31,12 +31,10 @@
  *     what was approved, or nothing, and the planner re-solves against the new
  *     reality — which is the honest answer to "the world moved".
  *
- * The verification is deliberately narrow: the shifts must still exist and
- * still belong to this schedule, and the people must still be active. It does
- * NOT re-run the constraint validator. The plan was legal when it was solved,
- * and re-litigating it here would mean two authorities on what is legal —
- * `constraintValidator` is the one, and a plan invalidated by a genuine change
- * in the inputs is caught by re-solving, not by a second opinion.
+ * The verification covers everything a manual assignment is checked for: the
+ * plan was legal when it was solved, but its people may have been booked, gone
+ * absent or left since, and a proposal can wait for days (#987). It runs with
+ * the shifts and the people locked, so nothing changes before the commit.
  *
  * @author Luca Ostinelli
  */
@@ -44,14 +42,15 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { ReplanProposal } from '@staff-scheduler/shared';
 import { ValidationUtils } from '../utils';
-import { commit, usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { DateUtils } from '../utils';
-import { lockOpenSchedule } from './archivedSchedules';
+import { lockOpenSchedule, lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
+import { assertPlaceable, lockPersons } from './placement';
 import { inClause } from '../utils/sql';
 import { HAS_RECORDS_SQL } from './assignmentRecords';
 
@@ -185,96 +184,82 @@ export class ReplanProposalService {
       );
     }
 
-    return usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
+    const { assignments } = proposal.payload;
+    const keep = new Set(assignments.map((a) => `${a.shiftId}:${a.userId}`));
+    const { losses, inserted, removed } = await withTransaction(this.pool, async (conn) => {
+      const shiftIds = await this.lockPlan(conn, proposal);
 
-        // Claim the proposal first. The status guard is the concurrency
-        // backstop: two approvers clicking at once would otherwise both pass the
-        // read above and apply the same plan twice — the second one deleting
-        // assignments the first had just written.
-        const [claimed] = await conn.execute<ResultSetHeader>(
-          `UPDATE schedule_replan_proposals
-              SET status = 'applied', decided_by = ?, decided_at = CURRENT_TIMESTAMP,
-                  decision_reason = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'pending'`,
-          [decidedBy, reason ?? null, id]
-        );
-        if (claimed.affectedRows === 0) {
-          await conn.rollback();
-          await this.explainUndecidable(id);
+      // The status guard is the concurrency backstop: two approvers clicking at
+      // once would otherwise both pass the read above and apply the same plan
+      // twice, the second one deleting assignments the first had just written.
+      const [claimed] = await conn.execute<ResultSetHeader>(
+        `UPDATE schedule_replan_proposals
+            SET status = 'applied', decided_by = ?, decided_at = CURRENT_TIMESTAMP,
+                decision_reason = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'pending'`,
+        [decidedBy, reason ?? null, id]
+      );
+      if (claimed.affectedRows === 0) throw new ConflictError('This proposal has just been decided by someone else');
+
+      await assertPlaceable(conn, assignments, { plan: { scheduleId: proposal.scheduleId, replaces: true } });
+
+      // Remove what the approved plan leaves out. Scoped to this schedule's
+      // shifts and to live assignments: a declined or cancelled row is not
+      // something the plan is replacing.
+      const [existing] = await conn.execute<RowDataPacket[]>(
+        `SELECT sa.id, sa.shift_id, sa.user_id, sa.is_pinned, s.date
+           FROM shift_assignments sa
+           JOIN shifts s ON s.id = sa.shift_id
+          WHERE s.schedule_id = ?
+            AND sa.status IN ('pending', 'confirmed')`,
+        [proposal.scheduleId]
+      );
+      const lost = existing.filter((r) => !keep.has(`${r.shift_id}:${r.user_id}`));
+
+      let removedRows = 0;
+      let insertedRows = 0;
+      await withShiftNotices(this.pool, conn, shiftIds, decidedBy, async () => {
+        if (lost.length > 0) {
+          // Ids are interpolated because an IN list cannot be one bound
+          // parameter; they come from a SELECT this method just issued, so they
+          // are integers by construction rather than by validation.
+          const ids = inClause(lost.map((r) => r.id as number));
+          // An assignment with a swap or attendance is history: it is cancelled, not deleted.
+          const [cancelled] = await conn.execute<ResultSetHeader>(
+            `UPDATE shift_assignments sa SET sa.status = 'cancelled' WHERE sa.id IN (${ids}) AND ${HAS_RECORDS_SQL}`
+          );
+          const [deleted] = await conn.execute<ResultSetHeader>(
+            `DELETE FROM shift_assignments WHERE id IN (${ids}) AND status <> 'cancelled'`
+          );
+          removedRows = cancelled.affectedRows + deleted.affectedRows;
         }
 
-        await this.assertStillApplicable(conn, proposal);
-
-        const keep = new Set(proposal.payload.assignments.map((a) => `${a.shiftId}:${a.userId}`));
-
-        // Remove what the approved plan leaves out. Scoped to this schedule's
-        // shifts and to live assignments: a declined or cancelled row is not
-        // something the plan is replacing.
-        const [existing] = await conn.execute<RowDataPacket[]>(
-          `SELECT sa.id, sa.shift_id, sa.user_id, sa.is_pinned, s.date
-             FROM shift_assignments sa
-             JOIN shifts s ON s.id = sa.shift_id
-            WHERE s.schedule_id = ?
-              AND sa.status IN ('pending', 'confirmed')`,
-          [proposal.scheduleId]
-        );
-        const losses = existing.filter((r) => !keep.has(`${r.shift_id}:${r.user_id}`));
-        const doomed = losses.map((r) => r.id as number);
-
-        let removed = 0;
-        let inserted = 0;
-        const shiftIds = [
-          ...new Set([...existing.map((r) => r.shift_id as number), ...proposal.payload.assignments.map((a) => a.shiftId)]),
-        ];
-        await withShiftNotices(this.pool, conn, shiftIds, decidedBy, async () => {
-          if (doomed.length > 0) {
-            // Ids are interpolated because an IN list cannot be one bound
-            // parameter; they come from a SELECT this method just issued, so they
-            // are integers by construction rather than by validation.
-            const ids = inClause(doomed);
-            // An assignment with a swap or attendance is history: it is cancelled, not deleted.
-            const [cancelled] = await conn.execute<ResultSetHeader>(
-              `UPDATE shift_assignments sa SET sa.status = 'cancelled' WHERE sa.id IN (${ids}) AND ${HAS_RECORDS_SQL}`
-            );
-            const [deleted] = await conn.execute<ResultSetHeader>(
-              `DELETE FROM shift_assignments WHERE id IN (${ids}) AND status <> 'cancelled'`
-            );
-            removed = cancelled.affectedRows + deleted.affectedRows;
+        // Insert what is new. Pinned on arrival: the schedule is published, so
+        // an assignment in the approved plan is a commitment the moment it
+        // exists — the same rule publishing itself applies.
+        const CHUNK = 500;
+        for (let i = 0; i < assignments.length; i += CHUNK) {
+          const chunk = assignments.slice(i, i + CHUNK);
+          const [ins] = await conn.execute<ResultSetHeader>(
+            `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, assigned_by, is_pinned)
+             VALUES ${chunk.map(() => '(?, ?, ?, ?, TRUE)').join(', ')}`,
+            chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', decidedBy])
+          );
+          insertedRows += ins.affectedRows;
+          if (ins.affectedRows < chunk.length) {
+            insertedRows += (await reopenCancelled(conn, chunk, decidedBy)).affectedRows;
           }
-
-          // Insert what is new. Pinned on arrival: the schedule is published, so
-          // an assignment in the approved plan is a commitment the moment it
-          // exists — the same rule publishing itself applies.
-          const CHUNK = 500;
-          for (let i = 0; i < proposal.payload.assignments.length; i += CHUNK) {
-            const chunk = proposal.payload.assignments.slice(i, i + CHUNK);
-            const [ins] = await conn.execute<ResultSetHeader>(
-              `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, assigned_by, is_pinned)
-               VALUES ${chunk.map(() => '(?, ?, ?, ?, TRUE)').join(', ')}`,
-              chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', decidedBy])
-            );
-            inserted += ins.affectedRows;
-            if (ins.affectedRows < chunk.length) {
-              inserted += (await reopenCancelled(conn, chunk, decidedBy)).affectedRows;
-            }
-          }
-        });
-
-        await this.auditLosses(proposal, losses, decidedBy);
-
-        await commit(conn);
-        logger.info(
-          `Replan proposal ${id} applied by user=${decidedBy}: ` +
-            `+${inserted} assignment(s), -${removed}`
-        );
-        return { proposal: await this.getById(id), inserted, removed };
-      } catch (err) {
-        await conn.rollback();
-        throw err;
-      }
+        }
+      });
+      return { losses: lost, inserted: insertedRows, removed: removedRows };
     });
+
+    await this.auditLosses(proposal, losses, decidedBy);
+    logger.info(
+      `Replan proposal ${id} applied by user=${decidedBy}: ` +
+        `+${inserted} assignment(s), -${removed}`
+    );
+    return { proposal: await this.getById(id), inserted, removed };
   }
 
   /**
@@ -309,41 +294,35 @@ export class ReplanProposalService {
   }
 
   /**
-   * Refuses the whole plan if anything it names has changed underneath it.
-   *
-   * All-or-nothing on purpose. A plan that is 95% still valid is not 95%
-   * approved: the planner judged a diff, and applying a subset of it produces
-   * a schedule nobody agreed to.
+   * Locks the schedule's shifts, the schedule and the people the plan names, and
+   * returns the shifts. Refuses the whole plan if any of them is gone: a plan that is 95%
+   * still valid is not 95% approved, because the planner judged a diff, and a
+   * subset of it is a schedule nobody agreed to.
    */
-  private async assertStillApplicable(
-    conn: PoolConnection,
-    proposal: ReplanProposal
-  ): Promise<void> {
-    const { assignments } = proposal.payload;
-    if (assignments.length === 0) return;
-
-    const shiftIds = [...new Set(assignments.map((a) => a.shiftId))];
+  private async lockPlan(conn: PoolConnection, { scheduleId, payload }: ReplanProposal): Promise<number[]> {
     const [shifts] = await conn.execute<RowDataPacket[]>(
-      `SELECT id FROM shifts WHERE schedule_id = ? AND id IN (${inClause(shiftIds)})`,
-      [proposal.scheduleId]
+      `SELECT id FROM shifts WHERE schedule_id = ? ORDER BY id FOR UPDATE`,
+      [scheduleId]
     );
-    if (shifts.length !== shiftIds.length) {
+    const shiftIds = shifts.map((s) => s.id as number);
+    if (shiftIds.length > 0) await lockOpenShifts(conn, shiftIds);
+    if (payload.assignments.length === 0) return shiftIds;
+
+    if (!payload.assignments.every((a) => shiftIds.includes(a.shiftId))) {
       throw new ConflictError(
         'This plan refers to shifts that have since been deleted or moved to another schedule. ' +
           'Re-run the optimizer to plan against the current schedule.'
       );
     }
 
-    const userIds = [...new Set(assignments.map((a) => a.userId))];
-    const [users] = await conn.execute<RowDataPacket[]>(
-      `SELECT id FROM users WHERE is_active = 1 AND id IN (${inClause(userIds)})`
-    );
-    if (users.length !== userIds.length) {
+    const userIds = [...new Set(payload.assignments.map((a) => a.userId))];
+    if ((await lockPersons(conn, userIds)).length !== userIds.length) {
       throw new ConflictError(
         'This plan assigns work to people who are no longer active. ' +
           'Re-run the optimizer to plan against the current staff.'
       );
     }
+    return shiftIds;
   }
 
   /** Turns a no-op status update into the reason it was a no-op. */

@@ -13,16 +13,21 @@
 
 import { ReplanProposalService } from '../services/ReplanProposalService';
 import { AuditLogService } from '../services/AuditLogService';
-import { ConflictError, NotFoundError } from '../errors';
+import { assertPlaceable, lockPersons } from '../services/placement';
+import { lockOpenShifts } from '../services/archivedSchedules';
+import { ConflictError, NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
-jest.mock('../services/archivedSchedules', () => ({ lockOpenSchedule: async () => undefined }));
+jest.mock('../services/archivedSchedules', () => ({ lockOpenSchedule: async () => undefined, lockOpenShifts: jest.fn() }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
 }));
+
+// What fits a person is placement.test.ts's subject; here the check is told what to answer.
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 jest.mock('../services/AuditLogService');
 
@@ -65,6 +70,10 @@ const proposalRow = (over: Record<string, unknown> = {}) => ({
   decision_reason: null,
   created_at: '2033-01-01 00:00:00',
   ...over,
+});
+
+beforeEach(() => {
+  (lockPersons as jest.Mock).mockImplementation(async (_conn: unknown, userIds: number[]) => userIds);
 });
 
 describe('propose', () => {
@@ -168,9 +177,8 @@ describe('apply', () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[proposalRow()], []]); // getById pre-check
     conn.execute
+      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]) // the schedule's shifts, locked
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // claim
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]) // shifts still there
-      .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }], []]) // users still active
       .mockResolvedValueOnce([existing, []]) // current assignments
       .mockResolvedValueOnce([{ affectedRows: 0 }, []]) // cancel those with records
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // delete
@@ -187,12 +195,13 @@ describe('apply', () => {
 
     const out = await new ReplanProposalService(pool).apply(5, 3, 'Approved');
 
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [10, 11]);
     expect(out.removed).toBe(1);
     expect(out.inserted).toBe(2);
     // The deletion is the whole point: without it `brokenCommitments` names
     // people who are still assigned, and a schedule solved twice is the union
     // of both solves.
-    expect(conn.execute.mock.calls[5][0]).toContain('DELETE FROM shift_assignments WHERE id IN (100)');
+    expect(conn.execute.mock.calls[4][0]).toContain('DELETE FROM shift_assignments WHERE id IN (100)');
     expect(conn.commit).toHaveBeenCalled();
   });
 
@@ -210,9 +219,8 @@ describe('apply', () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[proposalRow()], []]);
     conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, []])
       .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []])
-      .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }], []])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, []])
       .mockResolvedValueOnce([[{ id: 101, shift_id: 10, user_id: 1 }], []])
       .mockResolvedValueOnce([{ affectedRows: 2 }, []]); // insert, no delete
     execute.mockResolvedValueOnce([[proposalRow({ status: 'applied' })], []]);
@@ -234,10 +242,10 @@ describe('apply', () => {
 
   it('loses the race rather than applying the same plan twice', async () => {
     const { pool, execute, conn } = makePool();
-    execute
-      .mockResolvedValueOnce([[proposalRow()], []]) // read says pending
-      .mockResolvedValueOnce([[proposalRow({ status: 'applied' })], []]); // by now it is not
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, []]); // claim failed
+    execute.mockResolvedValueOnce([[proposalRow()], []]); // read says pending
+    conn.execute
+      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, []]); // by now it is not
 
     // Two approvers clicking at once would otherwise both pass the read, and
     // the second application would delete assignments the first just wrote.
@@ -248,13 +256,25 @@ describe('apply', () => {
   it('refuses the whole plan when a shift it names has gone', async () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[proposalRow()], []]);
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, []])
-      .mockResolvedValueOnce([[{ id: 10 }], []]); // one of the two shifts is missing
+    conn.execute.mockResolvedValueOnce([[{ id: 10 }], []]); // one of the two shifts is missing
 
     await expect(new ReplanProposalService(pool).apply(5, 3)).rejects.toThrow(/deleted or moved/);
-    // The claim is rolled back with everything else: a refused plan must not
-    // leave the proposal marked applied.
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
+  });
+
+  it('refuses the whole plan when someone no longer fits, checking it as a replacement of the schedule', async () => {
+    const { pool, execute, conn } = makePool();
+    execute.mockResolvedValueOnce([[proposalRow()], []]);
+    conn.execute
+      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, []]); // claim
+    (assertPlaceable as jest.Mock).mockRejectedValueOnce(new PlacementRefusedError('Ann is booked elsewhere', 1, []));
+
+    await expect(new ReplanProposalService(pool).apply(5, 3)).rejects.toThrow(/Ann is booked elsewhere/);
+    expect(assertPlaceable).toHaveBeenCalledWith(conn, payload.assignments, { plan: { scheduleId: 9, replaces: true } });
+    // The claim is rolled back too: a refused plan must not leave the
+    // proposal marked applied.
     expect(conn.rollback).toHaveBeenCalled();
     expect(conn.commit).not.toHaveBeenCalled();
   });
@@ -262,10 +282,8 @@ describe('apply', () => {
   it('refuses the whole plan when someone it assigns is no longer active', async () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[proposalRow()], []]);
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, []])
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []])
-      .mockResolvedValueOnce([[{ id: 1 }], []]); // user 2 deactivated
+    conn.execute.mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]);
+    (lockPersons as jest.Mock).mockResolvedValueOnce([1]); // user 2 deactivated
 
     await expect(new ReplanProposalService(pool).apply(5, 3)).rejects.toThrow(/no longer active/);
     expect(conn.rollback).toHaveBeenCalled();
@@ -278,6 +296,7 @@ describe('apply', () => {
       [],
     ]);
     conn.execute
+      .mockResolvedValueOnce([[{ id: 10 }], []]) // the schedule's shifts, locked
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // claim
       .mockResolvedValueOnce([[{ id: 100, shift_id: 10, user_id: 3 }], []]) // current
       .mockResolvedValueOnce([{ affectedRows: 0 }, []]) // cancel those with records
@@ -315,9 +334,8 @@ describe('auditing broken commitments', () => {
     const { pool, execute, conn } = makePool();
     execute.mockResolvedValueOnce([[proposalRow()], []]);
     conn.execute
+      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]) // the schedule's shifts, locked
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // claim
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]) // shifts
-      .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }], []]) // users
       .mockResolvedValueOnce([existing, []]) // current
       .mockResolvedValue([{ affectedRows: 1 }, []]); // delete, insert
     execute.mockResolvedValueOnce([[proposalRow({ status: 'applied' })], []]);

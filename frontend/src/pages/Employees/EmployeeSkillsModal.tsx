@@ -1,16 +1,17 @@
 /**
- * EmployeeSkillsModal — the skills a person holds and the level of each. Every
- * change is saved as it is made; the scheduler staffs a shift that requires a
- * skill only with people who hold it at the required level.
+ * EmployeeSkillsModal — the skills a person holds, the level of each and the
+ * days it is valid. Every change is saved as it is made; a shift that requires a
+ * skill is staffed only with people who hold it on that day at the required level.
  *
  * @author Luca Ostinelli
  */
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Employee } from '../../types';
+import { Employee, EmployeeSkill } from '../../types';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import { todayIso } from '../../utils/format';
 import { useEmployeeSkillMutations, useEmployeeSkillsQuery, useSkillsQuery } from '../../hooks/useSkills';
 
 interface Props {
@@ -27,6 +28,8 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) 
   const { message, run: act } = useActionFeedback();
   const [skillId, setSkillId] = useState('');
   const [level, setLevel] = useState(1);
+  const [validFrom, setValidFrom] = useState('');
+  const [validUntil, setValidUntil] = useState('');
 
   const employeeId = Number(employee.id);
   const held = useEmployeeSkillsQuery(employeeId);
@@ -39,8 +42,39 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) 
 
   const addSkill = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (await act(save.mutateAsync({ skillId: Number(skillId), level }))) setSkillId('');
+    const saved = await act(
+      save.mutateAsync({
+        skillId: Number(skillId),
+        proficiencyLevel: level,
+        validFrom: validFrom || null,
+        validUntil: validUntil || null,
+      })
+    );
+    if (!saved) return;
+    setSkillId('');
+    setValidFrom('');
+    setValidUntil('');
   };
+
+  /** The server replaces the whole record, so what does not change is sent along. */
+  const change = ({ id, proficiencyLevel, validFrom, validUntil }: EmployeeSkill, changed: Partial<EmployeeSkill>) =>
+    act(save.mutateAsync({ skillId: id, proficiencyLevel, validFrom, validUntil, ...changed }));
+
+  /** Saved on leaving the field: while a date is typed, each keystroke can be a valid but wrong one. */
+  const dateInput = (skill: EmployeeSkill, field: 'validFrom' | 'validUntil', label: string) => (
+    <input
+      type="date"
+      className="form-control form-control-sm w-auto"
+      aria-label={label}
+      title={label}
+      defaultValue={skill[field] ?? ''}
+      disabled={isSaving || !canManage}
+      onBlur={(e) => {
+        const value = e.target.value || null;
+        if (value !== skill[field]) void change(skill, { [field]: value });
+      }}
+    />
+  );
 
   const levelOptions = LEVELS.map((value) => (
     <option key={value} value={value}>{value}</option>
@@ -55,7 +89,7 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) 
       tabIndex={-1}
       style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
     >
-      <div className="modal-dialog">
+      <div className="modal-dialog modal-lg">
         <div className="modal-content">
           <div className="modal-header">
             <h2 className="modal-title h5" id="employee-skills-title">
@@ -81,17 +115,24 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) 
             >
               <ul className="list-group mb-3">
                 {heldSkills.map((skill) => (
-                  <li key={skill.id} className="list-group-item d-flex align-items-center gap-2">
-                    <span className="me-auto">{skill.name}</span>
+                  <li key={skill.id} className="list-group-item d-flex flex-wrap align-items-center gap-2">
+                    <span className="me-auto">
+                      {skill.name}
+                      {skill.validUntil !== null && skill.validUntil < todayIso() && (
+                        <span className="badge bg-danger ms-2">{t('employees.skills.expired')}</span>
+                      )}
+                    </span>
                     <select
                       className="form-select form-select-sm w-auto"
                       aria-label={t('employees.skills.levelOf', { skill: skill.name })}
                       value={skill.proficiencyLevel}
                       disabled={isSaving || !canManage}
-                      onChange={(e) => act(save.mutateAsync({ skillId: skill.id, level: Number(e.target.value) }))}
+                      onChange={(e) => change(skill, { proficiencyLevel: Number(e.target.value) })}
                     >
                       {levelOptions}
                     </select>
+                    {dateInput(skill, 'validFrom', t('employees.skills.validFromOf', { skill: skill.name }))}
+                    {dateInput(skill, 'validUntil', t('employees.skills.validUntilOf', { skill: skill.name }))}
                     {canManage && (
                       <button
                         type="button"
@@ -138,13 +179,33 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) 
                   </select>
                 </div>
                 <div className="col-auto">
+                  <label className="form-label" htmlFor="new-skill-from">{t('employees.skills.validFrom')}</label>
+                  <input
+                    id="new-skill-from"
+                    type="date"
+                    className="form-control"
+                    value={validFrom}
+                    onChange={(e) => setValidFrom(e.target.value)}
+                  />
+                </div>
+                <div className="col-auto">
+                  <label className="form-label" htmlFor="new-skill-until">{t('employees.skills.validUntil')}</label>
+                  <input
+                    id="new-skill-until"
+                    type="date"
+                    className="form-control"
+                    value={validUntil}
+                    onChange={(e) => setValidUntil(e.target.value)}
+                  />
+                </div>
+                <div className="col-auto">
                   <button type="submit" className="btn btn-primary" disabled={isSaving}>
                     {t('admin.skills.form.addSkill')}
                   </button>
                 </div>
               </form>
             )}
-            <div className="form-text">{t('employees.skills.levelHelp')}</div>
+            <div className="form-text">{t('employees.skills.levelHelp')} {t('employees.skills.validityHelp')}</div>
           </div>
         </div>
       </div>

@@ -51,7 +51,12 @@ export interface WorkingTimeLimits {
   minRestHoursBetweenShifts: number;
   /** Hard upper bound on hours worked in a rolling 7-day window. */
   maxHoursPerWeek: number;
+  /** Hard upper bound on hours in one day. Only a contract states it; absent means no bound. */
+  maxHoursPerDay?: number;
 }
+
+/** The limits every layer can state. */
+type LayeredLimit = Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay'>;
 
 /**
  * Used when nothing more specific is configured. Conservative numbers — the
@@ -72,7 +77,7 @@ interface ResolvedLimit {
   source: LimitSource;
 }
 
-export type ExplainedLimits = Record<keyof WorkingTimeLimits, ResolvedLimit>;
+export type ExplainedLimits = Record<LayeredLimit, ResolvedLimit>;
 
 export interface ResolvedWorkingTime {
   /** Resolved limits for every requested user. */
@@ -81,7 +86,7 @@ export interface ResolvedWorkingTime {
   explained: Map<number, ExplainedLimits>;
   /**
    * The contracts read on the way, returned so a caller needing a contract's
-   * OTHER limits (daily cap, days off) does not read them a second time.
+   * OTHER limits (their dates, days off) does not read them a second time.
    */
   contracts: Map<number, DatedLimits[]>;
 }
@@ -90,7 +95,7 @@ export interface ResolvedWorkingTime {
  * The strictest of the active policies on one limit. A value saved before it
  * was checked reads as absent, and so does a key with no policy.
  */
-const strictestPolicy = (key: keyof WorkingTimeLimits, values: Array<number | undefined> = []): number | undefined => {
+const strictestPolicy = (key: LayeredLimit, values: Array<number | undefined> = []): number | undefined => {
   const usable = values.filter((value) => value !== undefined);
   if (usable.length === 0) return undefined;
   return DIRECTION[key] === 'cap' ? Math.min(...usable) : Math.max(...usable);
@@ -158,7 +163,7 @@ export class WorkingTimeLimitsService {
       const contract = contractLimits.get(id);
       const pref = prefs.get(id);
       const covered = fullyCovered.has(id);
-      const field = (key: keyof WorkingTimeLimits, contractValue: Personal, prefValue: Personal) =>
+      const field = (key: LayeredLimit, contractValue: Personal, prefValue: Personal) =>
         resolveField(DIRECTION[key], {
           contract: contractValue,
           preference: prefValue,
@@ -166,6 +171,7 @@ export class WorkingTimeLimitsService {
           fallback: fallback[key],
           contractCoversPeriod: covered,
         });
+      const dailyCaps = (contracts.get(id) ?? []).flatMap((c) => c.maxHoursPerDay ?? []);
       const own: ExplainedLimits = {
         maxConsecutiveDays: field('maxConsecutiveDays', contract?.maxConsecutiveDays, pref?.max_consecutive_days),
         // user_preferences has no rest column.
@@ -177,6 +183,7 @@ export class WorkingTimeLimitsService {
         maxConsecutiveDays: own.maxConsecutiveDays.value,
         minRestHoursBetweenShifts: own.minRestHoursBetweenShifts.value,
         maxHoursPerWeek: own.maxHoursPerWeek.value,
+        maxHoursPerDay: dailyCaps.length > 0 ? Math.min(...dailyCaps) : undefined,
       });
     }
     return { limits, explained, contracts };
@@ -186,7 +193,7 @@ export class WorkingTimeLimitsService {
 type Personal = number | null | undefined;
 
 /** Which way each limit tightens: a cap by going down, a minimum rest by going up. */
-const DIRECTION: Record<keyof WorkingTimeLimits, 'cap' | 'floor'> = {
+const DIRECTION: Record<LayeredLimit, 'cap' | 'floor'> = {
   maxConsecutiveDays: 'cap',
   maxHoursPerWeek: 'cap',
   minRestHoursBetweenShifts: 'floor',

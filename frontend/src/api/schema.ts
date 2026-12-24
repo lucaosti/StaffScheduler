@@ -351,7 +351,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Compliance or policy violation. */
+                /** @description Compliance or policy violation: `COMPLIANCE_<rule>` or `POLICY_<key>`, with every violated rule in `error.details`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -501,7 +501,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.
+         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.
          */
         get: {
             parameters: {
@@ -3475,7 +3475,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The skills the employee holds, with the level of each. */
+                /** @description The skills the employee holds, with the level of each and the days it is valid. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3492,7 +3492,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Give a skill to an employee, or change its level */
+        /** Give a skill to an employee, or replace its level and the dates it is valid */
         post: {
             parameters: {
                 query?: never;
@@ -3507,6 +3507,8 @@ export interface paths {
                     "application/json": {
                         skillId: number;
                         proficiencyLevel: number;
+                        validFrom?: string | null;
+                        validUntil?: string | null;
                     };
                 };
             };
@@ -7105,7 +7107,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
+                /** @description CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7116,6 +7118,15 @@ export interface paths {
                 };
                 /** @description OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did), or an engine returned an assignment to a shift or person it was never given. Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event. */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description SERVICE_UNAVAILABLE: the job queue stopped answering, and the run may or may not have been queued. Retry after `Retry-After` seconds. */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7160,6 +7171,54 @@ export interface paths {
                     };
                     content?: never;
                 };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/schedules/{id}/soft-rule-breaches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the soft rules a schedule breaks
+         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Each breach, with the person, what the rule asks for and what the person has. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["SoftRuleBreach"][];
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -7256,7 +7315,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, the schedule is archived, or the plan refers to shifts or people that have since changed. */
+                /** @description Already decided, the schedule is archived, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8139,7 +8198,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The swap is not pending, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift. */
+                /** @description The swap is not pending, a schedule is archived, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8681,7 +8740,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The schedule is archived. */
+                /** @description The schedule is archived, or PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -11209,7 +11268,7 @@ export interface paths {
                             data?: {
                                 jobId?: string;
                                 /** @enum {string} */
-                                state?: "waiting" | "active" | "completed" | "failed" | "unknown";
+                                state?: "waiting" | "active" | "completed" | "failed" | "cancelled" | "unknown";
                                 progress?: number;
                                 result?: components["schemas"]["GenerationResult"];
                                 failedReason?: string;
@@ -11223,13 +11282,22 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
             };
         };
         put?: never;
         post?: never;
         /**
          * Cancel optimization job
-         * @description Cancels the schedule's in-flight or retained optimization job. Requires schedule.optimize.
+         * @description Cancels the schedule's optimization job. A job that has not started is removed (200). A running job is asked to stop (202): the solver is stopped and nothing is written, and the job then reports state `cancelled`; a run whose solve had already finished completes. A job that already completed or failed cannot be cancelled (409 `OPTIMIZATION_NOT_CANCELLABLE`). Requires schedule.optimize.
          */
         delete: {
             parameters: {
@@ -11242,7 +11310,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Cancelled. */
+                /** @description The job had not started and was removed. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -11250,6 +11318,26 @@ export interface paths {
                     content: {
                         "application/json": {
                             success?: boolean;
+                            data?: {
+                                /** @enum {string} */
+                                state?: "cancelled";
+                            };
+                            message?: string;
+                        };
+                    };
+                };
+                /** @description The job is running; it was asked to stop and ends in state `cancelled`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: {
+                                /** @enum {string} */
+                                state?: "cancelling";
+                            };
                             message?: string;
                         };
                     };
@@ -11258,6 +11346,22 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The job already completed or failed and cannot be cancelled (`OPTIMIZATION_NOT_CANCELLABLE`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
             };
         };
         options?: never;
@@ -14087,9 +14191,10 @@ export interface components {
                 message: string;
                 /** @description Present on INTERNAL_ERROR (500): the request id, also sent as the X-Request-Id header, under which the fault's details are logged. The message of a 500 is always generic; quote this id to find the cause. */
                 requestId?: string;
-                /** @description Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID). */
+                /** @description Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`). */
                 details?: {
                     field?: string;
+                    code?: string;
                     message?: string;
                     /** @description Row number in the imported file. */
                     row?: number;
@@ -14231,6 +14336,8 @@ export interface components {
             name: string;
             description: string | null;
             proficiencyLevel: number;
+            validFrom: string | null;
+            validUntil: string | null;
         };
         TimeOffRequest: {
             id: number;
@@ -14497,6 +14604,15 @@ export interface components {
             firstName: string;
             lastName: string;
             email: string;
+        };
+        SoftRuleBreach: {
+            /** @enum {string} */
+            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow";
+            userId: number;
+            userName: string;
+            date: string | null;
+            required: number;
+            actual: number;
         };
     };
     responses: {

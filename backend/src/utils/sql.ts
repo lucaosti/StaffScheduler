@@ -186,6 +186,10 @@ export const UNAVAILABLE_FOR_SHIFT_SQL = `(
     OR (s.start_time < un.end_time AND (s.end_time > un.start_time OR s.end_time <= s.start_time)))
 )`;
 
+/** True when an absence keeps the person aliased `u` off the row aliased `s`; what runs overnight counts on the day it starts. */
+export const ABSENT_SQL = `EXISTS (
+  SELECT 1 FROM user_unavailability un WHERE un.user_id = u.id AND ${UNAVAILABLE_FOR_SHIFT_SQL})`;
+
 /**
  * True for a shift row aliased `s` that overlaps another one. Parameters: that
  * shift's date twice, then its end and its start from `DateUtils.shiftBounds`.

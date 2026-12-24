@@ -1,6 +1,7 @@
 import { cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { createShiftsFromTemplateBody } from '@staff-scheduler/shared';
 import { ApiError } from '../../services/apiUtils';
 import { toLocalDateString } from '../../utils/format';
@@ -15,6 +16,7 @@ const mockDeleteSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
+const mockGetSoftRuleBreaches = jest.fn();
 const mockGetPredecessors = jest.fn();
 
 const mockGetEmployees = jest.fn();
@@ -36,6 +38,7 @@ jest.mock('../../services/scheduleService', () => ({
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
   publishSchedule: (...args: unknown[]) => mockPublish(...args),
   archiveSchedule: (...args: unknown[]) => mockArchive(...args),
+  getSoftRuleBreaches: (...args: unknown[]) => mockGetSoftRuleBreaches(...args),
 }));
 
 jest.mock('../../services/employeeService', () => ({
@@ -74,7 +77,8 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 const ALL_CODES = ['schedule.read', 'shift.manage', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
 
-const Schedule = require('./Schedule').default;
+const SchedulePage = require('./Schedule').default;
+const Schedule = () => <MemoryRouter><SchedulePage /></MemoryRouter>;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
@@ -197,6 +201,7 @@ describe('<Schedule />', () => {
     mockGenerateSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockPublish.mockResolvedValue(ok({ id: 1 }));
     mockArchive.mockResolvedValue(ok({ id: 1 }));
+    mockGetSoftRuleBreaches.mockResolvedValue(ok([]));
   });
 
   it.each([
@@ -574,6 +579,83 @@ describe('<Schedule />', () => {
     expect(sunday).toHaveTextContent('Grace Hopper');
     expect(within(rows[0]).getAllByText('Grace Hopper')).toHaveLength(1);
     expect(screen.queryByText(/assign staff/i)).not.toBeInTheDocument();
+  });
+
+  // #1205: what a generation left open was never shown.
+  it('lists the shifts of a coming schedule that still need people, with a link to staff each', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z'));
+    mockGetSchedules.mockResolvedValue(
+      ok([{ id: 1, name: 'September', startDate: '2026-08-01', endDate: '2026-09-30', status: 'draft', createdAt: 'x', updatedAt: 'x' }])
+    );
+    const schedule = scheduleWithAssignment(1, '2026-09-10');
+    const [shift] = schedule.shifts;
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({
+        ...schedule,
+        shifts: [
+          { ...shift, id: 1, date: '2026-08-04' }, // over
+          { ...shift, id: 2, status: 'cancelled' },
+          { ...shift, id: 3, minStaff: 1 }, // staffed
+          ...[10, 11, 12, 13, 14, 15].map((id) => ({ ...shift, id, date: `2026-09-${id}` })),
+        ],
+      })
+    );
+    render(<Schedule />);
+
+    expect(await screen.findByText('Shifts that still need people: 6')).toBeInTheDocument();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(5);
+    expect(links[0]).toHaveTextContent('2026-09-10 08:00–16:00 (1/2)');
+    expect(links[0]).toHaveAttribute('href', '/shifts?staff=10');
+    expect(screen.getByText('+1 more')).toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    expect(await screen.findByText('2026-09-10 08:00–16:00 (1/2)')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('says which soft rules a schedule not over yet breaks and for whom, to whoever may optimize it (#1039)', async () => {
+    const schedule = { id: 1, name: 'Now', startDate: '2020-01-01', endDate: '2099-12-31', status: 'draft', createdAt: 'x', updatedAt: 'x' };
+    mockGetSchedules.mockResolvedValue(
+      ok([schedule, { ...schedule, id: 2, endDate: '2020-01-31' }, { ...schedule, id: 3, status: 'archived' }])
+    );
+    mockGetSoftRuleBreaches.mockReset().mockResolvedValue(
+      ok([
+        { rule: 'daysOff', userId: 999, userName: 'Grace Hopper', date: null, required: 4, actual: 2 },
+        { rule: 'restAfterNight', userId: 999, userName: 'Grace Hopper', date: '2026-08-05', required: 11, actual: 8 },
+      ])
+    );
+    render(<Schedule />);
+
+    const list = await screen.findByText('Soft rules this schedule breaks');
+    expect(mockGetSoftRuleBreaches).not.toHaveBeenCalled();
+    await userEvent.click(list);
+    expect(await screen.findByText('Grace Hopper: 2 days off in this schedule, the contract asks for 4')).toBeInTheDocument();
+    expect(
+      screen.getByText('Grace Hopper: 8 h of rest between a night shift and the shift of 2026-08-05, at least 11 h are advised')
+    ).toBeInTheDocument();
+    expect(mockGetSoftRuleBreaches.mock.calls).toEqual([[1]]);
+    cleanup();
+
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    expect(await screen.findAllByText('Now')).toHaveLength(3);
+    expect(mockGetSoftRuleBreaches).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when no soft rule is broken, or when that could not be read', async () => {
+    render(<Schedule />);
+    await userEvent.click(await screen.findByText('Soft rules this schedule breaks'));
+    expect(await screen.findByText('No soft rule is broken.')).toBeInTheDocument();
+    cleanup();
+
+    mockGetSoftRuleBreaches.mockRejectedValue(new Error('unreachable'));
+    render(<Schedule />);
+    await userEvent.click(await screen.findByText('Soft rules this schedule breaks'));
+    expect(await screen.findByText('The rules this schedule breaks could not be loaded.')).toBeInTheDocument();
   });
 
   it('says so when the week could not be loaded, instead of showing it as empty', async () => {

@@ -10,6 +10,7 @@ import {
   useScheduleShifts,
 } from './useSchedulePage';
 import * as scheduleService from '../services/scheduleService';
+import { ApiError } from '../services/apiUtils';
 import * as employeeService from '../services/employeeService';
 import * as departmentService from '../services/departmentService';
 
@@ -209,6 +210,28 @@ describe('useScheduleMutations', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(scheduleService.getOptimizationStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['keeps polling through a 503, which says nothing about the job', 503, { status: 'OK' }],
+    ['gives up on any other failure', 500, expect.objectContaining({ status: 500 })],
+  ])('%s', async (_case, status, expected) => {
+    jest.useFakeTimers();
+    (scheduleService.generateSchedule as jest.Mock).mockResolvedValue({ success: true, data: { jobId: 'j1' } });
+    (scheduleService.getOptimizationStatus as jest.Mock)
+      .mockRejectedValueOnce(new ApiError('not answering', status))
+      .mockResolvedValue({ success: true, data: { state: 'completed', result: { status: 'OK' } } });
+    const { result } = renderHook(() => useScheduleMutations(), { wrapper: makeWrapper(makeClient()) });
+
+    let outcome: Promise<unknown> = Promise.resolve();
+    act(() => {
+      outcome = result.current.generate.mutateAsync({ scheduleId: 1 }).catch((e: unknown) => e);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(4100);
+    });
+    expect(await outcome).toEqual(expected);
+    jest.useRealTimers();
   });
 
   it('stops polling an optimization job once aborted', async () => {

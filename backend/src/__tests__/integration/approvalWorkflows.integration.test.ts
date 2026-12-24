@@ -550,7 +550,7 @@ describe('a shift swap', () => {
       ],
     ];
 
-    const refusal = { status: 409, message: expect.stringContaining('cannot take the other shift') };
+    const refusal = { status: 409, message: expect.stringMatching(/cannot take the (other )?shift/) };
 
     it.each(obstacles)('is refused on approval, for either person: %s', async (_name, block) => {
       for (const blocked of ['requester', 'target']) {

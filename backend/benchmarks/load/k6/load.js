@@ -265,7 +265,8 @@ function generate() {
   if (r.status !== 202 && r.status !== 200) return;
   let state = r.status === 200 ? 'completed' : 'queued';
   let result = r.status === 200 ? dataOf(r) : null;
-  while (state !== 'completed' && state !== 'failed' && Date.now() - started < GENERATE_TIMEOUT_S * 1000) {
+  const finished = ['completed', 'failed', 'cancelled'];
+  while (!finished.includes(state) && Date.now() - started < GENERATE_TIMEOUT_S * 1000) {
     sleep(1);
     const status = dataOf(call('GET', `/schedules/${schedule.id}/optimization`, null, 'read', 'GET /schedules/:id/optimization'));
     if (status) {

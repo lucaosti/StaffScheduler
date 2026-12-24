@@ -359,7 +359,7 @@ async function generate(world: World, head: Actor, scheduleId: number): Promise<
     const st = await c.get<{ state: string; result?: GenerationResult; failedReason?: string }>(`/schedules/${scheduleId}/optimization`);
     if (!world.expectOk(head, st, 'schedule.optimization.status')) return null;
     if (st.body.data.state === 'completed') return st.body.data.result ?? null;
-    if (st.body.data.state === 'failed' || Date.now() > deadline) {
+    if (st.body.data.state === 'failed' || st.body.data.state === 'cancelled' || Date.now() > deadline) {
       world.dbFinding(`generation of schedule #${scheduleId}`, `optimization ${st.body.data.state}: ${st.body.data.failedReason ?? 'deadline passed'}`);
       return null;
     }

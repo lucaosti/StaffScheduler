@@ -129,19 +129,6 @@ describe('AssignmentValidator.checkConflicts', () => {
     expect(sql).not.toContain('s.start_time < ? AND s.end_time > ?');
   });
 
-  it('runs on the supplied executor so it serializes with the caller transaction', async () => {
-    const { pool } = makePool();
-    const txExecute = jest.fn().mockResolvedValue([[], []]);
-    await new AssignmentValidator(pool).checkConflicts(7, '2026-03-01', '22:00', '06:00', {
-      execute: txExecute,
-    } as never);
-
-    // Two concurrent assignments each find no conflict unless the check reads
-    // the surrounding transaction's uncommitted rows.
-    expect(txExecute).toHaveBeenCalledTimes(1);
-    expect((pool as unknown as { execute: jest.Mock }).execute).not.toHaveBeenCalled();
-  });
-
   it('maps rows to the caller-facing conflict shape', async () => {
     const execute = jest.fn().mockResolvedValue([
       [

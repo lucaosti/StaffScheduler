@@ -524,6 +524,9 @@ export const employeeSkillSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   proficiencyLevel: z.number().int(),
+  /** First and last day the skill holds; null leaves that end open. */
+  validFrom: z.string().nullable(),
+  validUntil: z.string().nullable(),
 });
 export type EmployeeSkill = z.infer<typeof employeeSkillSchema>;
 
@@ -599,6 +602,19 @@ export const generationResultSchema = z.object({
   degradedReason: z.string().optional(),
 });
 export type GenerationResult = z.infer<typeof generationResultSchema>;
+
+/** A soft rule that one person's assignments on a schedule break. */
+export const softRuleBreachSchema = z.object({
+  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow']),
+  userId: z.number().int(),
+  userName: z.string(),
+  /** The first day of the week, or the day of the shift, the breach is about; null when it is the whole schedule. */
+  date: z.string().nullable(),
+  /** What the rule asks for, and what the person has: days, hours or schedules in a row. */
+  required: z.number(),
+  actual: z.number(),
+});
+export type SoftRuleBreach = z.infer<typeof softRuleBreachSchema>;
 
 /**
  * The envelope every paginated listing returns alongside `data`.

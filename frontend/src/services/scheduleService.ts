@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, GenerationResult, ReplanProposal, Schedule, ScheduleWithShifts } from '../types';
+import { ApiResponse, GenerationResult, ReplanProposal, Schedule, ScheduleWithShifts, SoftRuleBreach } from '../types';
 import { apiClient } from '../api/client';
 
 interface CreateScheduleParams {
@@ -132,7 +132,7 @@ interface OptimizationEnqueued {
 
 export interface OptimizationStatus {
   jobId: string;
-  state: 'waiting' | 'active' | 'completed' | 'failed' | 'unknown';
+  state: 'waiting' | 'active' | 'completed' | 'failed' | 'cancelled' | 'unknown';
   progress: number;
   result?: GenerationResult;
   failedReason?: string;
@@ -146,10 +146,11 @@ export const getOptimizationStatus = (id: string | number) =>
     params: { id: Number(id) },
   });
 
-// Note: the backend also exposes DELETE /schedules/:id/optimization to cancel a
-// job. The frontend cancel control lands with the Schedule page's server-state
-// migration (Phase 5); the client method is added there so it is not dead code
-// in the meantime.
+/** The soft rules the live assignments of a schedule break. */
+export const getSoftRuleBreaches = (id: string | number) =>
+  apiClient.get<SoftRuleBreach[], '/schedules/{id}/soft-rule-breaches'>('/schedules/{id}/soft-rule-breaches', {
+    params: { id: Number(id) },
+  });
 
 /** The re-plans of a published schedule, newest first; at most one is pending. */
 export const getReplanProposals = (id: string | number) =>
@@ -170,6 +171,12 @@ export const rejectReplanProposal = (id: string | number, proposalId: number) =>
     undefined,
     { params: { id: Number(id), proposalId } }
   );
+
+/** Stops a schedule's optimization job; a running one ends as `cancelled` shortly after. */
+export const cancelOptimization = (id: string | number) =>
+  apiClient.delete<{ state: 'cancelled' | 'cancelling' }, '/schedules/{id}/optimization'>('/schedules/{id}/optimization', {
+    params: { id: Number(id) },
+  });
 
 export const publishSchedule = (id: string | number) =>
   apiClient.patch<Schedule, '/schedules/{id}/publish'>('/schedules/{id}/publish', undefined, {
