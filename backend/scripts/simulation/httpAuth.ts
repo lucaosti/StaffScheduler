@@ -23,7 +23,7 @@ import { Actor, ActorKind, World } from './world';
 interface VerifiedUser {
   id: number;
   permissions?: string[];
-  allowedOrgUnitIds?: number[] | null;
+  permissionScopes?: Record<string, number[] | null>;
 }
 
 /** Logs `email` in with a new browser profile and loads its profile. Throws
@@ -52,7 +52,7 @@ export async function login(
     email,
     client,
     permissions: new Set(),
-    allowedOrgUnitIds: null,
+    permissionScopes: {},
     orgUnitId: placement.orgUnitId,
     departmentId: placement.departmentId,
   };
@@ -65,7 +65,7 @@ export async function loadProfile(world: World, actor: Actor): Promise<void> {
   const res = await actor.client.get<VerifiedUser>('/auth/verify');
   if (!world.expectOk(actor, res, 'auth.verify')) return;
   actor.permissions = new Set(res.body.data.permissions ?? []);
-  actor.allowedOrgUnitIds = res.body.data.allowedOrgUnitIds ?? null;
+  actor.permissionScopes = res.body.data.permissionScopes ?? {};
 }
 
 /** One explicit rotation, as the SPA performs on mount. */

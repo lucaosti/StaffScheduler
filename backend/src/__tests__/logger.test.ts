@@ -9,7 +9,7 @@
  * - the format pipeline stamps `requestId` only inside a request context
  *   (AsyncLocalStorage), leaving logs from startup/cron paths clean;
  * - test env → silent with zero transports;
- * - production → file transport only (JSON, no console noise in containers);
+ * - production → file plus JSON on the console, for `docker compose logs`;
  * - development → file plus colorized console.
  *
  * Env-dependent construction is exercised through jest.isolateModules so each
@@ -92,12 +92,13 @@ describe('environment-specific construction', () => {
     expect(testLogger.transports).toHaveLength(0);
   });
 
-  it('logs to the file transport only in production', () => {
+  it('writes one JSON line per entry to the console in production', () => {
     const prodLogger = loadLogger('production');
     try {
       expect(prodLogger.silent).toBeFalsy();
-      expect(prodLogger.transports).toHaveLength(1);
-      expect(prodLogger.transports[0].constructor.name).toBe('File');
+      expect(prodLogger.transports.map((t) => t.constructor.name).sort()).toEqual(['Console', 'File']);
+      const consoleTransport = prodLogger.transports.find((t) => t.constructor.name === 'Console')!;
+      expect(consoleTransport.format).toBeUndefined();
     } finally {
       prodLogger.close();
     }

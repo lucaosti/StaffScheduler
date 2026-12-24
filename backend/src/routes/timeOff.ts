@@ -1,7 +1,8 @@
 /**
  * Time-off routes (F02).
  *
- * - POST   /api/time-off                       create a request (authenticated)
+ * - POST   /api/time-off                       create a request (authenticated), or record
+ *                                              an absence for `userId` (manager only)
  * - GET    /api/time-off                       list (own for employees, all for managers)
  * - GET    /api/time-off/:id                   read one (own or manager)
  * - POST   /api/time-off/:id/approve           manager only
@@ -51,14 +52,14 @@ export const createTimeOffRouter = (pool: Pool): Router => {
 
   router.use(authenticate);
 
-  router.post('/', validateBody(createTimeOffBody), async (req: Request, res: Response) => {
-    const created = await service.create({
-      userId: req.user!.id,
-      startDate: res.locals.body.startDate,
-      endDate: res.locals.body.endDate,
-      type: res.locals.body.type,
-      reason: res.locals.body.reason,
-    });
+  router.post('/', validateBody(createTimeOffBody), scope.ownerOr('timeoff.approve', 'user', 'body.userId'), async (req: Request, res: Response) => {
+    const callerId = req.user!.id;
+    const input = res.locals.body as z.infer<typeof createTimeOffBody>;
+    const userId = input.userId ?? callerId;
+    // One's own absence always goes through the workflow, whoever asks.
+    const created = userId === callerId
+      ? await service.create({ ...input, userId })
+      : await service.record({ ...input, userId }, callerId);
     res.status(201).json({ success: true, data: created });
   });
 

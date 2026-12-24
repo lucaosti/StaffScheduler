@@ -78,7 +78,7 @@ const UserRolesTab: React.FC<Props> = ({ selectedUser, onSelectUser, onClearUser
         userId: Number(selectedUser.id),
         roleId: Number(grantForm.roleId),
         scopeOrgUnitId: grantForm.scopeOrgUnitId !== '' ? Number(grantForm.scopeOrgUnitId) : null,
-        expiresAt: grantForm.expiresAt || null,
+        expiresAt: grantForm.expiresAt ? new Date(grantForm.expiresAt).toISOString() : null,
         justification: grantForm.justification || undefined,
       });
       setGrantForm({ roleId: '', scopeOrgUnitId: '', expiresAt: '', justification: '' });

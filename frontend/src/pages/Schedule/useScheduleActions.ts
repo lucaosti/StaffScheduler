@@ -1,5 +1,5 @@
 /**
- * useScheduleActions — the create/fill/generate/publish/archive flows for the
+ * useScheduleActions — the create/edit/copy/delete/fill/generate/publish/archive flows for the
  * Schedule page: local modal and banner state around the mutations in
  * `hooks/useSchedulePage`. Extracted out of Schedule.tsx so the page
  * component is left with data wiring and layout.
@@ -21,8 +21,10 @@ import {
   useFinishedOptimizationRefresh,
   useScheduleMutations,
   type OptimizationOutcome,
+  type ReplanDecision,
 } from '../../hooks/useSchedulePage';
-import type { CreateScheduleValues } from '../Schedule/CreateScheduleModal';
+import type { Schedule } from '../../types';
+import type { CreateScheduleValues, ScheduleSource } from '../Schedule/CreateScheduleModal';
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 
@@ -43,10 +45,13 @@ export function useScheduleActions() {
   const [info, setInfo] = useState<string | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [source, setSource] = useState<ScheduleSource | null>(null);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
+  const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
+  const [replanError, setReplanError] = useState<string | null>(null);
 
   // The schedule being filled from a template; null keeps the modal closed.
   const [scheduleToFill, setScheduleToFill] = useState<Schedule | null>(null);
@@ -58,10 +63,14 @@ export function useScheduleActions() {
   const pollController = useRef<AbortController | null>(null);
   useEffect(() => () => pollController.current?.abort(), []);
 
-  const openCreateModal = () => {
+  const openForm = (from: ScheduleSource | null) => {
     setCreateError(null);
+    setSource(from);
     setShowCreateModal(true);
   };
+  const openCreateModal = () => openForm(null);
+  const openEditModal = (schedule: Schedule) => openForm({ mode: 'edit', schedule });
+  const openDuplicateModal = (schedule: Schedule) => openForm({ mode: 'duplicate', schedule });
 
   const openGenerateModal = (scheduleId: string | number | null) => {
     setGenerateError(null);
@@ -69,22 +78,28 @@ export function useScheduleActions() {
     setShowGenerateModal(true);
   };
 
+  const openReplanReview = (scheduleId: string | number) => {
+    setReplanError(null);
+    setReviewedScheduleId(scheduleId);
+  };
+
   // Values arrive already validated against the shared createScheduleBody schema
   // (the modal uses it via zodResolver), so this handler only performs the call.
-  const handleCreateSchedule = async (values: CreateScheduleValues) => {
+  const handleSaveSchedule = async ({ name, startDate, endDate, departmentId, notes }: CreateScheduleValues) => {
     setCreateError(null);
+    const editing = source?.mode === 'edit';
     try {
-      await mutations.create.mutateAsync({
-        name: values.name,
-        startDate: values.startDate,
-        endDate: values.endDate,
-        departmentId: values.departmentId,
-        notes: values.notes,
-      });
+      if (!source) {
+        await mutations.create.mutateAsync({ name, startDate, endDate, departmentId, notes });
+      } else if (editing) {
+        await mutations.update.mutateAsync({ id: source.schedule.id, name, startDate, endDate, notes });
+      } else {
+        await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
+      }
       setShowCreateModal(false);
-      setInfo(t('schedule.createdMessage', { name: values.name }));
+      setInfo(t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name }));
     } catch (err) {
-      setCreateError(failureMessage(err, t('schedule.createFailed')));
+      setCreateError(failureMessage(err, t(editing ? 'schedule.saveFailed' : 'schedule.createFailed')));
     }
   };
 
@@ -152,6 +167,12 @@ export function useScheduleActions() {
         },
       });
       setShowGenerateModal(false);
+      if (outcome?.status === 'PROPOSED') {
+        setError(null);
+        setInfo(t('schedule.replan.created'));
+        openReplanReview(selectedScheduleId);
+        return;
+      }
       const { message, degraded } = describeOutcome(outcome);
       // Surface a degraded (draft) run in the prominent page-level alert so it
       // stays visible after the modal closes and is impossible to miss; an
@@ -161,6 +182,18 @@ export function useScheduleActions() {
     } catch (err) {
       if (isAbort(err)) return; // the page went away; nobody to tell
       setGenerateError(failureMessage(err, t('schedule.generateFailed')));
+    }
+  };
+
+  const handleDecideReplan = async (decision: ReplanDecision) => {
+    setReplanError(null);
+    try {
+      await mutations.decideReplan.mutateAsync(decision);
+      setReviewedScheduleId(null);
+      setError(null);
+      setInfo(t(decision.decision === 'apply' ? 'schedule.replan.applied' : 'schedule.replan.rejected'));
+    } catch (err) {
+      setReplanError(failureMessage(err, t('schedule.replan.failed')));
     }
   };
 
@@ -186,18 +219,30 @@ export function useScheduleActions() {
   const handleArchive = (id: string | number) =>
     runStatusChange(mutations.archive.mutateAsync, id, t('schedule.archiveSuccess'), t('schedule.archiveFailed'));
 
+  const handleDelete = (id: string | number) =>
+    runStatusChange(mutations.remove.mutateAsync, id, t('schedule.deleteSuccess'), t('schedule.deleteFailed'));
+
   return {
     error,
     info,
     showCreateModal,
+    source,
     showGenerateModal,
     createError,
     generateError,
-    isCreating: mutations.create.isPending,
+    isSaving: mutations.create.isPending || mutations.update.isPending || mutations.duplicate.isPending,
     isGenerating: mutations.generate.isPending,
     selectedScheduleId,
     setSelectedScheduleId,
+    reviewedScheduleId,
+    replanError,
+    isDecidingReplan: mutations.decideReplan.isPending,
+    openReplanReview,
+    closeReplanReview: () => setReviewedScheduleId(null),
+    handleDecideReplan,
     openCreateModal,
+    openEditModal,
+    openDuplicateModal,
     openGenerateModal,
     scheduleToFill,
     fillError,
@@ -207,7 +252,8 @@ export function useScheduleActions() {
     handleFillFromTemplate,
     closeCreateModal: () => setShowCreateModal(false),
     closeGenerateModal: () => setShowGenerateModal(false),
-    handleCreateSchedule,
+    handleSaveSchedule,
+    handleDelete,
     handleGenerateSchedule,
     handlePublish,
     handleArchive,

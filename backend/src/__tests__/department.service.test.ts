@@ -151,13 +151,16 @@ describe('DepartmentService.getDepartmentStatistics', () => {
   });
 });
 
-describe('DepartmentService.getDepartmentsForUser', () => {
-  it('joins user_departments by user_id', async () => {
+describe('DepartmentService.getAllDepartments visibleTo', () => {
+  it('keeps the units given, and what the person heads or belongs to', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildDept()], null]);
     const service = new DepartmentService(pool);
-    const out = await service.getDepartmentsForUser(7);
+    const out = await service.getAllDepartments({ id: 3, visibleTo: { userId: 7, orgUnitIds: [4, 5] } });
     expect(out).toHaveLength(1);
-    expect(execute.mock.calls[0][0]).toMatch(/JOIN user_departments/);
+    expect(execute.mock.calls[0][0]).toContain(
+      'd.id = ? AND (d.org_unit_id IN (?, ?) OR d.manager_id = ? OR d.id IN (SELECT department_id FROM user_departments WHERE user_id = ?))'
+    );
+    expect(execute.mock.calls[0][1]).toEqual([3, 4, 5, 7, 7]);
   });
 });

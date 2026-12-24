@@ -15,6 +15,7 @@
 
 // ── AuditLogService ───────────────────────────────────────────────────────────
 
+import { stubCancel } from './helpers/stubCancel';
 import { AuditLogService } from '../services/AuditLogService';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -104,7 +105,7 @@ describe('OrgUnitService.create — null after insert', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple) // INSERT
-      .mockResolvedValueOnce([[], null] as Tuple);              // getById → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new OrgUnitService(pool);
     await expect(svc.create({ name: 'Root' })).rejects.toThrow('Failed to create org unit');
   });
@@ -162,27 +163,15 @@ const pendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/** Queues the pool.execute calls the pre-transaction authorization path
- *  makes before ShiftSwapService.approve opens its conn-based transaction:
- *  getById, findPendingApprovalId, the upfront wouldBeFinalStep check
- *  (getPendingApprovalById + next-step lookup). The swap itself is now
- *  validated and applied entirely inside the transaction, before
- *  decidePendingApproval is ever called. */
-const queueApprovePreChecks = (execute: jest.Mock) => {
+/** Queues what ShiftSwapService.approve runs up to the final decision: the two
+ *  reads before the transaction, then decidePendingApproval on its connection. */
+const queueDecideApproved = (execute: jest.Mock, conn: { execute: jest.Mock }) => {
   execute
     .mockResolvedValueOnce([[swapRow], null] as Tuple) // getById
-    .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-    .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // wouldBeFinalStep: getPendingApprovalById
-    .mockResolvedValueOnce([[], null] as Tuple); // wouldBeFinalStep: next-step lookup -> none (final)
-};
-
-/** Queues the pool.execute calls ApprovalDecisionService.decidePendingApproval
- *  makes once the swap itself has already been validated and applied inside
- *  the transaction — pre-fetch, guarded UPDATE, next-step lookup (none,
- *  since ShiftSwap.Request is single-step), and the post-decision fetch. */
-const queueDecideApproved = (execute: jest.Mock) => {
-  execute
-    .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // getPendingApprovalById (pre)
+    .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
+  conn.execute
+    .mockResolvedValueOnce([[], null] as Tuple) // lock both users' current assignments
+    .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
     .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
     .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
     .mockResolvedValueOnce([[pendingApprovalRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
@@ -198,10 +187,9 @@ describe('ShiftSwapService.approve — error paths', () => {
 
   it('throws Assignment row mismatch when pair SELECT IDs do not match the swap', async () => {
     const { pool, conn, execute } = makePool();
-    queueApprovePreChecks(execute);
+    queueDecideApproved(execute, conn);
     conn.execute
       .mockResolvedValueOnce([[swapRow], null]) // SELECT swap → pending
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([[                 // pair query: 2 rows but neither matches
         { assignment_id: 999, user_id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
         { assignment_id: 888, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },
@@ -213,19 +201,19 @@ describe('ShiftSwapService.approve — error paths', () => {
 
   it('throws Failed to retrieve approved swap when getById returns null after commit', async () => {
     const { pool, conn, execute } = makePool();
-    queueApprovePreChecks(execute);
+    queueDecideApproved(execute, conn);
     conn.execute
       .mockResolvedValueOnce([[swapRow], null]) // SELECT swap
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([[                 // pair query: correct IDs
         { assignment_id: 100, user_id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
         { assignment_id: 200, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },
       ], null])
       .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the target can too
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE assignment 200
-    queueDecideApproved(execute);
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE swap status
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE swap status
     // pool.execute for getById (post-transaction refresh) returns null
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftSwapService(pool);
@@ -235,15 +223,16 @@ describe('ShiftSwapService.approve — error paths', () => {
 
 describe('ShiftSwapService.decline — null refresh', () => {
   it('throws Failed to retrieve declined swap when getById returns null after UPDATE', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[swapRow], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // getPendingApprovalById (pre)
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
+    conn.execute
+      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[pendingApprovalRow({ status: 'rejected' })], null] as Tuple) // post-decision fetch
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE decline
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // UPDATE decline
     const svc = new ShiftSwapService(pool);
     await expect(svc.decline(1, 5)).rejects.toThrow('Failed to retrieve declined swap');
   });
@@ -252,9 +241,8 @@ describe('ShiftSwapService.decline — null refresh', () => {
 describe('ShiftSwapService.cancel — null refresh', () => {
   it('throws Failed to retrieve cancelled swap when getById returns null after UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new ShiftSwapService(pool);
     await expect(svc.cancel(1, 10)).rejects.toThrow('Failed to retrieve cancelled swap');
   });

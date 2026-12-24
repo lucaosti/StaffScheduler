@@ -82,8 +82,7 @@ describe('addToBlacklist', () => {
     });
     RbacService.prototype.getEffectivePermissions = jest.fn().mockResolvedValue([]);
     RbacService.prototype.getUserRoles = jest.fn().mockResolvedValue([]);
-    RbacService.prototype.computeAllowedOrgUnitIds = jest.fn().mockResolvedValue(null);
-    RbacService.prototype.getEffectiveDelegationScopes = jest.fn().mockResolvedValue([]);
+    RbacService.prototype.getPermissionScopes = jest.fn().mockResolvedValue({});
 
     const jti = `expiring-jti-${Date.now()}`;
     // Revoke briefly, then MOVE THE CLOCK past the entry's expiry rather than
@@ -135,7 +134,7 @@ describe('authenticate — tokenJti and tokenExp are set on req', () => {
     });
     RbacService.prototype.getEffectivePermissions = jest.fn().mockResolvedValue([]);
     RbacService.prototype.getUserRoles = jest.fn().mockResolvedValue([]);
-    RbacService.prototype.computeAllowedOrgUnitIds = jest.fn().mockResolvedValue(null);
+    RbacService.prototype.getPermissionScopes = jest.fn().mockResolvedValue({});
 
     const jti = `req-jti-${Date.now()}`;
     const token = jwt.sign({ userId: 7, email: 'tester@x', jti }, config.jwt.secret, {
@@ -161,7 +160,7 @@ describe('authenticate — tokenJti and tokenExp are set on req', () => {
     });
     RbacService.prototype.getEffectivePermissions = jest.fn().mockResolvedValue([]);
     RbacService.prototype.getUserRoles = jest.fn().mockResolvedValue([]);
-    RbacService.prototype.computeAllowedOrgUnitIds = jest.fn().mockResolvedValue(null);
+    RbacService.prototype.getPermissionScopes = jest.fn().mockResolvedValue({});
 
     // Token without jti
     const token = jwt.sign({ userId: 8, email: 'nojti@x' }, config.jwt.secret, {

@@ -26,6 +26,7 @@
 import { Router } from 'express';
 import { Pool } from 'mysql2/promise';
 import { UserService } from '../services/UserService';
+import { scopeFilter } from '../services/access/AccessPolicy';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { authenticate, requirePermission, userHasPermission, invalidateAuthContext } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
@@ -50,13 +51,15 @@ export const createUsersRouter = (pool: Pool) => {
     // The unscoped directory requires the dedicated user.read_all grant (or full
     // administration). Everyone else, including managers with user.read, sees
     // the people in the departments they manage.
-    const seesEveryone = userHasPermission(user, 'user.read_all') || userHasPermission(user, 'settings.manage');
+    const directoryCodes = ['user.read_all', 'settings.manage'].filter((code) => userHasPermission(user, code));
+    const seesEveryone = directoryCodes.length > 0;
     const filters = {
       search,
       departmentId: department ? parseInt(department, 10) : undefined,
       roleId,
       isActive,
       managerId: seesEveryone ? undefined : user.id,
+      orgUnitIds: scopeFilter(user, seesEveryone ? directoryCodes : 'user.read'),
     };
     const pagination = parsePagination(req);
 
@@ -71,10 +74,10 @@ export const createUsersRouter = (pool: Pool) => {
     res.json({ success: true, data: users });
   });
 
-  // Create new user. The departments the account is placed in are named in the
-  // body and held to the caller's scope, exactly as on POST /employees — this
-  // is the same write behind a different permission.
-  router.post('/', authenticate, requirePermission('user.manage'), validateBody(createUserBody), scope.reach('user.manage', 'department', 'body.departmentIds[]'), async (req, res) => {
+  // Create new user. The departments and the org unit the account is placed in
+  // are named in the body and held to the caller's scope, exactly as on
+  // POST /employees — this is the same write behind a different permission.
+  router.post('/', authenticate, requirePermission('user.manage'), validateBody(createUserBody), scope.reach('user.manage', 'department', 'body.departmentIds[]'), scope.reach('user.manage', 'orgUnit', 'body.orgUnitId'), async (req, res) => {
     const user = req.user as User;
     const userData = res.locals.body;
 
@@ -150,6 +153,14 @@ export const createUsersRouter = (pool: Pool) => {
     }
 
     res.json({ success: true, data: updatedUser });
+  });
+
+  // Invite again an account that has never signed in.
+  router.post('/:id/invitation', authenticate, requirePermission('user.manage'), validateParams(idParam), async (req, res) => {
+    const user = req.user as User;
+    const userId = res.locals.params.id;
+    await authority.assertCanManageUser(user, userId);
+    res.json({ success: true, data: { invitationLink: await userService.inviteUser(userId, user.id) } });
   });
 
   // Delete user

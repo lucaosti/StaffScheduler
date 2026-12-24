@@ -371,6 +371,9 @@ jobs:
           REDIS_URL: redis://127.0.0.1:6379
           PORT: 3001
           NODE_ENV: development
+          # Lets a spec sign in under its own address, see apiLogin in
+          # frontend/e2e/helpers.ts.
+          TRUST_PROXY_HOPS: 1
         run: |
           nohup npm run dev > ../backend.log 2>&1 &
           for i in {1..60}; do

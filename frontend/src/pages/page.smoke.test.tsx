@@ -17,6 +17,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { render } from '../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 
 const okResponse = <T,>(data: T) =>
   Promise.resolve({ success: true as const, data });
@@ -88,7 +89,7 @@ jest.mock('../services/policyService', () => ({
 jest.mock('../services/attendanceService', () => ({
   __esModule: true,
   getAttendanceRecords: jest.fn(() => okResponse([])),
-  getPendingApprovals: jest.fn(() => okResponse([])),
+  getClosedPeriods: jest.fn(() => okResponse([])),
   getCostEstimate: jest.fn(() => okResponse(null)),
   clockIn: jest.fn(() => okResponse({ id: 1 })),
   clockOut: jest.fn(() => okResponse({ id: 1 })),
@@ -115,7 +116,7 @@ describe('Page smoke tests', () => {
 
   it('Shifts renders without throwing', async () => {
     const { default: Shifts } = await import('./Shifts/Shifts');
-    render(<Shifts />);
+    render(<MemoryRouter><Shifts /></MemoryRouter>);
     await waitFor(() =>
       expect(
         screen.getAllByText(/shift/i).length

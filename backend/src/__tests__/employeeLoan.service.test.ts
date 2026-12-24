@@ -30,7 +30,8 @@ const loanRow = (overrides: Record<string, unknown> = {}) => ({
 
 const makePool = () => {
   const execute = jest.fn();
-  return { pool: { execute, getConnection: jest.fn() } as never, execute };
+  const conn = { execute, beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
+  return { pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never, execute };
 };
 
 describe('EmployeeLoanService.create', () => {
@@ -231,7 +232,7 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
     jest
       .spyOn(internalsOf(service).decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[4] as () => Promise<{ orgUnitId: number }>)();
+        const ctx = await (args[5] as () => Promise<{ orgUnitId: number }>)();
         expect(ctx.orgUnitId).toBe(2); // decisions are scoped to the receiving unit
         return result as never;
       });
@@ -273,7 +274,7 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
     const service = new EmployeeLoanService(pool);
     spyDecide(service, { isFinalStep: true });
 
-    await expect(service.approve(1, 99)).rejects.toThrow(/Cannot approve loan in status 'pending'/);
+    await expect(service.approve(1, 99)).rejects.toThrow(/Cannot approve a loan that is no longer pending/);
   });
 
   it('approve throws when the refreshed loan cannot be re-read', async () => {
@@ -300,7 +301,7 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
     const service = new EmployeeLoanService(pool);
     spyDecide(service, undefined);
 
-    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject loan in status 'pending'/);
+    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject a loan that is no longer pending/);
   });
 
   it('reject succeeds end to end', async () => {

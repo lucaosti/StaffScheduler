@@ -37,7 +37,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
@@ -120,7 +120,7 @@ const tighterLowerBound = (a: number | null, b: number | null): number | null =>
 };
 
 export class EmploymentContractService {
-  constructor(private pool: Pool) {}
+  constructor(private pool: Pool | PoolConnection) {}
 
   async list(): Promise<EmploymentContract[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(

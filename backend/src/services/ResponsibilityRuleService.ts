@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import {
@@ -260,7 +260,7 @@ export class ResponsibilityRuleService {
    * Used by the approval engine to find the approver(s) when a rule uses
    * the `responsibility_rule` scope.
    */
-  async resolveResponsibleUsers(ctx: ResolveContext): Promise<number[]> {
+  async resolveResponsibleUsers(ctx: ResolveContext, db: Pool | PoolConnection = this.pool): Promise<number[]> {
     // Build a WHERE clause covering all subject conditions that apply.
     const subjectConditions: string[] = ["rr.subject_type = 'all'"];
     const params: Array<string | number> = [ctx.permissionCode];
@@ -287,7 +287,7 @@ export class ResponsibilityRuleService {
     const subjectClause = subjectConditions.join(' OR ');
 
     // Single query: join rules → responsible org unit members, filter by optional role.
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT DISTINCT uou.user_id
          FROM responsibility_rules rr
          JOIN user_org_units uou ON uou.org_unit_id = rr.responsible_org_unit_id

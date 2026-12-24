@@ -12,6 +12,7 @@
  * null-coalescing chains for proposer and justification.
  */
 
+import { DecisionAuthority } from '../services/access/DecisionAuthority';
 import { PendingApprovalService } from '../services/PendingApprovalService';
 
 const makePool = () => {
@@ -41,8 +42,12 @@ const baseRow = {
   updated_at: new Date('2026-06-02'),
 };
 
+beforeEach(() => {
+  jest.spyOn(DecisionAuthority.prototype, 'condition').mockResolvedValue({ sql: '(may decide)', params: [7] });
+});
+
 describe('PendingApprovalService.listForUser', () => {
-  it('binds userId twice and omits the status clause when no status is given', async () => {
+  it('lists what the user may decide and omits the status clause when no status is given', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[]]);
 
@@ -50,7 +55,8 @@ describe('PendingApprovalService.listForUser', () => {
 
     expect(result).toEqual([]);
     const [sql, params] = execute.mock.calls[0];
-    expect(params).toEqual([7, 7]);
+    expect(params).toEqual([7]);
+    expect(sql).toContain('(may decide)');
     expect(sql).not.toContain('pa.status = ?');
   });
 
@@ -61,7 +67,7 @@ describe('PendingApprovalService.listForUser', () => {
     await new PendingApprovalService(pool).listForUser(7, 'pending');
 
     const [sql, params] = execute.mock.calls[0];
-    expect(params).toEqual([7, 7, 'pending']);
+    expect(params).toEqual([7, 'pending']);
     expect(sql).toContain('pa.status = ?');
   });
 
@@ -156,14 +162,14 @@ describe('PendingApprovalService.listForUser', () => {
 });
 
 describe('PendingApprovalService.countForUser', () => {
-  it('returns the count with userId bound twice', async () => {
+  it('counts what the user may decide', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ c: 4 }]]);
 
     const count = await new PendingApprovalService(pool).countForUser(7);
 
     expect(count).toBe(4);
-    expect(execute.mock.calls[0][1]).toEqual([7, 7]);
+    expect(execute.mock.calls[0]).toEqual([expect.stringContaining('(may decide)'), [7]]);
   });
 
   it('falls back to 0 when the count column is null', async () => {

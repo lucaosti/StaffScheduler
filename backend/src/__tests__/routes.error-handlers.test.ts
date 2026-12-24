@@ -26,8 +26,7 @@ jest.mock('../middleware/auth', () => ({
       id: 1,
       email: 'a@x',
       isActive: true,
-      permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-      allowedOrgUnitIds: null,
+      ...require('./helpers/permissions').grantsForRole('admin'),
     };
     next();
   },
@@ -151,19 +150,19 @@ describe('reports route — missing params and error handlers', () => {
 
   it('GET /hours-worked 500 when service throws', async () => {
     (ReportsService.prototype.hoursWorkedByUser as jest.Mock).mockRejectedValueOnce(new Error('db'));
-    const res = await request(app()).get('/api/reports/hours-worked?start=2026-01-01&end=2026-01-31');
+    const res = await request(app()).get('/api/reports/hours-worked?startDate=2026-01-01&endDate=2026-01-31');
     expect(res.status).toBe(500);
   });
 
   it('GET /cost-by-department 400 when start or end missing', async () => {
-    const res = await request(app()).get('/api/reports/cost-by-department?start=2026-01-01');
+    const res = await request(app()).get('/api/reports/cost-by-department?startDate=2026-01-01');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('GET /cost-by-department 500 when service throws', async () => {
     (ReportsService.prototype.costByDepartment as jest.Mock).mockRejectedValueOnce(new Error('db'));
-    const res = await request(app()).get('/api/reports/cost-by-department?start=2026-01-01&end=2026-01-31');
+    const res = await request(app()).get('/api/reports/cost-by-department?startDate=2026-01-01&endDate=2026-01-31');
     expect(res.status).toBe(500);
   });
 
@@ -334,15 +333,15 @@ describe('employees route — scope filter, dept parse, pagination, error', () =
     (EmployeeService.prototype.countEmployees as jest.Mock).mockResolvedValue(0);
   });
 
-  it('GET / applies orgUnitIds scope from req.user.allowedOrgUnitIds when non-null', async () => {
-    // Override the authenticate stub to set allowedOrgUnitIds
+  it('GET / applies the caller scope when there is one', async () => {
+    // Override the authenticate stub to set a scope
     const authMock = require('../middleware/auth');
     const origAuth = authMock.authenticate;
     authMock.authenticate = (req: any, _res: any, next: any) => {
       req.user = {
         id: 1, email: 'a@x', isActive: true,
-        permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-        allowedOrgUnitIds: [3, 5],
+        ...require('./helpers/permissions').grantsForRole('admin'),
+        permissionScopes: { 'employee.read': [3, 5] },
       };
       next();
     };

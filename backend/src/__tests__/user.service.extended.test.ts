@@ -14,6 +14,7 @@
  */
 
 import bcrypt from 'bcrypt';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserService } from '../services/UserService';
 import { invalidateAuthContext } from '../services/cacheStore';
 
@@ -78,6 +79,8 @@ describe('UserService.createUser', () => {
       .mockResolvedValueOnce([[], null]) // existing email
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT user
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept
+      .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // skill
     execute
       .mockResolvedValueOnce([[userRow], null] as Tuple) // getUserById select
@@ -106,7 +109,7 @@ describe('UserService.createUser', () => {
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new UserService(pool);
     await expect(
-      svc.createUser({ email: 'a@b', password: 'p', firstName: 'A', lastName: 'B', role: 'employee' } as never)
+      svc.createUser({ email: 'a@b', password: 'p', firstName: 'A', lastName: 'B', orgUnitId: 4 })
     ).rejects.toThrow(/Failed to retrieve created user/);
   });
 });
@@ -289,7 +292,8 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
   // The statement before the revocation ends the access tokens (#911).
   it.each([
-    ['a password change', { password: 'new-password' }, ['sql', 'sql', 'revoke', 'commit', 'invalidate']],
+    // The last statement drops an outstanding password link.
+    ['a password change', { password: 'new-password' }, ['sql', 'sql', 'revoke', 'sql', 'commit', 'invalidate']],
     // The two statements after the sessions end the calendar feeds and the delegations.
     ['a deactivation', { isActive: false }, ['sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
   ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, order) => {
@@ -323,6 +327,51 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).deleteUser(1);
 
     expect(events).toEqual(['sql', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+  });
+});
+
+describe('UserService invitations', () => {
+  const invite = jest.fn();
+  beforeEach(() => {
+    (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
+    invite.mockResolvedValue('https://app.example/set-password#token=t');
+    jest.spyOn(PasswordTokenService.prototype, 'invite').mockImplementation(invite);
+  });
+
+  const answerUser = (execute: jest.Mock, row: unknown) =>
+    execute
+      .mockResolvedValueOnce([row ? [row] : [], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[], null]);
+
+  it('creates an invited account with a password nobody knows, and returns the link', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 1 }, null]);
+    answerUser(execute, userRow);
+
+    const created = await new UserService(pool).createUser({ email: 'a@b', sendInvitation: true, firstName: 'A', lastName: 'B', orgUnitId: 4 });
+
+    expect((bcrypt.hash as jest.Mock).mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(created.invitationLink).toBe('https://app.example/set-password#token=t');
+  });
+
+  it('invites again an account that has never signed in', async () => {
+    const { pool, conn, execute } = makePool();
+    answerUser(execute, userRow);
+    expect(await new UserService(pool).inviteUser(1, 9)).toBe('https://app.example/set-password#token=t');
+    expect(invite).toHaveBeenCalledWith(1, conn);
+  });
+
+  it.each([
+    ['is missing', null, 'User not found'],
+    ['is deactivated', { ...userRow, is_active: 0 }, 'never signed in'],
+    ['has signed in', { ...userRow, last_login: '2026-01-01' }, 'never signed in'],
+  ])('refuses to invite an account that %s', async (_why, row, message) => {
+    const { pool, execute } = makePool();
+    answerUser(execute, row);
+    await expect(new UserService(pool).inviteUser(1, 9)).rejects.toThrow(message);
+    expect(invite).not.toHaveBeenCalled();
   });
 });
 

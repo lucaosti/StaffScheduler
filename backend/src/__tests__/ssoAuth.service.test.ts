@@ -456,11 +456,10 @@ describe('SsoAuthService.findOrCreateUser', () => {
 
     expect(user).toMatchObject({ id: 99 });
     expect(createUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3] })
+      expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3], orgUnitId: null })
     );
-    // The password is never a placeholder anyone could guess or reuse.
-    const passwordArg = createUser.mock.calls[0][0].password;
-    expect(passwordArg).toHaveLength(64); // 32 random bytes, hex-encoded
+    // createUser then stores a password nobody knows.
+    expect(createUser.mock.calls[0][0].password).toBeUndefined();
     expect(updateUser).toHaveBeenCalledWith(99, { organizationName: 'Acme Inc' });
     expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub, JSON.stringify(profile)]);
   });

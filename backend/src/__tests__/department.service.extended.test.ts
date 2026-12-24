@@ -264,13 +264,6 @@ describe('DepartmentService convenience helpers', () => {
     await expect(svc.getDepartmentStatistics()).rejects.toThrow(/boom/);
   });
 
-  it('getDepartmentsForUser bubbles errors', async () => {
-    const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('boom'));
-    const svc = new DepartmentService(pool);
-    await expect(svc.getDepartmentsForUser(1)).rejects.toThrow(/boom/);
-  });
-
   it('getDepartmentStatsByDepartment returns counts + bubbles errors', async () => {
     const { pool, execute } = makePool();
     execute

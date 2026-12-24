@@ -120,7 +120,7 @@ describe('GET /api/pending-approvals/count', () => {
 describe('POST /api/pending-approvals/:id/approve', () => {
   it('returns 200 with result when approval advances successfully', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, status: 'pending', timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
     const result = { id: 1, status: 'approved' };
     (TimeOffService.prototype.approve as jest.Mock).mockResolvedValueOnce(result);
@@ -143,7 +143,7 @@ describe('POST /api/pending-approvals/:id/approve', () => {
 
   it('returns 409 when pending approval is already acted upon', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, status: 'pending', timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
     (TimeOffService.prototype.approve as jest.Mock).mockRejectedValueOnce(
       new ConflictError('Pending approval is already approved')
@@ -166,7 +166,7 @@ describe('POST /api/pending-approvals/:id/approve', () => {
 describe('POST /api/pending-approvals/:id/reject', () => {
   it('returns 200 with rejected result', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, status: 'pending', timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
     const result = { id: 1, status: 'rejected' };
     (TimeOffService.prototype.reject as jest.Mock).mockResolvedValueOnce(result);
@@ -180,7 +180,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
   it('returns 403 when user is not authorized to act on this step', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, status: 'pending', timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
     (TimeOffService.prototype.reject as jest.Mock).mockRejectedValueOnce(
       new ForbiddenError('Not authorized to act on this pending approval')
@@ -193,7 +193,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
   it('returns 500 for any other service error, matching the central error contract', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, status: 'pending', timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
     (TimeOffService.prototype.reject as jest.Mock).mockRejectedValueOnce(
       new Error('disk full')
@@ -206,7 +206,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
   it('dispatches to ShiftSwapService.decline (not reject) when the decision is swap-linked', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 3, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: 77,
+      id: 3, status: 'pending', timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: 77,
     });
     (ShiftSwapService.prototype.decline as jest.Mock).mockResolvedValueOnce({ id: 77, status: 'declined' });
 

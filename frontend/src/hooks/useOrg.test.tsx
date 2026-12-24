@@ -101,7 +101,7 @@ describe('useOrgUnitMembersQuery', () => {
 describe('useOrgLoansQuery', () => {
   it('returns all loans', async () => {
     (listLoans as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
-    const { result } = renderHook(() => useOrgLoansQuery(), { wrapper: makeWrapper() });
+    const { result } = renderHook(() => useOrgLoansQuery(true), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([{ id: 1 }]);
   });

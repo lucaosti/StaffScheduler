@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, AttendanceRecord, AttendanceCostEstimate } from '../types';
+import { ApiResponse, AttendancePeriod, AttendanceRecord, AttendanceCostEstimate, Timesheet } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 import { API_BASE_URL, handleResponse } from './apiUtils';
@@ -60,9 +60,6 @@ export const getAttendanceRecords = (
 ): Promise<ApiResponse<AttendanceRecord[]>> =>
   apiClient.get<AttendanceRecord[], '/attendance'>('/attendance', { query: filters });
 
-export const getPendingApprovals = (): Promise<ApiResponse<AttendanceRecord[]>> =>
-  getAttendanceRecords({ status: 'pending' });
-
 export const approveAttendance = (
   id: number | string,
   notes?: string
@@ -80,6 +77,19 @@ export const rejectAttendance = (
   apiClient.post<AttendanceRecord, '/attendance/{id}/reject'>(
     '/attendance/{id}/reject',
     { notes },
+    { params: { id: Number(id) } }
+  );
+
+export type AttendanceCorrection =
+  paths['/attendance/{id}/correct']['post']['requestBody']['content']['application/json'];
+
+export const correctAttendance = (
+  id: number | string,
+  correction: AttendanceCorrection
+): Promise<ApiResponse<AttendanceRecord>> =>
+  apiClient.post<AttendanceRecord, '/attendance/{id}/correct'>(
+    '/attendance/{id}/correct',
+    correction,
     { params: { id: Number(id) } }
   );
 
@@ -112,3 +122,19 @@ export const getCostEstimate = (
     '/attendance/cost-estimate',
     { query: params }
   );
+
+/** An org unit and the days of a period. */
+export type PeriodInput =
+  paths['/attendance/periods']['post']['requestBody']['content']['application/json'];
+
+export const getTimesheet = (period: PeriodInput): Promise<ApiResponse<Timesheet>> =>
+  apiClient.get<Timesheet, '/attendance/timesheet'>('/attendance/timesheet', { query: period });
+
+export const getClosedPeriods = (): Promise<ApiResponse<AttendancePeriod[]>> =>
+  apiClient.get<AttendancePeriod[], '/attendance/periods'>('/attendance/periods');
+
+export const closePeriod = (period: PeriodInput): Promise<ApiResponse<AttendancePeriod>> =>
+  apiClient.post<AttendancePeriod, '/attendance/periods'>('/attendance/periods', period);
+
+export const reopenPeriod = (id: number): Promise<ApiResponse<void>> =>
+  apiClient.delete<void, '/attendance/periods/{id}'>('/attendance/periods/{id}', { params: { id } });

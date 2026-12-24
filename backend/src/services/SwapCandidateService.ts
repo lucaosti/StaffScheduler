@@ -23,11 +23,12 @@
  *      membership rule the timeline uses rather than a second answer to
  *      "what may this person see".
  *   3. would not survive the swap — after exchanging, either person would hold
- *      two overlapping shifts. Checked through `AssignmentValidator`, which
+ *      two overlapping shifts, or a shift they are absent for or lack a
+ *      required skill for. Checked through `AssignmentValidator`, which
  *      already owns the overnight-aware overlap rule; re-deriving it here
  *      would be a fifth copy of something that has produced defects twice.
  *
- * WHY THE CONFLICT CHECK IS CAPPED. It costs two queries per candidate, and a
+ * WHY THE CONFLICT CHECK IS CAPPED. It costs up to four queries per candidate, and a
  * large department over a long window would run hundreds. The cap is on the
  * candidates examined, not silently on the results: when it bites, the caller
  * is told the list is partial rather than left to believe they have seen
@@ -182,6 +183,11 @@ export class SwapCandidateService {
       own.start_time as string,
       own.end_time as string
     );
-    return !otherClashes.some((c) => c.assignmentId !== other.id);
+    if (otherClashes.some((c) => c.assignmentId !== other.id)) return false;
+
+    return (
+      (await this.validator.canTake(callerId, other.shift_id as number)) &&
+      (await this.validator.canTake(other.user_id as number, own.shift_id as number))
+    );
   }
 }

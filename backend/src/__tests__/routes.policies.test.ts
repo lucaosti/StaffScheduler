@@ -16,7 +16,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 jest.mock('../middleware/auth', () => ({
   requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { ...currentUser, isActive: true, permissions: require("./helpers/permissions").permissionsForRole(currentUser.role) };
+    req.user = { ...currentUser, isActive: true, ...require('./helpers/permissions').grantsForRole(currentUser.role) };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
@@ -109,8 +109,9 @@ describe('exceptions', () => {
     (PolicyExceptionService.prototype.create as jest.Mock) = jest.fn().mockResolvedValue({ id: 1 });
     const res = await request(mountApp())
       .post('/api/policies/exceptions')
-      .send({ policyId: 1, targetType: 'user', targetId: 2, reason: 'r' });
+      .send({ policyId: 1, targetType: 'user', targetId: 2, userId: 2, reason: 'r' });
     expect(res.status).toBe(201);
+    expect(PolicyExceptionService.prototype.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 2 }));
   });
 
   it('POST 400 on error', async () => {

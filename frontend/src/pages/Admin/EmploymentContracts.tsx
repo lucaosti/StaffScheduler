@@ -30,6 +30,7 @@ import QueryState from '../../components/QueryState';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import type { EmploymentContract } from '../../services/employmentContractService';
 import { todayIso } from '../../utils/format';
 
 type LimitKey =
@@ -62,6 +63,7 @@ const EmploymentContracts: React.FC = () => {
 
   const [name, setName] = useState('');
   const [limits, setLimits] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [personId, setPersonId] = useState('');
   const [contractId, setContractId] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(todayIso());
@@ -70,24 +72,29 @@ const EmploymentContracts: React.FC = () => {
   const contracts = useContractsQuery();
   const employees = usePeopleQuery({ enabled: canManage });
   const history = useUserContractsQuery(personId ? Number(personId) : null);
-  const { create, assign } = useContractMutations();
+  const { create, update, assign } = useContractMutations();
 
+  const fillForm = (contract?: EmploymentContract) => {
+    setEditingId(contract?.id ?? null);
+    setName(contract?.name ?? '');
+    setLimits(Object.fromEntries(LIMITS.map(({ key }) => [key, String(contract?.[key] ?? '')])));
+  };
 
   const submitContract = async (e: React.FormEvent) => {
     e.preventDefault();
     // An empty field means "this contract does not constrain it", so it is
-    // omitted rather than sent as 0 — which would cap someone at nothing.
+    // omitted rather than sent as 0 — which would cap someone at nothing. An
+    // edit sends null, because an omitted limit keeps its stored value.
     const body: Parameters<typeof create.mutateAsync>[0] = { name };
     for (const { key } of LIMITS) {
       const raw = limits[key as string];
-      if (raw !== undefined && raw !== '') body[key] = Number(raw);
+      if (raw) body[key] = Number(raw);
+      else if (editingId !== null) body[key] = null;
     }
-    await act(
-      create.mutateAsync(body).then(() => {
-        setName('');
-        setLimits({});
-      })
+    const saved = await act(
+      editingId === null ? create.mutateAsync(body) : update.mutateAsync({ id: editingId, ...body })
     );
+    if (saved) fillForm();
   };
 
   const submitAssignment = async (e: React.FormEvent) => {
@@ -144,9 +151,14 @@ const EmploymentContracts: React.FC = () => {
             </div>
           ))}
           <div className="col-auto">
-            <button type="submit" className="btn btn-primary" disabled={create.isPending}>
-              {t('admin.employmentContracts.form.addContract')}
+            <button type="submit" className="btn btn-primary" disabled={create.isPending || update.isPending}>
+              {editingId === null ? t('admin.employmentContracts.form.addContract') : t('common.save')}
             </button>
+            {editingId !== null && (
+              <button type="button" className="btn btn-secondary ms-2" onClick={() => fillForm()}>
+                {t('common.cancel')}
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -168,6 +180,7 @@ const EmploymentContracts: React.FC = () => {
                 <th key={String(key)}>{label}</th>
               ))}
               <th>{t('admin.employmentContracts.table.status')}</th>
+              {canManage && <th />}
             </tr>
           </thead>
           <tbody>
@@ -190,6 +203,13 @@ const EmploymentContracts: React.FC = () => {
                     {c.isActive ? t('admin.employmentContracts.status.active') : t('admin.employmentContracts.status.inactive')}
                   </span>
                 </td>
+                {canManage && (
+                  <td className="text-end">
+                    <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => fillForm(c)}>
+                      {t('common.edit')}
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

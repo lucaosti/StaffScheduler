@@ -1,22 +1,27 @@
 /**
- * ScheduleList — List of schedule cards with fill/generate/publish/archive actions.
+ * ScheduleList — List of schedule cards with their actions.
  *
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Schedule } from '../../types';
+import ConfirmModal from '../../components/ConfirmModal';
 import EmptyState from '../../components/EmptyState';
 
 interface Props {
   schedules: Schedule[];
-  /** Absent when the user may not create shifts. */
+  /** Each action is offered only when its handler is given. */
   onFillFromTemplate?: (schedule: Schedule) => void;
-  onGenerate: (schedule: Schedule) => void;
-  onPublish: (id: string | number) => void;
-  onArchive: (id: string | number) => void;
-  onCreateNew: () => void;
+  onGenerate?: (schedule: Schedule) => void;
+  onReviewReplan?: (id: string | number) => void;
+  onPublish?: (id: string | number) => void;
+  onArchive?: (id: string | number) => void;
+  onEdit?: (schedule: Schedule) => void;
+  onDuplicate?: (schedule: Schedule) => void;
+  onDelete?: (id: string | number) => void;
+  onCreateNew?: () => void;
 }
 
 // The badge shows the raw status word (draft/published/archived), which the
@@ -27,19 +32,24 @@ const ScheduleList: React.FC<Props> = ({
   schedules,
   onFillFromTemplate,
   onGenerate,
+  onReviewReplan,
   onPublish,
   onArchive,
+  onEdit,
+  onDuplicate,
+  onDelete,
   onCreateNew,
 }) => {
   const { t } = useTranslation();
+  const [deleting, setDeleting] = useState<Schedule | null>(null);
 
   if (schedules.length === 0) {
     return (
       <EmptyState
         icon="bi-calendar3"
         title={t('schedule.list.emptyTitle')}
-        message={t('schedule.list.emptyMessage')}
-        action={{ label: t('schedule.newSchedule'), onClick: onCreateNew }}
+        message={onCreateNew && t('schedule.list.emptyMessage')}
+        action={onCreateNew && { label: t('schedule.newSchedule'), onClick: onCreateNew }}
       />
     );
   }
@@ -88,14 +98,25 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-calendar-plus me-1" aria-hidden="true"></i>{t('schedule.fill.open')}
                   </button>
                 )}
-                <button
-                  className="btn btn-sm btn-outline-success"
-                  type="button"
-                  onClick={() => onGenerate(schedule)}
-                >
-                  <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
-                </button>
-                {schedule.status === 'draft' && (
+                {onGenerate && (
+                  <button
+                    className="btn btn-sm btn-outline-success"
+                    type="button"
+                    onClick={() => onGenerate(schedule)}
+                  >
+                    <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
+                  </button>
+                )}
+                {schedule.status === 'published' && onReviewReplan && (
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    type="button"
+                    onClick={() => onReviewReplan(schedule.id)}
+                  >
+                    <i className="bi bi-arrow-left-right me-1"></i>{t('schedule.replan.review')}
+                  </button>
+                )}
+                {schedule.status === 'draft' && onPublish && (
                   <button
                     className="btn btn-sm btn-outline-primary"
                     type="button"
@@ -104,7 +125,7 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-cloud-upload me-1"></i>{t('schedule.list.publish')}
                   </button>
                 )}
-                {schedule.status !== 'archived' && (
+                {schedule.status !== 'archived' && onArchive && (
                   <button
                     className="btn btn-sm btn-outline-secondary"
                     type="button"
@@ -113,11 +134,50 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-archive me-1"></i>{t('schedule.list.archive')}
                   </button>
                 )}
+                {schedule.status !== 'archived' && onEdit && (
+                  <button
+                    className="btn btn-sm btn-outline-secondary"
+                    type="button"
+                    onClick={() => onEdit(schedule)}
+                  >
+                    <i className="bi bi-pencil me-1"></i>{t('common.edit')}
+                  </button>
+                )}
+                {onDuplicate && (
+                  <button
+                    className="btn btn-sm btn-outline-secondary"
+                    type="button"
+                    onClick={() => onDuplicate(schedule)}
+                  >
+                    <i className="bi bi-copy me-1"></i>{t('schedule.list.duplicate')}
+                  </button>
+                )}
+                {schedule.status === 'draft' && onDelete && (
+                  <button
+                    className="btn btn-sm btn-outline-danger"
+                    type="button"
+                    onClick={() => setDeleting(schedule)}
+                  >
+                    <i className="bi bi-trash me-1"></i>{t('common.delete')}
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
       ))}
+      <ConfirmModal
+        show={deleting !== null}
+        title={t('schedule.list.deleteTitle')}
+        message={t('schedule.list.deleteMessage', { name: deleting?.name })}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          onDelete!(deleting!.id);
+          setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 };

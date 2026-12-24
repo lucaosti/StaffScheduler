@@ -155,6 +155,9 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'on_call_assignments',
     'on_call_periods',
     'calendar_tokens',
+    'attendance_period_lines',
+    'attendance_periods',
+    'attendance_records',
     'shift_assignments',
     'shift_skills',
     'shifts',
@@ -716,17 +719,17 @@ const insertOrgTreeAndPolicies = async (
 
   await conn.execute(
     `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, reason, status, requested_by_user_id)
-     VALUES (?, 'shift_assignment', 1, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
-    [maxHoursPolicyId, managerId]
+       (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
+     VALUES (?, 'shift_assignment', 1, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
+    [maxHoursPolicyId, managerId, managerId]
   );
   await conn.execute(
     `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, reason, status,
+       (policy_id, target_type, target_id, user_id, reason, status,
         requested_by_user_id, reviewer_user_id, reviewed_at, review_notes)
-     VALUES (?, 'shift_assignment', 2, '[DEMO] Pre-approved by admin', 'approved',
+     VALUES (?, 'shift_assignment', 2, ?, '[DEMO] Pre-approved by admin', 'approved',
              ?, ?, NOW(), '[DEMO] auto-approved (actor is policy owner)')`,
-    [maxHoursPolicyId, adminId, adminId]
+    [maxHoursPolicyId, adminId, adminId, adminId]
   );
 
   logger.info('Demo seed: org tree, memberships, policies, loans, exceptions inserted.');

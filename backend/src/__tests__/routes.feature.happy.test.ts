@@ -11,7 +11,7 @@ import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, permissions: require('./helpers/permissions').ALL_PERMISSIONS };
+    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, ...require('./helpers/permissions').grantsForRole('admin') };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
@@ -94,6 +94,18 @@ describe('time-off router', () => {
       .post('/api/time-off')
       .send({ startDate: '2026-05-01', endDate: '2026-05-03', type: 'vacation' });
     expect(res.status).toBe(201);
+  });
+
+  it('POST / records an absence for someone else, never for the caller', async () => {
+    const create = ((TimeOffService.prototype.create as jest.Mock) = jest.fn().mockResolvedValue({ id: 1 }));
+    const record = ((TimeOffService.prototype.record as jest.Mock) = jest.fn().mockResolvedValue({ id: 2 }));
+    const app = mountApp('/api/time-off', createTimeOffRouter(fakePool));
+    const dates = { startDate: '2026-05-01', endDate: '2026-05-03' };
+    await request(app).post('/api/time-off').send({ ...dates, userId: 1 }).expect(201);
+    expect(create).toHaveBeenCalledWith({ ...dates, userId: 1 });
+    expect(record).not.toHaveBeenCalled();
+    await request(app).post('/api/time-off').send({ ...dates, userId: 7 }).expect(201);
+    expect(record).toHaveBeenCalledWith({ ...dates, userId: 7 }, 1);
   });
 
   it('POST /:id/approve returns the approved request', async () => {
@@ -191,14 +203,14 @@ describe('reports router', () => {
   it('GET /hours-worked returns rows when valid', async () => {
     (ReportsService.prototype.hoursWorkedByUser as jest.Mock) = jest.fn().mockResolvedValue([]);
     const res = await request(mountApp('/api/reports', createReportsRouter(fakePool)))
-      .get('/api/reports/hours-worked?start=2026-05-01&end=2026-05-31');
+      .get('/api/reports/hours-worked?startDate=2026-05-01&endDate=2026-05-31');
     expect(res.status).toBe(200);
   });
 
   it('GET /cost-by-department returns rows', async () => {
     (ReportsService.prototype.costByDepartment as jest.Mock) = jest.fn().mockResolvedValue([]);
     const res = await request(mountApp('/api/reports', createReportsRouter(fakePool)))
-      .get('/api/reports/cost-by-department?start=2026-05-01&end=2026-05-31');
+      .get('/api/reports/cost-by-department?startDate=2026-05-01&endDate=2026-05-31');
     expect(res.status).toBe(200);
   });
 
@@ -222,7 +234,7 @@ describe('reports router', () => {
       .fn()
       .mockResolvedValue([{ date: '2026-05-01', code: 'MAX_WEEKLY_HOURS', count: 3 }]);
     const res = await request(mountApp('/api/reports', createReportsRouter(fakePool)))
-      .get('/api/reports/compliance-violations-trend?start=2026-05-01&end=2026-05-31');
+      .get('/api/reports/compliance-violations-trend?startDate=2026-05-01&endDate=2026-05-31');
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([{ date: '2026-05-01', code: 'MAX_WEEKLY_HOURS', count: 3 }]);
   });
@@ -240,7 +252,7 @@ describe('reports router', () => {
         { attendanceRecordId: 1, userId: 5, type: 'late_clock_in', minutes: 25, clockIn: '2026-05-01 09:25:00', clockOut: '2026-05-01 17:00:00' },
       ]);
     const res = await request(mountApp('/api/reports', createReportsRouter(fakePool)))
-      .get('/api/reports/attendance-anomalies?start=2026-05-01&end=2026-05-31');
+      .get('/api/reports/attendance-anomalies?startDate=2026-05-01&endDate=2026-05-31');
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].type).toBe('late_clock_in');
@@ -553,6 +565,7 @@ describe('directory router', () => {
       .post('/api/directory/import-vcard')
       .send({
         vcf: 'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:x@y.com\r\nEND:VCARD\r\n',
+        orgUnitId: 4,
         defaultPassword: 'initial-password-1',
       });
     expect(res.status).toBe(200);
@@ -566,7 +579,7 @@ describe('bulk-import router', () => {
       .mockResolvedValue({ inserted: 1, errors: [] });
     const res = await request(mountApp('/api/bulk-import', createBulkImportRouter(fakePool)))
       .post('/api/bulk-import/employees')
-      .send({ csv: 'email,firstName,lastName,role\nx@y.com,X,Y,employee\n', defaultPassword: 'Pass123!' });
+      .send({ csv: 'email,firstName,lastName,role\nx@y.com,X,Y,employee\n', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(200);
   });
 

@@ -37,7 +37,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { inClause } from '../utils/sql';
 import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
@@ -84,7 +84,7 @@ const policyNumber = (value: unknown, field: string): number | undefined => {
 };
 
 export class WorkingTimeLimitsService {
-  constructor(private pool: Pool) {}
+  constructor(private pool: Pool | PoolConnection) {}
 
   /**
    * Limits for each of `userIds` over `[startDate, endDate]`. A single day

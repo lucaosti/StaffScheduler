@@ -62,7 +62,7 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
 
   // POST /:id/approve — approve, whichever entity this decision belongs to
   router.post('/:id/approve', authenticate, validateParams(idParam), validateBody(decisionBody), async (req, res) => {
-    const id = Number(req.params.id);
+    const id = res.locals.params.id;
     const note = res.locals.body.note ?? null;
     const result = await dispatchDecision(id, req.user!.id, 'approved', note, req.user!.organizationName ?? null);
     res.json({ success: true, data: result });
@@ -70,7 +70,7 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
 
   // POST /:id/reject — reject, whichever entity this decision belongs to
   router.post('/:id/reject', authenticate, validateParams(idParam), validateBody(decisionBody), async (req, res) => {
-    const id = Number(req.params.id);
+    const id = res.locals.params.id;
     const note = res.locals.body.note ?? null;
     const result = await dispatchDecision(id, req.user!.id, 'rejected', note, req.user!.organizationName ?? null);
     res.json({ success: true, data: result });
@@ -82,25 +82,25 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
 
   router.post('/:id/keep', authenticate, validateParams(idParam), async (req, res) => {
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.keepForSelf(Number(req.params.id), req.user!.id);
+    const result = await engine.keepForSelf(res.locals.params.id, req.user!.id);
     res.json({ success: true, data: result });
   });
 
   router.post('/:id/delegate', authenticate, validateParams(idParam), validateBody(delegateBody), async (req, res) => {
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.delegateToPerson(Number(req.params.id), req.user!.id, res.locals.body.targetUserId);
+    const result = await engine.delegateToPerson(res.locals.params.id, req.user!.id, res.locals.body.targetUserId);
     res.json({ success: true, data: result });
   });
 
   router.post('/:id/open-to-structure', authenticate, validateParams(idParam), async (req, res) => {
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.openToStructure(Number(req.params.id), req.user!.id);
+    const result = await engine.openToStructure(res.locals.params.id, req.user!.id);
     res.json({ success: true, data: result });
   });
 
   router.get('/:id/chain', authenticate, validateParams(idParam), async (req, res) => {
     const engine = new ApprovalDecisionService(pool);
-    const chain = await engine.getDecisionChain(Number(req.params.id), req.user!.id);
+    const chain = await engine.getDecisionChain(res.locals.params.id, req.user!.id);
     res.json({ success: true, data: chain });
   });
 

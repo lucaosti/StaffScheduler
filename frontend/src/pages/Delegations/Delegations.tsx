@@ -82,7 +82,7 @@ const Delegations: React.FC = () => {
       await create.mutateAsync({
         delegateeId: form.delegateeId,
         permissionCodes: form.permissionCodes,
-        expiresAt: form.expiresAt,
+        expiresAt: new Date(form.expiresAt).toISOString(),
         scopeOrgUnitId: form.scopeOrgUnitId ?? null,
         justification: form.justification?.trim() || null,
       });

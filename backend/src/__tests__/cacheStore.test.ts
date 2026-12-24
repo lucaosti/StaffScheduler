@@ -118,8 +118,8 @@ describe('cacheStore — Redis backend', () => {
 
   it('blacklists via SET with a native expiry and checks via EXISTS', async () => {
     redisMock.set.mockResolvedValue('OK');
-    await blacklistJti('jti-x', 5000);
-    expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-x', '1', 'EX', 5);
+    await blacklistJti('jti-x', 1500);
+    expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-x', '1', 'PX', 1500);
 
     redisMock.exists.mockResolvedValue(1);
     await expect(isJtiBlacklisted('jti-x')).resolves.toBe(true);

@@ -206,10 +206,10 @@ router.post('/', authenticate, requirePermission('shift.manage'), validateBody(c
   });
 });
 
-router.put('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftBody), scope.reach('shift.manage', 'shift', 'params.id'), async (_req: Request, res: Response) => {
+router.put('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftBody), scope.reach('shift.manage', 'shift', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  const shift = await shiftService.updateShift(id, res.locals.body);
+  const shift = await shiftService.updateShift(id, res.locals.body, req.user!.id);
   res.json({
     success: true,
     data: shift,
@@ -217,10 +217,10 @@ router.put('/:id', authenticate, requirePermission('shift.manage'), validatePara
   });
 });
 
-router.delete('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shift', 'params.id'), async (_req: Request, res: Response) => {
+router.delete('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shift', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  await shiftService.deleteShift(id);
+  await shiftService.deleteShift(id, req.user!.id);
   res.json({
     success: true,
     message: 'Shift deleted successfully'

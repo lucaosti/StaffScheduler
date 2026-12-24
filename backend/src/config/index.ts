@@ -259,6 +259,10 @@ export const config = {
     mutationRate: parseFloat(process.env.OPTIMIZATION_MUTATION_RATE || '0.1'),
     crossoverRate: parseFloat(process.env.OPTIMIZATION_CROSSOVER_RATE || '0.8'),
   },
+  approvals: {
+    // How often overdue approval steps are escalated. 0 turns it off.
+    escalationIntervalMs: parseInt(process.env.ESCALATION_INTERVAL_MS || '300000', 10),
+  },
   metrics: {
     // Static bearer token protecting GET /metrics. Empty leaves the endpoint
     // open (dev only); set it in any networked deployment.
@@ -280,12 +284,16 @@ export const config = {
     // derived number: it is the smallest multiple that keeps a department-sized
     // tenant from noticing the ceiling in normal use.
     rateLimitOrgMax: parseInt(process.env.RATE_LIMIT_ORG_MAX_REQUESTS || '2000'),
+    // How long the one-time link of a password reset / an account invitation works.
+    passwordResetTtlMs: parseDurationMs(process.env.PASSWORD_RESET_TTL || '1h', 60 * 60 * 1000),
+    invitationTtlMs: parseDurationMs(process.env.INVITATION_TTL || '7d', 7 * 24 * 60 * 60 * 1000),
   },
   cors: {
     // The first entry is the web app's own origin: the SSO callback redirects
-    // there and WebAuthn derives its relying-party ID from it, both of which
-    // need one browser origin, not a set. The rest are extra origins allowed to
-    // make credentialed cross-origin calls (the mobile shells).
+    // there, password links open it and WebAuthn derives its relying-party ID
+    // from it, all of which need one browser origin, not a set. The rest are
+    // extra origins allowed to make credentialed cross-origin calls (the
+    // mobile shells).
     origin: corsAllowedOrigins[0],
     allowedOrigins: corsAllowedOrigins,
   },
