@@ -9,10 +9,11 @@
 import { User } from '../../types';
 
 // These lists must mirror the role_permissions seeds in the baseline
-// migration (db/migrations/*_initial_schema.sql) exactly: route tests use
+// migration (db/migrations/*_initial_schema.sql) exactly, less the codes a later
+// migration removed: route tests use
 // them to decide what a given role may do, so a code missing here silently
 // weakens every authorization test for that area (this happened with the
-// attendance.*, responsibility.* and change_request.* codes). When a
+// attendance.* and responsibility.* codes). When a
 // migration adds a permission or changes a role's grants, update these lists
 // in the same PR.
 export const ALL_PERMISSIONS: string[] = [
@@ -31,7 +32,6 @@ export const ALL_PERMISSIONS: string[] = [
   'user.read', 'user.read_all', 'user.manage',
   'settings.manage', 'role.manage',
   'responsibility.read', 'responsibility.manage',
-  'change_request.create', 'change_request.review',
   'attendance.read', 'attendance.approve',
 ];
 
@@ -50,7 +50,6 @@ export const MANAGER_PERMISSIONS: string[] = [
   'report.read', 'audit.read',
   'user.read', 'user.manage',
   'responsibility.read', 'responsibility.manage',
-  'change_request.create', 'change_request.review',
   'attendance.read', 'attendance.approve',
 ];
 

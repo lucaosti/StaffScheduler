@@ -134,7 +134,7 @@ describe('GET /api/schedules/:id/predecessor-candidates', () => {
     const res = await request(app()).get('/api/schedules/5/predecessor-candidates');
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual(candidates);
-    expect(ScheduleService.prototype.getPredecessorCandidates).toHaveBeenCalledWith(5);
+    expect(ScheduleService.prototype.getPredecessorCandidates).toHaveBeenCalledWith(5, undefined);
   });
 });
 

@@ -5,7 +5,7 @@
  * `POST /api/auth/login/challenge` in `routes/auth.ts`.
  *
  *   GET  /api/auth/2fa/methods  list the caller's own enabled method types
- *   POST /api/auth/2fa/setup    start setup for a method, returns provider-specific setup data
+ *   POST /api/auth/2fa/setup    start setup for a method, returns provider-specific setup data (with a method already enabled, requires a code from one, or a recovery code)
  *   POST /api/auth/2fa/enable   verify a code/response, returns recovery codes
  *   POST /api/auth/2fa/disable  turn off ONE enrolled method (requires a valid code for THAT method, or a recovery code)
  *   POST /api/auth/2fa/verify   verify a code against one method (diagnostic / step-up use)
@@ -34,6 +34,11 @@ export const createTwoFactorRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new TwoFactorService(pool);
 
+  // The proof login asks for: a current code for the method, or an unused
+  // recovery code (method-agnostic — it proves account ownership).
+  const provesPossession = async (userId: number, code: string, methodType: TwoFactorMethodType): Promise<boolean> =>
+    (await service.verifyCode(userId, code, methodType)) || (await service.consumeRecoveryCode(userId, code));
+
   router.use(authenticate);
 
   router.get('/methods', async (req: Request, res: Response) => {
@@ -47,8 +52,14 @@ export const createTwoFactorRouter = (pool: Pool): Router => {
   // failure renders as 500 — swallowing both into one flat 400 here would
   // discard that distinction.
   router.post('/setup', validateBody(twoFactorSetupBody), async (req: Request, res: Response) => {
-    const methodType = (res.locals.body.methodType as TwoFactorMethodType | undefined) ?? 'totp';
-    const data = await service.beginSetup(req.user!.id, req.user!.email, methodType);
+    const { methodType = 'totp', currentCode, currentMethodType = 'totp' } = res.locals.body as {
+      methodType?: TwoFactorMethodType;
+      currentCode?: string;
+      currentMethodType?: TwoFactorMethodType;
+    };
+    const proven =
+      currentCode !== undefined && (await provesPossession(req.user!.id, currentCode, currentMethodType));
+    const data = await service.beginSetup(req.user!.id, req.user!.email, methodType, proven);
     res.json({ success: true, data });
   });
 
@@ -78,13 +89,8 @@ export const createTwoFactorRouter = (pool: Pool): Router => {
     const methodType = (res.locals.body.methodType as TwoFactorMethodType | undefined) ?? 'totp';
     const code = res.locals.body.code as string;
     const userId = req.user!.id;
-    // Disabling a method weakens the account, so it demands the same proof
-    // of possession as login: a current code for THAT method, or an unused
-    // recovery code (method-agnostic — it proves account ownership).
-    const valid =
-      (await service.verifyCode(userId, code, methodType)) ||
-      (await service.consumeRecoveryCode(userId, code));
-    if (!valid) {
+    // Disabling a method weakens the account.
+    if (!(await provesPossession(userId, code, methodType))) {
       return respondError(res, 401, 'TWO_FACTOR_INVALID', 'Invalid two-factor authentication code');
     }
     await service.disable(userId, methodType);

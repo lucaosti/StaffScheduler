@@ -1,13 +1,13 @@
 /**
- * Policies, exception requests, and approval-matrix client.
+ * Policies and exception requests client.
  *
  * Routed through the generated client so path, method, body and query are all
  * checked against the OpenAPI contract at compile time; filters and request
  * bodies are derived from it rather than retyped. See `departmentService` for
  * the full rationale.
  *
- * WHY THE UNIONS ARE NOW DERIVED: `PolicyScope`, the exception status and the
- * approver scope were three hand-written unions repeating enums the schemas
+ * WHY THE UNIONS ARE NOW DERIVED: `PolicyScope` and the exception
+ * status were hand-written unions repeating enums the schemas
  * already declare — `Policy.scopeType` in particular is the field whose
  * hand-written OpenAPI component once described an entirely different model
  * (`key`/`label`/`value`/`valueType`/`category`) before it was generated from
@@ -19,8 +19,8 @@
  * The response types stay hand-written: policies ARE in
  * `packages/shared/src/domain.ts`, but its `Policy` describes the wire row
  * while these local shapes carry what this UI reads, and merging the two is a
- * separate change from routing the calls. `PolicyExceptionRequest`,
- * `ApprovalMatrixRow` and `PolicyViolation` have no shared declaration at all.
+ * separate change from routing the calls. `PolicyExceptionRequest`
+ * and `PolicyViolation` have no shared declaration at all.
  *
  * @author Luca Ostinelli
  */
@@ -39,9 +39,6 @@ export type ExceptionFilters = NonNullable<
 >;
 export type CreateExceptionInput =
   paths['/policies/exceptions']['post']['requestBody']['content']['application/json'];
-export type UpdateMatrixInput = NonNullable<
-  paths['/policies/approval-matrix/{changeType}']['put']['requestBody']
->['content']['application/json'];
 export type ValidateAssignmentInput =
   paths['/policies/validate/assignment']['post']['requestBody']['content']['application/json'];
 
@@ -51,7 +48,6 @@ type ExceptionNotesBody = NonNullable<
 
 export type PolicyScope = CreatePolicyInput['scopeType'];
 type ExceptionStatus = NonNullable<ExceptionFilters['status']>;
-type ApproverScope = NonNullable<UpdateMatrixInput['approverScope']>;
 
 export interface Policy {
   id: number;
@@ -79,17 +75,6 @@ export interface PolicyExceptionRequest {
   reviewNotes: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface ApprovalMatrixRow {
-  id: number;
-  changeType: string;
-  approverScope: ApproverScope;
-  // FK to roles.id — matches the backend's approval_matrix.approver_role_id.
-  approverRoleId: number | null;
-  approverUserId: number | null;
-  autoApproveForOwner: boolean;
-  description: string | null;
 }
 
 interface PolicyViolation {
@@ -186,26 +171,6 @@ export const cancelException = (id: number): Promise<ApiResponse<PolicyException
     '/policies/exceptions/{id}/cancel',
     undefined,
     { params: { id } }
-  );
-
-// -------- Approval matrix --------
-
-export const listMatrix = (): Promise<ApiResponse<ApprovalMatrixRow[]>> =>
-  apiClient.get<ApprovalMatrixRow[], '/policies/approval-matrix'>('/policies/approval-matrix');
-
-/**
- * `changeType` is a string path parameter, so it is passed through uncoerced;
- * the client escapes it, which is what the removed `encodeURIComponent` was
- * doing by hand.
- */
-export const updateMatrix = (
-  changeType: string,
-  patch: UpdateMatrixInput
-): Promise<ApiResponse<ApprovalMatrixRow>> =>
-  apiClient.put<ApprovalMatrixRow, '/policies/approval-matrix/{changeType}'>(
-    '/policies/approval-matrix/{changeType}',
-    patch,
-    { params: { changeType } }
   );
 
 // -------- Validation --------

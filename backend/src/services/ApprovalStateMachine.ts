@@ -2,8 +2,8 @@
  * Approval lifecycle state machine.
  *
  * WHY: the approval lifecycle was spread across ApprovalDecisionService,
- * ApprovalMatrixService, PendingApprovalService and PendingApprovalDispatch,
- * with each place hard-coding which status a row moves to and relying on a
+ * PendingApprovalService and PendingApprovalDispatch, with each place
+ * hard-coding which status a row moves to and relying on a
  * `WHERE status = 'pending'` guard in raw SQL to reject out-of-order changes.
  * The set of legal transitions lived nowhere explicit, so it could drift.
  *

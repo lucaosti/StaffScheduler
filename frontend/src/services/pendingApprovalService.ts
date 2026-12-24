@@ -30,7 +30,6 @@ type PendingApprovalStatus = 'pending' | 'approved' | 'rejected' | 'escalated';
 
 export interface PendingApprovalItem {
   id: number;
-  changeRequestId: number | null;
   timeOffRequestId: number | null;
   employeeLoanId: number | null;
   shiftSwapRequestId: number | null;
@@ -49,7 +48,7 @@ export interface PendingApprovalItem {
   updatedAt: string;
   // Context fields
   changeType: string;
-  targetEntityType: 'change_request' | 'time_off_request' | 'employee_loan' | 'shift_swap_request';
+  targetEntityType: 'time_off_request' | 'employee_loan' | 'shift_swap_request';
   targetEntityId: number | null;
   proposedPayload: Record<string, unknown>;
   justification: string | null;
