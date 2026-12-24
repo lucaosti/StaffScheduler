@@ -98,8 +98,8 @@ services:
   # First-deployment seed: creates the administrator from config.json.
   # Run it once: docker compose run --rm seed
   # Built from the build stage because the production image holds neither the
-  # seed scripts nor ts-node. NODE_ENV stays unset: in production the logger
-  # writes to a file only, and the operator would see nothing.
+  # seed scripts nor ts-node. NODE_ENV stays unset: the production configuration
+  # also requires JWT_SECRET, which the seed does not use.
   seed:
     profiles: ["seed"]
     build:
@@ -222,10 +222,14 @@ services:
       # to /app/backend/logs. Mounted at /app/logs the volume stayed empty and
       # Promtail, which reads this same volume, shipped nothing to Loki.
       - backend_logs:/app/backend/logs
-      - backend_reports:/app/backend/reports
-      - backend_uploads:/app/backend/uploads
     networks:
       - staff_scheduler_network
+    # Docker keeps container logs without limit by default.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     mem_limit: 1g
     cpus: 0.5
     healthcheck:
@@ -418,10 +422,6 @@ volumes:
   mysql_data:
     driver: local
   backend_logs:
-    driver: local
-  backend_reports:
-    driver: local
-  backend_uploads:
     driver: local
   prometheus_data:
     driver: local
