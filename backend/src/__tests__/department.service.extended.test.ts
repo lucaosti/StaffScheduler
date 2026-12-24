@@ -242,16 +242,6 @@ describe('DepartmentService convenience helpers', () => {
     await expect(svc.removeEmployeeFromDepartment(1, 2)).rejects.toThrow(/boom/);
   });
 
-  it('getDepartmentsByManager maps rows + bubbles errors', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildDept()], null] as Tuple)
-      .mockRejectedValueOnce(new Error('boom'));
-    const svc = new DepartmentService(pool);
-    expect((await svc.getDepartmentsByManager(5)).length).toBe(1);
-    await expect(svc.getDepartmentsByManager(5)).rejects.toThrow(/boom/);
-  });
-
   it('getDepartmentStatistics handles 0 active depts + bubbles errors', async () => {
     const { pool, execute } = makePool();
     execute

@@ -1168,6 +1168,23 @@ describe('shift-swap and import run against the real schema', () => {
     return body === undefined ? req : req.send(body);
   };
 
+  it('lists the requests for shifts in a range of dates (#1215)', async () => {
+    const id = await fileSwap();
+    const [[{ before, day, after }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CAST(CURDATE() + INTERVAL 1 DAY AS CHAR) AS 'before', CAST(CURDATE() + INTERVAL 2 DAY AS CHAR) AS day,
+              CAST(CURDATE() + INTERVAL 3 DAY AS CHAR) AS 'after'`
+    );
+    const lists = async (query: string): Promise<boolean> => {
+      const res = await request(app).get(`/api/v1/shift-swap?${query}`).set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.some((swap: { id: number }) => swap.id === id);
+    };
+    expect(await lists(`startDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${before}&endDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${after}`)).toBe(false);
+    expect(await lists(`endDate=${before}`)).toBe(false);
+  });
+
   interface SwapCase { name: string; run: () => Promise<request.Response>; }
 
   const cases: SwapCase[] = [
@@ -4220,6 +4237,33 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     );
     return device.insertId;
   };
+
+  it('lists the records of a range of dates, and the open one whatever its date (#1215)', async () => {
+    const personId = await newPerson();
+    for (const [clockIn, clockOut] of [
+      ['2025-04-01 08:00:00', null],
+      ['2025-05-01 08:00:00', '2025-05-01 16:00:00'],
+      ['2025-06-01 08:00:00', '2025-06-01 16:00:00'],
+    ]) {
+      await admin.query(`INSERT INTO attendance_records (user_id, clock_in, clock_out) VALUES (?, ?, ?)`, [
+        personId,
+        clockIn,
+        clockOut,
+      ]);
+    }
+    const count = async (query: string): Promise<number> => {
+      const res = await request(app)
+        .get(`/api/v1/attendance?userId=${personId}&${query}`)
+        .set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.length;
+    };
+    expect(await count('startDate=2025-05-01')).toBe(2);
+    expect(await count('endDate=2025-05-01')).toBe(2);
+    expect(await count('startDate=2025-05-01&endDate=2025-05-01')).toBe(1);
+    expect(await count('open=true')).toBe(1);
+    expect(await count('open=true&startDate=2025-05-01')).toBe(0);
+  });
 
   it('leaves exactly one open record when eight clock-ins race for one user', async () => {
     // The open-record check and the INSERT are separate statements, so every

@@ -76,6 +76,7 @@ interface ListAttendanceFilters {
   orgUnitIds?: number[];
   userId?: number;
   status?: AttendanceStatus;
+  open?: boolean;
   rangeStart?: string;
   rangeEnd?: string;
 }
@@ -344,9 +345,16 @@ export class AttendanceService {
       conditions.push('status = ?');
       params.push(filters.status);
     }
-    if (filters.rangeStart && filters.rangeEnd) {
-      conditions.push('DATE(clock_in) BETWEEN ? AND ?');
-      params.push(filters.rangeStart, filters.rangeEnd);
+    if (filters.open !== undefined) {
+      conditions.push(`clock_out IS ${filters.open ? 'NULL' : 'NOT NULL'}`);
+    }
+    if (filters.rangeStart) {
+      conditions.push('DATE(clock_in) >= ?');
+      params.push(filters.rangeStart);
+    }
+    if (filters.rangeEnd) {
+      conditions.push('DATE(clock_in) <= ?');
+      params.push(filters.rangeEnd);
     }
     const scope = memberCondition('user_id', filters.orgUnitIds);
     if (scope) {
@@ -356,9 +364,10 @@ export class AttendanceService {
 
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM attendance_records${where} ORDER BY clock_in DESC LIMIT 500`,
+      `SELECT * FROM attendance_records${where} ORDER BY clock_in DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'attendance records');
     return rows.map(mapRow);
   }
 
