@@ -58,6 +58,17 @@ const assignmentRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const shiftRow = (overrides: Record<string, unknown> = {}) => ({
+  id: 10,
+  date: '2026-05-01',
+  start_time: '08:00',
+  end_time: '16:00',
+  department_id: 1,
+  max_staff: 5,
+  current_assignments: 0,
+  ...overrides,
+});
+
 const makePool = () => {
   const execute = jest.fn();
   const conn = {

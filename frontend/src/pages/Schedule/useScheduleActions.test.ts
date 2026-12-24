@@ -18,6 +18,7 @@ import { ApiError } from '../../services/apiUtils';
 const mockCreateSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockGetOptimizationStatus = jest.fn();
+const mockCancelOptimization = jest.fn();
 const mockPublishSchedule = jest.fn();
 const mockArchiveSchedule = jest.fn();
 const mockApplyReplanProposal = jest.fn();
@@ -27,6 +28,7 @@ jest.mock('../../services/scheduleService', () => ({
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
   getOptimizationStatus: (...args: unknown[]) => mockGetOptimizationStatus(...args),
+  cancelOptimization: (...args: unknown[]) => mockCancelOptimization(...args),
   publishSchedule: (...args: unknown[]) => mockPublishSchedule(...args),
   archiveSchedule: (...args: unknown[]) => mockArchiveSchedule(...args),
   applyReplanProposal: (...args: unknown[]) => mockApplyReplanProposal(...args),
@@ -284,23 +286,65 @@ describe('useScheduleActions', () => {
         expect(result.current.showGenerateModal).toBe(true);
       });
 
-      // #966: a job cancelled elsewhere ends in state 'cancelled'; polling it
-      // as if still running would spin until the timeout.
-      it('a cancelled job stops the polling and reports the cancellation', async () => {
+      const generate = async (scheduleId: number) => {
         mockGenerateSchedule.mockResolvedValue({ success: true, data: { jobId: 'job-4' } });
-        mockGetOptimizationStatus.mockResolvedValueOnce({
-          data: { state: 'cancelled', failedReason: "Cancelled at the planner's request" },
+        const rendered = renderActions();
+        act(() => rendered.result.current.openGenerateModal(scheduleId));
+        let submit: Promise<void> = Promise.resolve();
+        await act(async () => {
+          submit = rendered.result.current.handleGenerateSchedule(formEvent());
+          await jest.advanceTimersByTimeAsync(0);
         });
+        const poll = () =>
+          act(async () => {
+            await jest.advanceTimersByTimeAsync(2000);
+          });
+        return { ...rendered, poll, finished: () => act(() => submit) };
+      };
 
-        const { result } = renderActions();
-        act(() => result.current.openGenerateModal(5));
-
-        const submit = act(() => result.current.handleGenerateSchedule(formEvent()));
-        await jest.advanceTimersByTimeAsync(2000);
-        await submit;
+      // #966: a stopped job is no failure. It ends in state 'cancelled', or is
+      // gone from the queue when it had not started.
+      it.each([
+        ['while running', () => Promise.resolve({ data: { state: 'cancelled' } })],
+        ['before it started', () => Promise.reject(new ApiError('No job', 404, 'NOT_FOUND'))],
+      ])('says that a job stopped %s changed nothing', async (_when, status) => {
+        mockGetOptimizationStatus.mockImplementation(status);
+        const { result, poll, finished } = await generate(5);
+        await poll();
+        await finished();
 
         expect(mockGetOptimizationStatus).toHaveBeenCalledTimes(1);
-        expect(result.current.generateError).toBe("Cancelled at the planner's request");
+        expect(result.current.info).toBe('Generation stopped. The schedule is unchanged.');
+        expect(result.current.generateError).toBeNull();
+        expect(result.current.showGenerateModal).toBe(false);
+      });
+
+      it('stops the job on request, once, and waits for it to end', async () => {
+        mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'active' } });
+        mockCancelOptimization.mockResolvedValue({ success: true, data: { state: 'cancelling' } });
+        const { result, poll, finished } = await generate(6);
+        expect(result.current.stop).toBe('available');
+
+        await act(() => result.current.handleStopGeneration());
+        expect(mockCancelOptimization).toHaveBeenCalledWith(6);
+        expect(result.current.stop).toBe('requested');
+        expect(result.current.isGenerating).toBe(true);
+
+        mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'cancelled' } });
+        await poll();
+        await finished();
+        expect(result.current.stop).toBe('unavailable');
+        expect(result.current.info).toBe('Generation stopped. The schedule is unchanged.');
+      });
+
+      it('says when the job could not be stopped, and lets one try again', async () => {
+        mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'active' } });
+        mockCancelOptimization.mockRejectedValue(new ApiError('Service unavailable', 409));
+        const { result, unmount } = await generate(7);
+        await act(() => result.current.handleStopGeneration());
+        expect(result.current.generateError).toBe('Service unavailable');
+        expect(result.current.stop).toBe('available');
+        unmount();
       });
 
       it('a job past its deadline times out with a translated message', async () => {
@@ -315,6 +359,33 @@ describe('useScheduleActions', () => {
         await submit;
 
         expect(result.current.generateError).toBe('Optimization timed out.');
+      });
+
+      it('gives up on a job whose state the server cannot tell for a minute, and looks again later', async () => {
+        const unavailable = new ApiError('Service unavailable', 503, 'SERVICE_UNAVAILABLE');
+        mockGetOptimizationStatus.mockRejectedValue(unavailable);
+        const { result, unmount, finished } = await generate(8);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(50_000);
+        });
+        // One answer starts the minute again.
+        mockGetOptimizationStatus.mockResolvedValueOnce({ data: { state: 'active' } });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(50_000);
+        });
+        expect(result.current.isGenerating).toBe(true);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(20_000);
+        });
+        await finished();
+        expect(result.current.generateError).toMatch(/^The server cannot tell the state of this generation/);
+        unmount();
+
+        mockGetOptimizationStatus.mockClear().mockResolvedValue({ data: { state: 'completed' } });
+        renderActions();
+        expect(mockGetOptimizationStatus).toHaveBeenCalledWith(8);
       });
 
       // #980: polling stopped after five minutes, while the job still finished and saved.

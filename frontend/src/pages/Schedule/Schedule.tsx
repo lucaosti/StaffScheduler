@@ -351,10 +351,12 @@ const Schedule: React.FC = () => {
         schedules={schedules}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
+        stop={actions.stop}
         generateError={actions.generateError}
         onSelectSchedule={actions.setSelectedScheduleId}
         onClose={actions.closeGenerateModal}
         onSubmit={actions.handleGenerateSchedule}
+        onStop={actions.handleStopGeneration}
       />
 
       {actions.reviewedScheduleId !== null && (

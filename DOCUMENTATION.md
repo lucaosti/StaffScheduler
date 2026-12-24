@@ -952,7 +952,8 @@ Redis is available (`backend/src/services/OptimizationQueue.ts`, BullMQ):
 - `DELETE /api/schedules/:id/optimization` cancels the job: `200` when it
   had not started (it is removed), `202` when it is running (it is asked to
   stop, and ends in state `cancelled`), `409 OPTIMIZATION_NOT_CANCELLABLE`
-  when it already completed or failed, `404` when there is none.
+  when it already completed or failed, `404` when there is none. The generate
+  dialog has a **Stop generation** button while there is a job to stop.
 - Progress is also pushed over the SSE stream as `optimization.progress`,
   `optimization.completed`, `optimization.failed` and
   `optimization.cancelled` events.
@@ -986,7 +987,9 @@ with the result.
 **When Redis goes away** a request gives the queue two seconds to be read and two
 to be written (`QUEUE_ANSWER_MS`, #970); BullMQ's own connection would wait for as
 long as the outage lasts. The status and the cancellation answer
-`503 SERVICE_UNAVAILABLE`, and the Schedule page keeps polling through it.
+`503 SERVICE_UNAVAILABLE`, and the Schedule page keeps polling through it;
+after a minute of nothing else it says that the state is unknown and to look again
+later.
 Generate runs in process when the queue does not answer its first read, as
 nothing can have been queued yet, and answers `503` after that. Failing fast with
 BullMQ's `enableOfflineQueue: false` was rejected: a queue created while Redis is
