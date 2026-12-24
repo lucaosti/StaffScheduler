@@ -56,7 +56,10 @@ describe('GET /api/docs', () => {
     expect(init.status).toBe(200);
     expect(init.headers['content-type']).toMatch(/javascript/);
     expect(init.text).toContain('SwaggerUIBundle');
-    expect(init.text).toContain("url: '../openapi.json'");
+    // The browser resolves the URL against the page, /api/docs.
+    const specUrl = /url: '(.+?)'/.exec(init.text)![1];
+    const spec = await request(app).get(new URL(specUrl, 'http://localhost/api/docs').pathname);
+    expect(spec.status).toBe(200);
 
     const css = await request(app).get('/api/docs-assets/swagger-ui.css');
     expect(css.status).toBe(200);

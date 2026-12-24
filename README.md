@@ -181,6 +181,10 @@ The production stack needs only Docker with Compose v2.
    cp .env.example .env
    ```
 
+   Set `TZ` to the time zone of your organization, for example `Europe/Rome`.
+   Shift times and the current day follow it, so set it before the first use
+   ([what a later change does](./DOCUMENTATION.md#time-zone)).
+
    Set `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`
    and `GRAFANA_ADMIN_PASSWORD` to random values, for example from
    `openssl rand -hex 32`. The database and Redis passwords become part of a

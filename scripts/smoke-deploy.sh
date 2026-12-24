@@ -30,7 +30,8 @@ request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
 cleanup() {
   local status=$?
   [ "$status" -eq 0 ] || compose logs --tail 100 || true
-  compose down --volumes --remove-orphans --rmi local || true
+  docker rm --force staffscheduler-smoke-standalone >/dev/null 2>&1 || true
+  compose --profile '*' down --volumes --remove-orphans --rmi local || true
   rm -rf "$work"
   exit "$status"
 }
@@ -38,11 +39,23 @@ trap cleanup EXIT
 
 step "configure"
 secret="$(openssl rand -hex 32)"
-sed -E "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
+mkdir "$work/backups"
+sed -E \
+  -e "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
+  -e "s|^BACKUP_HOST_DIR=.*|BACKUP_HOST_DIR=$work/backups|" \
   .env.example > "$work/.env"
+echo "TZ=Europe/Rome" >> "$work/.env"
 
 step "build, start and migrate"
 compose up --detach --build --wait
+
+step "MySQL and the backend share the time zone"
+# shellcheck disable=SC2016
+mysql_offset="$(compose exec -T mysql sh -c \
+  'mysql -N -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())"')"
+backend_offset="$(compose exec -T backend node -p '0 - new Date().getTimezoneOffset()')"
+echo "minutes ahead of UTC: MySQL $mysql_offset, backend $backend_offset"
+[ "$mysql_offset" = "$backend_offset" ] && [ "$backend_offset" -gt 0 ]
 
 step "create the administrator"
 sed -e '/"_instructions"/,/\],/d' -e 's/TODO_//g' \
@@ -73,9 +86,37 @@ for expected in '"assignmentsCreated":1' '"engine":"or-tools"' '"degraded":false
   [[ $job == *"$expected"* ]] || { echo "the result does not contain $expected" >&2; exit 1; }
 done
 
+step "API documentation"
+curl -fsS http://localhost:3000/api/docs-assets/swagger-ui-bundle.js > "$work/swagger.js"
+[[ $(curl -fsS http://localhost:3000/api/openapi.json) == *'"/auth/login"'* ]]
+
+step "logs, metrics and a restore into a scratch database"
+compose --profile ops up --detach --wait
+[[ $(compose logs backend) == *'"level":"info"'* ]]
+[[ $(curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -u "admin:$secret" \
+  http://localhost:3002/api/datasources/uid/prometheus/health) == *'"status":"OK"'* ]]
+for _ in {1..30}; do
+  logs="$(curl -fsS -u "admin:$secret" -G http://localhost:3002/api/datasources/proxy/uid/loki/loki/api/v1/query_range \
+    --data-urlencode 'query={job="staff-scheduler-backend"}')" && [[ $logs == *'"values":[['* ]] && break
+  sleep 2
+done
+[[ $logs == *'"values":[['* ]]
+compose exec -T backup /scripts/backup.sh
+dump="$(compose exec -T backup sh -c 'ls -1t /backups/*.sql.gz' | sed -n 1p)"
+compose exec -T -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD="$secret" backup \
+  /scripts/restore.sh "$dump"
+
+step "the backend image on its own reports healthy"
+# Compose replaces the image's health check, so only `docker run` exercises it.
+docker run --detach --name staffscheduler-smoke-standalone --network staffscheduler-smoke_staff_scheduler_network \
+  --env NODE_ENV=production --env DB_HOST=mysql --env DB_PASSWORD="$secret" --env JWT_SECRET="$secret" \
+  staffscheduler-smoke-backend
+health() { docker inspect --format '{{.State.Health.Status}}' staffscheduler-smoke-standalone; }
+while [ "$(health)" = starting ]; do sleep 2; done
+[ "$(health)" = healthy ]
+
 step "back up, lose the database, restore"
-mkdir "$work/backups"
-backup_run() { BACKUP_HOST_DIR="$work/backups" compose run --rm --entrypoint "$1" backup "${@:2}"; }
+backup_run() { compose run --rm --entrypoint "$1" backup "${@:2}"; }
 backup_run /scripts/backup.sh
 compose stop backend
 # The variables are the backup container's own: the application user, not root.
