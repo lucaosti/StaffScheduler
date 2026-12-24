@@ -21,7 +21,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import { createPolicyExceptionBody, createPolicyBody, updatePolicyBody, validateAssignmentBody, updateApprovalMatrixBody, optionalNotesBody, idParam, changeTypeParam, codeParam, policyExceptionListQuery } from '../schemas';
 import { PolicyService } from '../services/PolicyService';
@@ -47,6 +47,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
   const audit = new AuditLogService(pool);
 
   router.use(authenticate);
+  router.use('/exceptions', requireModuleForUser('policy_exceptions'));
 
   // ------------- Compliance presets (declared before /:id) -------------
 

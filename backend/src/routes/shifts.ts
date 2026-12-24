@@ -30,7 +30,7 @@ import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
 import { shiftColumns } from '../services/exportColumns';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { scopeFilter } from '../services/access/AccessPolicy';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
@@ -173,7 +173,7 @@ router.get('/export', authenticate, requirePermission('schedule.read'), validate
 });
 
 // Before `/:id`, so "staffing-suggestion" is not read as a shift id.
-router.get('/staffing-suggestion', authenticate, requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
+router.get('/staffing-suggestion', authenticate, requireModuleForUser('budgets'), requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
   const suggestion = await forecastService.suggestMinStaff(res.locals.query);
   res.json({ success: true, data: suggestion });
 });

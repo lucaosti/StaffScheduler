@@ -134,7 +134,9 @@ export class WebhookService {
   ): Promise<void> {
     const executor = conn ?? this.pool;
     const [rows] = await executor.execute<RowDataPacket[]>(
-      `SELECT id, event_types FROM webhook_subscriptions WHERE organization_name = ? AND is_active = TRUE`,
+      `SELECT id, event_types FROM webhook_subscriptions
+        WHERE organization_name = ? AND is_active = TRUE
+          AND ${moduleEnabledSql('integrations', 'webhook_subscriptions.organization_name')}`,
       [organizationName]
     );
     const matching = rows.filter((row) => (row.event_types as string).split(',').includes(eventType));

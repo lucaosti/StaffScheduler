@@ -283,7 +283,7 @@ async function main(): Promise<void> {
     // FINALLY
     log.section('FINAL STEPS');
     await calendarFeeds(world, dept0.head, dept0.departmentId);
-    await moduleToggle(world, dept0.head, dept0.departmentId, todayUtc(), addDays(todayUtc(), 7 + a.rounds * a.periodDays));
+    await moduleToggle(world, dept0.head, dept0.departmentId);
     const lastSchedule = allRounds[allRounds.length - 1]?.get(dept0.departmentId)?.scheduleId ?? null;
     if (lastSchedule) {
       await replan(world, dept0, lastSchedule);
