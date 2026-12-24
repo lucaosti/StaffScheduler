@@ -579,16 +579,15 @@ export class DepartmentService {
           d.name,
           d.description,
           d.manager_id AS managerId,
+          d.org_unit_id AS orgUnitId,
           d.is_active AS isActive,
           d.created_at AS createdAt,
           d.updated_at AS updatedAt,
-          COUNT(DISTINCT ud.user_id) AS userCount,
-          COUNT(DISTINCT s.id) AS shiftCount,
+          COUNT(DISTINCT ud.user_id) AS employeeCount,
           CONCAT(u.first_name, ' ', u.last_name) AS managerName
         FROM departments d
         INNER JOIN user_departments ud2 ON d.id = ud2.department_id
         LEFT JOIN user_departments ud ON d.id = ud.department_id
-        LEFT JOIN shifts s ON d.id = s.department_id
         LEFT JOIN users u ON d.manager_id = u.id
         WHERE ud2.user_id = ?
         GROUP BY d.id

@@ -123,8 +123,8 @@ export interface AttendanceRecord {
   shiftAssignmentId?: ID | null;
   clockIn: string | Date;
   clockOut?: string | Date | null;
-  latitude?: number | null;
-  longitude?: number | null;
+  /** The geofence that contained the punch; null when none was checked. */
+  geofenceId?: ID | null;
   /** Where the record was opened: the employee's own device or a shared kiosk. */
   source?: 'self' | 'kiosk';
   kioskDeviceId?: ID | null;
