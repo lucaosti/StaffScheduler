@@ -185,6 +185,10 @@ Take a backup and choose the name to keep. Set it on every account (`UPDATE user
 
 Older versions stored the client secret of each SSO provider in plain text. Migration `20261224150000` deletes these secrets, and nobody can sign in through a provider until an administrator sets `SSO_SECRET_KEY` and enters its secret again in Settings → Single Sign-On. Older backups still contain the deleted secrets, so create new ones at the identity provider.
 
+#### Upgrading from the payroll export
+
+The payroll export to Gusto is gone. Migration `20261224170000` drops its table, `payroll_export_jobs`, and deletes the history of past exports with it. Stop the backend for this deploy, as for the migration to one organization: the older version still writes to the table. If you want to keep the history, take a backup or save the table first.
+
 Demo data (idempotent): `npm run db:seed:demo`
 
 ### Key schema decisions
