@@ -24,6 +24,7 @@ jest.mock('../services/cacheStore', () => ({ invalidateAuthContext: jest.fn() })
 const mockCancelFutureAssignments = jest.fn();
 jest.mock('../services/futureShifts', () => ({
   cancelFutureAssignments: (...args: unknown[]) => mockCancelFutureAssignments(...args),
+  countFutureShifts: async (_pool: unknown, id: number) => (id === 7 ? 3 : 0),
 }));
 
 type Tuple = [unknown, unknown];
@@ -486,6 +487,10 @@ describe('UserService.verifyPassword / validatePassword', () => {
 });
 
 describe('UserService getters / stats', () => {
+  it('countFutureShifts counts the shifts ahead of the person asked for', async () => {
+    expect(await new UserService(makePool().pool).countFutureShifts(7)).toBe(3);
+  });
+
   it('getUsersByDepartment + getUsersByRole forward to getAllUsers', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[userRow], null] as Tuple);
