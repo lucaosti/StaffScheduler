@@ -28,7 +28,7 @@ test('an employee sees a shift once it is published, and is told when it changes
 
   await login(page, account.email, account.password);
   await page.goto('/my-shifts');
-  await expect(page.getByText('You have no shifts assigned.')).toBeVisible();
+  await expect(page.getByText('You have no shifts in these dates.')).toBeVisible();
 
   await publish(planner, department);
   await (await notice(page, `"${department}" is now available`)).click();
@@ -51,6 +51,6 @@ test('an employee sees a shift once it is published, and is told when it changes
   await expect(panel.getByText('Nobody is assigned to this shift.')).toBeVisible();
 
   await (await notice(page, `No longer assigned to you: ${date} 10:00–18:00`)).click();
-  await expect(page.getByText('You have no shifts assigned.')).toBeVisible();
+  await expect(page.getByText('You have no shifts in these dates.')).toBeVisible();
   await planner.context().close();
 });
