@@ -23,7 +23,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import {
@@ -40,7 +40,7 @@ export const createCostPlansRouter = (pool: Pool): Router => {
   const service = new CostPlanService(pool);
   const scope = accessScope(pool);
 
-  router.use(authenticate, requireModuleForUser('budgets'));
+  router.use(authenticate, requireModule('budgets'));
 
   router.get('/', requirePermission('report.read'), validateQuery(costPlanListQuery), async (req: Request, res: Response) => {
     const plans = await service.list(res.locals.query.departmentId, scopeFilter(req.user!, 'report.read'));

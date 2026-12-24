@@ -373,7 +373,6 @@ export const updateUserBody = z.object({
   hourlyRate: money.nullable().optional(),
   departmentIds: idList.optional(),
   isActive: z.boolean().optional(),
-  organizationName: z.string().max(120).nullable().optional(),
 });
 
 /** Strict: a `status` is refused, because only publish and archive change it. */
@@ -577,7 +576,6 @@ export const calendarAggregateQuery = z.object({
  * custom keys an organization uses — a small disclosure with no upside.
  */
 export const employeeFieldPolicyBody = z.object({
-  organizationName: z.string().min(1).max(120).nullable().optional(),
   fieldKey: z.string().min(1).max(80),
   isRequired: z.boolean().optional(),
   visiblePermission: z.string().min(1).max(64).nullable().optional(),
@@ -593,12 +591,7 @@ export const employeeFieldPolicyBody = z.object({
   helpText: z.string().min(1).max(255).nullable().optional(),
 });
 
-export const employeeFieldPolicyQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
-});
-
 export const employeeFieldPolicyDeleteQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
   fieldKey: z.string().min(1).max(80),
 });
 
@@ -1258,23 +1251,6 @@ export const importVcardPreviewBody = z.object({
 // here so the generator (backend/scripts/generate-openapi.ts) and both apps
 // read one truth. Route files import them, optionally under local aliases.
 
-export const codeOrgParams = z.object({
-  code: z.string().min(1).max(60),
-  org: z.string().min(1).max(120),
-});
-
-// Same length bound as codeOrgParams.org: org names are URL identifiers,
-// validated declaratively like every other param (a hand-rolled length check
-// drifted from the schema once already).
-export const orgParam = z.object({
-  org: z.string().min(1).max(120),
-});
-
-export const moduleOrgOverrideBody = z.object({
-  isEnabled: z.boolean(),
-  justification: note.nullable().optional(),
-});
-
 export const assignRoleBody = z.object({
   roleId: id,
   scopeOrgUnitId: id.nullable().optional(),
@@ -1468,7 +1444,6 @@ export const createPayrollExportBody = z.object({
  * time.
  */
 const ssoProviderFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   name: shortString,
   issuer: z.string().max(255),
   clientId: z.string().min(1).max(255),
@@ -1492,11 +1467,6 @@ export const updateSsoProviderBody = z.object({
   tokenUrl: url.optional(),
   jwksUrl: url.optional(),
   isActive: z.boolean().optional(),
-});
-
-/** Narrows the public provider list to one organization's own login page. */
-export const ssoProvidersPublicQuery = z.object({
-  organizationName: z.string().max(255).optional(),
 });
 
 /**
@@ -1535,16 +1505,15 @@ export const costPlanListQuery = z.object({
   departmentId: positiveInt.optional(),
 });
 
-// ── Organization translation overrides ──────────────────────────────────────
+// ── Translation overrides ───────────────────────────────────────────────────
 
 /**
  * A translation-override row's own fields. `overrides` is the whole
- * `Record<string, string>` map for one organization+locale in a single JSON
+ * `Record<string, string>` map for one locale in a single JSON
  * column — matching the frontend's `applyOrganizationOverrides(locale,
  * overrides)` signature exactly, rather than one row per key.
  */
 const translationOverrideFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   locale: z.string().min(2).max(10),
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 };
@@ -1555,12 +1524,6 @@ export const updateTranslationOverrideBody = z.object({
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 });
 
-/**
- * The caller's own org+locale lookup — `GET /api/i18n/overrides`. No
- * `organizationName`: the caller's own is read from `req.user`, never
- * accepted from the client, so nobody can ask for another organization's
- * strings by naming it.
- */
 export const translationOverrideQuery = z.object({
   locale: z.string().min(2).max(10),
 });

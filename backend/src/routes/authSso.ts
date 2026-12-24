@@ -25,7 +25,7 @@ import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { requireModule } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
-import { idParam, ssoProvidersPublicQuery, ssoCallbackQuery } from '../schemas';
+import { idParam, ssoCallbackQuery } from '../schemas';
 import { SsoProviderService } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { config } from '../config';
@@ -42,7 +42,6 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
   const STATE_COOKIE_NAME = 'sso_state';
   const NONCE_COOKIE_NAME = 'sso_nonce';
 
-  // No user exists before sign-in, so only the global switch can be read here.
   router.use('/sso', requireModule('sso'));
 
   /**
@@ -87,17 +86,12 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
 
   /**
    * Providers an unauthenticated login page may offer — name and id only,
-   * never the client secret. `organizationName` is an optional query filter
-   * so a caller who already knows which organization they belong to (e.g. a
-   * subdomain-per-org frontend) sees only its own configured providers plus
-   * any platform-wide one.
+   * never the client secret.
    *
    * @route GET /api/auth/sso/providers
    */
-  router.get('/sso/providers', validateQuery(ssoProvidersPublicQuery), async (_req: Request, res: Response) => {
-    const organizationName = (res.locals.query.organizationName as string | undefined) ?? null;
-    const data = await ssoProviders.listPublic(organizationName);
-    res.json({ success: true, data });
+  router.get('/sso/providers', async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await ssoProviders.listPublic() });
   });
 
   /**

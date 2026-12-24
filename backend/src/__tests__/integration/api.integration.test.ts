@@ -854,7 +854,7 @@ describe('path-parameter mutations run against the real schema', () => {
     { name: 'PUT /preferences/:userId', method: 'put', setup: async () => ({ path: `/preferences/${await make.user()}`, body: { maxHoursPerWeek: 40 } }) },
     // Settings
     { name: 'PUT /settings/:category/:key', method: 'put', setup: async () => ({ path: `/settings/scheduling/max_hours_week`, body: { value: '40' } }) },
-    // Modules (org override on a seeded module code)
+    // Modules
     { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/on_call`, body: { isEnabled: true } }) },
     // Employee skills
     { name: 'POST /employees/:id/skills', method: 'post' as const, setup: async () => ({ path: `/employees/${await make.user()}/skills`, body: { skillId: await make.skill(), proficiencyLevel: 3 } }) },
@@ -869,12 +869,6 @@ describe('path-parameter mutations run against the real schema', () => {
       const u = await make.user();
       await admin.query(`INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public) VALUES (?, 'nickname', 'x', 1)`, [u]);
       return { path: `/directory/users/${u}/fields/nickname` };
-    } },
-    // Module org override
-    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/on_call/org/itest-org`, body: { isEnabled: true } }) },
-    { name: 'DELETE /modules/:code/org/:org', method: 'delete', setup: async () => {
-      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'on_call', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
-      return { path: `/modules/on_call/org/itest-org2` };
     } },
     // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
@@ -4392,14 +4386,9 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 });
 
 describe('a module that is off leaves the core alone (#755)', () => {
-  const ORG = 'itest-modules-off';
   const pool = () => require('../../config/database').database.getPool();
   const setModule = (code: string, isEnabled: boolean) =>
-    admin.query(
-      `INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`,
-      [ORG, code, isEnabled]
-    );
+    admin.query('UPDATE modules SET is_enabled = ? WHERE code = ?', [isEnabled, code]);
   const count = async (sql: string, id: number): Promise<number> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(sql, [id]);
     return Number(rows[0].n);
@@ -4408,12 +4397,13 @@ describe('a module that is off leaves the core alone (#755)', () => {
 
   beforeAll(async () => {
     const [person] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, is_active, organization_name)
-       VALUES ('modules-off@example.com', 'x', 'Modules', 'Off', 1, ?)`,
-      [ORG]
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
+       VALUES ('modules-off@example.com', 'x', 'Modules', 'Off', 1)`
     );
     personId = person.insertId;
   });
+
+  afterEach(() => admin.query(`UPDATE modules SET is_enabled = 1 WHERE code IN ('kiosk', 'integrations')`));
 
   it('does not hold a clock-in to a geofence nobody can manage', async () => {
     const { AttendanceService } = require('../../services/AttendanceService');
@@ -4437,14 +4427,14 @@ describe('a module that is off leaves the core alone (#755)', () => {
   it('queues no webhook delivery', async () => {
     const { WebhookService } = require('../../services/WebhookService');
     const service = new WebhookService(pool());
-    const { subscription } = await service.create(ORG, { url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, null);
+    const { subscription } = await service.create({ url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, null);
     const deliveries = () => count('SELECT COUNT(*) AS n FROM webhook_deliveries WHERE subscription_id = ?', subscription.id);
 
     await setModule('integrations', false);
-    await service.dispatch(ORG, 'schedule.published', {});
+    await service.dispatch('schedule.published', {});
     expect(await deliveries()).toBe(0);
     await setModule('integrations', true);
-    await service.dispatch(ORG, 'schedule.published', {});
+    await service.dispatch('schedule.published', {});
     expect(await deliveries()).toBe(1);
   });
 

@@ -44,10 +44,7 @@ let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
   listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
   listModules: jest.fn().mockResolvedValue({ success: true, data: [] }),
-  listModulesForOrg: jest.fn().mockResolvedValue({ success: true, data: [] }),
   setModuleEnabled: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  setModuleOrgOverride: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  removeModuleOrgOverride: jest.fn().mockResolvedValue({ success: true }),
 }));
 
 jest.mock('../../services/fieldPolicyService', () => ({
@@ -209,7 +206,7 @@ describe('<Settings />', () => {
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: /^Modules$/ }));
-    expect(screen.getByText(/Global Modules/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeInTheDocument();
   });
 
   it('shows the Employee Fields tab for admin users', () => {
@@ -231,7 +228,7 @@ describe('<Settings />', () => {
 
   it('renders FieldPolicySection when admin clicks the Employee Fields tab', async () => {
     mockUseAuth.mockReturnValue({
-      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'], organizationName: 'Acme' },
+      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] },
     });
 
     renderSettings();

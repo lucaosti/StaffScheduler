@@ -169,9 +169,7 @@ const Settings: React.FC = () => {
 
       {activeTab === 'modules' && isAdmin && <ModulesSection />}
 
-      {activeTab === 'fields' && isAdmin && (
-        <FieldPolicySection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'fields' && isAdmin && <FieldPolicySection />}
 
       {activeTab === 'geofences' && canManageKiosks && <GeofenceSection />}
 
@@ -179,9 +177,7 @@ const Settings: React.FC = () => {
 
       {activeTab === 'costPlans' && canManageCostPlans && <CostPlansSection />}
 
-      {activeTab === 'translations' && isAdmin && (
-        <TranslationOverridesSection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'translations' && isAdmin && <TranslationOverridesSection />}
     </div>
   );
 };

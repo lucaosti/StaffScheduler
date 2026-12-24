@@ -14,7 +14,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validation';
 import { createPayrollExportBody, idParam } from '../schemas';
 import { PayrollExportService } from '../services/PayrollExportService';
@@ -24,7 +24,7 @@ export const createIntegrationsRouter = (pool: Pool): Router => {
   const router = Router();
   const exports_ = new PayrollExportService(pool);
 
-  router.use(authenticate, requireModuleForUser('integrations'), requirePermission('payroll.manage'));
+  router.use(authenticate, requireModule('integrations'), requirePermission('payroll.manage'));
 
   router.get('/payroll/export', async (_req: Request, res: Response) => {
     res.json({ success: true, data: await exports_.list() });

@@ -20,7 +20,6 @@ import { moduleEnabledSql } from './ModuleService';
 
 export interface WebhookSubscription {
   id: number;
-  organizationName: string;
   url: string;
   eventTypes: string[];
   isActive: boolean;
@@ -35,7 +34,6 @@ export type WebhookEventType =
 
 const mapRow = (row: RowDataPacket): WebhookSubscription => ({
   id: row.id as number,
-  organizationName: row.organization_name as string,
   url: row.url as string,
   eventTypes: (row.event_types as string).split(',').filter(Boolean),
   isActive: Boolean(row.is_active),
@@ -45,25 +43,23 @@ const mapRow = (row: RowDataPacket): WebhookSubscription => ({
 export class WebhookService {
   constructor(private pool: Pool) {}
 
-  async listForOrganization(organizationName: string): Promise<WebhookSubscription[]> {
+  async list(): Promise<WebhookSubscription[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM webhook_subscriptions WHERE organization_name = ? ORDER BY created_at DESC`,
-      [organizationName]
+      `SELECT * FROM webhook_subscriptions ORDER BY created_at DESC`
     );
     return rows.map(mapRow);
   }
 
   /** Returns the subscription AND the raw secret — the only time the secret is ever returned. */
   async create(
-    organizationName: string,
     input: { url: string; eventTypes: WebhookEventType[] },
     createdBy: number | null
   ): Promise<{ subscription: WebhookSubscription; secret: string }> {
     const secret = randomBytes(32).toString('hex');
     const [result] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO webhook_subscriptions (organization_name, url, secret, event_types, created_by)
-       VALUES (?, ?, ?, ?, ?)`,
-      [organizationName, input.url, secret, input.eventTypes.join(','), createdBy]
+      `INSERT INTO webhook_subscriptions (url, secret, event_types, created_by)
+       VALUES (?, ?, ?, ?)`,
+      [input.url, secret, input.eventTypes.join(','), createdBy]
     );
     const subscription = await this.getById(result.insertId);
     if (!subscription) throw new Error('Failed to retrieve created webhook subscription');
@@ -102,8 +98,10 @@ export class WebhookService {
     return this.getById(id);
   }
 
-  async delete(id: number): Promise<void> {
-    await this.pool.execute(`DELETE FROM webhook_subscriptions WHERE id = ?`, [id]);
+  /** Whether a subscription was there to delete. */
+  async delete(id: number): Promise<boolean> {
+    const [result] = await this.pool.execute<ResultSetHeader>(`DELETE FROM webhook_subscriptions WHERE id = ?`, [id]);
+    return result.affectedRows > 0;
   }
 
   async listDeliveries(subscriptionId: number, limit = 50): Promise<RowDataPacket[]> {
@@ -121,14 +119,13 @@ export class WebhookService {
   }
 
   /**
-   * Enqueues one delivery per ACTIVE subscription the organization has for
-   * this event type. Takes an optional connection so a call site with its
-   * own transaction (e.g. inside the same commit as the state change the
-   * event announces) can enqueue atomically with it, the same seam
-   * `NotificationService.notifyWithin` offers for email/push.
+   * Enqueues one delivery per ACTIVE subscription to this event type. Takes an
+   * optional connection so a call site with its own transaction (e.g. inside
+   * the same commit as the state change the event announces) can enqueue
+   * atomically with it, the same seam `NotificationService.notifyWithin`
+   * offers for email/push.
    */
   async dispatch(
-    organizationName: string,
     eventType: WebhookEventType,
     payload: Record<string, unknown>,
     conn?: Pool | PoolConnection
@@ -136,9 +133,7 @@ export class WebhookService {
     const executor = conn ?? this.pool;
     const [rows] = await executor.execute<RowDataPacket[]>(
       `SELECT id, event_types FROM webhook_subscriptions
-        WHERE organization_name = ? AND is_active = TRUE
-          AND ${moduleEnabledSql('integrations', 'webhook_subscriptions.organization_name')}`,
-      [organizationName]
+        WHERE is_active = TRUE AND ${moduleEnabledSql('integrations')}`
     );
     const matching = rows.filter((row) => (row.event_types as string).split(',').includes(eventType));
     if (matching.length === 0) return;

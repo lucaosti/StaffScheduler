@@ -295,7 +295,6 @@ class Fixtures implements ValueSource {
       return pool?.length ? rng.pick(pool) : undefined;
     };
     if (/permission(code)?s?$/.test(n)) return pick('permission');
-    if (/^(organization(name)?|org)$/.test(n)) return pick('organization');
     if (/changetype$/.test(n)) return pick('changeType');
     if (/^(module(code)?)$/.test(n)) return pick('module');
     if (/^fieldkey$/.test(n)) return pick('fieldKey');
@@ -365,7 +364,6 @@ const pathValue = (o: Operation, p: Param, fx: Fixtures, rng: Rng, chosen: Recor
   if (o.path.startsWith('/settings/category')) return (fromStrings('setting') ?? 'general/x').split('/')[0];
   if (o.path.startsWith('/policies/presets')) return fromStrings('preset') ?? 'eu-wtd';
   if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'on_call';
-  if (p.name === 'org') return fromStrings('organization') ?? 'Demo Org';
   if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'ShiftSwap.Request';
   if (o.path.startsWith('/directory') && p.name === 'key') return fromStrings('fieldKey') ?? 'badge';
   const s = deref(p.schema);
@@ -565,7 +563,6 @@ const loadFixtures = async (): Promise<void> => {
     }
   };
   await strings('permission', 'SELECT code AS v FROM permissions ORDER BY id');
-  await strings('organization', 'SELECT DISTINCT organization_name AS v FROM users WHERE organization_name IS NOT NULL');
   await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows');
   await strings('module', 'SELECT code AS v FROM modules ORDER BY id');
   await strings('fieldKey', 'SELECT DISTINCT field_key AS v FROM user_custom_fields');
@@ -967,7 +964,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /users | undocumented-status | 400': 903,
   'GET /users/{id} | undocumented-status | 400': 903,
   'GET /users/{id} | undocumented-status | 403': 903,
-  'GET /webhooks | valid-rejected | 400': 903,
   'GET /webhooks/{id}/deliveries | undocumented-status | 400': 903,
   'PATCH /assignments/{id}/complete | undocumented-status | 403': 903,
   'PATCH /assignments/{id}/confirm | undocumented-status | 403': 903,
@@ -1049,7 +1045,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /employees/{id} | success-envelope | 200': 903,
   'DELETE /employees/{id}/skills/{skillId} | success-envelope | 200': 903,
   'DELETE /i18n/overrides/admin/{id} | success-envelope | 200': 903,
-  'DELETE /modules/{code}/org/{org} | success-envelope | 200': 903,
   'DELETE /on-call/periods/{id} | success-envelope | 200': 903,
   'DELETE /org/units/{id} | success-envelope | 200': 903,
   'DELETE /org/units/{id}/members/{userId} | success-envelope | 200': 903,

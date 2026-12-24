@@ -1,7 +1,7 @@
 /**
  * SSO identity-provider configuration (`sso_providers`) — CRUD.
  *
- * Per-organization data, not a deployment-wide secret in `.env`: see the
+ * Data an administrator edits, not a deployment secret in `.env`: see the
  * migration's own header for why this is a table and not an env var. The
  * client secret is never returned from `listPublic` — that endpoint is
  * reachable by an unauthenticated caller building a login page, and needs
@@ -15,7 +15,6 @@ import { NotFoundError } from '../errors';
 
 export interface SsoProvider {
   id: number;
-  organizationName: string | null;
   name: string;
   issuer: string;
   clientId: string;
@@ -37,7 +36,6 @@ export interface SsoProviderPublic {
 }
 
 export interface CreateSsoProviderInput {
-  organizationName?: string | null;
   name: string;
   issuer: string;
   clientId: string;
@@ -64,7 +62,6 @@ export interface UpdateSsoProviderInput {
 
 const mapRow = (row: RowDataPacket): SsoProvider => ({
   id: row.id as number,
-  organizationName: (row.organization_name as string | null) ?? null,
   name: row.name as string,
   issuer: row.issuer as string,
   clientId: row.client_id as string,
@@ -90,17 +87,10 @@ export class SsoProviderService {
     return rows.map(mapRow);
   }
 
-  /**
-   * Active providers available to a login page for the given organization —
-   * the org's own configured providers plus any platform-wide one
-   * (`organization_name IS NULL`). Never carries the client secret.
-   */
-  async listPublic(organizationName: string | null): Promise<SsoProviderPublic[]> {
+  /** The active providers, for a login page. Never carries the client secret. */
+  async listPublic(): Promise<SsoProviderPublic[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, name FROM sso_providers
-        WHERE is_active = 1 AND (organization_name IS NULL OR organization_name = ?)
-        ORDER BY name`,
-      [organizationName]
+      `SELECT id, name FROM sso_providers WHERE is_active = 1 ORDER BY name`
     );
     return rows.map((r) => ({ id: r.id as number, name: r.name as string }));
   }
@@ -116,11 +106,10 @@ export class SsoProviderService {
   async create(input: CreateSsoProviderInput): Promise<SsoProvider> {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO sso_providers
-         (organization_name, name, issuer, client_id, client_secret,
+         (name, issuer, client_id, client_secret,
           authorization_url, token_url, jwks_url, jit_provisioning_enabled, default_role_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        input.organizationName ?? null,
         input.name,
         input.issuer,
         input.clientId,

@@ -199,10 +199,6 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.put('/settings/scheduling/max_shifts_per_week', { value: '6' }), 'settings.put');
   ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
-  const org = encodeURIComponent(`SIM Org ${tag}`);
-  ok(await c.put(`/modules/on_call/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
-  ok(await c.get(`/modules/org/${org}`), 'modules.org');
-  state.disposable.push(['DELETE', `/modules/on_call/org/${org}`]);
 
   // Employee field policy, translations, integrations.
   ok(await c.get('/employee-field-policies'), 'field_policy.list');
@@ -211,14 +207,14 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   state.disposable.push(['DELETE', `/employee-field-policies?fieldKey=${encodeURIComponent(fieldKey)}`]);
   ok(await c.get('/i18n/overrides', { locale: 'en' }), 'i18n.public');
   ok(await c.get('/i18n/overrides/admin'), 'i18n.list');
-  const i18n = await c.post<{ id: number }>('/i18n/overrides/admin', { organizationName: `SIM Org ${tag}`, locale: 'en', overrides: { 'sim.greeting': 'Hello' } });
+  // A locale nobody uses: creating replaces the row of the locale, and the run deletes it.
+  const i18n = await c.post<{ id: number }>('/i18n/overrides/admin', { locale: 'x-sim', overrides: { 'sim.greeting': 'Hello' } });
   if (ok(i18n, 'i18n.create')) {
     ok(await c.get(`/i18n/overrides/admin/${i18n.body.data.id}`), 'i18n.get');
     ok(await c.put(`/i18n/overrides/admin/${i18n.body.data.id}`, { overrides: { 'sim.greeting': 'Hi' } }), 'i18n.update');
     state.disposable.push(['DELETE', `/i18n/overrides/admin/${i18n.body.data.id}`]);
   }
   const sso = await c.post<{ id: number }>('/sso/providers', {
-    organizationName: `SIM Org ${tag}`,
     name: `SIM IdP ${tag}`,
     issuer: 'https://idp.simulation.invalid',
     clientId: 'sim-client',
@@ -241,7 +237,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     else if (cb.status >= 500) world.dbFinding(`SSO provider #${id}`, `the callback answered ${cb.status} to a forged code`);
     state.disposable.push(['DELETE', `/sso/providers/${id}`]);
   }
-  await webhooks(world, tag, state);
+  await webhooks(world);
 
   // Department devices: a kiosk (its token is the kiosk actor's credential)
   // and a geofence.
@@ -285,35 +281,16 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   return state;
 }
 
-/**
- * Webhooks belong to an organization, and the bootstrap administrator has
- * none (the demo seed is single-tenant). So the administrator appoints an
- * integration administrator of a named organization — through the API — and
- * that person, with their own session, manages the subscription.
- */
-async function webhooks(world: World, tag: string, state: AdminState): Promise<void> {
-  const c = world.admin.client;
-  const roles = await c.get<Array<{ id: number; name: string }>>('/roles');
-  const adminRole = listOf<{ id: number; name: string }>(roles.body.data).find((r) => r.name === 'Administrator');
-  if (!adminRole) return world.dbFinding('roles', 'no Administrator role listed');
-  const email = `sim.integrations.${tag}@simulation.local`;
-  const { orgUnitId } = world.departments[0];
-  const created = await c.post<{ id: number }>('/employees', { email, password: SIM_PASSWORD, firstName: 'Integration', lastName: 'Admin', roleIds: [adminRole.id], orgUnitId });
-  if (!world.expectOk(world.admin, created, 'admin.integration_admin.create')) return;
-  world.expectOk(world.admin, await c.put(`/users/${created.body.data.id}`, { organizationName: `SIM Org ${tag}` }), 'admin.integration_admin.org');
-  const owner = await login(world, 'ADMIN', email, SIM_PASSWORD);
-  const oc = owner.client;
-  const hook = await oc.post<{ id: number }>('/webhooks', { url: 'https://hooks.simulation.invalid/sim', eventTypes: ['schedule.published'] });
-  if (world.expectOk(owner, hook, 'webhook.create')) {
-    const id = hook.body.data.id;
-    world.expectOk(owner, await oc.get('/webhooks'), 'webhook.list');
-    world.expectOk(owner, await oc.put(`/webhooks/${id}`, { isActive: false }), 'webhook.update');
-    world.expectOk(owner, await oc.get(`/webhooks/${id}/deliveries`, { limit: 5 }), 'webhook.deliveries');
-    // Another organization's administrator must not see or touch it.
-    world.expectDenied(world.admin, await c.put(`/webhooks/${id}`, { isActive: true }), "administrator of another organization edits a webhook");
-    world.expectOk(owner, await oc.delete(`/webhooks/${id}`), 'webhook.delete');
-  }
-  state.disposable.push(['DELETE', `/employees/${created.body.data.id}`]);
+async function webhooks(world: World): Promise<void> {
+  const { admin } = world;
+  const c = admin.client;
+  const hook = await c.post<{ id: number }>('/webhooks', { url: 'https://hooks.simulation.invalid/sim', eventTypes: ['schedule.published'] });
+  if (!world.expectOk(admin, hook, 'webhook.create')) return;
+  const { id } = hook.body.data;
+  world.expectOk(admin, await c.get('/webhooks'), 'webhook.list');
+  world.expectOk(admin, await c.put(`/webhooks/${id}`, { isActive: false }), 'webhook.update');
+  world.expectOk(admin, await c.get(`/webhooks/${id}/deliveries`, { limit: 5 }), 'webhook.deliveries');
+  world.expectOk(admin, await c.delete(`/webhooks/${id}`), 'webhook.delete');
 }
 
 /** Accounts imported by CSV and vCard, recorded for verification. */

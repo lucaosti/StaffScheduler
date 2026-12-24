@@ -368,8 +368,7 @@ export class TimeOffService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -393,8 +392,7 @@ export class TimeOffService {
         async (db) => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
           return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
-        },
-        organizationName
+        }
       );
       if (!result.isFinalStep) return result;
 
@@ -413,7 +411,7 @@ export class TimeOffService {
     if (!refreshed) throw new Error('Failed to retrieve approved request');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.userId, note, organizationName)
+        this.approve(id, existing.userId, note)
       );
     }
     logger.info(`Time-off request approved: id=${id} reviewer=${reviewerId}`);
@@ -438,8 +436,7 @@ export class TimeOffService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -459,8 +456,7 @@ export class TimeOffService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.userId }),
-        organizationName
+        async () => ({ actorUserId: existing.userId })
       );
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE time_off_requests

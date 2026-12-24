@@ -91,13 +91,13 @@ export const createTimeOffRouter = (pool: Pool): Router => {
 
   router.post('/:id/approve', requirePermission('timeoff.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('timeoff.approve', 'timeOff', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
   router.post('/:id/reject', requirePermission('timeoff.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('timeoff.approve', 'timeOff', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 

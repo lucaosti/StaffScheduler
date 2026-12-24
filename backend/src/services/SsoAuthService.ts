@@ -6,7 +6,7 @@
  * WHY HAND-ROLLED RATHER THAN PASSPORT. `passport`'s strategy model assumes
  * `req.session`/`req.login()` — this application has no `express-session`
  * anywhere (JWT cookies are the entire session model, by design), and every
- * `sso_providers` row is a DIFFERENT, per-organization IdP configuration
+ * `sso_providers` row is a DIFFERENT IdP configuration
  * resolved at request time, not a strategy registered once at startup the
  * way passport expects. Adding a session-based auth framework on top of a
  * stateless-JWT app to gain a library wrapper around "redirect here, verify
@@ -252,9 +252,6 @@ export class SsoAuthService {
       if (existingUser.email.toLowerCase() !== profile.email.toLowerCase()) {
         throw new ForbiddenError('No account exists for this identity');
       }
-      if (provider.organizationName && existingUser.organizationName !== provider.organizationName) {
-        throw new ForbiddenError('This account does not belong to the organization of this identity provider');
-      }
       await this.admit(existingUser);
       await this.linkIdentity(existingUser.id as number, provider.id, profile);
       return existingUser;
@@ -276,9 +273,6 @@ export class SsoAuthService {
       roleIds: provider.defaultRoleId ? [provider.defaultRoleId] : undefined,
       orgUnitId: null,
     });
-    if (provider.organizationName) {
-      await userService.updateUser(created.id as number, { organizationName: provider.organizationName });
-    }
     await this.linkIdentity(created.id as number, provider.id, profile);
     logger.info(`JIT-provisioned user ${created.id} via SSO provider ${provider.id} (${provider.name})`);
     return created;

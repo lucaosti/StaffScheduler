@@ -245,9 +245,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /modules': org(CONFIG, 'settings.manage'),
   'GET /modules/enabled': self('the modules of the caller\'s own organization'),
   'PUT /modules/{code}': org(CONFIG, 'settings.manage'),
-  'PUT /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),
-  'DELETE /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),
-  'GET /modules/org/{org}': org(CONFIG, 'settings.manage'),
 
   'GET /notifications': self('the caller\'s own notifications'),
   'PATCH /notifications/{id}/read': self('the caller\'s own notifications'),

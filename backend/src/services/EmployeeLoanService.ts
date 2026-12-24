@@ -292,8 +292,7 @@ export class EmployeeLoanService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -309,8 +308,7 @@ export class EmployeeLoanService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -329,7 +327,7 @@ export class EmployeeLoanService {
     if (!refreshed) throw new Error('Failed to refresh loan');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedBy, note, organizationName)
+        this.approve(id, existing.requestedBy, note)
       );
     }
     logger.info(`Loan approved: id=${id} reviewer=${reviewerId}`);
@@ -354,8 +352,7 @@ export class EmployeeLoanService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -371,8 +368,7 @@ export class EmployeeLoanService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE employee_loans

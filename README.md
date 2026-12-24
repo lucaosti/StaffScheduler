@@ -78,7 +78,7 @@ Constraints, objective levels and the fallback rules are in
 ### Workforce
 
 - Employees with skills, hourly rate, position and contact data. They are
-  deactivated, never deleted. Each organization can set its own field rules.
+  deactivated, never deleted. An administrator sets the field rules.
 - Employment contracts with working-time limits and an effective date. Pairing
   rules between employees are API only.
 - Departments, and an org-unit tree with memberships and an org chart.
@@ -144,7 +144,7 @@ answer 404.
 ### Platform
 
 - English, Italian, Spanish and Arabic (right to left), with translation
-  overrides per organization.
+  overrides.
 - A Capacitor project that wraps the app for iOS and Android. It has not been
   run on a device or simulator yet
   ([#961](https://github.com/lucaosti/StaffScheduler/issues/961)).
