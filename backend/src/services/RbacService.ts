@@ -400,17 +400,11 @@ export class RbacService {
   }
 
   /**
-   * Computes the set of allowed org-unit IDs for a user based on their role
-   * assignments. Returns `null` when the user has no scoped roles (full
-   * access). Returns a de-duplicated array when at least one scoped role
-   * exists (access restricted to those org-unit subtrees).
-   */
-  /**
    * The org units a person BELONGS to, with everything beneath them.
    *
-   * Distinct from `computeAllowedOrgUnitIds`, which answers "what may this
-   * person's roles reach" and is NULL — unrestricted — for anyone whose roles
-   * carry no scope. That is the right answer for authority and the wrong one
+   * Distinct from `getPermissionScopes`, which answers "what may this person's
+   * roles reach" and is NULL — unrestricted — for a code whose role carries no
+   * scope. That is the right answer for authority and the wrong one
    * for visibility: it would show the whole organization's movements to every
    * employee. This answers "where is this person", which is what a view of
    * one's own colleagues should be bounded by, and returns an empty list when
@@ -427,45 +421,28 @@ export class RbacService {
     return [...new Set(subtrees.flat())];
   }
 
-  async computeAllowedOrgUnitIds(roles: UserRoleAssignment[]): Promise<number[] | null> {
-    const scopedRoots = roles
-      .map((r) => r.scopeOrgUnitId)
-      .filter((id): id is number => id !== null && id !== undefined);
-
-    if (scopedRoots.length === 0) return null;
-
-    const subtrees = await Promise.all(scopedRoots.map((id) => this.getDescendantOrgUnitIds(id)));
-    return [...new Set(subtrees.flat())];
-  }
-
   /**
-   * The org-unit scope of every code this user holds through an active
-   * delegation — the per-permission override of `allowedOrgUnitIds` that
-   * `AccessPolicy.scopeFor` reads (#814).
+   * The org units each permission of this user reaches, through roles and active
+   * delegations; `null` is the whole organization. `AccessPolicy.scopeFor` reads
+   * it, one code at a time (#814, #926).
    *
-   * WHY PER CODE, AND WHY MERGED WITH THE ROLE SCOPE. A delegation of
-   * `schedule.manage` for ward A gives that code in ward A, not everywhere: the
-   * old resolution merged delegated codes into the permission list and never
-   * consulted the scope again, so it gave the code organization-wide. A code
-   * the user ALSO holds through their roles reaches the union of both, which is
-   * what "cover a colleague's ward while they are away" needs from a manager
-   * who already runs another one.
+   * WHY PER CODE. A grant gives its role's codes in its own unit and says
+   * nothing about the others: `schedule.manage` in ward A and `schedule.read` in
+   * ward B is not `schedule.manage` in both, and a role held for one ward does
+   * not narrow another role held everywhere. Several grants of one code reach
+   * the union of their units, which is also what "cover a colleague's ward while
+   * they are away" needs from a manager who already runs another one.
    *
-   * WHY CAPPED BY THE DELEGATOR'S CURRENT SCOPE. Like the codes themselves
-   * (`getEffectivePermissions`), the reach is capped at resolution time: a
-   * delegator whose own scope narrowed after delegating cannot keep handing out
-   * the wider one, and a delegation that no longer intersects it reaches
-   * nothing (an empty list, which matches no row).
+   * WHY A DELEGATION IS CAPPED BY THE DELEGATOR'S CURRENT SCOPE. Like the codes
+   * themselves (`getEffectivePermissions`), the reach is capped at resolution
+   * time: a delegator whose own scope narrowed after delegating cannot keep
+   * handing out the wider one, and a delegation that no longer intersects it
+   * reaches nothing (an empty list, which matches no row).
    *
-   * Returns an empty array — no overrides, no extra queries — when the user has
-   * no active delegations, which is the common case. Otherwise the cost does not
-   * grow with the number of delegations: every delegator's codes and grants are
-   * read in one query each, and each distinct subtree is expanded once.
+   * The cost does not grow with the number of delegations: every grant is read
+   * in one query, and each distinct subtree is expanded once.
    */
-  async getEffectiveDelegationScopes(
-    userId: number,
-    roleScope: number[] | null
-  ): Promise<Array<{ permissionCode: string; allowedOrgUnitIds: number[] | null }>> {
+  async getPermissionScopes(userId: number): Promise<Record<string, number[] | null>> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT d.delegator_id, d.permission_codes, d.scope_org_unit_id
          FROM delegations d
@@ -473,69 +450,38 @@ export class RbacService {
           AND d.starts_at <= NOW() AND d.expires_at > NOW()`,
       [userId]
     );
-    if (rows.length === 0) return [];
-
-    const delegatorIds = [...new Set(rows.map((r) => r.delegator_id as number))];
-    const inList = delegatorIds.map(() => '?').join(',');
-    const [codeRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT DISTINCT ur.user_id, p.code
+    const userIds = [...new Set([userId, ...rows.map((r) => r.delegator_id as number)])];
+    const [grants] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT DISTINCT ur.user_id, p.code, ur.scope_org_unit_id
          FROM user_roles ur
          JOIN role_permissions rp ON rp.role_id = ur.role_id
          JOIN permissions p ON p.id = rp.permission_id
-        WHERE ur.user_id IN (${inList})
+        WHERE ur.user_id IN (${userIds.map(() => '?').join(',')})
           AND (ur.expires_at IS NULL OR ur.expires_at > NOW())`,
-      delegatorIds
+      userIds
     );
-    const [grantRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT ur.user_id, ur.scope_org_unit_id
-         FROM user_roles ur
-        WHERE ur.user_id IN (${inList})
-          AND (ur.expires_at IS NULL OR ur.expires_at > NOW())`,
-      delegatorIds
-    );
+
     const subtrees = new Map<number, Promise<number[]>>();
-    const subtree = (root: number) => {
+    const reachOf = async (root: number | null): Promise<number[] | null> => {
+      if (root === null) return null;
       if (!subtrees.has(root)) subtrees.set(root, this.getDescendantOrgUnitIds(root));
       return subtrees.get(root)!;
     };
-    const codesOf = new Map<number, Set<string>>();
-    for (const r of codeRows) {
-      const set = codesOf.get(r.user_id as number) ?? new Set<string>();
-      codesOf.set(r.user_id as number, set.add(r.code as string));
-    }
-    // A delegator's role scope, as computeAllowedOrgUnitIds derives it.
-    const scopeOf = async (delegatorId: number): Promise<number[] | null> => {
-      const roots = grantRows
-        .filter((g) => g.user_id === delegatorId && g.scope_org_unit_id != null)
-        .map((g) => g.scope_org_unit_id as number);
-      if (roots.length === 0) return null;
-      return [...new Set((await Promise.all(roots.map(subtree))).flat())];
-    };
+    const add = (scopes: Map<string, number[] | null>, code: string, reach: number[] | null) =>
+      scopes.set(code, scopes.has(code) ? uniteScopes(scopes.get(code)!, reach) : reach);
 
-    // code → reach through delegations; null means unrestricted.
-    const delegated = new Map<string, Set<number> | null>();
+    const byRole = new Map(userIds.map((id) => [id, new Map<string, number[] | null>()]));
+    for (const g of grants) add(byRole.get(g.user_id)!, g.code, await reachOf(g.scope_org_unit_id));
+
+    const scopes = new Map(byRole.get(userId));
     for (const row of rows) {
-      const delegatorId = row.delegator_id as number;
-      const delegatorCodes = codesOf.get(delegatorId) ?? new Set<string>();
-      const own = row.scope_org_unit_id == null ? null : await subtree(row.scope_org_unit_id as number);
-      const reach = intersectScopes(own, await scopeOf(delegatorId));
+      const held = byRole.get(row.delegator_id)!;
+      const own = await reachOf(row.scope_org_unit_id);
       for (const code of ValidationUtils.parseStringArray(row.permission_codes)) {
-        if (!delegatorCodes.has(code)) continue;
-        const current = delegated.get(code);
-        if (current === null) continue;
-        if (reach === null) delegated.set(code, null);
-        else delegated.set(code, new Set([...(current ?? []), ...reach]));
+        if (held.has(code)) add(scopes, code, intersectScopes(own, held.get(code)!));
       }
     }
-
-    const roleCodes = new Set(await this.getRolePermissions(userId));
-    return Array.from(delegated.entries()).map(([permissionCode, reach]) => {
-      const viaRole = roleCodes.has(permissionCode);
-      let allowed: number[] | null;
-      if (reach === null || (viaRole && roleScope === null)) allowed = null;
-      else allowed = [...new Set([...(viaRole ? roleScope ?? [] : []), ...reach])];
-      return { permissionCode, allowedOrgUnitIds: allowed };
-    });
+    return Object.fromEntries(scopes);
   }
 
   /** Permission codes granted by the user's own (unexpired) roles — delegations excluded. */
@@ -599,3 +545,7 @@ const intersectScopes = (a: number[] | null, b: number[] | null): number[] | nul
   if (b === null) return a;
   return a.filter((id) => b.includes(id));
 };
+
+/** Union of two scopes where `null` is unrestricted. */
+const uniteScopes = (a: number[] | null, b: number[] | null): number[] | null =>
+  a === null || b === null ? null : [...new Set([...a, ...b])];

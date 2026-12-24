@@ -13,9 +13,10 @@ import { RbacService } from '../services/RbacService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { User } from '../types';
+import { scopesOf } from './helpers/permissions';
 
-const actor = (permissions: string[], allowedOrgUnitIds: number[] | null = null): User =>
-  ({ id: 10, permissions, allowedOrgUnitIds } as unknown as User);
+const actor = (permissions: string[], orgUnitIds: number[] | null = null): User =>
+  ({ id: 10, permissions, permissionScopes: { ...scopesOf(permissions, orgUnitIds), 'user.manage': orgUnitIds } } as unknown as User);
 
 const makeService = (orgUnitRows: Array<{ org_unit_id: number }> = []) => {
   const execute = jest.fn().mockResolvedValue([orgUnitRows, null]);

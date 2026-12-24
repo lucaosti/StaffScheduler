@@ -42,7 +42,7 @@ export class DelegationService {
    * by its root alone.
    */
   async createDelegation(
-    delegator: Pick<User, 'id' | 'permissions' | 'allowedOrgUnitIds' | 'delegationScopes'>,
+    delegator: Pick<User, 'id' | 'permissions' | 'permissionScopes'>,
     input: CreateDelegationRequest,
     justification?: string | null
   ): Promise<Delegation> {

@@ -850,6 +850,23 @@ describe('org-unit scope (#813)', () => {
   });
 });
 
+describe('scope follows the grant that carries the permission (#926)', () => {
+  it('does not spread one role\'s permissions over another role\'s unit', async () => {
+    const id = await createUser('authz-two-roles@example.com', null, 'Manager', f.unitA);
+    const reader = await insert(`INSERT INTO roles (name) VALUES ('Authz schedule reader')`);
+    await admin.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code = 'schedule.read'`, [reader]);
+    await admin.query('INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES (?, ?, ?)', [id, reader, f.unitB]);
+    const cookie = await login('authz-two-roles@example.com');
+    const read = (schedule: number) => request(app).get(`${API}/schedules/${schedule}`).set('Cookie', cookie);
+    const write = (schedule: number) => request(app).put(`${API}/schedules/${schedule}`).set('Cookie', cookie).send({ description: 'x' });
+
+    expect((await read(f.schedA)).status).toBe(200);
+    expect((await write(f.schedA)).status).toBe(200);
+    expect((await read(f.schedB)).status).toBe(200);
+    expect((await write(f.schedB)).status).toBe(404);
+  });
+});
+
 describe('delegation scope (#814)', () => {
   it('applies delegated permissions only inside the delegation\'s scope', async () => {
     for (const [op, probe] of delegateeProbes(f)) {

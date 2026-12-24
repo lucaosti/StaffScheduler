@@ -27,7 +27,6 @@ jest.mock('../middleware/auth', () => ({
       email: 'a@x',
       isActive: true,
       permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-      allowedOrgUnitIds: null,
     };
     next();
   },
@@ -334,15 +333,15 @@ describe('employees route — scope filter, dept parse, pagination, error', () =
     (EmployeeService.prototype.countEmployees as jest.Mock).mockResolvedValue(0);
   });
 
-  it('GET / applies orgUnitIds scope from req.user.allowedOrgUnitIds when non-null', async () => {
-    // Override the authenticate stub to set allowedOrgUnitIds
+  it('GET / applies the caller scope when there is one', async () => {
+    // Override the authenticate stub to set a scope
     const authMock = require('../middleware/auth');
     const origAuth = authMock.authenticate;
     authMock.authenticate = (req: any, _res: any, next: any) => {
       req.user = {
         id: 1, email: 'a@x', isActive: true,
         permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-        allowedOrgUnitIds: [3, 5],
+        permissionScopes: { 'employee.read': [3, 5] },
       };
       next();
     };

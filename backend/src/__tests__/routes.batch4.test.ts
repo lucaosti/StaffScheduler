@@ -21,7 +21,6 @@ jest.mock('../middleware/auth', () => ({
       email: 'a@x',
       isActive: true,
       permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-      allowedOrgUnitIds: null,
     };
     next();
   },
@@ -145,7 +144,6 @@ describe('departments route — POST /:id/users department.manage canManage=fals
         email: 'mgr@x',
         isActive: true,
         permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
       };
       next();
     };
@@ -174,7 +172,6 @@ describe('departments route — DELETE /:id/users/:userId department.manage canM
         email: 'mgr@x',
         isActive: true,
         permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
       };
       next();
     };

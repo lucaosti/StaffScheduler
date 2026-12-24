@@ -29,16 +29,12 @@ jest.mock('../services/CalendarService', () => ({
 }));
 
 const getEffectivePermissions = jest.fn();
-const getUserRoles = jest.fn();
-const computeAllowedOrgUnitIds = jest.fn();
-const getEffectiveDelegationScopes = jest.fn();
+const getPermissionScopes = jest.fn();
 const getUserOrgUnitSubtreeIds = jest.fn();
 jest.mock('../services/RbacService', () => ({
   RbacService: jest.fn().mockImplementation(() => ({
     getEffectivePermissions,
-    getUserRoles,
-    computeAllowedOrgUnitIds,
-    getEffectiveDelegationScopes,
+    getPermissionScopes,
     getUserOrgUnitSubtreeIds,
   })),
 }));
@@ -61,9 +57,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   resolveToken.mockResolvedValue(42);
   getEffectivePermissions.mockResolvedValue(['timeline.read']);
-  getUserRoles.mockResolvedValue([]);
-  computeAllowedOrgUnitIds.mockResolvedValue(null);
-  getEffectiveDelegationScopes.mockResolvedValue([]);
+  getPermissionScopes.mockResolvedValue({ 'timeline.read': null });
   getUserOrgUnitSubtreeIds.mockResolvedValue([3, 4]);
   buildAggregateFeed.mockResolvedValue({ body: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR', etag: '"abc"' });
 });
@@ -104,7 +98,7 @@ describe('the scope, resolved per fetch', () => {
 
   it('is unrestricted for an owner holding read_all with no role scope', async () => {
     getEffectivePermissions.mockResolvedValue(['timeline.read_all']);
-    computeAllowedOrgUnitIds.mockResolvedValue(null);
+    getPermissionScopes.mockResolvedValue({ 'timeline.read_all': null });
     await get('?token=t');
 
     expect(buildAggregateFeed).toHaveBeenCalledWith(
@@ -114,17 +108,16 @@ describe('the scope, resolved per fetch', () => {
 
   it('bounds a delegated read_all by the delegation\'s scope, not the owner\'s unscoped roles', async () => {
     getEffectivePermissions.mockResolvedValue(['timeline.read_all']);
-    computeAllowedOrgUnitIds.mockResolvedValue(null);
-    getEffectiveDelegationScopes.mockResolvedValue([{ permissionCode: 'timeline.read_all', allowedOrgUnitIds: [7] }]);
+    getPermissionScopes.mockResolvedValue({ 'timeline.read': null, 'timeline.read_all': [7] });
     await get('?token=t');
 
-    expect(getEffectiveDelegationScopes).toHaveBeenCalledWith(42, null);
+    expect(getPermissionScopes).toHaveBeenCalledWith(42);
     expect(buildAggregateFeed).toHaveBeenCalledWith(expect.objectContaining({ visibleOrgUnitIds: [7] }));
   });
 
   it('keeps the ROLE scope binding even with read_all', async () => {
     getEffectivePermissions.mockResolvedValue(['timeline.read_all']);
-    computeAllowedOrgUnitIds.mockResolvedValue([9]);
+    getPermissionScopes.mockResolvedValue({ 'timeline.read_all': [9] });
     await get('?token=t');
 
     // read_all lifts the membership bound, never the role scope — otherwise a
@@ -138,7 +131,7 @@ describe('the scope, resolved per fetch', () => {
   it('intersects membership with the role scope for an ordinary reader', async () => {
     getEffectivePermissions.mockResolvedValue(['timeline.read']);
     getUserOrgUnitSubtreeIds.mockResolvedValue([3, 4, 5]);
-    computeAllowedOrgUnitIds.mockResolvedValue([4, 5, 6]);
+    getPermissionScopes.mockResolvedValue({ 'timeline.read': [4, 5, 6] });
     await get('?token=t');
 
     expect(buildAggregateFeed).toHaveBeenCalledWith(

@@ -31,7 +31,7 @@ jest.mock('../services/AuditLogService', () => ({
 }));
 
 /** The authenticated caller each case runs as; reassigned per test. */
-let currentUser: Record<string, unknown> = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: ['report.read'] };
+let currentUser: Record<string, unknown> = { id: 9, email: 'm@x.y', permissions: ['report.read'] };
 /** What `userHasPermission` answers; the approver/non-approver switch. */
 let hasPermission = true;
 
@@ -90,7 +90,7 @@ const mount = (factoryName: string, modulePath: string, base: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  currentUser = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: ['report.read'] };
+  currentUser = { id: 9, email: 'm@x.y', permissions: ['report.read'] };
   hasPermission = true;
   reports.hoursWorkedByUser.mockResolvedValue([{ userId: 1, fullName: 'Rossi', hours: 8 }]);
   reports.costByDepartment.mockResolvedValue([
@@ -208,7 +208,7 @@ describe('employee export', () => {
   const app = () => mount('createEmployeesRouter', '../routes/employees', '/api/employees');
 
   it('exports with the caller org-unit scope applied', async () => {
-    currentUser = { id: 9, allowedOrgUnitIds: [3, 4] };
+    currentUser = { id: 9, permissionScopes: { 'employee.read': [3, 4] } };
     const res = await request(app()).get('/api/employees/export');
 
     expectCsvAttachment(res, 'employees');
@@ -256,7 +256,7 @@ describe('shift export', () => {
   const app = () => mount('createShiftsRouter', '../routes/shifts', '/api/shifts');
 
   it('applies the caller scope and the range filters', async () => {
-    currentUser = { id: 9, allowedOrgUnitIds: [7] };
+    currentUser = { id: 9, permissionScopes: { 'schedule.read': [7] } };
     const res = await request(app()).get('/api/shifts/export?startDate=2026-07-01&endDate=2026-07-31');
 
     expectCsvAttachment(res, 'shifts');
@@ -320,7 +320,7 @@ describe('attendance export', () => {
 
   it('pins a non-approver to their own records, ignoring the userId they asked for', async () => {
     hasPermission = false;
-    currentUser = { id: 9, allowedOrgUnitIds: null };
+    currentUser = { id: 9 };
     await request(app()).get('/api/attendance/export?userId=3');
 
     // Obeying that filter would let anyone download anyone's clock-in times.
@@ -341,7 +341,7 @@ describe('time-off export', () => {
 
   it('pins everyone else to their own requests', async () => {
     hasPermission = false;
-    currentUser = { id: 9, allowedOrgUnitIds: null };
+    currentUser = { id: 9 };
     await request(app()).get('/api/time-off/export?userId=3');
 
     // A stated reason for absence is the most private field in this system.

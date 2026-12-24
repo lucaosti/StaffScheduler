@@ -544,7 +544,7 @@ export async function probeScope(world: World, dept: SimDepartment, ctx: RoundCo
   const head = dept.head;
   const c = head.client;
   const rng = new Rng(ctx.runSeed).child(`probe:${head.userId}`);
-  const others = world.departments.filter((d) => d !== dept && !world.reaches(head, d.orgUnitId));
+  const others = world.departments.filter((d) => d !== dept && !world.reaches(head, 'schedule.manage', d.orgUnitId));
   if (others.length === 0) return;
   const other = rng.pick(others);
   const otherRound = rounds.get(other.departmentId);

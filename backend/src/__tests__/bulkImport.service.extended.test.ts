@@ -10,7 +10,7 @@ import { ADMIN_ACTOR } from './helpers/permissions';
 import { NotFoundError } from '../errors';
 
 /** An unscoped importer: the scope check passes without a query. */
-const UNSCOPED = { id: 1, permissions: ['shift.manage'], allowedOrgUnitIds: null } as never;
+const UNSCOPED = { id: 1, permissions: ['shift.manage'] } as never;
 
 const makePool = () => {
   const conn = {
@@ -100,7 +100,7 @@ describe('BulkImportService.importShifts', () => {
     const { pool, execute, conn } = makePool();
     // The schedule resolves to org unit 9; the importer is scoped to unit 5.
     execute.mockResolvedValue([[{ id: 1, unit: 9, owner: null }], null]);
-    const scoped = { id: 1, permissions: ['shift.manage'], allowedOrgUnitIds: [5] } as never;
+    const scoped = { id: 1, permissions: ['shift.manage'], permissionScopes: { 'shift.manage': [5] } } as never;
     await expect(new BulkImportService(pool).importShifts(csv, scoped)).rejects.toThrow(NotFoundError);
     expect(conn.beginTransaction).not.toHaveBeenCalled();
   });

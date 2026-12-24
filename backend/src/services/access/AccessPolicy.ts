@@ -13,9 +13,8 @@
  * routes declare it (see `middleware/accessScope.ts`) instead of implementing it.
  *
  * SCOPE IS PER PERMISSION. A role grant may carry an org unit and a delegation
- * may carry one too. `allowedOrgUnitIds` is the scope of the caller's roles;
- * `delegationScopes` overrides it for the codes that scoped delegations grant
- * (computed in `RbacService.getEffectiveDelegationScopes`). Asking "what may
+ * may carry one too; `permissionScopes` holds what each code reaches through
+ * all of them (`RbacService.getPermissionScopes`). Asking "what may
  * this caller reach WITH THIS PERMISSION" is therefore the only correct
  * question: a delegatee holding `schedule.manage` for ward A through a
  * delegation, and nothing through their roles, must not manage ward B's
@@ -87,14 +86,11 @@ export type ScopedKind =
   | 'policyException'
   | 'placeableUser';
 
-/**
- * The caller's scope for one permission: the delegation override for that code
- * when there is one, otherwise the scope of their roles.
- */
+/** The caller's scope for one permission; a permission they do not hold reaches nothing. */
 export const scopeFor = (user: User, permission: string): Scope => {
-  const override = user.delegationScopes?.find((s) => s.permissionCode === permission);
-  if (override) return override.allowedOrgUnitIds;
-  return user.allowedOrgUnitIds ?? null;
+  if (!user.permissionScopes) return null;
+  const scope = user.permissionScopes[permission];
+  return scope === undefined ? [] : scope;
 };
 
 /**

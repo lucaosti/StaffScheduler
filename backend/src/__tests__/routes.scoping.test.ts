@@ -2,8 +2,8 @@
  * Org-unit hierarchical access scoping — integration tests (issue #89).
  *
  * Scenarios covered:
- *   1. Unscoped admin (allowedOrgUnitIds = null) gets all records.
- *   2. Scoped manager (allowedOrgUnitIds = [2, 5]) sees only records whose
+ *   1. Unscoped admin (no permission scopes) gets all records.
+ *   2. Scoped manager (every permission scoped to [2, 5]) sees only records whose
  *      department org_unit_id falls within the allowed set.
  *   3. Scoped manager is refused (404, as for a missing one) a schedule whose
  *      department belongs to a sibling org unit not in the allowed set.
@@ -26,7 +26,7 @@ jest.mock('../config/database', () => ({
   database: { getPool: jest.fn().mockReturnValue({}) },
 }));
 
-// authenticate is mocked so we can inject allowedOrgUnitIds freely.
+// authenticate is mocked so we can inject the caller's scope freely.
 jest.mock('../middleware/auth', () => {
   const actual = jest.requireActual('../middleware/auth');
   return {
@@ -40,7 +40,6 @@ jest.mock('../middleware/auth', () => {
         isActive: true,
         permissions: [],
         roles: [],
-        allowedOrgUnitIds: null,
       };
       next();
     }),
@@ -58,6 +57,7 @@ import { createEmployeesRouter } from '../routes/employees';
 import { createShiftsRouter } from '../routes/shifts';
 import { errorHandler } from '../middleware/errorHandler';
 import { policyPool } from './helpers/policyPool';
+import { scopesOf } from './helpers/permissions';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -66,8 +66,9 @@ import { policyPool } from './helpers/policyPool';
 const makeToken = (userId = 1) =>
   jwt.sign({ userId, email: 'test@test.com' }, config.jwt.secret, { expiresIn: '1h' });
 
-/** Injects a mock user (with the given allowedOrgUnitIds) via the mocked authenticate. */
-const withScope = (allowedOrgUnitIds: number[] | null) => {
+/** Injects a mock user (holding their permissions for the given org units) via the mocked authenticate. */
+const withScope = (orgUnitIds: number[] | null) => {
+  const permissions = ['schedule.read', 'employee.read', 'shift.read'];
   (authenticate as jest.Mock).mockImplementation((req: any, _res: any, next: any) => {
     req.user = {
       id: 2,
@@ -75,9 +76,9 @@ const withScope = (allowedOrgUnitIds: number[] | null) => {
       firstName: 'M',
       lastName: 'N',
       isActive: true,
-      permissions: ['schedule.read', 'employee.read', 'shift.read'],
+      permissions,
       roles: [],
-      allowedOrgUnitIds,
+      permissionScopes: scopesOf(permissions, orgUnitIds),
     };
     next();
   });

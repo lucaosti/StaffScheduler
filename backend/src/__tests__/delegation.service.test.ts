@@ -11,6 +11,7 @@
 
 import { DelegationService } from '../services/DelegationService';
 import { RbacService } from '../services/RbacService';
+import { scopesOf } from './helpers/permissions';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Pool mock helpers
@@ -88,7 +89,7 @@ describe('DelegationService.createDelegation', () => {
   });
 
   // #814: a delegation can never be wider than the delegator's own scope.
-  const scoped = { id: 1, permissions: delegatorPerms, allowedOrgUnitIds: [5, 6] };
+  const scoped = { id: 1, permissions: delegatorPerms, permissionScopes: scopesOf(delegatorPerms, [5, 6]) };
   const input = (scopeOrgUnitId: number | null) => ({
     delegateeId: 2,
     permissionCodes: ['timeoff.approve'],
@@ -125,10 +126,10 @@ describe('DelegationService.createDelegation', () => {
     await expect(new DelegationService(pool).createDelegation(scoped, input(9))).rejects.toThrow(/outside the delegator's scope/);
   });
 
-  it('judges each code by its own scope, delegation overrides included', async () => {
+  it('judges each code by its own scope', async () => {
     const { pool } = makePool();
-    const delegatee = { ...scoped, allowedOrgUnitIds: null, delegationScopes: [{ permissionCode: 'timeoff.approve', allowedOrgUnitIds: [7] }] };
-    await expect(new DelegationService(pool).createDelegation(delegatee, input(5))).rejects.toThrow(/outside/);
+    const delegator = { ...scoped, permissionScopes: { ...scopesOf(delegatorPerms, null), 'timeoff.approve': [7] } };
+    await expect(new DelegationService(pool).createDelegation(delegator, input(5))).rejects.toThrow(/outside/);
   });
 
   it('accepts a delegation inside the delegator\'s scope', async () => {

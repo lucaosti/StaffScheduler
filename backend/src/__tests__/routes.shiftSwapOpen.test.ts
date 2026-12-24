@@ -7,7 +7,7 @@ import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 7, email: 'a@x', allowedOrgUnitIds: null };
+    req.user = { id: 7, email: 'a@x' };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),

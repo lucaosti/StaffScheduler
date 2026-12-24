@@ -60,7 +60,6 @@ jest.mock('../middleware/auth', () => ({
       id: 7,
       permissions: ['employee.manage'],
       organizationName,
-      allowedOrgUnitIds: null,
     };
     next();
   },

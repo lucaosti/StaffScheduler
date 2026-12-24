@@ -188,9 +188,8 @@ export type Schedule = z.infer<typeof scheduleSchema>;
  * is the RBAC model (`roles`, plus flattened `permissions`). Anything rendering
  * `user.role` was rendering `undefined`.
  *
- * Backend-only enrichments (`allowedOrgUnitIds`, `delegationScopes`,
- * `departments`, `skills`, `preferences`, …) stay on the backend type, which
- * extends this one.
+ * Backend-only enrichments (`permissionScopes`, `departments`, `skills`,
+ * `preferences`, …) stay on the backend type, which extends this one.
  */
 export const userSchema = z.object({
   id: z.number().int(),
