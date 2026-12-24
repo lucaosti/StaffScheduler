@@ -98,25 +98,10 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * unit of work genuinely ends at the commit. Existing sites were deliberately
  * NOT migrated onto it — see the module header for why.
  *
- * WHY IT RETRIES A LOCK CONFLICT (#964). A deadlock is not a fault in the
- * request: InnoDB detected a cycle between two correct transactions and rolled
- * one back, and MySQL's documented remedy is to run that transaction again.
- * Concurrent org-unit placements hit exactly this (UPDATE then INSERT on the
- * same index ranges) and answered 500 for 61 of 130 requests at concurrency
- * 16. Ordering locks consistently removes the cycles a service can foresee;
- * gap locks between neighbouring keys can still produce ones it cannot, so the
- * retry lives here, once, rather than in each service. It is safe because the
- * whole unit of work — not one statement — is re-run on a fresh transaction,
- * after the server has already undone the first attempt; `work` must
- * therefore keep its side effects inside the transaction, which is the
- * contract of this helper anyway. Bounded and jittered so contending
- * transactions spread out instead of colliding again in lockstep; one that
- * keeps losing is reported as a 503 (retry later), never as the generic 500.
- *
- * Rejected: retrying inside every call site (52 hand-written transactions
- * would each need it, and most would not get it); retrying only the failed
- * statement (after a deadlock the transaction is gone, there is nothing left
- * to continue).
+ * A lock conflict is retried (#964): InnoDB rolled back one of two correct
+ * transactions, and the documented remedy is to run it again. The whole of
+ * `work` runs again, so its side effects must stay inside the transaction. The
+ * retries are few and jittered; one that keeps losing answers 503, not 500.
  */
 export const withTransaction = async <T>(
   pool: Pool,

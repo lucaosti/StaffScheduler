@@ -143,43 +143,13 @@ export class AssignmentService {
     let refused: ComplianceViolation[] = [];
     try {
       const assignmentId = await withTransaction(this.pool, async (connection) => {
-        // WHY TWO ROW LOCKS, TAKEN BEFORE ANY READ (#829).
-        //
-        // Every check below is "read the current state, then insert": the
-        // shift's capacity, and the person's overlapping shifts, rest,
-        // availability and working-time limits. Under concurrency such a check
-        // is only sound if no other transaction can insert what it is looking
-        // for between the read and the commit. Two locks make that so:
-        //
-        //   - the SHIFT row serializes every booking onto one shift, which is
-        //     what makes the capacity check sound;
-        //   - the PERSON's `users` row serializes every booking of one person,
-        //     which is what makes the overlap and limit checks sound. Without
-        //     it, K requests booking one person onto K overlapping shifts each
-        //     read "no conflict" — none could see the others' uncommitted
-        //     inserts — and all K committed (8–16 concurrent requests reproduced
-        //     it every round in the load harness).
-        //
-        // Both are taken FIRST, shift then person, in every booking: a fixed
-        // order, so two bookings cannot each hold the lock the other waits for.
-        // And before any plain read, because under REPEATABLE READ the
-        // transaction's snapshot is fixed by its first non-locking read — had
-        // the capacity COUNT run before the person lock, a request that waited
-        // on that lock would still check conflicts against the snapshot from
-        // before the other booking committed. Once the lock is granted, every
-        // read sees everything the previous holder committed.
-        //
-        // Every read runs on this connection: a second one from the pool may
-        // never come, when the bookings waiting on these locks hold them all.
-        //
-        // Rejected: a unique constraint (it can express "not twice on one
-        // shift", which exists, but not "no two overlapping shifts", a
-        // relation between rows); a named lock (GET_LOCK is held per session,
-        // not per transaction, so it outlives a rollback unless released by
-        // hand on every path, and it is invisible to InnoDB's deadlock
-        // detector); SERIALIZABLE isolation (it would turn the reads into
-        // shared range locks and the concurrent bookings into deadlocks
-        // rather than queueing them).
+        // Every check below reads, then inserts, so nobody may insert what it looks
+        // for before the commit (#829). The shift row makes the capacity check
+        // sound; the person's row makes the overlap and limit checks sound. Both
+        // are locked before any plain read, because the first one fixes what this
+        // transaction sees, and always shift then person, so two bookings cannot
+        // deadlock. Every read uses this connection: a second one may never come
+        // when the waiting bookings hold them all.
         const [shiftRows] = await connection.execute<RowDataPacket[]>(
           'SELECT * FROM shifts WHERE id = ? FOR UPDATE',
           [assignmentData.shiftId]
