@@ -226,27 +226,6 @@ const Dashboard: React.FC = () => {
                   <h6 className="card-title text-muted mb-3">{t('dashboard.stats.monthlyCost')}</h6>
                   <h2 className="text-success mb-0">{formatCurrency(stats.monthlyCost)}</h2>
                   <small className="text-muted">{t('dashboard.stats.monthlyCostUnit')}</small>
-                  {/* The admin-set target, when one has been configured for the
-                      current period; absent (null) plans render nothing rather
-                      than a misleading "0" target. */}
-                  {stats.monthlyCostPlan !== null && stats.monthlyCostPlan > 0 && (
-                    <div className="mt-2">
-                      <small className="text-muted d-block">
-                        {t('dashboard.stats.monthlyCostPlanTarget', {
-                          amount: formatCurrency(stats.monthlyCostPlan),
-                        })}
-                      </small>
-                      <small className={stats.monthlyCost > stats.monthlyCostPlan ? 'text-danger' : 'text-success'}>
-                        {stats.monthlyCost > stats.monthlyCostPlan
-                          ? t('dashboard.stats.monthlyCostPlanOverTarget', {
-                              amount: formatCurrency(stats.monthlyCost - stats.monthlyCostPlan),
-                            })
-                          : t('dashboard.stats.monthlyCostPlanUnderTarget', {
-                              amount: formatCurrency(stats.monthlyCostPlan - stats.monthlyCost),
-                            })}
-                      </small>
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -260,6 +239,42 @@ const Dashboard: React.FC = () => {
                 <small className="text-muted">{t('dashboard.stats.coverageRateUnit')}</small>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cost against the cost plans, for holders of report.read. */}
+      {stats?.monthlyCostByDepartment && stats.monthlyCostByDepartment.length > 0 && (
+        <div className="card border-0 shadow-sm mb-4">
+          <div className="card-header bg-transparent border-bottom">
+            <h5 className="card-title mb-0">{t('dashboard.costByDepartment.title')}</h5>
+          </div>
+          <div className="table-responsive">
+            <table className="table mb-0">
+              <thead>
+                <tr>
+                  <th>{t('reports.columns.department')}</th>
+                  <th className="text-end">{t('dashboard.costByDepartment.cost')}</th>
+                  <th className="text-end">{t('dashboard.costByDepartment.target')}</th>
+                  <th className="text-end">{t('dashboard.costByDepartment.difference')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.monthlyCostByDepartment.map(({ departmentId, departmentName, cost, target }) => (
+                  <tr key={departmentId}>
+                    <td>{departmentName}</td>
+                    <td className="text-end">{formatCurrency(cost)}</td>
+                    <td className="text-end">{target === null ? t('common.emptyValue') : formatCurrency(target)}</td>
+                    <td className={`text-end ${target !== null && cost > target ? 'text-danger' : 'text-success'}`}>
+                      {target !== null &&
+                        (cost > target
+                          ? t('dashboard.costByDepartment.over', { amount: formatCurrency(cost - target) })
+                          : t('dashboard.costByDepartment.under', { amount: formatCurrency(target - cost) }))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

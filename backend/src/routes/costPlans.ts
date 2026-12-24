@@ -2,9 +2,8 @@
  * Cost plan routes — `/api/cost-plans`.
  *
  * A cost plan is the fixed labor-cost target an administrator sets for one
- * department over one period; `/dashboard/stats`' `monthlyCostPlan` is the
- * sum of whichever plans overlap the current month, gated on `report.read`
- * exactly like the `monthlyCost` figure it sits next to. This router is the
+ * department over one period; `/dashboard/stats` compares the share of the
+ * current month with the actual cost, gated on `report.read` like the cost. This router is the
  * other half: the CRUD surface for setting the target in the first place.
  *
  * WHY `report.manage` AND NOT `report.read` FOR WRITES. Viewing the

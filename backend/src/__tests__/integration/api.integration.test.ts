@@ -384,6 +384,28 @@ describe('directory and dashboard (real DB)', () => {
       await assign('three', 'pending');
       expect((await stats()).coverageRate).toBe(100);
     });
+
+    it('compares the cost of each department with the share of its plans in the month (#1197)', async () => {
+      const lab = await makeDepartment('Dashboard lab');
+      const [[year]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT YEAR(CURDATE()) AS y, DAYOFYEAR(CONCAT(YEAR(CURDATE()), '-12-31')) AS days, DAY(LAST_DAY(CURDATE())) AS month_days`
+      );
+      for (const id of [department, lab]) {
+        await insert(
+          `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
+           SELECT ?, ?, ?, ?, id FROM users WHERE email = 'dashboard-manager@example.com'`,
+          [id, `${year.y}-01-01`, `${year.y}-12-31`, 100 * year.days]
+        );
+      }
+      const target = 100 * year.month_days;
+      const { monthlyCost, monthlyCostByDepartment } = await stats();
+      // Eight hours at 10 for each of the two people who worked or are confirmed.
+      expect(monthlyCostByDepartment).toEqual([
+        { departmentId: lab, departmentName: 'Dashboard lab', cost: 0, target },
+        { departmentId: department, departmentName: 'Dashboard ward', cost: 160, target },
+      ]);
+      expect(monthlyCost).toBe(160);
+    });
   });
 });
 

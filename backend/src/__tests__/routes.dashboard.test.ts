@@ -62,8 +62,7 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ count: 3 }], null]) // schedules
       .mockResolvedValueOnce([[{ count: 8 }], null]) // todayShifts
       .mockResolvedValueOnce([[{ total_hours: 320 }], null])
-      .mockResolvedValueOnce([[{ total_cost: 7200.55 }], null])
-      .mockResolvedValueOnce([[{ total_target: 8000 }], null])
+      .mockResolvedValueOnce([[{ id: 1, name: 'Ward', cost: '7200.55', target: '8000.00' }, { id: 2, name: 'Lab', cost: '100.00', target: null }], null])
       .mockResolvedValueOnce([[{ total_shifts: 10, covered_shifts: 9 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
@@ -73,8 +72,11 @@ describe('GET /api/dashboard/stats', () => {
     expect(res.body.data.todayShifts).toBe(8);
     expect(res.body.data.monthlyHours).toBe(320);
     expect(res.body.data.coverageRate).toBe(90);
-    expect(res.body.data.monthlyCost).toBe(7200.55);
-    expect(res.body.data.monthlyCostPlan).toBe(8000);
+    expect(res.body.data.monthlyCost).toBe(7300.55);
+    expect(res.body.data.monthlyCostByDepartment).toEqual([
+      { departmentId: 1, departmentName: 'Ward', cost: 7200.55, target: 8000 },
+      { departmentId: 2, departmentName: 'Lab', cost: 100, target: null },
+    ]);
   });
 
   it('omits the labor cost and cost plan for users without report.read', async () => {
@@ -84,7 +86,7 @@ describe('GET /api/dashboard/stats', () => {
     // Null, not zero: a zero would be a claim about the data rather than about
     // what this caller may see.
     expect(res.body.data.monthlyCost).toBeNull();
-    expect(res.body.data.monthlyCostPlan).toBeNull();
+    expect(res.body.data.monthlyCostByDepartment).toBeNull();
     const issuedSql = execute.mock.calls.map((c) => String(c[0]));
     expect(issuedSql.some((sql) => sql.includes('hourly_rate'))).toBe(false);
     expect(issuedSql.some((sql) => sql.includes('cost_plans'))).toBe(false);
@@ -111,8 +113,7 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ count: 0 }], null])
       .mockResolvedValueOnce([[{ count: 0 }], null])
       .mockResolvedValueOnce([[{ total_hours: 0 }], null])
-      .mockResolvedValueOnce([[{ total_cost: 0 }], null])
-      .mockResolvedValueOnce([[{ total_target: 0 }], null])
+      .mockResolvedValueOnce([[], null])
       .mockResolvedValueOnce([[{ total_shifts: 0, covered_shifts: 0 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
@@ -125,14 +126,13 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ count: 1 }], null])
       .mockResolvedValueOnce([[{ count: 1 }], null])
       .mockResolvedValueOnce([[{ total_hours: 10.6 }], null])
-      .mockResolvedValueOnce([[{ total_cost: 1234.5678 }], null])
-      .mockResolvedValueOnce([[{ total_target: 999.999 }], null])
+      .mockResolvedValueOnce([[{ id: 1, name: 'Ward', cost: '1234.5678', target: '999.999' }], null])
       .mockResolvedValueOnce([[{ total_shifts: 3, covered_shifts: 1 }], null]);
 
     const res = await request(mountApp()).get('/api/dashboard/stats');
     expect(res.body.data.monthlyHours).toBe(11);
     expect(res.body.data.monthlyCost).toBe(1234.57);
-    expect(res.body.data.monthlyCostPlan).toBe(1000);
+    expect(res.body.data.monthlyCostByDepartment[0].target).toBe(1000);
     // 1/3 -> 33.333…% reported as 33.3, not a full float on the wire.
     expect(res.body.data.coverageRate).toBe(33.3);
   });

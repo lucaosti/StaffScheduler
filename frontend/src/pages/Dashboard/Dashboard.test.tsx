@@ -69,43 +69,26 @@ describe('<Dashboard />', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the cost plan target and how far actual cost is from it', async () => {
+  it('compares the cost of each department with its own target', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    await waitFor(() =>
-      expect(screen.queryByText(/loading dashboard/i)).not.toBeInTheDocument()
-    );
-    // defaultDashboardStats: monthlyCost 24600 < monthlyCostPlan 25000 -> under target
-    expect(screen.getByText(/^target:/i)).toBeInTheDocument();
-    expect(screen.getByText(/under target/i)).toBeInTheDocument();
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr');
+    expect(await row('Ward')).toHaveTextContent(/4,400\.00 under target/i);
+    expect(await row('Laboratory')).toHaveTextContent(/1,000\.00 over target/i);
+    expect(await row('Archive')).not.toHaveTextContent(/target/i);
   });
 
-  it('shows over-target when actual cost exceeds the plan', async () => {
+  it('leaves out the cost comparison without report.read', async () => {
     server.use(
       http.get(`${API_URL}/dashboard/stats`, () =>
         HttpResponse.json({
           success: true,
-          data: { ...defaultDashboardStats, monthlyCost: 30000, monthlyCostPlan: 25000 },
+          data: { ...defaultDashboardStats, monthlyCost: null, monthlyCostByDepartment: null },
         })
       )
     );
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    expect(await screen.findByText(/over target/i)).toBeInTheDocument();
-  });
-
-  it('renders no target line when no cost plan has been set', async () => {
-    server.use(
-      http.get(`${API_URL}/dashboard/stats`, () =>
-        HttpResponse.json({
-          success: true,
-          data: { ...defaultDashboardStats, monthlyCostPlan: null },
-        })
-      )
-    );
-    render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    await waitFor(() =>
-      expect(screen.queryByText(/loading dashboard/i)).not.toBeInTheDocument()
-    );
-    expect(screen.queryByText(/target/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(String(defaultDashboardStats.totalEmployees))).toBeInTheDocument();
+    expect(screen.queryByText(/cost by department/i)).not.toBeInTheDocument();
   });
 
   /**
