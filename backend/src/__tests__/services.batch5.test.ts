@@ -93,15 +93,15 @@ describe('TwoFactorService.consumeRecoveryCode — no rows returns false', () =>
 // AssignmentService — createAssignment: null getAssignmentById after INSERT
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('AssignmentService.createAssignment — null after INSERT throws', () => {
-  it('throws Failed to retrieve created assignment when getAssignmentById returns null', async () => {
+describe('AssignmentService.createAssignment — deleted before it is read back', () => {
+  it('answers 404, not 500: a draft can be deleted right after the booking (#1260)', async () => {
     const { pool, execute, conn } = makePool();
     conn.execute.mockResolvedValueOnce([{ insertId: 99 }, null]); // INSERT shift_assignments
     execute.mockResolvedValueOnce([[], null] as Tuple); // getAssignmentById → null
     const svc = new AssignmentService(pool);
     await expect(
       svc.createAssignment({ shiftId: 1, userId: 10, notes: '' })
-    ).rejects.toThrow('Failed to retrieve created assignment');
+    ).rejects.toMatchObject({ status: 404 });
     // The read-back follows the commit: there is nothing left to roll back.
     expect(conn.commit).toHaveBeenCalled();
     expect(conn.rollback).not.toHaveBeenCalled();

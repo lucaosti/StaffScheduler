@@ -213,7 +213,7 @@ export class AssignmentService {
       logger.info(`Assignment created successfully: ${assignmentId}`);
 
       const newAssignment = await this.getAssignmentById(assignmentId);
-      if (!newAssignment) throw new Error('Failed to retrieve created assignment');
+      if (!newAssignment) throw new NotFoundError('The shift was deleted while it was being booked');
       await this.audit.write({
         actorId: assignmentData.actorId ?? null,
         action: 'assignment.create',
@@ -373,6 +373,7 @@ export class AssignmentService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        if (snapshot) await lockShifts(connection, [snapshot.shiftId]);
         await assertNoRecords(connection, 'sa.id', id);
         const [result] = await withShiftNotices(this.pool, connection, snapshot ? [snapshot.shiftId] : [], actorId, () =>
           connection.execute<ResultSetHeader>('DELETE FROM shift_assignments WHERE id = ?', [id])

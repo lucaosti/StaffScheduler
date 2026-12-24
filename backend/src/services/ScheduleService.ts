@@ -69,22 +69,17 @@ export class ScheduleService {
   }
 
   async createSchedule(scheduleData: CreateScheduleRequest): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        const scheduleId = await this.insertDraft(connection, scheduleData);
-        await connection.commit();
-        logger.info(`Schedule created successfully: ${scheduleId}`);
+    try {
+      const scheduleId = await withTransaction(this.pool, (connection) => this.insertDraft(connection, scheduleData));
+      logger.info(`Schedule created successfully: ${scheduleId}`);
 
-        const newSchedule = await this.getScheduleById(scheduleId);
-        if (!newSchedule) throw new Error('Failed to retrieve created schedule');
-        return newSchedule;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to create schedule:', error);
-        throw error;
-      }
-    });
+      const newSchedule = await this.getScheduleById(scheduleId);
+      if (!newSchedule) throw new Error('Failed to retrieve created schedule');
+      return newSchedule;
+    } catch (error) {
+      logger.error('Failed to create schedule:', error);
+      throw error;
+    }
   }
 
   /** Every rule a new schedule must satisfy, then the row itself. */
@@ -303,10 +298,8 @@ export class ScheduleService {
     copy: Pick<CreateScheduleRequest, 'name' | 'startDate' | 'endDate'>,
     createdBy: number
   ): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
+    try {
+      const clonedId = await withTransaction(this.pool, async (connection) => {
         const [sourceRows] = await connection.execute<RowDataPacket[]>(
           'SELECT name, department_id, start_date FROM schedules WHERE id = ? LIMIT 1',
           [sourceId]
@@ -379,18 +372,17 @@ export class ScheduleService {
           }
         }
 
-        await connection.commit();
-        logger.info(`Schedule cloned: ${sourceId} -> ${newScheduleId}`);
+        return newScheduleId;
+      });
+      logger.info(`Schedule cloned: ${sourceId} -> ${clonedId}`);
 
-        const cloned = await this.getScheduleById(newScheduleId);
-        if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-        return cloned;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to clone schedule:', error);
-        throw error;
-      }
-    });
+      const cloned = await this.getScheduleById(clonedId);
+      if (!cloned) throw new Error('Failed to retrieve cloned schedule');
+      return cloned;
+    } catch (error) {
+      logger.error('Failed to clone schedule:', error);
+      throw error;
+    }
   }
 
   async updateSchedule(id: number, scheduleData: UpdateScheduleRequest): Promise<Schedule> {

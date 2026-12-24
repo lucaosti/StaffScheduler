@@ -487,6 +487,7 @@ export class ShiftService {
     
       try {
         await connection.beginTransaction();
+        await lockShifts(connection, [id]);
         await assertNoRecords(connection, 's.id', id);
 
         // Both tables' shift_id are already ON DELETE CASCADE against shifts(id)

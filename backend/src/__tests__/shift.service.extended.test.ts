@@ -247,6 +247,7 @@ describe('ShiftService.deleteShift with records', () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[{ 1: 1 }], null]);
     await expect(new ShiftService(pool).deleteShift(1)).rejects.toThrow(/cannot be deleted/);
+    expect(lockShifts).toHaveBeenCalledWith(conn, [1]);
     expect(conn.execute).toHaveBeenCalledTimes(1);
     expect(conn.rollback).toHaveBeenCalled();
   });

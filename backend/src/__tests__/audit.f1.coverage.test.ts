@@ -367,8 +367,9 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute, conn } = makeConnPool();
     // getAssignmentById (snapshot)
     execute.mockResolvedValueOnce([[assignmentRow()], null] as Tuple);
-    // Records check, then DELETE inside transaction
+    // The shift's lock, records check, then DELETE inside transaction
     conn.execute
+      .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
