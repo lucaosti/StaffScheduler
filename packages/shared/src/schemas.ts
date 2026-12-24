@@ -731,7 +731,8 @@ export const deactivateDeviceTokenBody = z.object({
 
 // ── Outbound webhooks (#315) ─────────────────────────────────────────────────
 
-const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
+/** Every event a webhook can be told about. */
+export const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
 
 export const createWebhookSubscriptionBody = z.object({
   url,

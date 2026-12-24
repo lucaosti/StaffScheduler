@@ -108,7 +108,8 @@ export class WebhookService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       // Inlined rather than bound — see limitOffsetClause. `id` makes the
       // order total, so which same-second rows fall inside the limit is stable.
-      `SELECT id, event_type, status, attempts, response_status, last_error, created_at, processed_at
+      `SELECT id, event_type AS eventType, status, attempts, response_status AS responseStatus,
+              last_error AS lastError, created_at AS createdAt, processed_at AS processedAt
          FROM webhook_deliveries
         WHERE subscription_id = ?
         ORDER BY created_at DESC, id DESC

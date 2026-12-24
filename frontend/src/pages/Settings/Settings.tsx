@@ -21,6 +21,7 @@ import TwoFactorSection from '../Settings/TwoFactorSection';
 import GeofenceSection from '../Settings/GeofenceSection';
 import KioskDevicesSection from '../Settings/KioskDevicesSection';
 import CostPlansSection from '../Settings/CostPlansSection';
+import WebhooksSection from '../Settings/WebhooksSection';
 import TranslationOverridesSection from '../Settings/TranslationOverridesSection';
 
 const Settings: React.FC = () => {
@@ -32,8 +33,9 @@ const Settings: React.FC = () => {
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
   const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
+  const canManageWebhooks = isAdmin && isModuleOn('integrations');
 
-  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'translations'>('personal');
+  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations'>('personal');
 
   return (
     <div className="container-fluid py-4">
@@ -143,6 +145,16 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
+            {canManageWebhooks && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'webhooks' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('webhooks')}
+                >
+                  <i className="bi bi-broadcast me-2"></i>Webhooks
+                </button>
+              </li>
+            )}
             {isAdmin && (
               <li className="nav-item">
                 <button
@@ -176,6 +188,8 @@ const Settings: React.FC = () => {
       {activeTab === 'kiosks' && canManageKiosks && <KioskDevicesSection />}
 
       {activeTab === 'costPlans' && canManageCostPlans && <CostPlansSection />}
+
+      {activeTab === 'webhooks' && canManageWebhooks && <WebhooksSection />}
 
       {activeTab === 'translations' && isAdmin && <TranslationOverridesSection />}
     </div>
