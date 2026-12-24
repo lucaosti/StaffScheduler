@@ -21,9 +21,6 @@ export type TimeOffFilters = NonNullable<paths['/time-off']['get']['parameters']
 type CreateTimeOffBody = NonNullable<
   paths['/time-off']['post']['requestBody']
 >['content']['application/json'];
-type DecisionBody = NonNullable<
-  paths['/time-off/{id}/approve']['post']['requestBody']
->['content']['application/json'];
 
 export const getTimeOffRequests = (
   filters: TimeOffFilters = {}
@@ -34,23 +31,6 @@ export const createTimeOffRequest = (
   body: CreateTimeOffBody
 ): Promise<ApiResponse<TimeOffRequest>> =>
   apiClient.post<TimeOffRequest, '/time-off'>('/time-off', body);
-
-export const approveTimeOff = (
-  id: number,
-  notes?: string
-): Promise<ApiResponse<TimeOffRequest>> =>
-  apiClient.post<TimeOffRequest, '/time-off/{id}/approve'>(
-    '/time-off/{id}/approve',
-    { notes } satisfies DecisionBody,
-    { params: { id } }
-  );
-
-export const rejectTimeOff = (id: number, notes?: string): Promise<ApiResponse<TimeOffRequest>> =>
-  apiClient.post<TimeOffRequest, '/time-off/{id}/reject'>(
-    '/time-off/{id}/reject',
-    { notes } satisfies DecisionBody,
-    { params: { id } }
-  );
 
 export const cancelTimeOff = (id: number): Promise<ApiResponse<TimeOffRequest>> =>
   apiClient.post<TimeOffRequest, '/time-off/{id}/cancel'>(

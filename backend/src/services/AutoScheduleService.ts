@@ -51,6 +51,7 @@ import type { OptimizationProblem, ScheduleAssignment } from '../optimization/ty
 import { logger } from '../config/logger';
 import { config } from '../config';
 import { ConflictError, OptimizationFailedError } from '../errors';
+import { reopenCancelled } from './reopenCancelled';
 import { ReplanProposalService } from './ReplanProposalService';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, fixedOnThisSchedule, type ScheduleInputs } from './autoScheduleProblem';
@@ -376,13 +377,18 @@ export class AutoScheduleService {
     return withTransaction(this.pool, async (conn) => {
       let inserted = 0;
       for (let i = 0; i < assignments.length; i += INSERT_CHUNK_SIZE) {
-        const chunk = assignments.slice(i, i + INSERT_CHUNK_SIZE);
+        const chunk = assignments
+          .slice(i, i + INSERT_CHUNK_SIZE)
+          .map((a) => ({ shiftId: Number(a.shiftId), userId: Number(a.employeeId) }));
         const [result] = await conn.execute<ResultSetHeader>(
           `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, assigned_by)
            VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`,
-          chunk.flatMap((a) => [Number(a.shiftId), Number(a.employeeId), 'pending', createdBy])
+          chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', createdBy])
         );
         inserted += result.affectedRows;
+        if (result.affectedRows < chunk.length) {
+          inserted += (await reopenCancelled(conn, chunk, createdBy)).affectedRows;
+        }
       }
       return inserted;
     });

@@ -4585,7 +4585,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel an employee loan */
+        /**
+         * Withdraw a pending employee loan or end an approved one
+         * @description Only the requester may withdraw a pending loan. An approved loan is ended by the requester or by a holder of `loan.approve` over the receiving unit. Shifts already assigned stay.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4597,7 +4600,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Loan cancelled. */
+                /** @description The loan, now cancelled or ended. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4606,8 +4609,9 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The loan is no longer pending. */
+                /** @description The loan is already rejected, cancelled or ended. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -13818,6 +13822,7 @@ export interface components {
         TimeOffRequest: {
             id: number;
             userId: number;
+            userName: string;
             startDate: string;
             endDate: string;
             /** @enum {string} */
@@ -13825,6 +13830,7 @@ export interface components {
             reason: string | null;
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "cancelled";
+            pendingApprovalId?: number | null;
             reviewerId: number | null;
             reviewedAt: string | null;
             reviewNotes: string | null;
@@ -13844,11 +13850,26 @@ export interface components {
         ShiftSwapRequest: {
             id: number;
             requesterUserId: number;
+            requesterName: string;
             requesterAssignmentId: number;
+            requesterShift: {
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            };
             targetUserId: number;
+            targetName: string;
             targetAssignmentId: number;
+            targetShift: {
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            };
             /** @enum {string} */
             status: "pending_target" | "pending" | "approved" | "declined" | "cancelled";
+            pendingApprovalId?: number | null;
             declinedBy: ("target" | "manager") | null;
             notes: string | null;
             reviewerId: number | null;

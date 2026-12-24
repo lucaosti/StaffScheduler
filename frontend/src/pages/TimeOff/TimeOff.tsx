@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import DecisionButtons from '../../components/DecisionButtons';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import { usePeopleQuery } from '../../hooks/useEmployees';
@@ -64,7 +65,7 @@ const TimeOff: React.FC = () => {
   // Only asked for by someone who can act on it: a queue nobody may decide is
   // a list of other people's private business.
   const queue = useTimeOffQuery({ status: 'pending' }, canApprove);
-  const { request, approve, reject, cancel } = useTimeOffMutations();
+  const { request, cancel } = useTimeOffMutations();
 
   /** Opens the staffing of a shift on the shifts page. */
   const staffingPath = (shiftId: number) => `/shifts?staff=${shiftId}`;
@@ -217,6 +218,7 @@ const TimeOff: React.FC = () => {
                     <span className={`badge ${STATUS_BADGE[r.status] ?? 'bg-secondary'}`}>
                       {t(`timeOff.status.${r.status}`, r.status)}
                     </span>
+                    {r.reviewNotes && <span className="text-muted small d-block">{r.reviewNotes}</span>}
                   </td>
                   <td>
                     {/* Approved is not the same as off. Approval writes an
@@ -275,29 +277,18 @@ const TimeOff: React.FC = () => {
                 <tbody>
                   {(queue.data ?? []).map((r) => (
                     <tr key={r.id}>
-                      <td>{r.userId}</td>
+                      <td>{r.userName}</td>
                       <td>{period(r)}</td>
                       <td>{t(`timeOff.types.${r.type}`, r.type)}</td>
                       <td className="text-muted">{r.reason ?? t('common.emptyValue')}</td>
                       <td className="text-end">
-                        <div className="d-flex flex-wrap justify-content-end gap-2">
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-success"
-                            onClick={() => act(approve.mutateAsync({ id: r.id }).then(showApproved))}
-                            disabled={approve.isPending}
-                          >
-                            {t('timeOff.approve')}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            onClick={() => act(reject.mutateAsync({ id: r.id }))}
-                            disabled={reject.isPending}
-                          >
-                            {t('timeOff.reject')}
-                          </button>
-                        </div>
+                        {r.pendingApprovalId && (
+                          <DecisionButtons
+                            pendingApprovalId={r.pendingApprovalId}
+                            subject={`${r.userName}, ${period(r)}`}
+                            onDecided={(response) => showApproved(response as { data?: TimeOffRequest })}
+                          />
+                        )}
                       </td>
                     </tr>
                   ))}

@@ -319,11 +319,14 @@ export type CostPlan = z.infer<typeof costPlanSchema>;
 export const timeOffRequestSchema = z.object({
   id: z.number().int(),
   userId: z.number().int(),
+  userName: z.string(),
   startDate: z.string(),
   endDate: z.string(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']),
   reason: z.string().nullable(),
   status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
+  /** Only on lists: the open step the caller may decide, null when it is not theirs. */
+  pendingApprovalId: z.number().int().nullable().optional(),
   reviewerId: z.number().int().nullable(),
   reviewedAt: timestamp.nullable(),
   reviewNotes: z.string().nullable(),
@@ -366,6 +369,13 @@ export const orgUnitSchema = z.object({
 });
 export type OrgUnit = z.infer<typeof orgUnitSchema>;
 
+const swapShiftSchema = z.object({
+  date: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+  departmentName: z.string(),
+});
+
 /**
  * A proposed swap of two assignments between two employees.
  *
@@ -381,10 +391,17 @@ export type OrgUnit = z.infer<typeof orgUnitSchema>;
 export const shiftSwapRequestSchema = z.object({
   id: z.number().int(),
   requesterUserId: z.number().int(),
+  requesterName: z.string(),
   requesterAssignmentId: z.number().int(),
+  /** The shift each person gives, also after the swap is approved. */
+  requesterShift: swapShiftSchema,
   targetUserId: z.number().int(),
+  targetName: z.string(),
   targetAssignmentId: z.number().int(),
+  targetShift: swapShiftSchema,
   status: z.enum(['pending_target', 'pending', 'approved', 'declined', 'cancelled']),
+  /** Only on lists: the open step the caller may decide, null when it is not theirs. */
+  pendingApprovalId: z.number().int().nullable().optional(),
   /** Set only once `status` is `declined` — distinguishes the target refusing from the manager refusing, since they mean different things to the requester. */
   declinedBy: z.enum(['target', 'manager']).nullable(),
   notes: z.string().nullable(),

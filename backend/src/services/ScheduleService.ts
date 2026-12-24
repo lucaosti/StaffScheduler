@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -131,7 +131,7 @@ export class ScheduleService {
     selfId = 0
   ): Promise<void> {
     // Calendar days as `YYYY-MM-DD`, which compare correctly as strings.
-    if (period.startDate >= period.endDate) throw new ConflictError('End date must be after start date');
+    if (period.startDate > period.endDate) throw new ConflictError('End date must not be before start date');
 
     // FOR UPDATE acquires gap locks under InnoDB REPEATABLE READ, preventing
     // concurrent INSERTs in the same date window from racing past this check.
@@ -164,7 +164,7 @@ export class ScheduleService {
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
         LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id = ?
         GROUP BY s.id`,
         [id]
@@ -216,7 +216,7 @@ export class ScheduleService {
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
         LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const conditions: string[] = [];
@@ -667,7 +667,7 @@ export class ScheduleService {
           `SELECT DISTINCT sa.user_id
              FROM shift_assignments sa
              JOIN shifts s ON s.id = sa.shift_id
-            WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
+            WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
           [id]
         );
         for (const row of assignedRows) {

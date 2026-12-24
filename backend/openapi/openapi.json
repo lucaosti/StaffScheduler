@@ -669,6 +669,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "userName": {
+            "type": "string"
+          },
           "startDate": {
             "type": "string"
           },
@@ -697,6 +700,18 @@
               "approved",
               "rejected",
               "cancelled"
+            ]
+          },
+          "pendingApprovalId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reviewerId": {
@@ -785,6 +800,7 @@
         "required": [
           "id",
           "userId",
+          "userName",
           "startDate",
           "endDate",
           "type",
@@ -812,20 +828,74 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "requesterName": {
+            "type": "string"
+          },
           "requesterAssignmentId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "requesterShift": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string"
+              },
+              "endTime": {
+                "type": "string"
+              },
+              "departmentName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "startTime",
+              "endTime",
+              "departmentName"
+            ],
+            "additionalProperties": false
           },
           "targetUserId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "targetName": {
+            "type": "string"
+          },
           "targetAssignmentId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "targetShift": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string"
+              },
+              "endTime": {
+                "type": "string"
+              },
+              "departmentName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "startTime",
+              "endTime",
+              "departmentName"
+            ],
+            "additionalProperties": false
           },
           "status": {
             "type": "string",
@@ -835,6 +905,18 @@
               "approved",
               "declined",
               "cancelled"
+            ]
+          },
+          "pendingApprovalId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "declinedBy": {
@@ -898,9 +980,13 @@
         "required": [
           "id",
           "requesterUserId",
+          "requesterName",
           "requesterAssignmentId",
+          "requesterShift",
           "targetUserId",
+          "targetName",
           "targetAssignmentId",
+          "targetShift",
           "status",
           "declinedBy",
           "notes",
@@ -7018,7 +7104,8 @@
         "tags": [
           "Org Units"
         ],
-        "summary": "Cancel an employee loan",
+        "summary": "Withdraw a pending employee loan or end an approved one",
+        "description": "Only the requester may withdraw a pending loan. An approved loan is ended by the requester or by a holder of `loan.approve` over the receiving unit. Shifts already assigned stay.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -7026,7 +7113,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Loan cancelled."
+            "description": "The loan, now cancelled or ended."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -7034,11 +7121,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The loan is no longer pending."
+            "description": "The loan is already rejected, cancelled or ended."
           }
         }
       }

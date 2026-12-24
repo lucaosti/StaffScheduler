@@ -1,6 +1,6 @@
 /**
  * SwapRequestsTable — the two-gate swap request list: the target
- * accepts/declines (`pending_target`), then a manager approves/declines
+ * accepts/declines (`pending_target`), then a manager approves/rejects
  * (`pending`). See ShiftSwaps.tsx for why there are two gates.
  *
  * @author Luca Ostinelli
@@ -8,9 +8,11 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import DecisionButtons from '../../components/DecisionButtons';
 import QueryState from '../../components/QueryState';
 import type { ShiftSwapRequest } from '../../types';
 import { useSwapMutations, useSwapRequestsQuery } from '../../hooks/useShiftSwaps';
+import { describeShift } from './shiftSwapFormat';
 
 const STATUS_BADGE: Record<string, string> = {
   pending_target: 'bg-info text-dark',
@@ -32,16 +34,22 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
 interface Props {
   requestsQuery: ReturnType<typeof useSwapRequestsQuery>;
   myId: number | null;
-  canDecide: boolean;
   respond: ReturnType<typeof useSwapMutations>['respond'];
-  approve: ReturnType<typeof useSwapMutations>['approve'];
-  decline: ReturnType<typeof useSwapMutations>['decline'];
   cancel: ReturnType<typeof useSwapMutations>['cancel'];
   act: (action: Promise<unknown>) => Promise<boolean>;
 }
 
-const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, canDecide, respond, approve, decline, cancel, act }) => {
+const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, respond, cancel, act }) => {
   const { t } = useTranslation();
+
+  const personCell = (userId: number, name: string, shift: ShiftSwapRequest['requesterShift']) => (
+    <td>
+      {userId === myId ? t('shiftSwaps.you') : name}
+      <span className="text-muted small d-block">
+        {t('shiftSwaps.givesShift', { shift: describeShift(shift), department: shift.departmentName })}
+      </span>
+    </td>
+  );
 
   return (
     <>
@@ -70,8 +78,8 @@ const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, canDecide, re
               const isTarget = r.targetUserId === myId;
               return (
                 <tr key={r.id}>
-                  <td>{isRequester ? t('shiftSwaps.you') : r.requesterUserId}</td>
-                  <td>{isTarget ? t('shiftSwaps.you') : r.targetUserId}</td>
+                  {personCell(r.requesterUserId, r.requesterName, r.requesterShift)}
+                  {personCell(r.targetUserId, r.targetName, r.targetShift)}
                   <td>
                     <span className={`badge ${STATUS_BADGE[r.status] ?? 'bg-secondary'}`}>
                       {t(STATUS_LABEL_KEYS[r.status] ?? r.status)}
@@ -81,6 +89,7 @@ const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, canDecide, re
                         {r.declinedBy === 'target' ? t('shiftSwaps.declinedByOtherPerson') : t('shiftSwaps.declinedByManager')}
                       </span>
                     )}
+                    {r.reviewNotes && <span className="text-muted small d-block">{r.reviewNotes}</span>}
                   </td>
                   <td className="text-end">
                     {r.status === 'pending_target' && isTarget && (
@@ -116,31 +125,17 @@ const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, canDecide, re
                         {t('shiftSwaps.withdraw')}
                       </button>
                     )}
-                    {r.status === 'pending' && canDecide && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-success me-2"
-                          onClick={() => act(approve.mutateAsync({ id: r.id }))}
-                          disabled={approve.isPending}
-                        >
-                          {t('shiftSwaps.approve')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => act(decline.mutateAsync({ id: r.id }))}
-                          disabled={decline.isPending}
-                        >
-                          {t('shiftSwaps.decline')}
-                        </button>
-                      </>
+                    {r.pendingApprovalId && (
+                      <DecisionButtons
+                        pendingApprovalId={r.pendingApprovalId}
+                        subject={`${r.requesterName} ↔ ${r.targetName}`}
+                      />
                     )}
                     {/* Said plainly rather than left as an empty cell: the
                         target has no manager-approval action because the
                         model gives them none — their own decision already
                         happened at the pending_target step. */}
-                    {r.status === 'pending' && isTarget && !canDecide && (
+                    {r.status === 'pending' && isTarget && !r.pendingApprovalId && (
                       <span className="text-muted small">{t('shiftSwaps.managerDecidesThis')}</span>
                     )}
                   </td>

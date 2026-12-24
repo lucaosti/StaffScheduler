@@ -16,8 +16,8 @@
  * The response types stay hand-written: pending approvals are not among the
  * entities declared in `packages/shared/src/domain.ts`, so there is nothing to
  * derive them from yet. `PendingApprovalItem` in particular carries joined
- * context fields (`changeType`, `proposedPayload`, `proposerUserId`) that are
- * a projection rather than a table.
+ * context fields (`changeType`, `description`) that are a projection rather
+ * than a table.
  *
  * @author Luca Ostinelli
  */
@@ -48,11 +48,9 @@ export interface PendingApprovalItem {
   updatedAt: string;
   // Context fields
   changeType: string;
-  targetEntityType: 'time_off_request' | 'employee_loan' | 'shift_swap_request';
-  targetEntityId: number | null;
-  proposedPayload: Record<string, unknown>;
+  /** The request in a sentence: who asks for what, and when. */
+  description: string;
   justification: string | null;
-  proposerUserId: number;
 }
 
 export interface PendingApprovalListResponse {
@@ -99,11 +97,13 @@ export const listPendingApprovals = (
     query: { status },
   });
 
+// Both answer with the decided request, whose type depends on the approval.
+
 export const approvePendingItem = (
   id: number,
   note?: string
-): Promise<ApiResponse<PendingApprovalItem>> =>
-  apiClient.post<PendingApprovalItem, '/pending-approvals/{id}/approve'>(
+): Promise<ApiResponse<unknown>> =>
+  apiClient.post<unknown, '/pending-approvals/{id}/approve'>(
     '/pending-approvals/{id}/approve',
     { note: note ?? null } satisfies NoteBody,
     { params: { id } }
@@ -112,8 +112,8 @@ export const approvePendingItem = (
 export const rejectPendingItem = (
   id: number,
   note?: string
-): Promise<ApiResponse<PendingApprovalItem>> =>
-  apiClient.post<PendingApprovalItem, '/pending-approvals/{id}/reject'>(
+): Promise<ApiResponse<unknown>> =>
+  apiClient.post<unknown, '/pending-approvals/{id}/reject'>(
     '/pending-approvals/{id}/reject',
     { note: note ?? null },
     { params: { id } }

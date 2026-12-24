@@ -39,6 +39,8 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { DateUtils } from '../utils';
 import { memberCondition } from './access/AccessPolicy';
+import { DecisionAuthority } from './access/DecisionAuthority';
+import { describeShift, withNote } from './requestDescriptions';
 
 type TimeOffType = 'vacation' | 'sick' | 'personal' | 'other';
 type TimeOffStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -54,11 +56,14 @@ interface UncoveredShift {
 interface TimeOffRequest {
   id: number;
   userId: number;
+  userName: string;
   startDate: string;
   endDate: string;
   type: TimeOffType;
   reason: string | null;
   status: TimeOffStatus;
+  /** Only on lists: the step the caller may decide, null when it is not theirs. */
+  pendingApprovalId?: number | null;
   reviewerId: number | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
@@ -80,6 +85,8 @@ interface CreateTimeOffInput {
 interface ListTimeOffFilters {
   /** The approver's org-unit scope over requesters; absent = unrestricted. */
   orgUnitIds?: number[];
+  /** Whose decisions `pendingApprovalId` marks; absent = none is marked. */
+  callerId?: number;
   userId?: number;
   status?: TimeOffStatus;
   /** When set, only return requests overlapping this window. */
@@ -90,6 +97,7 @@ interface ListTimeOffFilters {
 const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   id: row.id as number,
   userId: row.user_id as number,
+  userName: row.user_name as string,
   startDate:
     typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
   endDate:
@@ -97,6 +105,7 @@ const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   type: row.type as TimeOffType,
   reason: (row.reason as string) ?? null,
   status: row.status as TimeOffStatus,
+  pendingApprovalId: row.pending_approval_id as number | null | undefined,
   reviewerId: (row.reviewer_id as number | null) ?? null,
   reviewedAt: (row.reviewed_at as string | null) ?? null,
   reviewNotes: (row.review_notes as string | null) ?? null,
@@ -104,6 +113,9 @@ const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
 });
+
+const REQUEST_COLUMNS = `r.*, CONCAT(u.first_name, ' ', u.last_name) AS user_name`;
+const REQUEST_FROM = 'FROM time_off_requests r JOIN users u ON u.id = r.user_id';
 
 /** What the absent person needs to know about the shifts they had. */
 const offShifts = (uncovered: UncoveredShift[]): string =>
@@ -115,12 +127,14 @@ export class TimeOffService {
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
   private notifications: NotificationService;
+  private authority: DecisionAuthority;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
     this.notifications = new NotificationService(pool);
+    this.authority = new DecisionAuthority(pool);
   }
 
   /** Creates a new pending request. Range is validated; reason is optional. */
@@ -228,7 +242,7 @@ export class TimeOffService {
 
   async getById(id: number): Promise<TimeOffRequest | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM time_off_requests WHERE id = ? LIMIT 1`,
+      `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);
@@ -239,27 +253,29 @@ export class TimeOffService {
     const params: Array<string | number> = [];
 
     if (filters.userId !== undefined) {
-      conditions.push('user_id = ?');
+      conditions.push('r.user_id = ?');
       params.push(filters.userId);
     }
     if (filters.status) {
-      conditions.push('status = ?');
+      conditions.push('r.status = ?');
       params.push(filters.status);
     }
     if (filters.rangeStart && filters.rangeEnd) {
-      conditions.push('start_date <= ? AND end_date >= ?');
+      conditions.push('r.start_date <= ? AND r.end_date >= ?');
       params.push(filters.rangeEnd, filters.rangeStart);
     }
-    const scope = memberCondition('user_id', filters.orgUnitIds);
+    const scope = memberCondition('r.user_id', filters.orgUnitIds);
     if (scope) {
       conditions.push(scope.sql);
       params.push(...scope.params);
     }
 
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const step = filters.callerId && (await this.authority.openStep('time_off_request_id', filters.callerId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM time_off_requests${where} ORDER BY start_date DESC LIMIT 500`,
-      params
+      `SELECT ${REQUEST_COLUMNS}, ${step ? step.sql : 'NULL'} AS pending_approval_id
+         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC LIMIT 500`,
+      [...(step ? step.params : []), ...params]
     );
     return rows.map(mapRow);
   }
@@ -351,7 +367,7 @@ export class TimeOffService {
       type: 'shift.uncovered',
       title: 'Shifts to cover',
       body: `${rows[0].first_name} ${rows[0].last_name} is absent and no longer works: ${uncovered
-        .map((s) => `${s.date} ${s.startTime.slice(0, 5)}-${s.endTime.slice(0, 5)} ${s.departmentName}`)
+        .map(describeShift)
         .join('; ')}.`,
       link: `/shifts?staff=${uncovered[0].shiftId}`,
     });
@@ -430,7 +446,10 @@ export class TimeOffService {
       userId: refreshed.userId,
       type: 'time_off.approved',
       title: 'Time-off request approved',
-      body: `Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} has been approved.${offShifts(uncoveredShifts)}`,
+      body: withNote(
+        `Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} has been approved.${offShifts(uncoveredShifts)}`,
+        notes
+      ),
     });
     return { ...refreshed, uncoveredShifts };
   }
@@ -491,7 +510,7 @@ export class TimeOffService {
       userId: refreshed.userId,
       type: 'time_off.rejected',
       title: 'Time-off request rejected',
-      body: notes ?? `Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} was rejected.`,
+      body: withNote(`Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} was rejected.`, notes),
     });
     return refreshed;
   }

@@ -26,6 +26,7 @@ import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
+import { describeSwap } from './requestDescriptions';
 
 type OfferStatus = 'open' | 'claimed' | 'cancelled';
 
@@ -359,7 +360,7 @@ export class ShiftSwapOfferService {
       userId: offer.userId,
       type: 'shiftswap.offer_claimed',
       title: 'Your open shift was claimed',
-      body: `Someone claimed your open shift and offered a swap back (request #${created.id}), now awaiting manager approval.`,
+      body: `A manager decides next: ${describeSwap(created)}.`,
     });
 
     return this.decisions.approveOwnStep(autoApprove, created, (note) =>
