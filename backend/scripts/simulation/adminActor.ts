@@ -9,8 +9,8 @@
  *               and webhook integrations, kiosks and geofences, accounts
  *               imported by CSV and vCard. Each entity it creates is read back
  *               and edited through the API.
- *   review    — once per round: change requests (approve-and-apply or
- *               reject), cost plans, payroll export, audit log, escalation.
+ *   review    — once per round: cost plans, payroll export, audit log,
+ *               escalation.
  *   kiosk     — the shared tablet: a device credential, not a user session,
  *               punching employees in and out by employee code.
  *   twoFactor — one employee enrols TOTP, logs in with a code, and turns it
@@ -138,14 +138,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: `sim.spare.${tag}`, policyValue: 1 });
   if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
-  // Approval routing: matrix re-saved as it is, a custom workflow.
-  const matrix = await c.get<Array<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>>('/policies/approval-matrix');
-  if (ok(matrix, 'approval_matrix.list')) {
-    const row = listOf<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>(matrix.body.data).find((r) => r.changeType === 'Membership.Update');
-    if (row) {
-      ok(await c.put(`/policies/approval-matrix/${row.changeType}`, { approverScope: row.approverScope, autoApproveForOwner: row.autoApproveForOwner ?? true }), 'approval_matrix.update');
-    }
-  }
+  // Approval routing: a custom workflow.
   ok(await c.get('/approval-workflows'), 'workflow.list');
   ok(await c.get('/approval-workflows/TimeOff.Request'), 'workflow.get');
   const wf = await c.post<{ id: number }>('/approval-workflows', {
@@ -209,9 +202,9 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
   const org = encodeURIComponent(`SIM Org ${tag}`);
-  ok(await c.put(`/modules/forecasting/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
+  ok(await c.put(`/modules/on_call/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
   ok(await c.get(`/modules/org/${org}`), 'modules.org');
-  state.disposable.push(['DELETE', `/modules/forecasting/org/${org}`]);
+  state.disposable.push(['DELETE', `/modules/on_call/org/${org}`]);
 
   // Employee field policy, translations, integrations.
   ok(await c.get('/employee-field-policies'), 'field_policy.list');
@@ -346,35 +339,6 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
   const c = admin.client;
   const { ledger } = ctx;
 
-  // A request may already be approved through its approval step (the unit
-  // manager's queue); the administrator then applies it. Pending ones are
-  // reviewed here: one rejected for every two approved-and-applied, the
-  // rejection first so a run with a single pending request still has one.
-  const crs = await c.get<{ items: Array<{ id: number; status: string }> }>('/change-requests', { limit: 100 });
-  if (world.expectOk(admin, crs, 'admin.change_request.list')) {
-    let i = 0;
-    for (const cr of listOf<{ id: number; status: string }>(crs.body.data)) {
-      if (!ledger.changeRequests.has(cr.id)) continue;
-      if (cr.status === 'approved') {
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/apply`, { justification: '[SIM] applied' }), 'change_request.apply')) {
-          ledger.changeRequests.set(cr.id, 'applied');
-        }
-        continue;
-      }
-      if (cr.status !== 'pending') continue;
-      if (i++ % 3 === 0) {
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/reject`, { rejectionReason: '[SIM] not now' }), 'change_request.reject')) {
-          ledger.changeRequests.set(cr.id, 'rejected');
-        }
-      } else if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/approve`, { justification: '[SIM] fine' }), 'change_request.approve')) {
-        ledger.changeRequests.set(cr.id, 'approved');
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/apply`, { justification: '[SIM] applied' }), 'change_request.apply')) {
-          ledger.changeRequests.set(cr.id, 'applied');
-        }
-      }
-    }
-  }
-
   for (const d of world.departments) {
     const plan = await c.post<{ id: number }>('/cost-plans', {
       departmentId: d.departmentId,
@@ -479,16 +443,16 @@ export async function twoFactor(world: World, person: Actor): Promise<void> {
 }
 
 /** A module switched off must vanish for a head and come back when on. */
-export async function moduleToggle(world: World, head: Actor, departmentId: number, start: string, end: string): Promise<void> {
+export async function moduleToggle(world: World, head: Actor, departmentId: number): Promise<void> {
   const c = world.admin.client;
-  const path = '/reports/hours-worked';
-  const query = { departmentId, startDate: start, endDate: end };
-  if (!world.expectOk(world.admin, await c.put('/modules/reporting', { isEnabled: false, justification: '[SIM] maintenance' }), 'admin.module.disable')) return;
+  const path = '/cost-plans';
+  const query = { departmentId };
+  if (!world.expectOk(world.admin, await c.put('/modules/budgets', { isEnabled: false, justification: '[SIM] maintenance' }), 'admin.module.disable')) return;
   const off = await head.client.get(path, query);
-  if (off.status !== 404) world.dbFinding('module reporting disabled', `a head still reached ${path} (status ${off.status})`);
-  else world.log.verify(true, 'module gate', 'reporting disabled → 404 for the head');
-  world.expectOk(world.admin, await c.put('/modules/reporting', { isEnabled: true, justification: '[SIM] back' }), 'admin.module.enable');
-  world.expectOk(head, await head.client.get(path, query), 'report.after_module_enable');
+  if (off.status !== 404) world.dbFinding('module budgets disabled', `a head still reached ${path} (status ${off.status})`);
+  else world.log.verify(true, 'module gate', 'budgets disabled → 404 for the head');
+  world.expectOk(world.admin, await c.put('/modules/budgets', { isEnabled: true, justification: '[SIM] back' }), 'admin.module.enable');
+  world.expectOk(head, await head.client.get(path, query), 'cost_plan.after_module_enable');
 }
 
 /** Web push and native device registration for one person. */

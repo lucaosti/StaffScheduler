@@ -71,7 +71,7 @@ interface Fixtures {
   empA: number; empB: number; unassigned: number;
   toA: number; toB: number;
   attB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
-  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number; changeB: number;
+  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
   unassigned2: number;
   /** A person in no org unit whom no probe ever places. */
   loose: number;
@@ -300,9 +300,6 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
-    'POST /change-requests/{id}/approve': [{ params: { id: f.changeB }, body: {} }],
-    'POST /change-requests/{id}/reject': [{ params: { id: f.changeB }, body: { rejectionReason: 'no' } }],
-    'POST /change-requests/{id}/apply': [{ params: { id: f.changeB }, body: {} }],
   };
 };
 
@@ -428,6 +425,8 @@ let closeAppPool: () => Promise<void>;
 let f: Fixtures;
 const cookies: Partial<Record<Principal, string>> = {};
 let spec: { paths: Record<string, Record<string, unknown>> };
+/** The `modules` table as the migrations leave it. */
+let seededModules: Array<{ code: string; is_enabled: number }>;
 
 const insert = async (sql: string, params: unknown[] = []): Promise<number> => {
   const [res] = await admin.query<mysql.ResultSetHeader>(sql, params);
@@ -480,6 +479,9 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE \`${ITEST_DB}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await admin.query(`USE \`${ITEST_DB}\``);
   await admin.query(migrationUpSql());
+  const [modules] = await admin.query<mysql.RowDataPacket[]>('SELECT code, is_enabled FROM modules');
+  seededModules = modules as typeof seededModules;
+  await admin.query('UPDATE modules SET is_enabled = TRUE');
 
   const unitA = await insert(`INSERT INTO org_units (name, is_active) VALUES ('Unit A', 1)`);
   const unitA1 = await insert(`INSERT INTO org_units (name, parent_id, is_active) VALUES ('Unit A1', ?, 1)`, [unitA]);
@@ -574,11 +576,6 @@ beforeAll(async () => {
     `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, requested_by_user_id) VALUES (?, 'shift_assignment', ?, ?)`,
     [policyId, shiftB, empB]
   );
-  const changeB = await insert(
-    `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, target_entity_id, proposed_payload, status)
-     VALUES ('authz', ?, 'user', ?, '{}', 'approved')`,
-    [empB, empB]
-  );
   const swap = (requester: number, offered: number, target: number, wanted: number) => insert(
     `INSERT INTO shift_swap_requests (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
      VALUES (?, ?, ?, ?, 'pending')`,
@@ -592,7 +589,7 @@ beforeAll(async () => {
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
-    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, changeB, unassigned2, loose, users,
+    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
   };
 
   const { database } = require('../../config/database');
@@ -689,6 +686,14 @@ describe('each operation carries exactly its declared gate', () => {
     const [m, p] = op.split(' ');
     return resolveRoute(app, m, `${API}${concretePath(p)}`)!.chain;
   };
+
+  it('the module guard matches the table', () => {
+    const mismatches = Object.entries(AUTHORIZATION_MATRIX).flatMap(([op, rule]) => {
+      const guards = chainOf(op).flatMap((handler) => handler.requiredModule ?? []);
+      return guards.join() === (rule.module ?? '') ? [] : [`${op}: route has [${guards}], table says ${rule.module}`];
+    });
+    expect(mismatches).toEqual([]);
+  });
 
   it('authenticate and requirePermission match the table', () => {
     const mismatches: string[] = [];
@@ -802,6 +807,54 @@ describe('the gate refuses callers without it', () => {
       if (res.status !== 403) wrong.push(`${op} as ${as} → ${res.status}`);
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('optional modules (#755)', () => {
+  const moduleOperations = (code: string, skipPublic = false): string[] =>
+    Object.entries(AUTHORIZATION_MATRIX)
+      .filter(([, rule]) => rule.module === code && !(skipPublic && rule.requires === 'public'))
+      .map(([op]) => op);
+
+  /** Operations of the module that answer anything but the guard's 404. */
+  const reachable = async (ops: string[], cookie: string): Promise<string[]> => {
+    const answered: string[] = [];
+    for (const op of ops) {
+      const [method, path] = op.split(' ');
+      const res = await request(app)[method.toLowerCase() as 'get'](`${API}${concretePath(path)}`).set('Cookie', cookie);
+      if (res.status !== 404 || res.body.error?.message !== 'Not Found') answered.push(`${op} → ${res.status}`);
+    }
+    return answered;
+  };
+
+  it('seeds exactly the modules that guard an operation, all of them off', () => {
+    const guarded = new Set(Object.values(AUTHORIZATION_MATRIX).flatMap((rule) => rule.module ?? []));
+    expect(seededModules.map((m) => m.code).sort()).toEqual([...guarded].sort());
+    expect(seededModules.filter((m) => m.is_enabled)).toEqual([]);
+  });
+
+  it('answers 404 on every operation of a module that is off', async () => {
+    for (const { code } of seededModules) {
+      const toggle = (isEnabled: boolean) => call('admin', 'PUT /modules/{code}', { params: { code }, body: { isEnabled } });
+      expect((await toggle(false)).status).toBe(200);
+      const answered = await reachable(moduleOperations(code), cookies.admin!);
+      expect((await toggle(true)).status).toBe(200);
+      expect({ code, answered }).toEqual({ code, answered: [] });
+    }
+  });
+
+  it('answers 404 to an organization that turned the module off, and only to it', async () => {
+    const org = 'authz-org';
+    const email = 'authz-org-admin@example.com';
+    const userId = await createUser(email, null, 'Administrator');
+    await admin.query('UPDATE users SET organization_name = ? WHERE id = ?', [org, userId]);
+    const orgCookie = await login(email);
+    for (const { code } of seededModules) {
+      const override = { params: { code, org }, body: { isEnabled: false } };
+      expect((await call('admin', 'PUT /modules/{code}/org/{org}', override)).status).toBe(200);
+      expect({ code, answered: await reachable(moduleOperations(code, true), orgCookie) }).toEqual({ code, answered: [] });
+    }
+    expect((await call('admin', 'GET /on-call/periods')).status).toBe(200);
   });
 });
 
@@ -921,5 +974,133 @@ describe('delegation scope (#814)', () => {
     const adminToken = await request(app).post(`${API}/calendar/tokens`).set('Cookie', cookies.admin!).send({ label: 'authz' });
     const all = await request(app).get(`${API}/calendar/aggregate.ics`).query({ token: adminToken.body.data.token, futureDays: 30 });
     expect(all.text).toContain('Dept B');
+  });
+});
+
+/**
+ * An employee holds `schedule.read`, so a draft must be refused by its state:
+ * here on every surface that can show a schedule, a shift or an assignment.
+ */
+describe('drafts are hidden from employees (#999)', () => {
+  const NOTE = 'authz-draft-note';
+  let day: string;
+  let draft: { schedule: number; shift: number; mine: number; theirs: number };
+  let live: { schedule: number; mine: number; offer: number };
+
+  const shiftOn = (schedule: number, inDays: number, minStaff = 1) => insert(
+    `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status, notes)
+     VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', ?, 3, 'open', ?)`,
+    [schedule, f.deptA, inDays, minStaff, schedule === draft?.schedule ? NOTE : null]
+  );
+  const assign = (shift: number, user: number) =>
+    insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shift, user]);
+
+  beforeAll(async () => {
+    const mate = await createUser('authz-mate@example.com', f.unitA, 'Employee');
+    const schedule = (name: string, status: string) => insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, CURDATE(), CURDATE() + INTERVAL 20 DAY, ?, ?, ?)`,
+      [name, f.deptA, status, f.users.admin]
+    );
+    const [[today]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL 9 DAY, '%Y-%m-%d') AS day`
+    );
+    day = today.day;
+    draft = { schedule: await schedule('Draft plan', 'draft'), shift: 0, mine: 0, theirs: 0 };
+    draft.shift = await shiftOn(draft.schedule, 9, 2);
+    draft.mine = await assign(draft.shift, f.empA);
+    draft.theirs = await assign(await shiftOn(draft.schedule, 10), mate);
+    await assign(await shiftOn(draft.schedule, 0), f.empA);
+
+    const liveSchedule = await schedule('Live plan', 'published');
+    live = { schedule: liveSchedule, mine: await assign(await shiftOn(liveSchedule, 12), f.empA), offer: 0 };
+    live.offer = await insert(
+      `INSERT INTO shift_swap_offers (assignment_id, user_id, status) VALUES (?, ?, 'open')`,
+      [await assign(await shiftOn(liveSchedule, 13), mate), mate]
+    );
+  });
+
+  /** Every read that could show the draft; `true` when it does. */
+  const surfaces = (token: string): Array<[string, Probe, (res: request.Response) => boolean]> => {
+    const ok = (res: request.Response) => res.status === 200;
+    const lists = (id: number) => (res: request.Response) => idsOf(res).includes(id);
+    const mentions = (text: string) => (res: request.Response) => res.text.includes(text);
+    return [
+      ['GET /schedules', {}, lists(draft.schedule)],
+      ['GET /schedules/{id}', { params: { id: draft.schedule } }, ok],
+      ['GET /schedules/{id}/shifts', { params: { id: draft.schedule } }, ok],
+      ['GET /schedules/{id}/predecessor-candidates', { params: { id: live.schedule } }, lists(draft.schedule)],
+      ['GET /schedules/department/{departmentId}', { params: { departmentId: f.deptA } }, lists(draft.schedule)],
+      ['GET /schedules/user/{userId}', { params: { userId: f.empA } }, lists(draft.schedule)],
+      ['GET /shifts', {}, lists(draft.shift)],
+      ['GET /shifts/export', {}, mentions(NOTE)],
+      ['GET /shifts/{id}', { params: { id: draft.shift } }, ok],
+      ['GET /shifts/schedule/{scheduleId}', { params: { scheduleId: draft.schedule } }, ok],
+      ['GET /shifts/department/{departmentId}', { params: { departmentId: f.deptA } }, lists(draft.shift)],
+      ['GET /assignments/{id}', { params: { id: draft.mine } }, ok],
+      ['GET /assignments/user/{userId}', { params: { userId: f.empA } }, lists(draft.mine)],
+      ['GET /timeline', { query: { from: day, to: day } }, (res) => res.body.data.bars.length > 0],
+      ['GET /dashboard/attention-items', {}, (res) => res.body.data.understaffedShifts.items.some((i: { id: number }) => i.id === draft.shift)],
+      ['GET /calendar/aggregate.ics', { query: { token } }, mentions(NOTE)],
+      ['GET /calendar/feed.ics', { query: { token } }, mentions(NOTE)],
+    ];
+  };
+
+  const seenBy = async (as: Principal): Promise<string[]> => {
+    const created = await call(as, 'POST /calendar/tokens', { body: { label: 'draft' } });
+    const seen: string[] = [];
+    for (const [op, probe, shows] of surfaces(created.body.data.token)) {
+      if (shows(await call(as, op, probe))) seen.push(op);
+    }
+    return seen;
+  };
+  const allSurfaces = () => surfaces('').map(([op]) => op);
+  const pendingOnDashboard = async (as: Principal) => (await call(as, 'GET /dashboard/stats')).body.data.pendingApprovals as number;
+
+  it('shows the draft to the planner of its unit and to no employee, on any surface', async () => {
+    expect(await seenBy('employee')).toEqual([]);
+    // The planner works no shift of the draft, so only their own feed lacks it.
+    expect(await seenBy('scopedManager')).toEqual(allSurfaces().filter((op) => op !== 'GET /calendar/feed.ics'));
+  });
+
+  it('refuses every employee action on a draft shift as if it did not exist', async () => {
+    const actions: Array<[string, Probe]> = [
+      ['PATCH /assignments/{id}/confirm', { params: { id: draft.mine } }],
+      ['PATCH /assignments/{id}/decline', { params: { id: draft.mine } }],
+      ['GET /assignments/{id}/swap-candidates', { params: { id: draft.mine } }],
+      ['POST /shift-swap', { body: { requesterAssignmentId: draft.mine, targetAssignmentId: draft.theirs } }],
+      ['POST /shift-swap', { body: { requesterAssignmentId: live.mine, targetAssignmentId: draft.theirs } }],
+      ['POST /shift-swap/open', { body: { assignmentId: draft.mine } }],
+      ['POST /shift-swap/open/{id}/claim', { params: { id: live.offer }, body: { assignmentId: draft.mine } }],
+    ];
+    for (const [op, probe] of actions) {
+      const res = await call('employee', op, probe);
+      expect({ op, probe, status: res.status }).toEqual({ op, probe, status: 404 });
+    }
+    const punch = await call('employee', 'POST /attendance/clock-in');
+    expect({ status: punch.status, linkedTo: punch.body.data?.shiftAssignmentId }).toEqual({ status: 201, linkedTo: null });
+  });
+
+  it('keeps a draft archived without being published hidden', async () => {
+    await admin.query(`UPDATE schedules SET status = 'archived' WHERE id = ?`, [draft.schedule]);
+    expect(await seenBy('employee')).toEqual([]);
+    await admin.query(`UPDATE schedules SET status = 'draft' WHERE id = ?`, [draft.schedule]);
+  });
+
+  it('shows it everywhere once it is published', async () => {
+    const candidates = async () =>
+      (await call('employee', 'GET /assignments/{id}/swap-candidates', { params: { id: live.mine } }))
+        .body.data.candidates.map((c: { assignmentId: number }) => c.assignmentId);
+    expect(await candidates()).not.toContain(draft.theirs);
+    const pendingBefore = await pendingOnDashboard('employee');
+
+    const published = await call('scopedManager', 'PATCH /schedules/{id}/publish', { params: { id: draft.schedule } });
+    expect(published.status).toBe(200);
+
+    expect(await seenBy('employee')).toEqual(allSurfaces());
+    expect(await candidates()).toContain(draft.theirs);
+    expect(await pendingOnDashboard('employee')).toBe(pendingBefore + 3);
+    const confirmed = await call('employee', 'PATCH /assignments/{id}/confirm', { params: { id: draft.mine } });
+    expect(confirmed.status).toBe(200);
   });
 });

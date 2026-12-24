@@ -2007,7 +2007,7 @@ describe('bulk-import router (extended)', () => {
   it.each(['employees', 'shifts'] as const)(
     'POST /%s renders an unexpected fault as the generic 500, without the driver text',
     async (kind) => {
-      const fault = Object.assign(new Error("Duplicate entry 'x' for key 'users.email'"), { code: 'ER_DUP_ENTRY' });
+      const fault = Object.assign(new Error("Unknown column 'x' in 'field list'"), { code: 'ER_BAD_FIELD_ERROR' });
       (BulkImportService.prototype.importEmployees as jest.Mock) = jest.fn().mockRejectedValue(fault);
       (BulkImportService.prototype.importShifts as jest.Mock) = jest.fn().mockRejectedValue(fault);
       const res = await request(app())

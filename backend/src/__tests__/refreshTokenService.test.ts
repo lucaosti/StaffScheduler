@@ -173,15 +173,15 @@ describe('RefreshTokenService revocation helpers', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([{ affectedRows: 3 }, null]);
     await new RefreshTokenService(pool).revokeAllForUser(7);
-    expect(execute.mock.calls[0][0]).toMatch(/user_id = \? AND revoked_at IS NULL/);
-    expect(execute.mock.calls[0][1]).toEqual([7]);
+    expect(execute.mock.calls[1][0]).toMatch(/user_id = \? AND revoked_at IS NULL/);
+    expect(execute.mock.calls[1][1]).toEqual([7]);
   });
 
   it('revokeAllForUser runs on the executor it is given, so it can join a transaction', async () => {
     const { pool, execute } = makePool();
     const connection = { execute: jest.fn().mockResolvedValue([{ affectedRows: 1 }, null]) };
     await new RefreshTokenService(pool).revokeAllForUser(7, connection as never);
-    expect(connection.execute).toHaveBeenCalledTimes(1);
+    expect(connection.execute).toHaveBeenCalledTimes(2);
     expect(execute).not.toHaveBeenCalled();
   });
 

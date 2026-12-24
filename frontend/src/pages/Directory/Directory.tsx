@@ -37,10 +37,11 @@ import { useAuth } from '../../contexts/AuthContext';
 import CredentialChoice from '../../components/CredentialChoice';
 import InvitationNotice from '../../components/InvitationNotice';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
 import type { InitialCredential } from '../../types';
@@ -49,9 +50,8 @@ const Directory: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canReadOthers = permissions.includes('user.read');
-  const canManage = permissions.includes('user.manage');
+  const canReadOthers = can(user, 'user.read');
+  const canManage = can(user, 'user.manage');
 
   const [selectedId, setSelectedId] = useState('');
   const [fieldKey, setFieldKey] = useState('');
@@ -65,7 +65,7 @@ const Directory: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
-  const others = useEmployeesQuery('', '', canReadOthers);
+  const others = usePeopleQuery({ enabled: canReadOthers });
   const selected = useProfileQuery(selectedId ? Number(selectedId) : null, canReadOthers);
   const { saveFields, removeField, previewImport, runImport } = useDirectoryMutations();
 

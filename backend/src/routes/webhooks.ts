@@ -20,7 +20,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, createWebhookSubscriptionBody, updateWebhookSubscriptionBody, webhookDeliveriesQuery } from '../schemas';
 import { WebhookService } from '../services/WebhookService';
@@ -30,7 +30,7 @@ export const createWebhooksRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new WebhookService(pool);
 
-  router.use(authenticate, requirePermission('settings.manage'));
+  router.use(authenticate, requireModuleForUser('integrations'), requirePermission('settings.manage'));
 
   const requireOrganization = (req: Request): string => {
     const organizationName = req.user?.organizationName;
