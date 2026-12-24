@@ -101,7 +101,7 @@ it('names who the plan adds, removes and keeps, in shift order', async () => {
 });
 
 it.each([
-  ['Apply plan', 'apply', '', null],
+  ['Apply plan', 'apply', '', undefined],
   ['Reject plan', 'reject', ' Too disruptive ', 'Too disruptive'],
 ])('%s decides the pending proposal', async (button, decision, typed, reason) => {
   renderModal();

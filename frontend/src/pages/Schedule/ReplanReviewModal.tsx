@@ -54,7 +54,7 @@ const ReplanReviewModal: React.FC<Props> = ({
   const proposal = data?.proposal;
 
   const decide = (proposalId: number, decision: ReplanDecision['decision']) =>
-    onDecide({ scheduleId, proposalId, decision, reason: reason.trim() || null });
+    onDecide({ scheduleId, proposalId, decision, reason: reason.trim() || undefined });
 
   const shiftsById = new Map<number, Shift>(data?.shifts.map((s): [number, Shift] => [s.id, s]));
   const startOf = ({ shiftId }: Placement) => {

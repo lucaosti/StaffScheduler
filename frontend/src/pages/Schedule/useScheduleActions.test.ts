@@ -432,7 +432,7 @@ describe('useScheduleActions', () => {
       const { result } = renderActions();
       act(() => result.current.openReplanReview(5));
 
-      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision: 'apply', reason: null }));
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision: 'apply' }));
 
       expect(result.current.replanError).toBe('Shift 3 has changed');
       expect(result.current.reviewedScheduleId).toBe(5);

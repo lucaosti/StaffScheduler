@@ -285,7 +285,7 @@ export interface ReplanDecision {
   scheduleId: string | number;
   proposalId: number;
   decision: 'apply' | 'reject';
-  reason: string | null;
+  reason?: string;
 }
 
 /** Every change to a schedule, each refreshing every dependent view. */
