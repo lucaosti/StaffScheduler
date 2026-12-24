@@ -238,6 +238,7 @@
   "attendance.nothingWaiting": "Nessuna registrazione con questo stato.",
   "attendance.approveRecord": "Approva la registrazione {{id}}",
   "attendance.rejectRecord": "Respingi la registrazione {{id}}",
+  "attendance.addRecord": "Aggiungi una timbratura mancante",
   "attendance.correctRecord": "Correggi la registrazione {{id}}",
   "attendance.correctTitle": "Correggi gli orari",
   "attendance.correctReason": "Motivo",

@@ -24,6 +24,15 @@ const clockOut = jest.fn();
 const approveAttendance = jest.fn();
 const rejectAttendance = jest.fn();
 const correctAttendance = jest.fn();
+const addAttendance = jest.fn();
+
+jest.mock('../../services/employeeService', () => ({
+  getEmployees: () =>
+    okResponse([
+      { id: 9, firstName: 'Rita', lastName: 'Reviewer', isActive: true },
+      { id: 3, firstName: 'Paolo', lastName: 'Forgetful', isActive: true },
+    ]),
+}));
 
 jest.mock('../../services/attendanceService', () => ({
   __esModule: true,
@@ -34,6 +43,7 @@ jest.mock('../../services/attendanceService', () => ({
   approveAttendance: (...a: unknown[]) => approveAttendance(...a),
   rejectAttendance: (...a: unknown[]) => rejectAttendance(...a),
   correctAttendance: (...a: unknown[]) => correctAttendance(...a),
+  addAttendance: (...a: unknown[]) => addAttendance(...a),
 }));
 
 let mockModules: string[] = [];
@@ -219,6 +229,31 @@ describe('<Attendance />', () => {
           clockIn: '2033-04-01T09:00:42.000Z',
           clockOut: new Date('2033-04-01T18:30').toISOString(),
           reason: 'Forgot to clock out',
+        })
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('adds the record of a person who forgot to punch, but not one of their own', async () => {
+      addAttendance.mockImplementation(() => okResponse(record({ id: 12, userId: 3 })));
+      render(<Attendance />);
+
+      await userEvent.click(await screen.findByRole('button', { name: /add a missing punch/i }));
+      const dialog = within(screen.getByRole('dialog'));
+      await dialog.findByRole('option', { name: 'Paolo Forgetful' });
+      expect(dialog.queryByRole('option', { name: 'Rita Reviewer' })).not.toBeInTheDocument();
+      await userEvent.selectOptions(dialog.getByLabelText(/person/i), '3');
+      fireEvent.change(dialog.getByLabelText(/clock in/i), { target: { value: '2033-04-01T09:00' } });
+      fireEvent.change(dialog.getByLabelText(/clock out/i), { target: { value: '2033-04-01T17:00' } });
+      await userEvent.type(dialog.getByLabelText(/reason/i), 'Forgot to punch');
+      await userEvent.click(dialog.getByRole('button', { name: /save/i }));
+
+      await waitFor(() =>
+        expect(addAttendance).toHaveBeenCalledWith({
+          userId: 3,
+          clockIn: new Date('2033-04-01T09:00').toISOString(),
+          clockOut: new Date('2033-04-01T17:00').toISOString(),
+          reason: 'Forgot to punch',
         })
       );
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

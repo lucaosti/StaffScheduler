@@ -238,6 +238,7 @@
   "attendance.nothingWaiting": "No hay registros con este estado.",
   "attendance.approveRecord": "Aprobar registro {{id}}",
   "attendance.rejectRecord": "Rechazar registro {{id}}",
+  "attendance.addRecord": "Añadir un fichaje olvidado",
   "attendance.correctRecord": "Corregir registro {{id}}",
   "attendance.correctTitle": "Corregir las horas",
   "attendance.correctReason": "Motivo",

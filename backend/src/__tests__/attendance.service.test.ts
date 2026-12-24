@@ -45,7 +45,7 @@ describe('AttendanceService.clockIn', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check: none
       .mockResolvedValueOnce([[], null] as Tuple) // geofence check: no fences configured
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment: no unambiguous match
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment: no unambiguous match
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 10 })], null] as Tuple); // getById
 
@@ -67,7 +67,7 @@ describe('AttendanceService.clockIn — geofencing', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check
       .mockResolvedValueOnce([[], null] as Tuple) // geofence check: none configured
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ id: 10 })], null] as Tuple);
 
@@ -106,7 +106,7 @@ describe('AttendanceService.clockIn — geofencing', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check
       .mockResolvedValueOnce([[geofenceRow(square)], null] as Tuple) // geofence check
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockResolvedValueOnce([{ insertId: 12 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ id: 12, geofence_id: 3 })], null] as Tuple);
 
@@ -173,7 +173,7 @@ describe('AttendanceService.clockIn — geofencing', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockResolvedValueOnce([{ insertId: 14 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 14, source: 'kiosk', kiosk_device_id: 9 })], null] as Tuple);
 
@@ -194,7 +194,7 @@ describe('AttendanceService.clockIn — one open record per user (#851)', () => 
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check: none (the race window)
       .mockResolvedValueOnce([[], null] as Tuple) // geofence check
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockRejectedValueOnce(error); // INSERT
     return new AttendanceService(pool);
   };
@@ -221,7 +221,7 @@ describe('AttendanceService.punch', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // punch's own lookup: never punched
       .mockResolvedValueOnce([[], null] as Tuple) // clockIn's open-record check
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment (no geofence query for a kiosk)
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment (no geofence query for a kiosk)
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 10 })], null] as Tuple); // getById
 
@@ -276,7 +276,7 @@ describe('AttendanceService.punch', () => {
     execute
       .mockResolvedValueOnce([[closed], null] as Tuple) // punch's own lookup
       .mockResolvedValueOnce([[], null] as Tuple) // clockIn's open-record check
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockResolvedValueOnce([{ insertId: 8 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 8 })], null] as Tuple); // getById
 
@@ -393,7 +393,7 @@ describe('AttendanceService.clockIn — failure diagnosis', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple) // open-record check
       .mockResolvedValueOnce([[], null] as Tuple) // geofence check: no fences configured
-      .mockResolvedValueOnce([[], null] as Tuple) // findTodaysAssignment
+      .mockResolvedValueOnce([[], null] as Tuple) // findAssignment
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[], null] as Tuple); // getById: gone
 
@@ -822,7 +822,7 @@ describe('AttendanceService.correct', () => {
 
     await service.correct(1, 99, correction);
 
-    const [, , update, audit] = conn.execute.mock.calls;
+    const [, , , update, audit] = conn.execute.mock.calls;
     expect(update[0]).toMatch(/status = 'pending'/);
     expect(update[1]).toEqual([clockIn, clockOut, 1]);
     expect(audit[1]).toEqual(expect.arrayContaining([
@@ -880,6 +880,23 @@ describe('AttendanceService.correct', () => {
   it('refuses the reviewer their own record', async () => {
     const { service } = poolWith(buildRow({ user_id: 99 }));
     await expect(service.correct(1, 99, correction)).rejects.toThrow(/your own/);
+    await expect(service.add(99, 99, correction)).rejects.toThrow(/your own/);
+  });
+
+  describe('AttendanceService.add', () => {
+    it.each([
+      ['in the future', { clockOut: new Date(Date.now() + 60_000) }, /in the future/],
+      ['over another record', {}, /overlap another attendance record/],
+    ])('refuses times %s', async (_name, change, message) => {
+      const { service, conn } = poolWith(buildRow({ clock_in: clockIn, clock_out: clockOut }));
+      await expect(service.add(7, 99, { ...correction, ...change })).rejects.toThrow(message);
+      expect(conn.rollback).toHaveBeenCalled();
+    });
+
+    it('throws 404 when the person does not exist', async () => {
+      const { service } = poolWith();
+      await expect(service.add(7, 99, correction)).rejects.toThrow('User not found');
+    });
   });
 
   it('throws 404 when the record does not exist', async () => {

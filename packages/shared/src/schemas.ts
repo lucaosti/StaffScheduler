@@ -919,14 +919,19 @@ export const clockInBody = z.object({
   longitude: z.number().min(-180).max(180).optional(),
 });
 
-export const correctAttendanceBody = z.object({
+const workedTimes = {
   clockIn: timestamp,
   clockOut: timestamp,
   reason: note.trim().min(1, 'A reason is required'),
-}).refine((times) => times.clockIn < times.clockOut, {
-  message: 'clockOut must be after clockIn',
-  path: ['clockOut'],
-});
+};
+const workedTimesOrder = (times: { clockIn: Date; clockOut: Date }): boolean => times.clockIn < times.clockOut;
+const WORKED_TIMES_ORDER_MESSAGE = { message: 'clockOut must be after clockIn', path: ['clockOut'] };
+
+export const correctAttendanceBody = z.object(workedTimes).refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
+
+export const createAttendanceBody = z
+  .object({ userId: id, ...workedTimes })
+  .refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
 
 export const closeAttendancePeriodBody = z.object({
   orgUnitId: id,

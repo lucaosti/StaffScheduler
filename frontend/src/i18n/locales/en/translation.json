@@ -238,6 +238,7 @@
   "attendance.nothingWaiting": "No records with this status.",
   "attendance.approveRecord": "Approve record {{id}}",
   "attendance.rejectRecord": "Reject record {{id}}",
+  "attendance.addRecord": "Add a missing punch",
   "attendance.correctRecord": "Correct record {{id}}",
   "attendance.correctTitle": "Correct the times",
   "attendance.correctReason": "Reason",
