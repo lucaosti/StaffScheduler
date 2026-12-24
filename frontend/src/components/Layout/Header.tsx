@@ -58,7 +58,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
       <button
         className="btn btn-link text-body p-0 me-3 text-decoration-none"
         onClick={onToggleSidebar}
-        aria-label="Toggle sidebar"
+        aria-label={t('nav.toggle')}
         aria-controls="app-sidebar"
         aria-expanded={sidebarExpanded}
         style={{ fontSize: '1.25rem' }}
@@ -74,7 +74,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
         <ThemeToggle />
         <Dropdown
           toggleClassName="btn btn-link text-body p-0 text-decoration-none position-relative"
-          toggleLabel={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+          toggleLabel={unreadCount > 0 ? t('notifications.titleUnread', { unread: unreadCount }) : t('notifications.title')}
           toggleContent={
             <>
               <i className="bi bi-bell" style={{ fontSize: '1.25rem' }} aria-hidden="true"></i>
@@ -84,7 +84,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
               {unreadCount > 0 && (
                 <span className="notification-badge badge rounded-pill bg-danger">
                   {unreadCount > 99 ? '99+' : unreadCount}
-                  <span className="visually-hidden"> unread notifications</span>
+                  <span className="visually-hidden"> {t('notifications.unread')}</span>
                 </span>
               )}
             </>
@@ -97,7 +97,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
               keyboard-reachable with the arrow keys, closing the menu when
               chosen (#840 re-review). */}
           <li role="none">
-            <h6 className="dropdown-header">Notifications</h6>
+            <h6 className="dropdown-header">{t('notifications.title')}</h6>
           </li>
           {unreadCount > 0 && (
             <li role="none">
@@ -107,12 +107,12 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
                 role="menuitem"
                 onClick={() => markAllRead.mutate()}
               >
-                Mark all read
+                {t('notifications.markAllRead')}
               </button>
             </li>
           )}
           {recent.length === 0 && (
-            <li role="none"><span className="dropdown-item-text text-muted">No new notifications</span></li>
+            <li role="none"><span className="dropdown-item-text text-muted">{t('notifications.none')}</span></li>
           )}
           {recent.map((n) => (
             <li key={n.id} role="none">

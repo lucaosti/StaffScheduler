@@ -19,6 +19,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import ErrorAlert from '../ErrorAlert';
+import LoadingSpinner from '../LoadingSpinner';
 
 /**
  * Props interface for ProtectedRoute component
@@ -40,9 +41,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   if (isLoading) {
     return (
       <div className="d-flex justify-content-center align-items-center" style={{ height: '100vh' }}>
-        <div className="spinner-border text-primary" role="status">
-          <span className="visually-hidden">Loading...</span>
-        </div>
+        <LoadingSpinner />
       </div>
     );
   }

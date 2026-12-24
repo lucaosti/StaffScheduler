@@ -14,12 +14,14 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getSystemInfo, RuntimeMode } from '../services/systemService';
 
 const SESSION_KEY = 'demoBannerDismissed';
 const BANNER_HEIGHT_VAR = '--demo-banner-height';
 
 const DemoBanner: React.FC = () => {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<RuntimeMode | null>(null);
   const [dismissed, setDismissed] = useState<boolean>(
     typeof window !== 'undefined' && window.sessionStorage.getItem(SESSION_KEY) === '1'
@@ -76,7 +78,7 @@ const DemoBanner: React.FC = () => {
     <div
       ref={bannerRef}
       role="alert"
-      aria-label="Demo environment notice"
+      aria-label={t('demoBanner.label')}
       className="alert alert-warning d-flex align-items-center justify-content-between mb-0 sticky-top"
       style={{
         borderRadius: 0,
@@ -86,13 +88,12 @@ const DemoBanner: React.FC = () => {
     >
       <div>
         <i className="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>
-        <strong>Demo environment.</strong> Data may be reset at any time. Do not enter real
-        personal information.
+        <strong>{t('demoBanner.title')}</strong> {t('demoBanner.text')}
       </div>
       <button
         type="button"
         className="btn-close"
-        aria-label="Dismiss demo banner"
+        aria-label={t('demoBanner.dismiss')}
         onClick={handleDismiss}
       ></button>
     </div>

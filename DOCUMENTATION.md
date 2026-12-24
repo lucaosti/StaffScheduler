@@ -1600,21 +1600,13 @@ authenticated page. Selecting a locale calls `i18n.changeLanguage()`, which
 convention the old context used) and re-renders every mounted `useTranslation()`
 consumer, including `DirectionSync`.
 
-**Converted pages**: every page under `pages/` routes its user-facing strings through
-`t()` except the Settings page and most of its sections (`pages/Settings/`), whose strings
-are English literals. Work Preferences, Webhooks and Single Sign-On are converted. Code, comments, and documentation stay English regardless of UI locale,
-by convention — only user-facing strings go through the translation layer.
+**What is translated**: every text a person reads in the web app. Code, comments and
+documentation stay English, and so do messages that come from the server.
 
 **Lint enforcement**: `frontend/eslint.config.js` enables `eslint-plugin-i18next`'s
-`i18next/no-literal-string` rule (`mode: 'jsx-only'`, so it checks both JSX text and
-JSX attribute values, e.g. `title`/`aria-label`/`placeholder`) — but only for an explicit
-`I18N_ENFORCED_FILES` **include list**, not the whole `src/pages` tree. The list names the
-converted route-level pages; the sub-components they render (modals, tables and tabs such
-as `Employees/EmployeeModal.tsx` or `Schedule/WeekView.tsx`) are converted too but are not
-on it, so a literal string added to one of them passes lint. An include list was chosen
-over a codebase-wide rule because the exclude list such a rule needs would name every
-unconverted file and change with unrelated page work; the include list changes only in the
-PR that converts a file.
+`i18next/no-literal-string` rule for all of `frontend/src` except the tests. With
+`mode: 'jsx-only'` it checks JSX text and attribute values such as `title`, `aria-label`
+and `placeholder`; a text built outside JSX is not seen by it.
 The rule config also documents (in the file itself) why its `words`/`jsx-attributes`
 options repeat the plugin's own defaults — passing a partial options object replaces
 those defaults outright rather than merging with them.

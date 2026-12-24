@@ -36,15 +36,15 @@ const PreferencesSection: React.FC = () => {
       <div className="col-lg-8">
         <div className="card">
           <div className="card-header">
-            <h5 className="mb-0">Personal Preferences</h5>
+            <h5 className="mb-0">{t('settings.personal.title')}</h5>
           </div>
           <div className="card-body">
             <p className="text-muted small" id="appliesOnThisDevice">
-              Changes apply immediately and are remembered on this device.
+              {t('settings.personal.help')}
             </p>
             <div className="row">
               <div className="col-md-6 mb-3">
-                <label htmlFor="theme" className="form-label">Theme</label>
+                <label htmlFor="theme" className="form-label">{t('settings.personal.theme')}</label>
                 <select
                   className="form-select"
                   id="theme"
@@ -52,13 +52,13 @@ const PreferencesSection: React.FC = () => {
                   value={choice}
                   onChange={(e) => setChoice(e.target.value as ThemeChoice)}
                 >
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                  <option value="system">Auto (System)</option>
+                  <option value="light">{t('theme.light')}</option>
+                  <option value="dark">{t('theme.dark')}</option>
+                  <option value="system">{t('settings.personal.themeAuto')}</option>
                 </select>
               </div>
               <div className="col-md-6 mb-3">
-                <label htmlFor="language" className="form-label">Language</label>
+                <label htmlFor="language" className="form-label">{t('settings.personal.language')}</label>
                 <select
                   className="form-select"
                   id="language"

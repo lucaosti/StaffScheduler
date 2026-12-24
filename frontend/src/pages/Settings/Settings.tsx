@@ -42,16 +42,31 @@ const Settings: React.FC = () => {
   const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
   const canManageWebhooks = isAdmin && isModuleOn('integrations');
 
-  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations' | 'sso'>('personal');
+  const tabs = ([
+    ['personal', 'bi-person', true],
+    ['work', 'bi-briefcase', true],
+    ['calendar', 'bi-calendar-event', true],
+    ['security', 'bi-shield-lock', true],
+    ['system', 'bi-gear', isAdmin],
+    ['modules', 'bi-toggles', isAdmin],
+    ['fields', 'bi-input-cursor-text', isAdmin],
+    ['geofences', 'bi-geo-alt', canManageKiosks],
+    ['kiosks', 'bi-tablet', canManageKiosks],
+    ['costPlans', 'bi-cash-coin', canManageCostPlans],
+    ['webhooks', 'bi-broadcast', canManageWebhooks],
+    ['translations', 'bi-translate', isAdmin],
+    ['sso', 'bi-box-arrow-in-right', canManageSso],
+  ] as const).filter(([, , shown]) => shown);
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number][0]>('personal');
 
   return (
     <div className="container-fluid py-4">
       {/* Header */}
       <div className="row mb-4">
         <div className="col">
-          <h1 className="h3 mb-0">Settings</h1>
+          <h1 className="h3 mb-0">{t('settings.title')}</h1>
           <p className="text-muted mb-0">
-            Configure your preferences and manage hospital settings
+            {t('settings.subtitle')}
           </p>
         </div>
       </div>
@@ -60,128 +75,13 @@ const Settings: React.FC = () => {
       <div className="row mb-4">
         <div className="col">
           <ul className="nav nav-tabs">
-            <li className="nav-item">
-              <button
-                className={`nav-link ${activeTab === 'personal' ? 'active' : ''}`}
-                onClick={() => setActiveTab('personal')}
-              >
-                <i className="bi bi-person me-2" aria-hidden="true"></i>Personal
-              </button>
-            </li>
-            <li className="nav-item">
-              <button
-                className={`nav-link ${activeTab === 'work' ? 'active' : ''}`}
-                onClick={() => setActiveTab('work')}
-              >
-                <i className="bi bi-briefcase me-2" aria-hidden="true"></i>Work Preferences
-              </button>
-            </li>
-            <li className="nav-item">
-              <button
-                className={`nav-link ${activeTab === 'calendar' ? 'active' : ''}`}
-                onClick={() => setActiveTab('calendar')}
-              >
-                <i className="bi bi-calendar-event me-2" aria-hidden="true"></i>Calendar
-              </button>
-            </li>
-            <li className="nav-item">
-              <button
-                className={`nav-link ${activeTab === 'security' ? 'active' : ''}`}
-                onClick={() => setActiveTab('security')}
-              >
-                <i className="bi bi-shield-lock me-2" aria-hidden="true"></i>Security
-              </button>
-            </li>
-            {isAdmin && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'system' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('system')}
-                >
-                  <i className="bi bi-gear me-2" aria-hidden="true"></i>System
+            {tabs.map(([tab, icon]) => (
+              <li className="nav-item" key={tab}>
+                <button className={`nav-link ${activeTab === tab ? 'active' : ''}`} onClick={() => setActiveTab(tab)}>
+                  <i className={`bi ${icon} me-2`} aria-hidden="true"></i>{t(`settings.tabs.${tab}`)}
                 </button>
               </li>
-            )}
-            {isAdmin && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'modules' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('modules')}
-                >
-                  <i className="bi bi-toggles me-2" aria-hidden="true"></i>Modules
-                </button>
-              </li>
-            )}
-            {isAdmin && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'fields' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('fields')}
-                >
-                  <i className="bi bi-input-cursor-text me-2" aria-hidden="true"></i>Employee Fields
-                </button>
-              </li>
-            )}
-            {canManageKiosks && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'geofences' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('geofences')}
-                >
-                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>{t('settings.kiosk.geofences')}
-                </button>
-              </li>
-            )}
-            {canManageKiosks && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'kiosks' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('kiosks')}
-                >
-                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>{t('settings.kiosk.devices')}
-                </button>
-              </li>
-            )}
-            {canManageCostPlans && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'costPlans' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('costPlans')}
-                >
-                  <i className="bi bi-cash-coin me-2" aria-hidden="true"></i>Cost Plans
-                </button>
-              </li>
-            )}
-            {canManageWebhooks && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'webhooks' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('webhooks')}
-                >
-                  <i className="bi bi-broadcast me-2" aria-hidden="true"></i>Webhooks
-                </button>
-              </li>
-            )}
-            {isAdmin && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'translations' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('translations')}
-                >
-                  <i className="bi bi-translate me-2" aria-hidden="true"></i>Translations
-                </button>
-              </li>
-            )}
-            {canManageSso && (
-              <li className="nav-item">
-                <button
-                  className={`nav-link ${activeTab === 'sso' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('sso')}
-                >
-                  <i className="bi bi-box-arrow-in-right me-2" aria-hidden="true"></i>Single Sign-On
-                </button>
-              </li>
-            )}
+            ))}
           </ul>
         </div>
       </div>

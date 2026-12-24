@@ -8,6 +8,7 @@
  */
 
 import React, { useId } from 'react';
+import { useTranslation } from 'react-i18next';
 import Modal from './Modal';
 
 interface Props {
@@ -26,9 +27,10 @@ const ConfirmModal: React.FC<Props> = ({
   message,
   onConfirm,
   onCancel,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
 }) => {
+  const { t } = useTranslation();
   const messageId = useId();
   if (!show) return null;
 
@@ -39,10 +41,10 @@ const ConfirmModal: React.FC<Props> = ({
       </div>
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={onCancel}>
-          {cancelLabel}
+          {cancelLabel ?? t('common.cancel')}
         </button>
         <button type="button" className="btn btn-danger" onClick={onConfirm}>
-          {confirmLabel}
+          {confirmLabel ?? t('common.confirm')}
         </button>
       </div>
     </Modal>

@@ -10,86 +10,6 @@ const react = require('eslint-plugin-react');
 const reactHooks = require('eslint-plugin-react-hooks');
 const i18next = require('eslint-plugin-i18next');
 
-/*
- * Files enforced to route all user-facing JSX text/attributes through
- * `t()` (react-i18next).
- *
- * WHY AN INCLUDE LIST INSTEAD OF A CODEBASE-WIDE RULE WITH EXCLUDES. Most
- * pages are not converted yet (tracked in a follow-up issue) and still have
- * plenty of legitimate hardcoded English JSX text. Turning the rule on
- * everywhere would need an exclude list nearly as long as the page tree,
- * and that list would need updating every time an unrelated page changed —
- * exactly the "wall of false positives" the project wants to avoid. An
- * include list only grows when a page is actually migrated to
- * `useTranslation()`, which is the one event that should turn the rule on
- * for it. Add a file's path here in the same PR that converts it.
- */
-const I18N_ENFORCED_FILES = [
-  'src/i18n/**/*.{ts,tsx}',
-  'src/components/LocaleSwitcher.tsx',
-  'src/pages/Auth/Login.tsx',
-  'src/pages/Dashboard/Dashboard.tsx',
-  'src/pages/Settings/ProfileSection.tsx',
-  'src/pages/Settings/GeofenceSection.tsx',
-  'src/pages/Settings/KioskDevicesSection.tsx',
-  'src/pages/Settings/WebhookDeliveries.tsx',
-  'src/pages/Settings/WebhookModal.tsx',
-  'src/pages/Settings/WebhooksSection.tsx',
-  'src/pages/Settings/SsoProviderModal.tsx',
-  'src/pages/Settings/SsoProvidersSection.tsx',
-  'src/pages/Settings/ShiftPreferencesForm.tsx',
-  'src/pages/Kiosk/Kiosk.tsx',
-  'src/pages/Assignments/MyAssignments.tsx',
-  'src/pages/Assignments/ShiftAssignmentPanel.tsx',
-  'src/pages/Timeline/Timeline.tsx',
-  'src/pages/OnCall/OnCall.tsx',
-  'src/pages/OnCall/OnCallPeriodModal.tsx',
-  'src/pages/TimeOff/TimeOff.tsx',
-  'src/pages/Attendance/Attendance.tsx',
-  'src/pages/orgManagement/OrgTree.tsx',
-  'src/pages/orgManagement/UnitModal.tsx',
-  'src/pages/orgManagement/MemberList.tsx',
-  'src/pages/Policies/Policies.tsx',
-  'src/pages/Policies/PolicyList.tsx',
-  'src/pages/Policies/ExceptionList.tsx',
-  'src/pages/Directory/Directory.tsx',
-  'src/pages/Reports/Reports.tsx',
-  'src/pages/OrgChart/OrgChart.tsx',
-  'src/pages/Delegations/Delegations.tsx',
-  'src/pages/Approvals/PendingApprovals.tsx',
-  'src/pages/Employees/Employees.tsx',
-  'src/pages/Employees/ImportEmployeesModal.tsx',
-  'src/pages/ShiftSwaps/ShiftSwaps.tsx',
-  'src/pages/Shifts/Shifts.tsx',
-  'src/pages/Shifts/ShiftTable.tsx',
-  'src/pages/Shifts/ShiftModal.tsx',
-  'src/pages/Shifts/ShiftTemplates.tsx',
-  'src/pages/Governance/Governance.tsx',
-  'src/pages/Governance/RaciMatrix.tsx',
-  'src/pages/Org/Authority.tsx',
-  'src/pages/Org/OrgManagement.tsx',
-  'src/pages/Org/DepartmentsTab.tsx',
-  'src/pages/Org/DepartmentModal.tsx',
-  'src/pages/Org/DepartmentMembers.tsx',
-  'src/components/FormModal.tsx',
-  'src/components/CsvImportModal.tsx',
-  'src/components/CsvImportNotice.tsx',
-  'src/components/Modal.tsx',
-  'src/pages/Admin/Skills.tsx',
-  'src/pages/Admin/UserAccounts.tsx',
-  'src/pages/Admin/EmploymentContracts.tsx',
-  'src/pages/Admin/ContractAssignments.tsx',
-  'src/pages/Admin/RoleTimeline.tsx',
-  'src/pages/Admin/AuditLogs.tsx',
-  'src/pages/Admin/ApprovalWorkflows.tsx',
-  'src/pages/Admin/RbacManagement.tsx',
-  'src/pages/Schedule/Schedule.tsx',
-  'src/pages/Schedule/CreateScheduleModal.tsx',
-  'src/pages/Schedule/ImportShiftsModal.tsx',
-  'src/pages/Schedule/ScheduleList.tsx',
-  'src/pages/Schedule/StatsBadge.tsx',
-];
-
 module.exports = [
   {
     ignores: ['build/**', 'node_modules/**', 'coverage/**', 'playwright-report/**', 'test-results/**'],
@@ -141,10 +61,9 @@ module.exports = [
     },
   },
   {
-    files: I18N_ENFORCED_FILES,
-    // Test files legitimately assert on English strings (getByText('...'))
-    // and aren't user-facing UI, so they're never in scope for this rule.
-    ignores: ['**/*.test.{ts,tsx}'],
+    // Every text a person reads goes through t(); tests assert on the English one.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/test-utils/**'],
     plugins: {
       i18next,
     },
@@ -209,7 +128,8 @@ module.exports = [
             // `to`), `EmptyState`'s `icon` (a Bootstrap Icons class name, not
             // prose), `Dropdown`'s `toggleClassName` and `Modal`'s
             // `dialogClassName` (CSS classes, the same reasoning as `className`),
-            // and Bootstrap's `data-bs-*` hooks.
+            // `PasswordField`'s `autoComplete` (a browser token), and
+            // Bootstrap's `data-bs-*` hooks.
             exclude: [
               'className',
               'styleName',
@@ -224,6 +144,7 @@ module.exports = [
               'icon',
               'toggleClassName',
               'dialogClassName',
+              'autoComplete',
               'data-bs-.*',
             ],
           },

@@ -118,6 +118,6 @@ describe('<AggregateFeedBuilder />', () => {
 
     // The consequence of filters living in the query string rather than in
     // stored objects, and the one a person needs to know before sharing a link.
-    expect(screen.getByText(/stops this and every other view built from it/i)).toBeInTheDocument();
+    expect(screen.getByText(/stops this calendar and every other one built from it/i)).toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 
 const NEXT: Record<'light' | 'dark' | 'system', 'light' | 'dark' | 'system'> = {
@@ -18,17 +19,18 @@ const NEXT: Record<'light' | 'dark' | 'system', 'light' | 'dark' | 'system'> = {
 };
 
 const ThemeToggle: React.FC = () => {
+  const { t } = useTranslation();
   const { choice, resolved, setChoice } = useTheme();
   const icon = resolved === 'dark' ? 'bi-moon-stars-fill' : 'bi-sun-fill';
   const label =
-    choice === 'system' ? `System (${resolved})` : choice.charAt(0).toUpperCase() + choice.slice(1);
+    choice === 'system' ? t('theme.system', { theme: t(`theme.${resolved}`) }) : t(`theme.${choice}`);
 
   return (
     <button
       type="button"
       className="btn btn-outline-secondary btn-sm"
-      aria-label={`Theme: ${label}. Click to switch.`}
-      title={`Theme: ${label}`}
+      aria-label={t('theme.switch', { theme: label })}
+      title={t('theme.current', { theme: label })}
       onClick={() => setChoice(NEXT[choice])}
     >
       <i className={`bi ${icon}`} aria-hidden="true"></i>
