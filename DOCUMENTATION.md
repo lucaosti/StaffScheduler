@@ -2817,7 +2817,9 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `api-outage.spec.ts` | The API stops answering: a page, a reload and a save each say so, nobody is sent to the login page, and each goes on when the API is back |
 | `assign.spec.ts` | A planner puts a person on a shift from the shift panel |
 | `attendance.spec.ts` | An employee punches in and out; their manager corrects and approves the record, closes the period and exports the hours |
+| `audit-log.spec.ts` | Admin adds a person, finds the entry in the audit log with what was written, and in the exported file |
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `authority.spec.ts` | An employee sees who manages their unit and who decides their time off |
 | `calendar-feed.spec.ts` | A calendar address made in Settings gives a client without a session the shifts of its owner, until it is revoked |
 | `contract-rule.spec.ts` | Admin raises the days off in a row a contract asks for, and the schedule lists the rule it now breaks, and for whom |
 | `contracts.spec.ts` | A person gets a contract, then another that ends the first; the history keeps both |
@@ -2827,6 +2829,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `dashboard.spec.ts` | A manager of a new org unit sees the counters, the hours, the cost and the understaffed list follow one shift from open to staffed, confirmed and published |
 | `declined-shift.spec.ts` | A person declines a published shift: the planner is told, the schedule lists the shift as short of people, and someone else gets it |
 | `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name, who is notified and approves it; an approver who is away delegates time-off decisions for the unit to a deputy, who decides until the delegation is revoked |
+| `directory.spec.ts` | A person sees the additional fields an administrator gave them, and their vCard holds only those meant for it; a vCard file makes an account for each new address |
 | `draft-and-changes.spec.ts` | An employee does not see a shift while its schedule is a draft, sees it once published, and is told when it is moved, taken away or cancelled |
 | `employee-fields.spec.ts` | Admin requires the phone number in Settings: the employee form refuses a record without it with the message of the rule, and accepts one once the rule is removed |
 | `employees.spec.ts` | The second page of the employee list shows other people; a skill given to a person is still there after a reload |
@@ -2834,6 +2837,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `governance.spec.ts` | Admin adds a responsibility rule, finds it in the matrix, turns it off and on, and deletes it |
 | `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
 | `layout.spec.ts` | The demo banner covers neither a dialog nor the sidebar; pages in Arabic fit a phone and are mirrored |
+| `leave-balance.spec.ts` | Admin gives a person 20 vacation days; after an approved request, the next one shows what is left |
 | `live-updates.spec.ts` | With "My shifts" open, a person sees a shift just assigned to them, and the bell announcing it, within seconds and without a reload; once read, it stays read |
 | `loans.spec.ts` | Admin asks to lend a person for one day and the manager of the borrowing unit approves; a planner of that unit alone can put them on its shift of that day, not of the next, and no longer once the loan is ended |
 | `menus.spec.ts` | The shift card menu and the notification bell open, and their items take the click |
@@ -2864,6 +2868,8 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `sso.spec.ts` | Admin sets up an identity provider, a person signs in with it, somebody without an account is told so, and a deleted provider is not offered |
 | `theme.spec.ts` | Theme toggle cycles between light and dark |
 | `time-off.spec.ts` | An employee asks for time off; only the unit's manager gets it, approves or rejects with a note, and the employee sees the outcome and the note, or cancels |
+| `timeline.spec.ts` | A planner finds an assigned shift on the line of its person, and hides it with the source and the dates |
+| `translations.spec.ts` | A person reads the app in Spanish, with a word the administrator replaced, until the replacement is removed |
 | `webhooks.spec.ts` | Admin adds a webhook, publishing a schedule sends its address a signed request, and the delivery is listed with the answer |
 
 ### Backend integration tests (real MySQL)
