@@ -1586,6 +1586,191 @@
           "shifts"
         ],
         "additionalProperties": false
+      },
+      "GenerationResult": {
+        "type": "object",
+        "properties": {
+          "scheduleId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "assignmentsCreated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalShifts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "coveragePercentage": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string"
+          },
+          "proposalId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "proposedAssignments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "or-tools",
+              "greedy"
+            ]
+          },
+          "solverStatus": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE"
+            ]
+          },
+          "optimalityGap": {
+            "type": "number"
+          },
+          "understaffedShifts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "missing": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "shiftId",
+                "missing"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "qualifiedStaffShortfalls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "missing": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "shiftId",
+                "skill",
+                "level",
+                "missing"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "overCommittedEmployees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "userId",
+                "rule",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "keptCommitments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "brokenCommitments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "userId",
+                "shiftId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "degradedReason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduleId",
+          "assignmentsCreated",
+          "totalShifts",
+          "coveragePercentage",
+          "status",
+          "engine",
+          "understaffedShifts",
+          "qualifiedStaffShortfalls",
+          "overCommittedEmployees",
+          "keptCommitments",
+          "brokenCommitments",
+          "degraded"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -2429,7 +2614,7 @@
           "Assignments"
         ],
         "summary": "Available employees for shift",
-        "description": "Returns users in the shift's department who have no conflicting assignment.",
+        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.",
         "parameters": [
           {
             "name": "shiftId",
@@ -7248,6 +7433,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -7628,6 +7816,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },
@@ -9365,41 +9556,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Generation result.",
+            "description": "Generation result. `coveragePercentage` is the filled share of the required seats, rounded down, and stays 0 for a `PROPOSED` plan. With `or-tools`, `solverStatus` says whether the schedule is proven optimal and `optimalityGap` how far it may be from the optimum. `degraded` marks a draft.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "assignmentsCreated": {
-                      "type": "integer"
-                    },
-                    "totalShifts": {
-                      "type": "integer"
-                    },
-                    "coveragePercentage": {
-                      "type": "number"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "engine": {
-                      "type": "string",
-                      "enum": [
-                        "or-tools",
-                        "greedy"
-                      ],
-                      "description": "Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine."
-                    },
-                    "degraded": {
-                      "type": "boolean",
-                      "description": "True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum."
-                    },
-                    "degradedReason": {
-                      "type": "string",
-                      "description": "Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule)."
-                    }
-                  }
+                  "$ref": "#/components/schemas/GenerationResult"
                 }
               }
             }
@@ -13446,39 +13607,14 @@
                           "type": "number"
                         },
                         "result": {
-                          "type": "object",
-                          "properties": {
-                            "assignmentsCreated": {
-                              "type": "integer"
-                            },
-                            "totalShifts": {
-                              "type": "integer"
-                            },
-                            "coveragePercentage": {
-                              "type": "number"
-                            },
-                            "status": {
-                              "type": "string"
-                            },
-                            "engine": {
-                              "type": "string",
-                              "enum": [
-                                "or-tools",
-                                "greedy"
-                              ],
-                              "description": "Engine that produced the schedule."
-                            },
-                            "degraded": {
-                              "type": "boolean",
-                              "description": "True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments."
-                            },
-                            "degradedReason": {
-                              "type": "string"
-                            }
-                          }
+                          "$ref": "#/components/schemas/GenerationResult"
                         },
                         "failedReason": {
                           "type": "string"
+                        },
+                        "overdue": {
+                          "type": "boolean",
+                          "description": "True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling."
                         }
                       }
                     }

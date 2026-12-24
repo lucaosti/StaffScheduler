@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { policyKeysFor } from '@staff-scheduler/shared';
 import type { Policy, PolicyScope } from '../../services/policyService';
 import EmptyState from '../../components/EmptyState';
 
@@ -54,6 +55,13 @@ const PolicyList: React.FC<Props> = ({
   onDeletePolicy,
 }) => {
   const { t } = useTranslation();
+  const onScopeChange = (scopeType: PolicyScope) =>
+    onFormChange({
+      ...policyForm,
+      scopeType,
+      scopeId: scopeType === 'global' ? '' : policyForm.scopeId,
+      policyKey: policyKeysFor(scopeType).includes(policyForm.policyKey) ? policyForm.policyKey : '',
+    });
   return (
   <div className="card">
     <div className="card-body">
@@ -63,9 +71,7 @@ const PolicyList: React.FC<Props> = ({
             <select
               className="form-select"
               value={policyForm.scopeType}
-              onChange={(e) =>
-                onFormChange({ ...policyForm, scopeType: e.target.value as PolicyScope })
-              }
+              onChange={(e) => onScopeChange(e.target.value as PolicyScope)}
             >
               {POLICY_SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
@@ -81,16 +87,25 @@ const PolicyList: React.FC<Props> = ({
               placeholder={t('policies.list.form.scopeIdPlaceholder')}
               value={policyForm.scopeId}
               onChange={(e) => onFormChange({ ...policyForm, scopeId: e.target.value })}
+              disabled={policyForm.scopeType === 'global'}
+              required
             />
           </div>
           <div className="col-md-3">
-            <input
-              className="form-control"
-              placeholder={t('policies.list.form.policyKeyPlaceholder')}
+            <select
+              className="form-select"
+              aria-label={t('policies.list.columns.key')}
               value={policyForm.policyKey}
               onChange={(e) => onFormChange({ ...policyForm, policyKey: e.target.value })}
               required
-            />
+            >
+              <option value="">{t('policies.list.form.pickKey')}</option>
+              {policyKeysFor(policyForm.scopeType).map((key) => (
+                <option key={key} value={key}>
+                  {key}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="col-md-3">
             <input

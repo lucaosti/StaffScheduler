@@ -38,7 +38,7 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
-import { SHIFT_ABS_END_SQL } from '../utils/sql';
+import { SHIFT_OVERLAP_SQL } from '../utils/sql';
 
 /** Anything that can run a prepared statement — a pool or a transaction connection. */
 type SqlExecutor = Pick<Pool, 'execute'>;
@@ -75,12 +75,7 @@ export class AssignmentValidator {
         JOIN departments d ON s.department_id = d.id
         WHERE sa.user_id = ?
         AND sa.status IN ('pending', 'confirmed')
-        -- Sargable pre-filter: no shift exceeds 24h, so only the adjacent days
-        -- can overlap. Keeps idx_date usable ahead of the exact test below.
-        AND s.date BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY)
-        -- Half-open overlap in absolute time, overnight-aware on both sides.
-        AND TIMESTAMP(s.date, s.start_time) < ?
-        AND ${SHIFT_ABS_END_SQL} > ?`,
+        AND ${SHIFT_OVERLAP_SQL}`,
         [userId, date, date, candidateEnd, candidateStart]
       );
 

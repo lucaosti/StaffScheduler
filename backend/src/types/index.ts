@@ -40,6 +40,8 @@ export interface User extends SharedUser {
    * they can access nothing.
    */
   allowedOrgUnitIds?: number[] | null;
+  /** Access tokens carrying another number are revoked (see RefreshTokenService.revokeAllForUser). */
+  tokenVersion?: number;
   /**
    * The org-unit scope of each code held through an active delegation (merged
    * with the role scope when a role grants the same code; `null` =

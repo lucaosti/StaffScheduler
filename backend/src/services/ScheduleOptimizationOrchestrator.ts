@@ -25,7 +25,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import type { ScheduleWithShifts } from '@staff-scheduler/shared';
+import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
@@ -238,20 +238,10 @@ export class ScheduleOptimizationOrchestrator {
     }
   }
 
-  async generateOptimizedSchedule(scheduleId: number, createdBy: number): Promise<{
-    success: true;
-    scheduleId: number;
-    assignmentsCreated: number;
-    totalShifts: number;
-    coveragePercentage: number;
-    status: string;
-    /** Engine that produced the schedule ('or-tools' = optimal, 'greedy' = draft/fallback). */
-    engine: 'or-tools' | 'greedy';
-    /** True when the optimum was requested but the run degraded to greedy. */
-    degraded: boolean;
-    /** Reason for degradation, when applicable. */
-    degradedReason?: string;
-  }> {
+  async generateOptimizedSchedule(
+    scheduleId: number,
+    createdBy: number
+  ): Promise<{ success: true } & GenerationResult> {
     // Lazy require to avoid a circular dependency at module load.
     const { AutoScheduleService } = require('./AutoScheduleService');
     const auto = new AutoScheduleService(this.pool);

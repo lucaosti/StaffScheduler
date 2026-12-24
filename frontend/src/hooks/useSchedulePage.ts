@@ -3,17 +3,18 @@
  *
  * WHY ONE COMPOSITE QUERY FOR THE LISTS
  * -------------------------------------
- * The page needs four independent lists (schedules, employees, shifts,
- * departments). They render as one screen and always load as a unit, so they
- * are fetched together: the page has a single loading/error state, and one
- * invalidation key refreshes the bundle. A failure of the critical `schedules`
+ * The page needs three independent lists (schedules, employees, departments).
+ * They render as one screen and always load as a unit, so they are fetched
+ * together: the page has a single loading/error state, and one invalidation
+ * key refreshes the bundle. A failure of the critical `schedules`
  * call throws so the page shows an error; the other lists degrade to empty.
  *
- * WHY ASSIGNMENTS ARE A SEPARATE QUERY PER VISIBLE SCHEDULE (#844)
- * -----------------------------------------------------------------
+ * WHY SHIFTS ARE A SEPARATE QUERY PER VISIBLE SCHEDULE (#844, #946)
+ * ----------------------------------------------------------------
  * The lists query used to fetch the assignments of `schedules[0]` only, so a
- * week whose shifts belonged to any other schedule rendered as unstaffed.
- * Assignments now follow what is on screen: every schedule whose date range
+ * week whose shifts belonged to any other schedule rendered as unstaffed, and
+ * every shift there is, so each week listed them all. Shifts, with the people
+ * on them, now follow what is on screen: every schedule whose date range
  * overlaps the visible range is loaded, each under its own key, so moving to
  * another week fetches only the schedules not already cached. The per-schedule
  * endpoint (`GET /schedules/:id/shifts`, `schedule.read`) is used rather than the
@@ -36,11 +37,10 @@
  */
 
 import { useEffect } from 'react';
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Schedule as ScheduleType, ScheduleAssignment, Employee, Shift } from '../types';
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { Schedule as ScheduleType, ScheduleWithShifts, Employee } from '../types';
 import * as scheduleService from '../services/scheduleService';
 import * as employeeService from '../services/employeeService';
-import * as shiftService from '../services/shiftService';
 import * as departmentService from '../services/departmentService';
 import type { Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
@@ -49,7 +49,6 @@ import { toLocalDateString } from '../utils/format';
 interface SchedulePageData {
   schedules: ScheduleType[];
   employees: Employee[];
-  shifts: Shift[];
   departments: Department[];
 }
 
@@ -74,11 +73,10 @@ const invalidateScheduleDependents = (queryClient: QueryClient) =>
   });
 
 const fetchSchedulePageData = async (): Promise<SchedulePageData> => {
-  const [schedulesResponse, employeesResponse, shiftsResponse, departmentsResponse] =
+  const [schedulesResponse, employeesResponse, departmentsResponse] =
     await Promise.all([
       scheduleService.getSchedules(),
       employeeService.getEmployees({}),
-      shiftService.getShifts({}),
       departmentService.getDepartments(),
     ]);
 
@@ -88,13 +86,12 @@ const fetchSchedulePageData = async (): Promise<SchedulePageData> => {
   return {
     schedules: schedulesResponse.data,
     employees: employeesResponse.success && employeesResponse.data ? employeesResponse.data : [],
-    shifts: shiftsResponse.success && shiftsResponse.data ? shiftsResponse.data : [],
     departments:
       departmentsResponse.success && departmentsResponse.data ? departmentsResponse.data : [],
   };
 };
 
-/** Loads the Schedule page's lists; `reload` refreshes them and the visible assignments. */
+/** Loads the Schedule page's lists; `reload` refreshes them and the visible shifts. */
 export function useSchedulePageData() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: schedulePageKey, queryFn: fetchSchedulePageData });
@@ -106,20 +103,23 @@ export function useSchedulePageData() {
   return { query, reload };
 }
 
-const fetchScheduleAssignments = async (scheduleId: ScheduleType['id']): Promise<ScheduleAssignment[]> => {
+export type ScheduleShift = ScheduleWithShifts['shifts'][number];
+
+const fetchScheduleShifts = async (scheduleId: ScheduleType['id']): Promise<ScheduleShift[]> => {
   const { data } = await scheduleService.getScheduleWithShifts(scheduleId);
-  return data?.shifts.flatMap((shift) => shift.assignments) ?? [];
+  return data?.shifts ?? [];
 };
 
 // Module scope so the reference is stable: TanStack Query then recomputes the
 // combined result only when one of the per-schedule results changes.
-const combineAssignments = (results: { data?: ScheduleAssignment[]; isLoading: boolean }[]) => ({
-  assignments: results.flatMap((r) => r.data ?? []),
+const combineShifts = (results: UseQueryResult<ScheduleShift[]>[]) => ({
+  shifts: results.flatMap((r) => r.data ?? []),
   isLoading: results.some((r) => r.isLoading),
+  error: results.find((r) => r.error)?.error,
 });
 
-/** Assignments of every schedule overlapping `[range.startDate, range.endDate]`. */
-export function useScheduleAssignments(
+/** The shifts, with the people on them, of every schedule overlapping `[range.startDate, range.endDate]`. */
+export function useScheduleShifts(
   schedules: ScheduleType[],
   range: { startDate: string; endDate: string }
 ) {
@@ -129,10 +129,10 @@ export function useScheduleAssignments(
   );
   return useQueries({
     queries: visible.map((s) => ({
-      queryKey: [...schedulePageKey, 'assignments', s.id] as const,
-      queryFn: () => fetchScheduleAssignments(s.id),
+      queryKey: [...schedulePageKey, 'shifts', s.id] as const,
+      queryFn: () => fetchScheduleShifts(s.id),
     })),
-    combine: combineAssignments,
+    combine: combineShifts,
   });
 }
 
@@ -144,10 +144,11 @@ export interface OptimizationOutcome {
   engine?: 'or-tools' | 'greedy';
   degraded?: boolean;
   degradedReason?: string;
+  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
+  optimalityGap?: number;
 }
 
 const POLL_MS = 2000;
-const MAX_POLLS = 150; // ~5 minutes, matching the solver time limit
 
 const abortError = () => new DOMException('Optimization polling aborted', 'AbortError');
 
@@ -167,17 +168,17 @@ const wait = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Polls the optimization job until it finishes. Bounded so a stuck job never
- * hangs the UI; stops at once when `signal` aborts. Throws ApiError on a
- * failed or timed-out job (its reason is safe to show); on 'completed'
- * returns the job result so the caller can say which engine ran.
+ * Polls the optimization job until it finishes or the server reports it
+ * overdue, so a stuck job never hangs the UI; stops at once when `signal`
+ * aborts. Throws ApiError on a failed or timed-out job (its reason is safe to
+ * show); on 'completed' returns the job result so the caller can say which engine ran.
  */
 const waitForOptimization = async (
   scheduleId: number,
   messages: { failed: string; timedOut: string },
   signal?: AbortSignal
 ): Promise<OptimizationOutcome | undefined> => {
-  for (let attempt = 0; attempt < MAX_POLLS; attempt++) {
+  for (;;) {
     await wait(POLL_MS, signal);
     const status = await scheduleService.getOptimizationStatus(scheduleId);
     if (signal?.aborted) throw abortError();
@@ -185,8 +186,8 @@ const waitForOptimization = async (
     if (state === 'completed') return status.data?.result;
     if (state === 'failed') throw new ApiError(status.data?.failedReason || messages.failed);
     // 'waiting' / 'active' / 'unknown' → keep polling.
+    if (status.data?.overdue) throw new ApiError(messages.timedOut);
   }
-  throw new ApiError(messages.timedOut);
 };
 
 export interface GenerateVariables {
