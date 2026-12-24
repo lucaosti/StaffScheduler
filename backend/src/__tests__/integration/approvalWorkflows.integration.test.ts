@@ -400,6 +400,42 @@ describe('a shift swap', () => {
     expect(await holderOf(swap.targetAssignmentId)).toBe(manager);
   });
 
+  it('shows its people and shifts, and offers the decision only to who may take it', async () => {
+    await admin.query('DELETE FROM notifications');
+    const [given, taken] = [nextDate(), nextDate()];
+    const { id } = await services.swaps.create({
+      requesterUserId: employee,
+      requesterAssignmentId: await makeAssignment(employee, given),
+      targetAssignmentId: await makeAssignment(colleague, taken),
+    });
+    const listedFor = async (userId: number) =>
+      (await services.swaps.list({ visibleTo: { userId } })).find((swap) => swap.id === id)!;
+    const shift = { startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' };
+    const parties = {
+      requesterName: 'employee Itest',
+      requesterShift: { date: given, ...shift },
+      targetName: 'colleague Itest',
+      targetShift: { date: taken, ...shift },
+    };
+    expect(await listedFor(manager)).toMatchObject({ ...parties, pendingApprovalId: null });
+
+    await services.swaps.respondAsTarget(id, colleague, true);
+
+    for (const party of [employee, colleague]) expect((await listedFor(party)).pendingApprovalId).toBeNull();
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body FROM notifications WHERE type = 'approval.requested'`
+    );
+    expect(notices).toEqual([
+      {
+        user_id: manager,
+        body: `Waiting for your decision: employee Itest gives ${given} 09:00-17:00 Dept to colleague Itest and takes ${taken} 09:00-17:00 Dept.`,
+      },
+    ]);
+    await services.decide((await listedFor(manager)).pendingApprovalId!, manager, 'approved');
+    // The assignments have changed hands; who gave which shift has not.
+    expect(await listedFor(manager)).toMatchObject({ ...parties, status: 'approved', pendingApprovalId: null });
+  });
+
   it('leaves the shifts alone once declined', async () => {
     const swap = await fileSwap();
     await services.swaps.decline(swap.id, manager);
@@ -591,8 +627,10 @@ describe('deciding in someone\'s place', () => {
       [manager, to, scope, startsIn, expiresIn]
     );
 
-  /** The inbox, its count and the decision must agree on whether `userId` may decide. */
+  /** The list, the inbox, its count and the decision must agree on whether `userId` may decide. */
   const expectMayDecide = async (userId: number, requestId: number, expected: boolean) => {
+    const listed = (await services.timeOff.list({ callerId: userId })).find((request) => request.id === requestId);
+    expect(listed?.pendingApprovalId).toBe(expected ? (await stepsOf(requestId))[0].id : null);
     expect((await services.inbox.listForUser(userId, 'pending')).map((item) => item.timeOffRequestId)).toEqual(expected ? [requestId] : []);
     expect(await services.inbox.countForUser(userId)).toBe(expected ? 1 : 0);
     const decision = services.timeOff.approve(requestId, userId);
@@ -764,10 +802,11 @@ describe('the notice to the approver', () => {
 
   it('goes once to the approver of each step', async () => {
     await setApprovers(colleague, manager);
-    const request = await fileTimeOff(nextDate(), employee);
+    const date = nextDate();
+    const request = await fileTimeOff(date, employee);
     const notice = {
       title: 'Approval requested',
-      body: `Time-off request #${request.id} is waiting for your decision.`,
+      body: `Waiting for your decision: employee Itest asks for time off (vacation) from ${date} to ${date}.`,
       link: '/approvals/pending',
     };
     expect(await told()).toEqual([{ user_id: colleague, ...notice }]);

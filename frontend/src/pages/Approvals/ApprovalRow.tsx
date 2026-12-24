@@ -20,8 +20,7 @@ import {
 } from '../../services/pendingApprovalService';
 import { listMembersDetailed, OrgUnitMemberDetail } from '../../services/orgService';
 import { type UseMutationResult } from '@tanstack/react-query';
-
-type DecisionMode = 'approve' | 'reject';
+import DecisionButtons from '../../components/DecisionButtons';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -54,7 +53,6 @@ interface Props {
   currentUserId: number | null;
   isExpanded: boolean;
   onToggleExpand: () => void;
-  onOpenDecision: (item: PendingApprovalItem, mode: DecisionMode) => void;
   keepMutation: UseMutationResult<unknown, Error, number>;
   delegateMutation: UseMutationResult<unknown, Error, { id: number; targetUserId: number }>;
   openToStructureMutation: UseMutationResult<unknown, Error, number>;
@@ -65,7 +63,6 @@ const ApprovalRow: React.FC<Props> = ({
   currentUserId,
   isExpanded,
   onToggleExpand,
-  onOpenDecision,
   keepMutation,
   delegateMutation,
   openToStructureMutation,
@@ -183,22 +180,7 @@ const ApprovalRow: React.FC<Props> = ({
         <td className="small text-muted text-nowrap">{formatDate(item.createdAt)}</td>
         <td className="text-end">
           {item.status === 'pending' && (
-            <>
-              <button
-                className="btn btn-sm btn-success me-1"
-                onClick={() => onOpenDecision(item, 'approve')}
-                aria-label={t('approvals.approveAriaLabel', { id: item.id })}
-              >
-                <i className="bi bi-check" aria-hidden="true"></i>
-              </button>
-              <button
-                className="btn btn-sm btn-danger"
-                onClick={() => onOpenDecision(item, 'reject')}
-                aria-label={t('approvals.rejectAriaLabel', { id: item.id })}
-              >
-                <i className="bi bi-x" aria-hidden="true"></i>
-              </button>
-            </>
+            <DecisionButtons pendingApprovalId={item.id} subject={`${item.changeType} #${item.id}`} />
           )}
         </td>
       </tr>

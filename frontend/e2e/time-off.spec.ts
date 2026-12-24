@@ -46,38 +46,48 @@ test.describe('time off', () => {
 
     const row = employee.getByRole('row').filter({ hasText: `${from} → ${to}` });
     await expect(row).toContainText('pending');
-    return { id: (await response.json()).data.id as number, row };
+    return { id: (await response.json()).data.id as number, period: `${from} → ${to}`, row };
   };
 
   test('the manager of the unit approves, and the absence reaches the schedule', async ({ browser }) => {
-    const { id, row } = await request(0);
+    const { id, period, row } = await request(0);
 
     const otherManager = await managerPage(browser);
     await expect(await inboxRow(otherManager, 'time_off_request', id)).toHaveCount(0);
     await otherManager.context().close();
 
-    const item = await inboxRow(manager, 'time_off_request', id);
-    await item.getByRole('button', { name: /^approve item/i }).click();
+    const note = `Enjoy it (request ${id})`;
+    await manager.goto('/time-off');
+    await manager.getByRole('button', { name: `Approve — Klara Demo, ${period}` }).click();
+    await manager.getByRole('dialog').locator('#decisionNote').fill(note);
     await manager.getByRole('dialog').getByRole('button', { name: 'Confirm approve' }).click();
-    await expect(item).toHaveCount(0);
+    await expect(manager.getByRole('status').filter({ hasText: period })).toBeVisible();
+    await expect(manager.getByRole('row').filter({ hasText: period })).toHaveCount(0);
 
     await employee.reload();
     await expect(row).toContainText('approved');
+    await expect(row).toContainText(note);
     await expect(row).toContainText('Recorded');
   });
 
   test('a rejection reaches the employee with its note', async () => {
-    const { id, row } = await request(1);
+    const { id, period, row } = await request(1);
     const note = `Two colleagues are already away (request ${id})`;
 
+    await manager.goto('/time-off');
+    await manager.getByRole('button', { name: /^notifications/i }).click();
+    const notice = `Klara Demo asks for time off (vacation) from ${period.replace('→', 'to')}`;
+    await expect(manager.getByRole('menuitem').filter({ hasText: notice })).toBeVisible();
+
     const item = await inboxRow(manager, 'time_off_request', id);
-    await item.getByRole('button', { name: /^reject item/i }).click();
+    await item.getByRole('button', { name: /^reject/i }).click();
     await manager.getByRole('dialog').locator('#decisionNote').fill(note);
     await manager.getByRole('dialog').getByRole('button', { name: 'Confirm reject' }).click();
     await expect(item).toHaveCount(0);
 
     await employee.reload();
     await expect(row).toContainText('rejected');
+    await expect(row).toContainText(note);
     await employee.getByRole('button', { name: /^notifications/i }).click();
     await expect(employee.getByRole('menuitem').filter({ hasText: note })).toBeVisible();
   });

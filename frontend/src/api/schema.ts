@@ -13818,6 +13818,7 @@ export interface components {
         TimeOffRequest: {
             id: number;
             userId: number;
+            userName: string;
             startDate: string;
             endDate: string;
             /** @enum {string} */
@@ -13825,6 +13826,7 @@ export interface components {
             reason: string | null;
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "cancelled";
+            pendingApprovalId?: number | null;
             reviewerId: number | null;
             reviewedAt: string | null;
             reviewNotes: string | null;
@@ -13844,11 +13846,26 @@ export interface components {
         ShiftSwapRequest: {
             id: number;
             requesterUserId: number;
+            requesterName: string;
             requesterAssignmentId: number;
+            requesterShift: {
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            };
             targetUserId: number;
+            targetName: string;
             targetAssignmentId: number;
+            targetShift: {
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            };
             /** @enum {string} */
             status: "pending_target" | "pending" | "approved" | "declined" | "cancelled";
+            pendingApprovalId?: number | null;
             declinedBy: ("target" | "manager") | null;
             notes: string | null;
             reviewerId: number | null;

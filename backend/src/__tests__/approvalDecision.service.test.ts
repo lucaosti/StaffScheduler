@@ -11,6 +11,7 @@
 import type { PoolConnection } from 'mysql2/promise';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
 import { NotificationService } from '../services/NotificationService';
+import * as requestDescriptions from '../services/requestDescriptions';
 import { ConflictError } from '../errors';
 
 type Tuple = [unknown, unknown];
@@ -32,8 +33,9 @@ const makePool = () => {
   };
 };
 
-// Who is told is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
+// Who is told, and what, is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
 beforeEach(() => {
+  jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('a request');
   jest.spyOn(NotificationService.prototype, 'notifyWithin').mockResolvedValue(1);
 });
 

@@ -132,16 +132,24 @@ test.describe.serial('shift swaps', () => {
     await expect(await inboxRow(manager, 'shift_swap_request', id)).toHaveCount(0);
 
     await openSwaps(luca);
+    await expect(newestRequest(luca)).toContainText(`Klara DemoGives ${shiftOn(days[0])}`);
+    await expect(newestRequest(luca)).toContainText(`YouGives ${shiftOn(days[1])}`);
     await newestRequest(luca).getByRole('button', { name: 'Accept' }).click();
     await expect(newestRequest(luca)).toContainText('Awaiting approval');
 
-    const row = await inboxRow(manager, 'shift_swap_request', id);
-    await row.getByRole('button', { name: /^approve item/i }).click();
+    await openSwaps(manager);
+    const row = newestRequest(manager);
+    await expect(row).toContainText(`Klara DemoGives ${shiftOn(days[0])}`);
+    await expect(row).toContainText(`Luca DemoGives ${shiftOn(days[1])}`);
+    await row.getByRole('button', { name: 'Approve — Klara Demo ↔ Luca Demo' }).click();
+    await manager.getByRole('dialog').locator('#decisionNote').fill('Fine with me');
     await manager.getByRole('dialog').getByRole('button', { name: 'Confirm approve' }).click();
-    await expect(row).toHaveCount(0);
+    await expect(row).toContainText('Approved');
+    await expect(row.getByRole('button')).toHaveCount(0);
 
     await openSwaps(klara);
     await expect(newestRequest(klara)).toContainText('Approved');
+    await expect(newestRequest(klara)).toContainText('Fine with me');
     await expectMyShifts(klara, { has: days[1], hasNot: days[0] });
     await expectMyShifts(luca, { has: days[0], hasNot: days[1] });
   });

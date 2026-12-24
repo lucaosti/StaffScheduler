@@ -12,8 +12,8 @@
  * item) showing what happened: which structure it went to, what the head
  * decided, and who ultimately acted on it. Both the panel and the
  * delegation controls live in ApprovalRow, which fetches its own chain and
- * unit-members data when expanded. The approve/reject form lives in
- * DecisionModal.
+ * unit-members data when expanded. The decision itself is
+ * components/DecisionButtons.
  *
  * Accessible to all authenticated users; the backend only returns items
  * assigned to the current user (directly, or via an opened structure).
@@ -24,14 +24,10 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
-import { PendingApprovalItem } from '../../services/pendingApprovalService';
 import { usePendingApprovalsQuery, usePendingApprovalMutations } from '../../hooks/usePendingApprovals';
 import ApprovalRow from './ApprovalRow';
-import DecisionModal from './DecisionModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
-
-type DecisionMode = 'approve' | 'reject';
 
 const PendingApprovals: React.FC = () => {
   const { t } = useTranslation();
@@ -39,32 +35,12 @@ const PendingApprovals: React.FC = () => {
   const currentUserId = user?.id ? Number(user.id) : null;
 
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
-
-  const [decisionTarget, setDecisionTarget] = useState<PendingApprovalItem | null>(null);
-  const [decisionMode, setDecisionMode] = useState<DecisionMode>('approve');
-
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   // Main queue via TanStack Query (keyed by filter).
   const queueQuery = usePendingApprovalsQuery(filter);
   const items = queueQuery.data ?? [];
-  const { approve, reject, keep, delegate, openToStructure } = usePendingApprovalMutations();
-  const deciding = approve.isPending || reject.isPending;
-
-  const openDecision = (item: PendingApprovalItem, mode: DecisionMode) => {
-    setDecisionTarget(item);
-    setDecisionMode(mode);
-  };
-
-  const handleDecisionConfirm = async (note: string) => {
-    if (!decisionTarget) return;
-    if (decisionMode === 'approve') {
-      await approve.mutateAsync({ id: decisionTarget.id, note: note || undefined });
-    } else {
-      await reject.mutateAsync({ id: decisionTarget.id, note: note || undefined });
-    }
-    setDecisionTarget(null);
-  };
+  const { keep, delegate, openToStructure } = usePendingApprovalMutations();
 
   return (
     <div className="container-fluid py-4">
@@ -140,7 +116,6 @@ const PendingApprovals: React.FC = () => {
                       currentUserId={currentUserId}
                       isExpanded={expandedId === item.id}
                       onToggleExpand={() => setExpandedId(expandedId === item.id ? null : item.id)}
-                      onOpenDecision={openDecision}
                       keepMutation={keep}
                       delegateMutation={delegate}
                       openToStructureMutation={openToStructure}
@@ -152,17 +127,6 @@ const PendingApprovals: React.FC = () => {
           </QueryState>
         </div>
       </div>
-
-      {decisionTarget && (
-        <DecisionModal
-          key={decisionTarget.id}
-          target={decisionTarget}
-          mode={decisionMode}
-          deciding={deciding}
-          onClose={() => setDecisionTarget(null)}
-          onConfirm={handleDecisionConfirm}
-        />
-      )}
     </div>
   );
 };

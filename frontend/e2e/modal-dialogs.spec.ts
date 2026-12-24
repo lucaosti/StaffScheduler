@@ -87,7 +87,7 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await page.goto('/approvals/pending');
 
     const row = page.getByRole('row').filter({ hasText: `employee_loan #${loanId}` });
-    await row.getByRole('button', { name: /^approve item/i }).click();
+    await row.getByRole('button', { name: /^approve/i }).click();
     await dialog(page).locator('#decisionNote').fill('Approved in e2e');
     await dialog(page).getByRole('button', { name: 'Confirm approve' }).click();
 

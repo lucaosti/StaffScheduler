@@ -11,7 +11,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { render } from '../../test-utils/renderWithClient';
@@ -26,17 +26,21 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 const getTimeOffRequests = jest.fn();
 const createTimeOffRequest = jest.fn();
-const approveTimeOff = jest.fn();
-const rejectTimeOff = jest.fn();
 const cancelTimeOff = jest.fn();
 
 jest.mock('../../services/timeOffService', () => ({
   __esModule: true,
   getTimeOffRequests: (...a: unknown[]) => getTimeOffRequests(...a),
   createTimeOffRequest: (...a: unknown[]) => createTimeOffRequest(...a),
-  approveTimeOff: (...a: unknown[]) => approveTimeOff(...a),
-  rejectTimeOff: (...a: unknown[]) => rejectTimeOff(...a),
   cancelTimeOff: (...a: unknown[]) => cancelTimeOff(...a),
+}));
+
+const approvePendingItem = jest.fn();
+const rejectPendingItem = jest.fn();
+jest.mock('../../services/pendingApprovalService', () => ({
+  __esModule: true,
+  approvePendingItem: (...a: unknown[]) => approvePendingItem(...a),
+  rejectPendingItem: (...a: unknown[]) => rejectPendingItem(...a),
 }));
 
 const getEmployees = jest.fn();
@@ -54,6 +58,7 @@ const uncoveredShifts = [
 const req = (over: Record<string, unknown> = {}) => ({
   id: 1,
   userId: 5,
+  userName: 'Olive Own',
   startDate: '2033-04-01',
   endDate: '2033-04-03',
   type: 'vacation',
@@ -78,8 +83,8 @@ beforeEach(() => {
   );
   getTimeOffRequests.mockReset().mockImplementation(() => okResponse([req()]));
   createTimeOffRequest.mockReset().mockImplementation(() => okResponse(req()));
-  approveTimeOff.mockReset().mockImplementation(() => okResponse(req({ status: 'approved' })));
-  rejectTimeOff.mockReset().mockImplementation(() => okResponse(req({ status: 'rejected' })));
+  approvePendingItem.mockReset().mockImplementation(() => okResponse(req({ status: 'approved' })));
+  rejectPendingItem.mockReset().mockImplementation(() => okResponse(req({ status: 'rejected' })));
   cancelTimeOff.mockReset().mockImplementation(() => okResponse(req({ status: 'cancelled' })));
 });
 
@@ -132,6 +137,14 @@ describe('TimeOff', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
+  it('shows the note of the person who decided', async () => {
+    getTimeOffRequests.mockImplementation(() =>
+      okResponse([req({ status: 'rejected', reviewNotes: 'Two colleagues are away' })])
+    );
+    renderPage();
+    expect(await screen.findByText('Two colleagues are away')).toBeInTheDocument();
+  });
+
   describe('approved is not yet off', () => {
     it('says the absence is not recorded until an unavailability row exists', async () => {
       getTimeOffRequests.mockImplementation(() =>
@@ -180,16 +193,50 @@ describe('TimeOff', () => {
       );
     });
 
-    it('approves and rejects', async () => {
+    it('names the person, and offers the decision only where the server gives it to the caller', async () => {
       permissions = ['timeoff.approve'];
+      getTimeOffRequests.mockImplementation(({ userId }: { userId?: number }) =>
+        okResponse(
+          userId
+            ? []
+            : [
+                req({ userId: 7, userName: 'Ada Byron', pendingApprovalId: 31 }),
+                req({ id: 2, userId: 8, userName: 'Bob Stone', pendingApprovalId: null }),
+              ]
+        )
+      );
+      renderPage();
+      const theirs = await screen.findByRole('row', { name: /Bob Stone/ });
+      expect(within(theirs).queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reject — Ada Byron, 2033-04-01 → 2033-04-03' })).toBeInTheDocument();
+    });
+
+    it('approves and rejects, each with its note', async () => {
+      permissions = ['timeoff.approve'];
+      getTimeOffRequests.mockImplementation(() => okResponse([req({ pendingApprovalId: 31 })]));
       renderPage();
       // Wait for the queue itself, not just its heading: the heading renders
       // while the query is still in flight.
-      await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
-      await waitFor(() => expect(approveTimeOff).toHaveBeenCalledWith(1, undefined));
+      await userEvent.click(await screen.findByRole('button', { name: /^Approve/ }));
+      await userEvent.type(screen.getByLabelText(/note/i), 'Enjoy');
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm approve' }));
+      await waitFor(() => expect(approvePendingItem).toHaveBeenCalledWith(31, 'Enjoy'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-      await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
-      await waitFor(() => expect(rejectTimeOff).toHaveBeenCalledWith(1, undefined));
+      await userEvent.click(screen.getByRole('button', { name: /^Reject/ }));
+      await userEvent.type(screen.getByLabelText(/note/i), 'Too many away');
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm reject' }));
+      await waitFor(() => expect(rejectPendingItem).toHaveBeenCalledWith(31, 'Too many away'));
+    });
+
+    it('keeps the dialog open with the server\'s reason when a decision is refused', async () => {
+      permissions = ['timeoff.approve'];
+      getTimeOffRequests.mockImplementation(() => okResponse([req({ pendingApprovalId: 31 })]));
+      approvePendingItem.mockImplementation(() => Promise.reject(new Error('Already decided')));
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: /^Approve/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm approve' }));
+      expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Already decided');
     });
   });
 
@@ -222,9 +269,11 @@ describe('TimeOff', () => {
 
   it('shows the shifts an approval leaves open', async () => {
     permissions = ['timeoff.approve'];
-    approveTimeOff.mockImplementation(() => okResponse(req({ status: 'approved', uncoveredShifts })));
+    getTimeOffRequests.mockImplementation(() => okResponse([req({ pendingApprovalId: 31 })]));
+    approvePendingItem.mockImplementation(() => okResponse(req({ status: 'approved', uncoveredShifts })));
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Approve/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm approve' }));
     expect(await screen.findByRole('link', { name: /2033-04-02/ })).toBeInTheDocument();
   });
 

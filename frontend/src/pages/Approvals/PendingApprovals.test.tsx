@@ -138,19 +138,19 @@ describe('<PendingApprovals />', () => {
     await screen.findByText('TimeOff.Request');
 
     // ITEM_1 is pending → has approve and reject buttons
-    expect(screen.getByRole('button', { name: /approve item 1/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /reject item 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /approve — timeoff.request #1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reject — timeoff.request #1/i })).toBeInTheDocument();
 
     // ITEM_2 is approved → no approve/reject buttons for it
-    expect(screen.queryByRole('button', { name: /approve item 2/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /approve — schedule.change #2/i })).not.toBeInTheDocument();
   });
 
   it('opens approve modal when Approve is clicked', async () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');
 
-    await userEvent.click(screen.getByRole('button', { name: /approve item 1/i }));
-    expect(screen.getByRole('dialog', { name: /approve item 1/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
+    expect(screen.getByRole('dialog', { name: /approve — timeoff.request #1/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/note/i)).toBeInTheDocument();
   });
 
@@ -158,7 +158,7 @@ describe('<PendingApprovals />', () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');
 
-    await userEvent.click(screen.getByRole('button', { name: /approve item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
     await userEvent.type(screen.getByLabelText(/note/i), 'Approved by manager');
     await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
 
@@ -175,12 +175,12 @@ describe('<PendingApprovals />', () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');
 
-    await userEvent.click(screen.getByRole('button', { name: /approve item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
     await userEvent.type(screen.getByLabelText(/note/i), 'Only for the first');
     await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: /reject item 2/i }));
+    await userEvent.click(screen.getByRole('button', { name: /reject — schedule.change #2/i }));
     expect(screen.getByLabelText(/note/i)).toHaveValue('');
   });
 
@@ -188,15 +188,15 @@ describe('<PendingApprovals />', () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');
 
-    await userEvent.click(screen.getByRole('button', { name: /reject item 1/i }));
-    expect(screen.getByRole('dialog', { name: /reject item 1/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /reject — timeoff.request #1/i }));
+    expect(screen.getByRole('dialog', { name: /reject — timeoff.request #1/i })).toBeInTheDocument();
   });
 
   it('calls rejectPendingItem and reloads on confirm', async () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');
 
-    await userEvent.click(screen.getByRole('button', { name: /reject item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /reject — timeoff.request #1/i }));
     await userEvent.click(screen.getByRole('button', { name: /confirm reject/i }));
 
     await waitFor(() => expect(mockReject).toHaveBeenCalledWith(1, undefined));

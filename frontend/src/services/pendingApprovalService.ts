@@ -99,11 +99,13 @@ export const listPendingApprovals = (
     query: { status },
   });
 
+// Both answer with the decided request, whose type depends on the approval.
+
 export const approvePendingItem = (
   id: number,
   note?: string
-): Promise<ApiResponse<PendingApprovalItem>> =>
-  apiClient.post<PendingApprovalItem, '/pending-approvals/{id}/approve'>(
+): Promise<ApiResponse<unknown>> =>
+  apiClient.post<unknown, '/pending-approvals/{id}/approve'>(
     '/pending-approvals/{id}/approve',
     { note: note ?? null } satisfies NoteBody,
     { params: { id } }
@@ -112,8 +114,8 @@ export const approvePendingItem = (
 export const rejectPendingItem = (
   id: number,
   note?: string
-): Promise<ApiResponse<PendingApprovalItem>> =>
-  apiClient.post<PendingApprovalItem, '/pending-approvals/{id}/reject'>(
+): Promise<ApiResponse<unknown>> =>
+  apiClient.post<unknown, '/pending-approvals/{id}/reject'>(
     '/pending-approvals/{id}/reject',
     { note: note ?? null },
     { params: { id } }

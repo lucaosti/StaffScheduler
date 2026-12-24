@@ -64,8 +64,7 @@ export const createTimeOffRouter = (pool: Pool): Router => {
   });
 
   router.get('/', validateQuery(timeOffListQuery), async (req: Request, res: Response) => {
-    const filters = listFilters(req, res.locals.query);
-    const list = await service.list(filters);
+    const list = await service.list({ ...listFilters(req, res.locals.query), callerId: req.user!.id });
     res.json({ success: true, data: list });
   });
 
