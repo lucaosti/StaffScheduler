@@ -177,8 +177,6 @@ services:
       # to /app/backend/logs. Mounted at /app/logs the volume stayed empty and
       # Promtail, which reads this same volume, shipped nothing to Loki.
       - backend_logs:/app/backend/logs
-      - backend_reports:/app/backend/reports
-      - backend_uploads:/app/backend/uploads
     networks:
       - staff_scheduler_network
     # Docker keeps container logs without limit by default.
@@ -379,10 +377,6 @@ volumes:
   mysql_data:
     driver: local
   backend_logs:
-    driver: local
-  backend_reports:
-    driver: local
-  backend_uploads:
     driver: local
   prometheus_data:
     driver: local

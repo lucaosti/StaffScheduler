@@ -61,7 +61,7 @@ COPY backend/openapi backend/openapi
 # Create non-root user for security
 RUN groupadd --gid 1001 nodejs && \
     useradd --uid 1001 --gid nodejs --create-home nodejs && \
-    mkdir -p backend/logs backend/reports backend/uploads && \
+    mkdir -p backend/logs && \
     chown -R nodejs:nodejs /app
 
 USER nodejs

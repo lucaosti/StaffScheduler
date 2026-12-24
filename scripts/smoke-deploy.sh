@@ -30,6 +30,7 @@ request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
 cleanup() {
   local status=$?
   [ "$status" -eq 0 ] || compose logs --tail 100 || true
+  docker rm --force staffscheduler-smoke-standalone >/dev/null 2>&1 || true
   compose --profile '*' down --volumes --remove-orphans --rmi local || true
   rm -rf "$work"
   exit "$status"
@@ -85,10 +86,25 @@ compose --profile ops up --detach --wait
 [[ $(compose logs backend) == *'"level":"info"'* ]]
 [[ $(curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -u "admin:$secret" \
   http://localhost:3002/api/datasources/uid/prometheus/health) == *'"status":"OK"'* ]]
+for _ in {1..30}; do
+  logs="$(curl -fsS -u "admin:$secret" -G http://localhost:3002/api/datasources/proxy/uid/loki/loki/api/v1/query_range \
+    --data-urlencode 'query={job="staff-scheduler-backend"}')" && [[ $logs == *'"values":[['* ]] && break
+  sleep 2
+done
+[[ $logs == *'"values":[['* ]]
 compose exec -T backup /scripts/backup.sh
 dump="$(compose exec -T backup sh -c 'ls -1t /backups/*.sql.gz' | sed -n 1p)"
 compose exec -T -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD="$secret" backup \
   /scripts/restore.sh "$dump"
+
+step "the backend image on its own reports healthy"
+# Compose replaces the image's health check, so only `docker run` exercises it.
+docker run --detach --name staffscheduler-smoke-standalone --network staffscheduler-smoke_staff_scheduler_network \
+  --env NODE_ENV=production --env DB_HOST=mysql --env DB_PASSWORD="$secret" --env JWT_SECRET="$secret" \
+  staffscheduler-smoke-backend
+health() { docker inspect --format '{{.State.Health.Status}}' staffscheduler-smoke-standalone; }
+while [ "$(health)" = starting ]; do sleep 2; done
+[ "$(health)" = healthy ]
 
 step "back up, lose the database, restore"
 backup_run() { compose run --rm --entrypoint "$1" backup "${@:2}"; }
