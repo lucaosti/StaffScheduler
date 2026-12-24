@@ -131,7 +131,7 @@ one organization. While it is off, its API routes answer 404.
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
 | Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has open defects ([#826](https://github.com/lucaosti/StaffScheduler/issues/826), [#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
