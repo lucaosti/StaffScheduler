@@ -120,7 +120,7 @@ export class AssignmentOrchestrator {
   declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
     return this.transition(id, 'cancel', async (conn, before, write) => {
       await withShiftNotices(this.pool, conn, [before.shiftId], actorId, write);
-      if (before.status === 'confirmed') await noticeDeclined(this.pool, conn, before, actorId);
+      await noticeDeclined(this.pool, conn, before, actorId);
     });
   }
 

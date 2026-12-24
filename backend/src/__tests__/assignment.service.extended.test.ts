@@ -15,6 +15,7 @@ import { AssignmentService } from '../services/AssignmentService';
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+  noticeDeclined: async () => undefined,
 }));
 
 jest.mock('../services/ComplianceEngine', () => ({
