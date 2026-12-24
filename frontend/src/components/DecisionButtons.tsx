@@ -27,7 +27,8 @@ const DecisionButtons: React.FC<Props> = ({ pendingApprovalId, subject, onDecide
   const label = (action: DecisionMode) => t('approvals.decisionLabel', { action: t(`approvals.${action}`), subject });
 
   const decide = async (note: string) => {
-    onDecided?.(await mutations[mode!].mutateAsync({ id: pendingApprovalId, note: note || undefined }));
+    const response = await mutations[mode!].mutateAsync({ id: pendingApprovalId, note: note || undefined });
+    onDecided?.(response);
     setMode(null);
   };
 
