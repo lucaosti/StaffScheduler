@@ -5,7 +5,6 @@
  * @author Luca Ostinelli
  */
 
-import { readFile } from 'fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { employeePage, managerPage } from './helpers';
 
@@ -59,9 +58,10 @@ test('a punch is corrected, approved, closed in a period and exported', async ({
     createdId(manager, '/attendance/periods'),
     manager.getByRole('button', { name: 'Close period' }).click(),
   ]);
-  const [download] = await Promise.all([
-    manager.waitForEvent('download'),
-    manager.locator(`a[href$="/attendance/periods/${periodId}/export"]`).click(),
-  ]);
-  expect(await readFile(await download.path(), 'utf8')).toContain(`Anna Demo,${day},${day},9.5,0,9.5,0,`);
+  // Requested instead of clicked: Playwright's WebKit shows an attachment as a page.
+  const link = manager.locator(`a[href$="/attendance/periods/${periodId}/export"]`);
+  const file = await manager.request.get((await link.getAttribute('href'))!);
+  expect(file.status()).toBe(200);
+  expect(file.headers()['content-disposition']).toMatch(/^attachment; filename="timesheet_/);
+  expect(await file.text()).toContain(`Anna Demo,${day},${day},9.5,0,9.5,0,`);
 });
