@@ -400,6 +400,8 @@ export class TimeOffService {
 
     let uncoveredShifts: UncoveredShift[] = [];
     const decision = await withTransaction(this.pool, async (conn) => {
+      // First of all, as in `record`: of two absences for one person, the second sees the first.
+      await conn.execute(`SELECT 1 FROM users WHERE id = ? FOR UPDATE`, [existing.userId]);
       const result = await this.decisions.decidePendingApproval(
         conn,
         pendingApprovalId,

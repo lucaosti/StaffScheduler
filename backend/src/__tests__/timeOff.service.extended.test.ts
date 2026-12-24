@@ -146,6 +146,7 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
       .mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
     conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person's lock
       .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none

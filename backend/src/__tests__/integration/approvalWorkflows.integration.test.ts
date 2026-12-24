@@ -887,6 +887,15 @@ describe('an approved absence', () => {
     expect((await statusOf(worked)).status).toBe('confirmed');
   });
 
+  it('counts once when two requests for the same days are approved together', async () => {
+    await setApprovers(manager);
+    const date = nextDate();
+    const requests = [await fileTimeOff(date, employee), await fileTimeOff(date, employee)];
+    const outcomes = await Promise.allSettled(requests.map(({ id }) => services.timeOff.approve(id, manager)));
+    expect(outcomes).toContainEqual({ status: 'fulfilled', value: expect.objectContaining({ status: 'approved' }) });
+    expect(outcomes).toContainEqual({ status: 'rejected', reason: expect.objectContaining({ status: 409 }) });
+  });
+
   it('is recorded once when two planners record it together', async () => {
     const date = nextDate();
     const results = await Promise.allSettled([sickCall(date), sickCall(date)]);
