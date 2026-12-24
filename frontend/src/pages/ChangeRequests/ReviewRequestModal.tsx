@@ -13,7 +13,7 @@ import ButtonSpinner from '../../components/ButtonSpinner';
 type ReviewMode = 'approve' | 'reject';
 
 interface Props {
-  target: ChangeRequest | null;
+  target: ChangeRequest;
   mode: ReviewMode;
   reviewing: boolean;
   onClose: () => void;
@@ -24,8 +24,6 @@ const ReviewRequestModal: React.FC<Props> = ({ target, mode, reviewing, onClose,
   const { t } = useTranslation();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-
-  if (!target) return null;
 
   const handleConfirm = async () => {
     if (mode === 'reject' && !note.trim()) {

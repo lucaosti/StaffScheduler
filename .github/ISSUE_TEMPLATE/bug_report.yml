@@ -1,9 +1,7 @@
 name: Bug report
 description: Report something that is not working as expected.
-title: "[bug]: "
 labels:
-  - bug
-  - triage
+  - type:bug
 body:
   - type: markdown
     attributes:
@@ -85,9 +83,9 @@ body:
         OS, Node version, browser version, MySQL version, etc.
       placeholder: |
         - OS: macOS 14.5
-        - Node: 20.10.0
+        - Node: 22.12.0
         - Browser: Firefox 124
-        - MySQL: 8.0.36 (Docker)
+        - MySQL: 8.4 (Docker)
     validations:
       required: true
   - type: checkboxes

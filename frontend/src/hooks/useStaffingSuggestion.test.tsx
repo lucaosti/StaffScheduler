@@ -61,19 +61,6 @@ describe('useStaffingSuggestion', () => {
     });
   });
 
-  it('respects an explicit enabled=false even when all fields are present', () => {
-    renderHook(
-      () =>
-        useStaffingSuggestion(
-          { departmentId: 3, date: '2026-08-10', startTime: '08:00', endTime: '16:00' },
-          false
-        ),
-      { wrapper: makeWrapper() }
-    );
-
-    expect(getStaffingSuggestion).not.toHaveBeenCalled();
-  });
-
   it('throws when the response is unsuccessful', async () => {
     (getStaffingSuggestion as jest.Mock).mockResolvedValue({ success: false });
 

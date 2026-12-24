@@ -14,7 +14,7 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Employee } from '../../types';
-import * as employeeService from '../../services/employeeService';
+import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import ExportCsvLink from '../../components/ExportCsvLink';
@@ -86,7 +86,7 @@ const Employees: React.FC = () => {
     setEditingEmployee(null);
   };
 
-  const handleSaveEmployee = async (data: Parameters<typeof employeeService.createEmployee>[0]) => {
+  const handleSaveEmployee = async (data: CreateEmployeeData | UpdateEmployeeData) => {
     if (editingEmployee && !editingEmployee.id) {
       // Guard: leave modal open so the user can see the error message.
       setActionError(t('employees.missingIdError'));
@@ -223,13 +223,14 @@ const Employees: React.FC = () => {
         onCancel={() => setConfirmDelete({ open: false, employeeId: null })}
       />
 
-      <EmployeeModal
-        show={showAddModal || !!editingEmployee}
-        editingEmployee={editingEmployee}
-        departments={allDepartments}
-        onClose={closeModal}
-        onSubmit={handleSaveEmployee}
-      />
+      {(showAddModal || editingEmployee) && (
+        <EmployeeModal
+          editingEmployee={editingEmployee}
+          departments={allDepartments}
+          onClose={closeModal}
+          onSubmit={handleSaveEmployee}
+        />
+      )}
     </div>
   );
 };
