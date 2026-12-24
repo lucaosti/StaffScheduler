@@ -28,6 +28,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
+import LeaveEntitlements from './LeaveEntitlements';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import type { EmploymentContract } from '../../services/employmentContractService';
@@ -312,6 +313,7 @@ const EmploymentContracts: React.FC = () => {
               </table>
             </QueryState>
           )}
+          {personId && <LeaveEntitlements key={personId} userId={Number(personId)} />}
         </>
       )}
     </div>

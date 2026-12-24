@@ -79,6 +79,8 @@ describe('PendingApprovalService.listForUser', () => {
       tor_user_id: 4,
       tor_start_date: '2026-07-01',
       tor_end_date: '2026-07-03',
+      tor_start_time: null,
+      tor_end_time: null,
       tor_type: 'vacation',
       tor_reason: 'holidays',
     }]]);
@@ -88,7 +90,9 @@ describe('PendingApprovalService.listForUser', () => {
     expect(item.targetEntityType).toBe('time_off_request');
     expect(item.targetEntityId).toBe(9);
     expect(item.changeType).toBe('TimeOff.Request');
-    expect(item.proposedPayload).toEqual({ startDate: '2026-07-01', endDate: '2026-07-03', type: 'vacation' });
+    expect(item.proposedPayload).toEqual({
+      startDate: '2026-07-01', endDate: '2026-07-03', startTime: null, endTime: null, type: 'vacation',
+    });
     expect(item.proposerUserId).toBe(4);
     expect(item.justification).toBe('holidays');
   });

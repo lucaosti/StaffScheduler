@@ -1494,6 +1494,19 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
+    it('leaves out a person away for some hours only from the shifts they overlap', async () => {
+      await admin.query(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time)
+         VALUES (?, '2033-09-24', '2033-09-24', '08:00:00', '12:00:00')`,
+        [userId]
+      );
+      expect(await isOffered(await openShift('2033-09-24', '06:00:00', '08:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '11:00:00', '15:00:00'))).toBe(false);
+      expect(await isOffered(await openShift('2033-09-24', '12:00:00', '16:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '22:00:00', '06:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '10:00:00', '02:00:00'))).toBe(false);
+    });
+
     it('leaves out a person missing a skill the shift requires', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
@@ -4648,6 +4661,28 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expectOptimum(result);
     expect(await complianceViolations(id)).toEqual([]);
     expect(result.assignmentsCreated).toBe(0);
+  });
+
+  it('gives a person away in the morning the evening shift of the day, not the morning one', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    const id = await draft(dept.id, 125, 125);
+    await shift(id, dept.id, 125, '07:00:00', '11:00:00');
+    const evening = await shift(id, dept.id, 125, '18:00:00', '22:00:00');
+    await admin.query(
+      `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time)
+       VALUES (?, CURDATE() + INTERVAL 125 DAY, CURDATE() + INTERVAL 125 DAY, '08:00:00', '12:00:00')`,
+      [a]
+    );
+
+    expectOptimum(await generate(id));
+
+    const [held] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT sa.shift_id FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+        WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
+      [id]
+    );
+    expect(held.map((row) => row.shift_id)).toEqual([evening]);
   });
 
   it('keeps the weekly hours under the cap, counting the hours already held on the draft', async () => {

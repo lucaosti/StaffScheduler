@@ -309,6 +309,18 @@ export const costPlanSchema = z.object({
 });
 export type CostPlan = z.infer<typeof costPlanSchema>;
 
+/** What a period of vacation uses of one year's leave. */
+export const leaveYearSchema = z.object({
+  year: z.number().int(),
+  /** Null while nobody has set one. */
+  entitlement: z.number().nullable(),
+  /** Days of approved vacation in the year. */
+  taken: z.number(),
+  /** Days this period uses in the year. */
+  requested: z.number(),
+});
+export type LeaveYear = z.infer<typeof leaveYearSchema>;
+
 /**
  * A time-off request.
  *
@@ -322,11 +334,16 @@ export const timeOffRequestSchema = z.object({
   userName: z.string(),
   startDate: z.string(),
   endDate: z.string(),
+  /** The hours away when it takes a part of one day, null for whole days. */
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']),
   reason: z.string().nullable(),
   status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
   /** Only on lists: the open step the caller may decide, null when it is not theirs. */
   pendingApprovalId: z.number().int().nullable().optional(),
+  /** Only on lists, for a pending vacation request: what it uses of each year's leave. */
+  leave: z.array(leaveYearSchema).optional(),
   reviewerId: z.number().int().nullable(),
   reviewedAt: timestamp.nullable(),
   reviewNotes: z.string().nullable(),

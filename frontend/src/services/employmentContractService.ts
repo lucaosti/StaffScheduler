@@ -42,6 +42,11 @@ export interface ContractAssignment {
   effectiveTo: string | null;
 }
 
+/** Vacation days a year, from `year` until the next entry. */
+export type LeaveEntitlement = NonNullable<
+  paths['/employment-contracts/users/{userId}/leave']['put']['requestBody']
+>['content']['application/json'];
+
 type CreateBody = NonNullable<
   paths['/employment-contracts']['post']['requestBody']
 >['content']['application/json'];
@@ -73,6 +78,22 @@ export const getUserContracts = (
 ): Promise<ApiResponse<ContractAssignment[]>> =>
   apiClient.get<ContractAssignment[], '/employment-contracts/users/{userId}'>(
     '/employment-contracts/users/{userId}',
+    { params: { userId } }
+  );
+
+export const getLeaveEntitlements = (userId: number): Promise<ApiResponse<LeaveEntitlement[]>> =>
+  apiClient.get<LeaveEntitlement[], '/employment-contracts/users/{userId}/leave'>(
+    '/employment-contracts/users/{userId}/leave',
+    { params: { userId } }
+  );
+
+export const setLeaveEntitlement = (
+  userId: number,
+  body: LeaveEntitlement
+): Promise<ApiResponse<LeaveEntitlement[]>> =>
+  apiClient.put<LeaveEntitlement[], '/employment-contracts/users/{userId}/leave'>(
+    '/employment-contracts/users/{userId}/leave',
+    body,
     { params: { userId } }
   );
 

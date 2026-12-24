@@ -20,14 +20,19 @@ import {
   createContract,
   EmploymentContract,
   getContracts,
+  getLeaveEntitlements,
   getUserContracts,
+  LeaveEntitlement,
+  setLeaveEntitlement,
   updateContract,
 } from '../services/employmentContractService';
+import { timeOffKeys } from './useTimeOff';
 
 const contractKeys = {
   all: ['employment-contracts'] as const,
   catalogue: ['employment-contracts', 'catalogue'] as const,
   forUser: (userId: number) => ['employment-contracts', 'user', userId] as const,
+  leave: (userId: number) => ['employment-contracts', 'leave', userId] as const,
 };
 
 export function useContractsQuery() {
@@ -43,6 +48,24 @@ export function useUserContractsQuery(userId: number | null) {
     queryFn: async (): Promise<ContractAssignment[]> =>
       (await getUserContracts(userId as number)).data ?? [],
     enabled: userId !== null,
+  });
+}
+
+export function useLeaveEntitlementsQuery(userId: number) {
+  return useQuery({
+    queryKey: contractKeys.leave(userId),
+    queryFn: async () => (await getLeaveEntitlements(userId)).data ?? [],
+  });
+}
+
+export function useSetLeaveEntitlement(userId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LeaveEntitlement) => setLeaveEntitlement(userId, body),
+    onSuccess: () =>
+      Promise.all(
+        [contractKeys.leave(userId), timeOffKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+      ),
   });
 }
 

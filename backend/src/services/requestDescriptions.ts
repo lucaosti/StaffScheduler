@@ -58,6 +58,19 @@ export const mapSwapParties = (row: RowDataPacket): SwapParties => ({
 export const describeShift = (shift: SwapShift): string =>
   `${shift.date} ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)} ${shift.departmentName}`;
 
+interface Absence {
+  startDate: string;
+  endDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+/** "2026-12-24 to 2026-12-31", with the hours away when it takes a part of one day. */
+export const describeAbsence = (a: Absence): string => {
+  const at = (date: string, time?: string | null): string => (time ? `${date} ${time.slice(0, 5)}` : date);
+  return `${at(a.startDate, a.startTime)} to ${at(a.endDate, a.endTime)}`;
+};
+
 export const describeSwap = (swap: SwapParties): string =>
   `${swap.requesterName} gives ${describeShift(swap.requesterShift)} to ${swap.targetName} and takes ${describeShift(swap.targetShift)}`;
 
@@ -71,11 +84,16 @@ export async function describeRequest(db: Pool | PoolConnection, ref: PendingApp
   }
   if (ref.timeOffRequestId) {
     const [[request]] = await db.execute<RowDataPacket[]>(
-      `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, r.type, r.start_date, r.end_date
+      `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, r.type, r.start_date, r.end_date, r.start_time, r.end_time
          FROM time_off_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?`,
       [ref.timeOffRequestId]
     );
-    return `${request.name} asks for time off (${request.type}) from ${DateUtils.toDateString(request.start_date)} to ${DateUtils.toDateString(request.end_date)}`;
+    return `${request.name} asks for time off (${request.type}) from ${describeAbsence({
+      startDate: DateUtils.toDateString(request.start_date),
+      endDate: DateUtils.toDateString(request.end_date),
+      startTime: request.start_time,
+      endTime: request.end_time,
+    })}`;
   }
   return ref.employeeLoanId ? `loan request #${ref.employeeLoanId}` : `policy exception request #${ref.policyExceptionId}`;
 }

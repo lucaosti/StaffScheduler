@@ -15,20 +15,27 @@
  * difference between "approved" and "you are actually off" — the one thing
  * someone reading this page most needs to be sure of before making plans.
  *
+ * The leave a vacation uses is counted by the server, for the form before it is
+ * sent and for whoever decides. It informs, and blocks nothing.
+ *
  * @author Luca Ostinelli
  */
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { createTimeOffBody } from '@staff-scheduler/shared';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import DecisionButtons from '../../components/DecisionButtons';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import { usePeopleQuery } from '../../hooks/useEmployees';
-import { useTimeOffQuery, useTimeOffMutations } from '../../hooks/useTimeOff';
-import type { TimeOffRequest } from '../../types';
+import { useLeaveUsageQuery, useTimeOffQuery, useTimeOffMutations } from '../../hooks/useTimeOff';
+import type { CreateTimeOffBody } from '../../services/timeOffService';
+import type { LeaveYear, TimeOffRequest } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { todayIso } from '../../utils/format';
 import ExportCsvLink from '../../components/ExportCsvLink';
@@ -42,6 +49,8 @@ const STATUS_BADGE: Record<string, string> = {
 
 const TYPES = ['vacation', 'sick', 'personal', 'other'] as const;
 
+const toId = (value: string | number | undefined) => (value ? Number(value) : undefined);
+
 const describeShift = (s: NonNullable<TimeOffRequest['uncoveredShifts']>[number]): string =>
   `${s.date} ${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)} ${s.departmentName}`;
 
@@ -52,11 +61,19 @@ const TimeOff: React.FC = () => {
   const canApprove = can(user, 'timeoff.approve');
   const canRecord = canApprove && can(user, 'employee.read');
 
-  const [personId, setPersonId] = useState('');
-  const [startDate, setStartDate] = useState(todayIso());
-  const [endDate, setEndDate] = useState(todayIso());
-  const [type, setType] = useState<(typeof TYPES)[number]>('vacation');
-  const [reason, setReason] = useState('');
+  const {
+    register,
+    handleSubmit,
+    getValues,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<CreateTimeOffBody>({
+    resolver: zodResolver(createTimeOffBody),
+    defaultValues: { startDate: todayIso(), endDate: todayIso(), type: 'vacation', reason: '' },
+  });
+  const [userId, startDate, endDate, type] = watch(['userId', 'startDate', 'endDate', 'type']);
+  const [partOfDay, setPartOfDay] = useState(false);
   /** The absence this visit approved or recorded last, with the shifts it left open. */
   const [approved, setApproved] = useState<TimeOffRequest | null>(null);
 
@@ -65,6 +82,8 @@ const TimeOff: React.FC = () => {
   // Only asked for by someone who can act on it: a queue nobody may decide is
   // a list of other people's private business.
   const queue = useTimeOffQuery({ status: 'pending' }, canApprove);
+  const usesLeave = type === 'vacation' && startDate !== '' && startDate <= endDate;
+  const leave = useLeaveUsageQuery({ userId, startDate, endDate, partOfDay }, usesLeave);
   const { request, cancel } = useTimeOffMutations();
 
   /** Opens the staffing of a shift on the shifts page. */
@@ -73,20 +92,29 @@ const TimeOff: React.FC = () => {
   const showApproved = ({ data }: { data?: TimeOffRequest }) =>
     setApproved(data?.status === 'approved' ? data : null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const userId = personId ? Number(personId) : undefined;
-    await act(
-      request.mutateAsync({ userId, startDate, endDate, type, reason: reason || undefined }).then((response) => {
-        setPersonId('');
-        setReason('');
+  const submit = handleSubmit((values) =>
+    act(
+      request.mutateAsync({ ...values, reason: values.reason || undefined }).then((response) => {
+        setValue('userId', undefined);
+        setValue('reason', '');
         showApproved(response);
       })
-    );
+    )
+  );
+
+  const period = (r: TimeOffRequest): string => {
+    if (r.startTime && r.endTime) return `${r.startDate} ${r.startTime.slice(0, 5)}–${r.endTime.slice(0, 5)}`;
+    return r.startDate === r.endDate ? r.startDate : t('timeOff.periodRange', { start: r.startDate, end: r.endDate });
   };
 
-  const period = (r: TimeOffRequest): string =>
-    r.startDate === r.endDate ? r.startDate : t('timeOff.periodRange', { start: r.startDate, end: r.endDate });
+  const describeLeave = (years: LeaveYear[] = []): string =>
+    years
+      .map(({ entitlement, ...y }) =>
+        entitlement === null
+          ? t('timeOff.leaveWithoutEntitlement', y)
+          : t('timeOff.leaveOfYear', { ...y, entitlement, left: entitlement - y.taken - y.requested })
+      )
+      .join('; ');
 
   return (
     <div className="container-fluid py-3 timeoff-page">
@@ -129,8 +157,7 @@ const TimeOff: React.FC = () => {
             <select
               id="timeoff-person"
               className="form-select"
-              value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
+              {...register('userId', { setValueAs: toId })}
             >
               <option value="">{t('timeOff.myself')}</option>
               <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
@@ -143,29 +170,70 @@ const TimeOff: React.FC = () => {
             id="timeoff-from"
             type="date"
             className="form-control"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            {...register('startDate', {
+              onChange: (e) => { if (partOfDay) setValue('endDate', e.target.value); },
+            })}
             required
           />
         </div>
+        {partOfDay ? (
+          <>
+            <div className="col-auto">
+              <label className="form-label" htmlFor="timeoff-start-time">{t('timeOff.fromTime')}</label>
+              <input
+                id="timeoff-start-time"
+                type="time"
+                className="form-control"
+                {...register('startTime', { shouldUnregister: true })}
+                required
+              />
+            </div>
+            <div className="col-auto">
+              <label className="form-label" htmlFor="timeoff-end-time">{t('timeOff.toTime')}</label>
+              <input
+                id="timeoff-end-time"
+                type="time"
+                className={`form-control${errors.endTime ? ' is-invalid' : ''}`}
+                {...register('endTime', { shouldUnregister: true })}
+                required
+              />
+              {errors.endTime && <div className="invalid-feedback">{errors.endTime.message}</div>}
+            </div>
+          </>
+        ) : (
+          <div className="col-auto">
+            <label className="form-label" htmlFor="timeoff-to">{t('timeOff.to')}</label>
+            <input
+              id="timeoff-to"
+              type="date"
+              className={`form-control${errors.endDate ? ' is-invalid' : ''}`}
+              {...register('endDate')}
+              required
+            />
+            {errors.endDate && <div className="invalid-feedback">{errors.endDate.message}</div>}
+          </div>
+        )}
         <div className="col-auto">
-          <label className="form-label" htmlFor="timeoff-to">{t('timeOff.to')}</label>
-          <input
-            id="timeoff-to"
-            type="date"
-            className="form-control"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            required
-          />
+          <div className="form-check mb-2">
+            <input
+              id="timeoff-part"
+              type="checkbox"
+              className="form-check-input"
+              checked={partOfDay}
+              onChange={(e) => {
+                setPartOfDay(e.target.checked);
+                if (e.target.checked) setValue('endDate', getValues('startDate'));
+              }}
+            />
+            <label className="form-check-label" htmlFor="timeoff-part">{t('timeOff.partOfDay')}</label>
+          </div>
         </div>
         <div className="col-auto">
           <label className="form-label" htmlFor="timeoff-type">{t('timeOff.type')}</label>
           <select
             id="timeoff-type"
             className="form-select"
-            value={type}
-            onChange={(e) => setType(e.target.value as (typeof TYPES)[number])}
+            {...register('type')}
           >
             {TYPES.map((ty) => (
               <option key={ty} value={ty}>{t(`timeOff.types.${ty}`)}</option>
@@ -176,16 +244,21 @@ const TimeOff: React.FC = () => {
           <label className="form-label" htmlFor="timeoff-reason">{t('timeOff.reasonOptional')}</label>
           <input
             id="timeoff-reason"
-            className="form-control"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            className={`form-control${errors.reason ? ' is-invalid' : ''}`}
+            {...register('reason')}
           />
+          {errors.reason && <div className="invalid-feedback">{errors.reason.message}</div>}
         </div>
         <div className="col-auto">
           <button type="submit" className="btn btn-primary" disabled={request.isPending}>
-            {personId ? t('timeOff.recordAbsence') : t('timeOff.request')}
+            {userId ? t('timeOff.recordAbsence') : t('timeOff.request')}
           </button>
         </div>
+        {usesLeave && !!leave.data?.length && (
+          <div className="col-12" role="status">
+            <strong>{t('timeOff.columns.leave')}</strong> {describeLeave(leave.data)}
+          </div>
+        )}
       </form>
 
       <h2 className="h6">{t('timeOff.myRequests')}</h2>
@@ -270,6 +343,7 @@ const TimeOff: React.FC = () => {
                     <th>{t('timeOff.columns.person')}</th>
                     <th>{t('timeOff.columns.period')}</th>
                     <th>{t('timeOff.columns.type')}</th>
+                    <th>{t('timeOff.columns.leave')}</th>
                     <th>{t('timeOff.columns.reason')}</th>
                     <th />
                   </tr>
@@ -280,6 +354,7 @@ const TimeOff: React.FC = () => {
                       <td>{r.userName}</td>
                       <td>{period(r)}</td>
                       <td>{t(`timeOff.types.${r.type}`, r.type)}</td>
+                      <td>{describeLeave(r.leave) || t('common.emptyValue')}</td>
                       <td className="text-muted">{r.reason ?? t('common.emptyValue')}</td>
                       <td className="text-end">
                         {r.pendingApprovalId && (

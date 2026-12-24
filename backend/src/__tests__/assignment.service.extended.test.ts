@@ -622,21 +622,21 @@ describe('AssignmentService.checkUserAvailability', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(true);
+    expect(await svc.checkUserAvailability(7, 1)).toBe(true);
   });
 
   it('returns false when row present', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ id: 1 }], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(false);
+    expect(await svc.checkUserAvailability(7, 1)).toBe(false);
   });
 
   it('bubbles DB errors', async () => {
     const { pool, execute } = makePool();
     execute.mockRejectedValueOnce(new Error('boom'));
     const svc = new AssignmentService(pool);
-    await expect(svc.checkUserAvailability(7, '2026-05-01')).rejects.toThrow(
+    await expect(svc.checkUserAvailability(7, 1)).rejects.toThrow(
       /boom/
     );
   });

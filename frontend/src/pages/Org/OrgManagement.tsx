@@ -1,13 +1,14 @@
 /**
  * Org management page.
  *
- * Provides four tabs:
+ * Provides five tabs:
  *   - Tree: view the org tree; administrators create, edit and delete units.
  *     Fully self-contained in OrgTree.
  *   - Departments: list, create, edit, staff and delete departments.
  *     Fully self-contained in DepartmentsTab.
  *   - Members: list memberships of a selected unit and add / promote-to-primary / remove.
  *     Renders MemberList; its handlers live in useOrgMembersActions.
+ *   - Holidays: the public holidays of a unit. Fully self-contained in HolidaysTab.
  *   - Loans: create a cross-department loan request, view the list, and act on pending ones.
  *     Fully self-contained in LoansTab. Shown only while the loans module is on.
  *
@@ -34,12 +35,13 @@ import { usePeopleQuery } from '../../hooks/useEmployees';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
 import DepartmentsTab from './DepartmentsTab';
+import HolidaysTab from './HolidaysTab';
 import LoansTab from './LoansTab';
 import { useOrgMembersActions } from './useOrgMembersActions';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 
-type Tab = 'tree' | 'departments' | 'members' | 'loans';
+type Tab = 'tree' | 'departments' | 'members' | 'holidays' | 'loans';
 
 // Not a literal in the JSX-attribute sense — a state value used from inside
 // an event handler prop, kept as an identifier so the i18n literal-string
@@ -138,6 +140,14 @@ const OrgManagement: React.FC = () => {
             {t('orgManagement.tabs.members')}
           </button>
         </li>
+        <li className="nav-item">
+          <button
+            className={`nav-link ${activeTab === 'holidays' ? 'active' : ''}`}
+            onClick={() => setActiveTab('holidays')}
+          >
+            {t('orgManagement.tabs.holidays')}
+          </button>
+        </li>
         {loansOn && (
           <li className="nav-item">
             <button
@@ -180,6 +190,8 @@ const OrgManagement: React.FC = () => {
           onRemoveMember={memberActions.handleRemoveMember}
         />
       )}
+
+      {activeTab === 'holidays' && <HolidaysTab units={units} canManage={canManageUnits} />}
 
       {activeTab === 'loans' && loansOn && (
         <LoansTab

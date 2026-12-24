@@ -19,9 +19,13 @@ import {
   listUnits,
   listMembers,
   listLoans,
+  listHolidays,
+  addHoliday,
+  removeHoliday,
   createUnit,
   updateUnit,
   deleteUnit,
+  type AddHolidayInput,
   type CreateUnitInput,
   type OrgUnit,
   type OrgUnitNode,
@@ -31,6 +35,7 @@ import {
   type UserOrgUnit,
   type EmployeeLoan,
 } from '../services/orgService';
+import { timeOffKeys } from './useTimeOff';
 
 export const orgKeys = {
   all: ['org'] as const,
@@ -40,6 +45,7 @@ export const orgKeys = {
   units: ['org', 'units'] as const,
   unitMembers: (unitId: number | null) => ['org', 'unit-members', unitId] as const,
   loans: ['org', 'loans'] as const,
+  holidays: (unitId: number | null) => ['org', 'holidays', unitId] as const,
   // Keyed by subject, so viewing a colleague's profile does not evict your own.
   authority: (userId: number | null) => ['org', 'authority', userId] as const,
 };
@@ -125,6 +131,30 @@ export function useOrgUnitMembersQuery(unitId: number | null) {
     },
     enabled: unitId !== null,
   });
+}
+
+export function useHolidaysQuery(unitId: number | null) {
+  return useQuery({
+    queryKey: orgKeys.holidays(unitId),
+    queryFn: async () => (await listHolidays(unitId as number)).data ?? [],
+    enabled: unitId !== null,
+  });
+}
+
+/** Adds and removes holidays; the units below have them too, and the leave they save changes. */
+export function useHolidayMutations() {
+  const queryClient = useQueryClient();
+  const onSuccess = () =>
+    Promise.all(
+      [['org', 'holidays'], timeOffKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+    );
+  return {
+    add: useMutation({
+      mutationFn: ({ unitId, ...body }: { unitId: number } & AddHolidayInput) => addHoliday(unitId, body),
+      onSuccess,
+    }),
+    remove: useMutation({ mutationFn: (id: number) => removeHoliday(id), onSuccess }),
+  };
 }
 
 /** All employee loans (the loans inbox). */

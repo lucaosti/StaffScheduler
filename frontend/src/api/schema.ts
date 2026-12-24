@@ -9313,7 +9313,7 @@ export interface paths {
         };
         /**
          * List time-off requests
-         * @description Employees see their own requests; managers see all requests in their departments.
+         * @description Employees see their own requests; managers see all requests in their departments. A pending vacation request carries `leave`: per year, the days it uses, the days already taken and the entitlement.
          */
         get: {
             parameters: {
@@ -9341,7 +9341,7 @@ export interface paths {
         put?: never;
         /**
          * Create time-off request
-         * @description Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.
+         * @description Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit. `startTime` and `endTime`, on a single day, ask for a part of it.
          */
         post: {
             parameters: {
@@ -9358,6 +9358,8 @@ export interface paths {
                         startDate: string;
                         /** Format: date */
                         endDate: string;
+                        startTime?: string;
+                        endTime?: string;
                         /** @enum {string} */
                         type?: "vacation" | "sick" | "personal" | "other";
                         reason?: string;
@@ -13654,6 +13656,257 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/time-off/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the leave a period uses
+         * @description For each year of the period: the entitlement (null when none is set), the days of approved vacation, and the days the period would use. Public holidays do not count and a part of a day counts half. One's own, or with `userId` someone else's, which requires `timeoff.approve` over their org unit.
+         */
+        get: {
+            parameters: {
+                query: {
+                    userId?: number;
+                    startDate: string;
+                    endDate: string;
+                    partOfDay?: boolean | ("true" | "false");
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One entry per year. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employment-contracts/users/{userId}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a user's yearly vacation entitlements
+         * @description Requires `employee.read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entitlements, latest first. Each holds from its year until the next one. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        /**
+         * Set a user's vacation days from a year on
+         * @description Replaces the entitlement of the same year. Requires `preferences.manage`.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        year: number;
+                        days: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description The user's entitlements. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/units/{id}/holidays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the public holidays of an org unit
+         * @description Its own and those of the units above it. Requires `org_unit.read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Holidays, latest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /**
+         * Add a public holiday to an org unit
+         * @description It also holds for every unit below. Requires `org_unit.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: date */
+                        date: string;
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Holiday added. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description The unit already has a holiday on that date. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: components["responses"]["ReferenceNotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/holidays/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a public holiday
+         * @description Requires `org_unit.manage`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Holiday removed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13821,12 +14074,20 @@ export interface components {
             userName: string;
             startDate: string;
             endDate: string;
+            startTime: string | null;
+            endTime: string | null;
             /** @enum {string} */
             type: "vacation" | "sick" | "personal" | "other";
             reason: string | null;
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "cancelled";
             pendingApprovalId?: number | null;
+            leave?: {
+                year: number;
+                entitlement: number | null;
+                taken: number;
+                requested: number;
+            }[];
             reviewerId: number | null;
             reviewedAt: string | null;
             reviewNotes: string | null;

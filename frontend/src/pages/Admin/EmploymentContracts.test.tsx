@@ -27,6 +27,8 @@ const createContract = jest.fn();
 const updateContract = jest.fn();
 const getUserContracts = jest.fn();
 const assignContract = jest.fn();
+const getLeaveEntitlements = jest.fn();
+const setLeaveEntitlement = jest.fn();
 
 jest.mock('../../services/employmentContractService', () => ({
   __esModule: true,
@@ -34,6 +36,8 @@ jest.mock('../../services/employmentContractService', () => ({
   createContract: (...a: unknown[]) => createContract(...a),
   getUserContracts: (...a: unknown[]) => getUserContracts(...a),
   assignContract: (...a: unknown[]) => assignContract(...a),
+  getLeaveEntitlements: (...a: unknown[]) => getLeaveEntitlements(...a),
+  setLeaveEntitlement: (...a: unknown[]) => setLeaveEntitlement(...a),
   updateContract: (...a: unknown[]) => updateContract(...a),
 }));
 
@@ -76,6 +80,8 @@ beforeEach(() => {
     ])
   );
   assignContract.mockReset().mockImplementation(() => okResponse({ id: 5 }));
+  getLeaveEntitlements.mockReset().mockImplementation(() => okResponse([{ year: 2032, days: 20 }]));
+  setLeaveEntitlement.mockReset().mockImplementation(() => okResponse([]));
   getEmployees
     .mockReset()
     .mockImplementation(() => okResponse([{ id: 9, firstName: 'Grace', lastName: 'Hopper' }]));
@@ -189,6 +195,36 @@ describe('assigning', () => {
     // Two contracts in force at once has no defined meaning, and the server
     // says which period clashed.
     expect(await screen.findByRole('alert')).toHaveTextContent(/covering that period/);
+  });
+});
+
+describe('vacation days', () => {
+  it('lists what the person has and sets it from a year on', async () => {
+    render(<EmploymentContracts />);
+    await screen.findByRole('cell', { name: 'Full time' });
+    expect(getLeaveEntitlements).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText('Person'), '9');
+    expect(await screen.findByText('From 2032: 20 days a year')).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText('From year'));
+    await userEvent.type(screen.getByLabelText('From year'), '2033');
+    await userEvent.type(screen.getByLabelText('Days a year'), '25.5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setLeaveEntitlement).toHaveBeenCalledWith(9, { year: 2033, days: 25.5 }));
+    await waitFor(() => expect(getLeaveEntitlements).toHaveBeenCalledTimes(2));
+  });
+
+  it('says when nothing is set, and why a save is refused', async () => {
+    getLeaveEntitlements.mockImplementation(() => okResponse([]));
+    setLeaveEntitlement.mockImplementation(() => Promise.reject(new Error('Not found')));
+    render(<EmploymentContracts />);
+    await screen.findByRole('cell', { name: 'Full time' });
+    await userEvent.selectOptions(screen.getByLabelText('Person'), '9');
+    expect(await screen.findByText('No vacation days are set for this person.')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Days a year'), '20');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not found');
   });
 });
 

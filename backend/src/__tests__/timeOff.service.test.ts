@@ -494,6 +494,57 @@ describe('TimeOffService — residual arms', () => {
     ]);
   });
 
+  it('record keeps the hours of an absence that takes a part of a day', async () => {
+    const { pool, execute, conn } = makePool();
+    const hours = { start_time: '08:00:00', end_time: '12:00:00' };
+    conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person exists
+      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT time_off_requests
+      .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
+      .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]); // no shifts in that time
+    execute.mockResolvedValueOnce([[buildRow({ status: 'approved', end_date: '2026-05-10', ...hours })], null]); // getById
+    const service = new TimeOffService(pool);
+    const notify = jest.spyOn((service as any).notifications, 'notify').mockResolvedValue(undefined);
+
+    const recorded = await service.record(
+      { userId: 7, startDate: '2026-05-10', endDate: '2026-05-10', startTime: '08:00', endTime: '12:00' },
+      99
+    );
+
+    expect(recorded).toMatchObject({ startTime: '08:00:00', endTime: '12:00:00' });
+    expect(conn.execute.mock.calls[1][1]).toEqual([7, '2026-05-10', '2026-05-10', '08:00', '12:00', 'vacation', null]);
+    expect(conn.execute.mock.calls[3][1].slice(0, 5)).toEqual([7, '2026-05-10', '2026-05-10', '08:00', '12:00']);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'An absence from 2026-05-10 08:00 to 2026-05-10 12:00 was recorded for you.' })
+    );
+  });
+
+  it('list adds the leave of pending vacation requests for someone who may decide them', async () => {
+    const { pool, execute } = makePool();
+    const service = new TimeOffService(pool);
+    jest.spyOn((service as any).authority, 'openStep').mockResolvedValue({ sql: 'NULL', params: [] });
+    execute.mockResolvedValueOnce([
+      [
+        buildRow({ id: 1 }),
+        buildRow({ id: 2, type: 'sick' }),
+        buildRow({ id: 3, status: 'approved' }),
+        buildRow({ id: 4, end_date: '2026-05-10', start_time: '08:00:00', end_time: '12:00:00' }),
+      ],
+      null,
+    ]);
+
+    const list = await service.list({ callerId: 99 });
+
+    expect(list.map((r) => r.leave)).toEqual([
+      [{ year: 2026, entitlement: null, taken: 0, requested: 6 }],
+      undefined,
+      undefined,
+      [{ year: 2026, entitlement: null, taken: 0, requested: 0.5 }],
+    ]);
+  });
+
   it('record refuses an unknown person', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]);

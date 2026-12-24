@@ -43,7 +43,13 @@ const mapRow = (r: any): PendingApprovalWithContext => {
 
   let proposedPayload: Record<string, unknown>;
   if (targetEntityType === 'time_off_request') {
-    proposedPayload = { startDate: r.tor_start_date, endDate: r.tor_end_date, type: r.tor_type };
+    proposedPayload = {
+      startDate: r.tor_start_date,
+      endDate: r.tor_end_date,
+      startTime: r.tor_start_time,
+      endTime: r.tor_end_time,
+      type: r.tor_type,
+    };
   } else if (targetEntityType === 'employee_loan') {
     proposedPayload = { fromOrgUnitId: r.el_from_org_unit_id, toOrgUnitId: r.el_to_org_unit_id, startDate: r.el_start_date, endDate: r.el_end_date };
   } else if (targetEntityType === 'shift_swap_request') {
@@ -99,6 +105,7 @@ export class PendingApprovalService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT pa.*,
               tor.user_id AS tor_user_id, tor.start_date AS tor_start_date, tor.end_date AS tor_end_date,
+              tor.start_time AS tor_start_time, tor.end_time AS tor_end_time,
               tor.type AS tor_type, tor.reason AS tor_reason,
               el.user_id AS el_user_id, el.from_org_unit_id AS el_from_org_unit_id,
               el.to_org_unit_id AS el_to_org_unit_id, el.start_date AS el_start_date,

@@ -141,6 +141,8 @@ renders, and a re-render silently undoes them (#840).
 | `modules` | Switches of the optional modules; a disabled module's routes answer 404 (§7) |
 | `audit_logs` | Immutable record of every sensitive mutation |
 | `policies` | Configurable business rules (with exception requests) |
+| `leave_entitlements` | Vacation days a year of a person, each row in force from its year until the next one |
+| `public_holidays` | Holidays of an org unit and of every unit below it |
 
 ---
 
@@ -359,10 +361,10 @@ or request a page.
 | `/api/delegations` | Temp authority delegation | authenticated; creating needs `delegation.manage` or `delegation.self` |
 | `/api/approval-workflows` | Multi-step workflow configuration | `approval.manage` |
 | `/api/modules` | Module enable / disable | `settings.manage` |
-| `/api/time-off` | Time-off requests, and absences recorded for someone else | authenticated / `timeoff.approve` |
+| `/api/time-off` | Time-off requests, and absences recorded for someone else. `GET /time-off/leave` counts what a period uses of a year's leave (§9) | authenticated / `timeoff.approve` |
 | `/api/shift-swap` | Shift swap requests | authenticated / `shiftswap.approve` |
 | `/api/on-call` | On-call roster (module: `on_call`) | `oncall.manage` |
-| `/api/org` | Org units, memberships, loans (module: `loans`) | `org_unit.manage` |
+| `/api/org` | Org units, memberships, public holidays (`/org/units/:id/holidays`), loans (module: `loans`) | `org_unit.manage` |
 | `/api/policies` | Business policies and exceptions (module: `policy_exceptions`) | `policy.manage` |
 | `/api/reports` | Reports and analytics | `report.read` |
 | `/api/skill-gap` | Skill gap analysis (`?departmentId=&start=&end=`, dates YYYY-MM-DD) | `report.read` |
@@ -959,7 +961,7 @@ Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.
 | 1 | Staff cap | `shift.max_staff` — never exceeded |
 | 2 | No double-booking | Absolute-time overlap (overnight-aware, across day boundaries) |
 | 2b | Minimum rest between shifts | The employee's own `min_hours_between_shifts` (else the problem-wide one, else 8h), across day boundaries |
-| 3 | Declared unavailability | `user_unavailability` rows, expanded to per-day dates |
+| 3 | Declared unavailability | `user_unavailability` rows: whole days expanded to dates; for an absence of some hours, the shifts of the schedule that overlap it |
 | 4 | Skill requirements | `shift_skills` join; employee must hold every required skill |
 | 5 | Daily hours cap | The `max_hours_per_day` of the contract in force that day (`emp.contract_terms`), else `max(8, emp.max_hours_per_week / 5)` |
 | 6 | Weekly hours cap | Rolling 7-day window ≤ `emp.max_hours_per_week` |
@@ -1735,7 +1737,11 @@ Valid `approverScope` values for `approval_steps`:
 
 Every `pending_approvals` row belongs to exactly one entity — `time_off_request_id`, `employee_loan_id`, `shift_swap_request_id`, or `policy_exception_id` (a `CHECK` constraint enforces exactly one is set). Time-off, employee-loan, shift-swap, and policy-exception approve/reject route through the same `ApprovalDecisionService.decidePendingApproval` instead of each having its own bespoke authorization check.
 
-**What an approved absence does.** `TimeOffService.applyApproval` runs in the transaction of the final decision: it writes the `user_unavailability` row, cancels the assignments the person still has on those days from today on, and sends one `shift.uncovered` notice naming those shifts, with a link to the staffing of the first (`/shifts?staff=<id>`). The shifts are then open and count as uncovered like any other. A planner with `timeoff.approve` over the person can also record the absence directly (`POST /api/time-off` with `userId`, for a sick call): there is nothing left to decide, so it is approved as it is saved and skips the workflow. Naming oneself files an ordinary request, so nobody approves their own absence this way. Both responses list the shifts in `uncoveredShifts`.
+**What an approved absence does.** `TimeOffService.applyApproval` runs in the transaction of the final decision: it writes the `user_unavailability` row, cancels the assignments the person still has on the shifts it overlaps from today on, and sends one `shift.uncovered` notice naming those shifts, with a link to the staffing of the first (`/shifts?staff=<id>`). The shifts are then open and count as uncovered like any other. A planner with `timeoff.approve` over the person can also record the absence directly (`POST /api/time-off` with `userId`, for a sick call): there is nothing left to decide, so it is approved as it is saved and skips the workflow. Naming oneself files an ordinary request, so nobody approves their own absence this way. Both responses list the shifts in `uncoveredShifts`.
+
+**A part of a day.** An absence may name its hours (`startTime` and `endTime`, for a single date only). It keeps the person off the shifts that start on that date and overlap those hours, and off no other: `UNAVAILABLE_FOR_SHIFT_SQL` (`utils/sql.ts`) is that rule for manual assignment, the list of available people, swaps and the absence itself, and the generator receives the shifts it matches as `unavailable_shift_ids`. A shift is never split: one that overlaps by an hour is opened whole. Two parts of the same date cannot both be approved; whoever is away for both asks for the whole day.
+
+**The leave balance.** `LeaveService.usage` answers, for each year a period touches, the entitlement, the days of approved vacation and the days the period uses. It is what the request form shows before sending (`GET /api/time-off/leave`) and what each pending vacation carries as `leave` in the list of requests. The count is one function, `daysUsed`: every day of the period, weekends included because nothing records which weekdays a person works, less the public holidays of the org unit that is primary for the person and of the units above it; a part of a day counts half. Only the type `vacation` uses leave. The balance informs and never refuses a request. Entitlements are set per person (`PUT /api/employment-contracts/users/:userId/leave`, `preferences.manage`), hold from their year until a later one, and nothing accrues or carries over. Public holidays change the count of leave, not the planning: shifts on them are staffed like any other.
 
 ---
 

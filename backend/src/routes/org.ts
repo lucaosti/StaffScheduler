@@ -12,6 +12,9 @@
  * - POST   /api/org/units/:id/members        add member (admin/manager)
  * - PATCH  /api/org/units/:id/members/:userId/primary  set primary (admin/manager)
  * - DELETE /api/org/units/:id/members/:userId          remove (admin/manager)
+ * - GET    /api/org/units/:id/holidays       public holidays, those of the units above included
+ * - POST   /api/org/units/:id/holidays       add one (admin)
+ * - DELETE /api/org/holidays/:id             remove one (admin)
  * - GET    /api/org/loans                    list loans
  * - POST   /api/org/loans                    create loan request (manager)
  * - POST   /api/org/loans/:id/approve        approve (approver)
@@ -35,11 +38,12 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
-import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
+import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, publicHolidayBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { AuthorityService } from '../services/AuthorityService';
 import { PersonHistoryService } from '../services/PersonHistoryService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { LeaveService } from '../services/LeaveService';
 import { AuditLogService } from '../services/AuditLogService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { scopeFilter } from '../services/access/AccessPolicy';
@@ -57,6 +61,7 @@ export const createOrgRouter = (pool: Pool): Router => {
   const authority = new AuthorityService(pool);
   const history = new PersonHistoryService(pool);
   const loans = new EmployeeLoanService(pool);
+  const leave = new LeaveService(pool);
   const audit = new AuditLogService(pool);
   const scope = accessScope(pool);
   const memberAuthority = new UserAuthorityService(pool, 'employee.manage');
@@ -110,6 +115,32 @@ export const createOrgRouter = (pool: Pool): Router => {
       entityType: 'org_unit', entityId: res.locals.params.id,
     });
     res.json({ success: true });
+  });
+
+  // ------------- Public holidays -------------
+
+  router.get('/units/:id/holidays', requirePermission('org_unit.read'), validateParams(idParam), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await leave.holidays(res.locals.params.id) });
+  });
+
+  router.post('/units/:id/holidays', requirePermission('org_unit.manage'), validateParams(idParam), validateBody(publicHolidayBody), async (req: Request, res: Response) => {
+    const { date, name } = res.locals.body;
+    const id = await leave.addHoliday(res.locals.params.id, date, name);
+    await audit.write({
+      actorId: req.user!.id, action: 'public_holiday.create',
+      entityType: 'org_unit', entityId: res.locals.params.id,
+      after: { id, date, name },
+    });
+    res.status(201).json({ success: true, data: { id } });
+  });
+
+  router.delete('/holidays/:id', requirePermission('org_unit.manage'), validateParams(idParam), async (req: Request, res: Response) => {
+    await leave.removeHoliday(res.locals.params.id);
+    await audit.write({
+      actorId: req.user!.id, action: 'public_holiday.delete',
+      entityType: 'public_holiday', entityId: res.locals.params.id,
+    });
+    res.json({ success: true, data: null });
   });
 
   // ------------- Memberships -------------

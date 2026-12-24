@@ -153,6 +153,17 @@ export const limitOffsetClause = (
 };
 
 /**
+ * True for an absence row aliased `un` that keeps its person off the shift
+ * aliased `s`: the shift starts on one of its days and, when the absence takes
+ * only some hours of the day, overlaps them.
+ */
+export const UNAVAILABLE_FOR_SHIFT_SQL = `(
+  s.date BETWEEN un.start_date AND un.end_date
+  AND (un.start_time IS NULL
+    OR (s.start_time < un.end_time AND (s.end_time > un.start_time OR s.end_time <= s.start_time)))
+)`;
+
+/**
  * True for a shift row aliased `s` that overlaps another one. Parameters: that
  * shift's date twice, then its end and its start from `DateUtils.shiftBounds`.
  */

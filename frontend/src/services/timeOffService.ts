@@ -13,12 +13,12 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, TimeOffRequest } from '../types';
+import { ApiResponse, LeaveYear, TimeOffRequest } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
 export type TimeOffFilters = NonNullable<paths['/time-off']['get']['parameters']['query']>;
-type CreateTimeOffBody = NonNullable<
+export type CreateTimeOffBody = NonNullable<
   paths['/time-off']['post']['requestBody']
 >['content']['application/json'];
 
@@ -26,6 +26,11 @@ export const getTimeOffRequests = (
   filters: TimeOffFilters = {}
 ): Promise<ApiResponse<TimeOffRequest[]>> =>
   apiClient.get<TimeOffRequest[], '/time-off'>('/time-off', { query: filters });
+
+export type LeaveUsageQuery = paths['/time-off/leave']['get']['parameters']['query'];
+
+export const getLeaveUsage = (query: LeaveUsageQuery): Promise<ApiResponse<LeaveYear[]>> =>
+  apiClient.get<LeaveYear[], '/time-off/leave'>('/time-off/leave', { query });
 
 export const createTimeOffRequest = (
   body: CreateTimeOffBody
