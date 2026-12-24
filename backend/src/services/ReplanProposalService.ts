@@ -48,6 +48,7 @@ import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
+import { reopenCancelled } from './reopenCancelled';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 
@@ -268,6 +269,9 @@ export class ReplanProposalService {
             chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', decidedBy])
           );
           inserted += ins.affectedRows;
+          if (ins.affectedRows < chunk.length) {
+            inserted += (await reopenCancelled(conn, chunk, decidedBy)).affectedRows;
+          }
         }
 
         await this.announceLosses(conn, proposal, losses, decidedBy);
