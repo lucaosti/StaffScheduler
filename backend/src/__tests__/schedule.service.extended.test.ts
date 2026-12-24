@@ -196,15 +196,19 @@ describe('ScheduleService.updateSchedule', () => {
 
 describe('ScheduleService.deleteSchedule', () => {
   it('throws when schedule does not exist', async () => {
-    const { pool, conn } = makePool();
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]);
     conn.execute.mockResolvedValueOnce([[], null]);
     const svc = new ScheduleService(pool);
     await expect(svc.deleteSchedule(1)).rejects.toThrow(/Schedule not found/);
   });
 
-  it('deletes a draft schedule', async () => {
-    const { pool, conn } = makePool();
+  it('deletes a draft schedule, once its shifts and then the schedule are locked', async () => {
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null]);
     conn.execute
+      .mockResolvedValueOnce([[{ schedule_id: 1 }, { schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[{ status: 'draft' }], null])
       .mockResolvedValueOnce([[{ status: 'draft' }], null])
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE assignments
@@ -213,6 +217,10 @@ describe('ScheduleService.deleteSchedule', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // DELETE schedule
     const svc = new ScheduleService(pool);
     expect(await svc.deleteSchedule(1)).toBe(true);
+    expect(conn.execute.mock.calls.slice(0, 2).map(([sql]) => sql)).toEqual([
+      'SELECT schedule_id FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
+      'SELECT status FROM schedules WHERE id IN (1) ORDER BY id FOR UPDATE',
+    ]);
   });
 });
 
@@ -484,8 +492,8 @@ describe('ScheduleService.publishSchedule error path', () => {
   it('throws when schedule disappears after publishing', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ shift_count: 5 }], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([[{ assignment_id: null }], null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ScheduleService(pool);
     await expect(svc.publishSchedule(1)).rejects.toThrow(/Schedule not found after publishing/);

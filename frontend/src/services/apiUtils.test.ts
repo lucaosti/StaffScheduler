@@ -28,6 +28,13 @@ describe('handleResponse', () => {
     await expect(promise).rejects.toMatchObject({ status: 404, message: 'Schedule missing' });
   });
 
+  it('keeps the refused rows of a file', async () => {
+    const details = [{ row: 3, message: 'Missing role' }];
+    await expect(
+      handleResponse(jsonResponse(400, { success: false, error: { code: 'IMPORT_INVALID', message: 'Refused', details } }))
+    ).rejects.toMatchObject({ code: 'IMPORT_INVALID', details });
+  });
+
   it('falls back to a generic message when a 4xx body has no error details', async () => {
     const res = new Response('', { status: 400 });
     await expect(handleResponse(res)).rejects.toMatchObject({

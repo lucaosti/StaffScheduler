@@ -2,12 +2,13 @@
  * Reports Page Component (F08).
  *
  * Wires the reports API exposed by the backend (`/api/reports/*`):
- *   - hours-worked: total hours per user in a date range
+ *   - hours-worked: scheduled hours per user in a date range
  *   - cost-by-department: hours and labour cost rolled up by department
  *   - fairness: workload distribution stats for a selected schedule
  *
- * The user picks a date range; the first two reports refresh together.
- * The fairness section requires selecting a schedule.
+ * The user picks a date range; the first two reports refresh together, and
+ * ControlReports shows three more for the same dates. The fairness section
+ * requires selecting a schedule.
  *
  * @author Luca Ostinelli
  */
@@ -21,10 +22,12 @@ import ExportCsvLink from '../../components/ExportCsvLink';
 import { errorMessage } from '../../utils/notify';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import ControlReports from './ControlReports';
 import {
   useRangeReportsQuery,
   useReportSchedulesQuery,
   useFairnessQuery,
+  useReloadReports,
 } from '../../hooks/useReports';
 
 
@@ -49,9 +52,9 @@ const Reports: React.FC = () => {
   const schedules = schedulesQuery.data ?? [];
   const fairness = fairnessQuery.data ?? null;
 
-  // Explicit "reload" from the form submit; the range query already reacts to
+  // Explicit "reload" from the form submit; the queries already react to
   // date changes, so this covers re-running with the same dates.
-  const reload = () => rangeQuery.refetch();
+  const reload = useReloadReports();
 
   const totalCost = useMemo(() => cost.reduce((acc, r) => acc + (r.cost || 0), 0), [cost]);
 
@@ -187,12 +190,13 @@ const Reports: React.FC = () => {
                     <th scope="col">{t('reports.columns.department')}</th>
                     <th scope="col" className="text-end">{t('reports.columns.hours')}</th>
                     <th scope="col" className="text-end">{t('reports.columns.cost')}</th>
+                    <th scope="col" className="text-end">{t('reports.columns.withoutRate')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cost.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="text-muted">{t('reports.noDataForRange')}</td>
+                      <td colSpan={4} className="text-muted">{t('reports.noDataForRange')}</td>
                     </tr>
                   ) : (
                     cost.map((row) => (
@@ -200,6 +204,7 @@ const Reports: React.FC = () => {
                         <td>{row.departmentName}</td>
                         <td className="text-end">{row.hours.toFixed(1)}</td>
                         <td className="text-end">{formatCurrency(row.cost)}</td>
+                        <td className="text-end">{row.withoutRate}</td>
                       </tr>
                     ))
                   )}
@@ -209,6 +214,8 @@ const Reports: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <ControlReports start={start} end={end} />
 
       {/* Fairness report */}
       <div className="card">

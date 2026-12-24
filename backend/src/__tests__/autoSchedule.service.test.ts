@@ -28,7 +28,7 @@ import { registry } from '../observability/metrics';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
 jest.mock('../services/archivedSchedules', () => ({
-  lockOpenShifts: async () => undefined,
+  ...jest.requireActual('../services/archivedSchedules'),
   lockOpenSchedule: async () => undefined,
 }));
 
@@ -48,8 +48,12 @@ const makePool = () => {
     // The per-schedule generation lock (GET_LOCK / RELEASE_LOCK): granted.
     query: jest.fn().mockResolvedValue([[{ acquired: 1 }], null]),
   };
+  // `conn.execute` sees the writes only: a read inside the transaction is
+  // answered by the same fixtures as one on the pool.
+  const onConnection = (sql: string, params: unknown[]) =>
+    (/^\s*SELECT/.test(sql) ? execute : conn.execute)(sql, params);
   return {
-    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    pool: { execute, getConnection: jest.fn().mockResolvedValue({ ...conn, execute: onConnection }) } as never,
     execute,
     conn,
   };
@@ -80,8 +84,13 @@ interface Fixtures {
   rotationPredecessorRow?: Rows;
   /** Answers the rotation walk's per-predecessor-period worked-shifts read. */
   rotationWorked?: Rows;
-  /** The post-solve compliance check's own read of everyone's work. */
+  /** The placement check's own reads: everyone's work, and who is on the shifts already. */
   recheck?: Rows;
+  seats?: Rows;
+  /** The row locks taken before the placement check. */
+  locks?: Rows;
+  /** The shifts a skill policy or a lapsed skill bars each candidate from. */
+  barred?: Rows;
 }
 
 /**
@@ -93,6 +102,9 @@ interface Fixtures {
  * matching on a leading clause rather than the table name.
  */
 const MATCHERS: Array<[keyof Fixtures, string]> = [
+  ['locks', 'FOR UPDATE'],
+  ['locks', 'FROM schedules WHERE id IN'],
+  ['barred', '-- shifts a skill policy or a lapsed skill bars each candidate from'],
   ['schedule', 'FROM schedules WHERE id = ?'],
   ['predecessor', 'SELECT id FROM schedules'],
   ['deptOrgUnit', 'SELECT org_unit_id FROM departments'],
@@ -111,7 +123,9 @@ const MATCHERS: Array<[keyof Fixtures, string]> = [
   ['proposal', 'schedule_replan_proposals'],
   ['rotationPredecessorRow', 'FROM schedules AS sc WHERE sc.id = ?'],
   ['rotationWorked', 'rotation streak: shifts worked in this predecessor period'],
-  ['recheck', '-- post-solve compliance check'],
+  ['shifts', '-- placement: the shifts'],
+  ['seats', '-- placement: the seats taken'],
+  ['recheck', '-- placement: the work people hold'],
 ];
 
 const SCHEDULE_ROW = {
@@ -284,8 +298,15 @@ describe('AutoScheduleService.generate', () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute, {
       deptOrgUnit: [{ org_unit_id: 55 }],
-      loanedIn: [{ user_id: 42 }],
-      employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 42, skill_names: '' }],
+      shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11, date: '2026-05-02' }],
+      loanedIn: [42, 43].map((user_id) => ({
+        user_id, start_date: driverDate('2026-05-02'), end_date: driverDate('2026-05-02'),
+      })),
+      employees: [
+        { ...EMPLOYEE_ROW, member_of: 3 },
+        { ...EMPLOYEE_ROW, id: 42, member_of: null },
+        { ...EMPLOYEE_ROW, id: 43, member_of: 3 },
+      ],
     });
     conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
 
@@ -297,10 +318,15 @@ describe('AutoScheduleService.generate', () => {
 
     const [empSql] = queryFor(execute, 'employees');
     expect(empSql).toMatch(/LEFT JOIN user_departments ud/);
-    expect(empSql).toMatch(/u\.id IN \(42\)/);
+    expect(empSql).toMatch(/u\.id IN \(42,43\)/);
 
+    // Only on the days of the loan (#1196); a member stays free on the others.
     const problem = lastProblemGiven();
-    expect(problem.employees.map((e: any) => e.id)).toEqual(expect.arrayContaining(['1', '42']));
+    expect(problem.employees.map((e: any) => [e.id, e.unavailable_dates])).toEqual([
+      ['1', []],
+      ['42', ['2026-05-01']],
+      ['43', []],
+    ]);
   });
 
   /**
@@ -310,7 +336,7 @@ describe('AutoScheduleService.generate', () => {
    * lookups that need `YYYY-MM-DD` with `String(value).slice(0, 10)`, which on
    * a Date yields `'Fri May 01'`: not a date, and unparseable by MySQL.
    *
-   * The consequence was silent and total. `listLoanedInUserIds` matched no
+   * The consequence was silent and total. `listLoansInto` matched no
    * loan, so approving one never made anyone schedulable; `resolveLimitsForPeriod`
    * matched no contract, so every employee fell back to the `user_preferences`
    * defaults that contracts exist to replace. Both features appeared to work
@@ -393,7 +419,7 @@ describe('AutoScheduleService.generate', () => {
 
       await new AutoScheduleService(pool).generate(1, 7);
 
-      // listLoanedInUserIds binds [orgUnitId, endDate, startDate].
+      // listLoansInto binds [orgUnitId, endDate, startDate].
       expect(queryFor(execute, 'loanedIn')[1]).toEqual([55, '2026-05-31', '2026-05-01']);
     });
 
@@ -478,16 +504,14 @@ describe('AutoScheduleService.generate', () => {
     ).toBe(false);
   });
 
-  it('persists with one multi-row INSERT and counts only rows actually inserted', async () => {
+  it('persists with one multi-row INSERT, once the shifts, the schedule and then the people are locked', async () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute, {
+      locks: [{ id: 10, schedule_id: 1 }, { id: 11, schedule_id: 1 }],
       shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
       employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
     });
-    // INSERT IGNORE skipped one row, and it was not a cancelled one to reopen.
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    conn.execute.mockResolvedValue([{ affectedRows: 2 }, null]);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
@@ -497,10 +521,20 @@ describe('AutoScheduleService.generate', () => {
     const [sql, params] = conn.execute.mock.calls[0] as [string, unknown[]];
     expect(sql).toMatch(/VALUES \(\?, \?, \?, \?\), \(\?, \?, \?, \?\)/);
     expect(params).toHaveLength(8); // 4 bound values per row
+    expect(out.assignmentsCreated).toBe(2);
 
-    // ...and the count reflects rows the database actually inserted, so an
-    // IGNOREd duplicate is not reported as created.
-    expect(out.assignmentsCreated).toBe(1);
+    // A read before the locks would fix a snapshot without what the previous holder committed.
+    const reads = execute.mock.calls.map(([read]) => String(read));
+    const position = (fragment: string) => reads.findIndex((read) => read.includes(fragment));
+    const order = [
+      'FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
+      'FROM schedules WHERE id IN (1) ORDER BY id FOR SHARE',
+      'SELECT status FROM schedules WHERE id = ?',
+      'FROM users WHERE id IN (1,2)',
+      '-- placement: the shifts',
+    ].map(position);
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   /**
@@ -852,6 +886,23 @@ describe('AutoScheduleService.generate', () => {
     ]);
   });
 
+  it('keeps a person absent for some hours off the shifts they overlap, not off the day', async () => {
+    const { pool, conn, execute } = makePool();
+    const morning = { user_id: 7, start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-01') };
+    primeQueries(execute, {
+      employees: [{ ...EMPLOYEE_ROW, id: 7 }],
+      unavailability: [{ ...morning, shift_id: 10 }, { ...morning, shift_id: 11 }],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 2 }, null]);
+
+    await new AutoScheduleService(pool).generate(1, 1);
+
+    expect(lastProblemGiven().employees[0]).toMatchObject({
+      unavailable_dates: [],
+      unavailable_shift_ids: ['10', '11'],
+    });
+  });
+
   it('feeds other-schedule assignments into the optimizer as busy time', async () => {
     // The ±14-day window query exists so the engines see cross-schedule
     // commitments; this pins the per-user grouping of those rows.
@@ -962,15 +1013,18 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     warn.mockRestore();
   });
 
-  it('does not count an assignment the database skipped as a filled seat', async () => {
+  it('withholds an assignment the person has already completed, leaving the seat unfilled', async () => {
     const { pool, conn, execute } = makePool();
-    primeQueries(execute);
-    // The person's cancelled row on the same shift makes INSERT IGNORE skip it.
-    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+    primeQueries(execute, { seats: [{ id: 5, shift_id: 10, user_id: 1, status: 'completed' }] });
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
+    expect(conn.execute).not.toHaveBeenCalled();
+    expect(out.assignmentsCreated).toBe(0);
     expect(out.coveragePercentage).toBe(0);
+    expect(out.degradedReason).toContain('user 1 on shift 10 (ALREADY_ASSIGNED');
+    warn.mockRestore();
   });
 
   it('signals a degraded greedy fallback when CP-SAT is unavailable', async () => {
@@ -1210,6 +1264,30 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     expect(result.brokenCommitments).toEqual([]);
   });
 
+  it('tells the engines which shifts a policy keeps each person off (#1204)', async () => {
+    config.optimization.engine = 'greedy';
+    (ScheduleOptimizer as jest.Mock).mockImplementation(() => ({
+      generateGreedySchedule: jest.fn().mockResolvedValue([]),
+      optimize: jest.fn(),
+    }));
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, {
+      shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
+      employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
+      barred: [
+        { user_id: 1, shift_id: 10 },
+        { user_id: 1, shift_id: 11 },
+      ],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+
+    await new AutoScheduleService(pool).generate(1, 7);
+
+    const [barred, free] = lastProblemGiven().employees;
+    expect(barred.barred_shift_ids).toEqual(['10', '11']);
+    expect(free.barred_shift_ids).toBeUndefined();
+  });
+
   /**
    * The safety check between solving and persisting (#963): an assignment
    * ComplianceEngine would refuse is withheld — never written — and the run
@@ -1332,7 +1410,7 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
 
     await new AutoScheduleService(pool).generate(1, 7);
 
-    const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes('ComplianceEngine refuses'))!;
+    const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes('do not fit'))!;
     expect(line).toContain('produced 22 assignment(s)');
     expect(line).toContain('; and 2 more');
     warn.mockRestore();
@@ -1351,6 +1429,23 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     await expect(new AutoScheduleService(pool).generate(1, 7)).rejects.toThrow(OptimizationFailedError);
     expect(conn.execute).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  // #1222: the plan was made for a draft; a published schedule changes by proposal only.
+  it('writes nothing when the schedule was published while it was being generated', async () => {
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, { schedule: [{ ...SCHEDULE_ROW, status: 'draft' }] });
+    const answer = execute.getMockImplementation()!;
+    execute.mockImplementation(async (sql: string, params: unknown[]) =>
+      sql.includes('FOR SHARE') ? [[{ status: 'published' }], null] : answer(sql, params)
+    );
+
+    await expect(new AutoScheduleService(pool).generate(1, 7)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('generate it again'),
+    });
+    expect(conn.execute).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('answers 409 to a second run while the schedule is already being generated', async () => {

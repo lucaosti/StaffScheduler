@@ -198,7 +198,9 @@ describe('ResponsibilityRuleService — input bounds and residual arms', () => {
 describe('ScheduleService — residual arms', () => {
   it('publishing notifies every assigned user asynchronously', async () => {
     const { pool, execute, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([[{ shift_count: 2 }], null]); // shifts exist
+    conn.execute
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([[{ assignment_id: 30 }, { assignment_id: 31 }], null]);
     execute
       .mockResolvedValueOnce([[{ id: 1, name: 'July', description: null, department_id: 3, start_date: 's', end_date: 'e', status: 'published', published_at: 't', notes: null, created_at: 't', updated_at: 't', created_by: 1, shift_count: 0, total_assignments: 0 }], null]) // refreshed schedule
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit write

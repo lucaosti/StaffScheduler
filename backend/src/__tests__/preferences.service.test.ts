@@ -47,6 +47,30 @@ describe('PreferencesService.getByUserId', () => {
   });
 });
 
+describe('PreferencesService.getWithLimits', () => {
+  const withPreferences = (rows: unknown[]) => {
+    const { pool, execute } = makePool();
+    execute.mockImplementation(async (sql: string) => [sql.includes('FROM user_preferences') ? rows : [], null]);
+    return new PreferencesService(pool).getWithLimits(7);
+  };
+
+  it('returns the stored values beside the limits they lead to', async () => {
+    const { preferences, limits } = await withPreferences([buildRow({ max_hours_per_week: 24 })]);
+    expect(preferences?.maxHoursPerWeek).toBe(24);
+    expect(limits).toEqual({
+      maxHoursPerWeek: { value: 24, source: 'person' },
+      maxConsecutiveDays: { value: 5, source: 'person' },
+      minRestHoursBetweenShifts: { value: 8, source: 'default' },
+    });
+  });
+
+  it('gives the limits of someone with nothing stored', async () => {
+    const { preferences, limits } = await withPreferences([]);
+    expect(preferences).toBeNull();
+    expect(limits.maxHoursPerWeek).toEqual({ value: 40, source: 'default' });
+  });
+});
+
 describe('PreferencesService.upsert', () => {
   it('rejects negative max hours per week', async () => {
     const { pool } = makePool();

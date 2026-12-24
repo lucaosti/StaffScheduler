@@ -16,17 +16,26 @@ const assertOpen = (schedule: RowDataPacket): void => {
   if (schedule.status === 'archived') throw new ConflictError('An archived schedule cannot be changed');
 };
 
-/** Locks shifts, in id order. STRAIGHT_JOIN keeps that order, so two writers cannot wait for each other. */
-export const lockOpenShifts = async (conn: PoolConnection, shiftIds: number[]): Promise<void> => {
-  const [schedules] = await conn.execute<RowDataPacket[]>(
-    `SELECT sc.status
-       FROM shifts s
-       STRAIGHT_JOIN schedules sc ON sc.id = s.schedule_id
-      WHERE s.id IN (${inClause(shiftIds)})
-      ORDER BY s.id
-        FOR UPDATE OF s FOR SHARE OF sc`
+/**
+ * Locks shifts, then their schedules, each by id, so that two writers cannot
+ * wait for each other. Two statements: joined, one schedule would be locked
+ * before the next shift. `UPDATE` keeps the schedules for the caller alone: a
+ * shared lock cannot safely be raised later.
+ */
+export const lockOpenShifts = async (
+  conn: PoolConnection,
+  shiftIds: number[],
+  schedules: 'SHARE' | 'UPDATE' = 'SHARE'
+): Promise<void> => {
+  const [shifts] = await conn.execute<RowDataPacket[]>(
+    `SELECT schedule_id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`
   );
-  schedules.forEach(assertOpen);
+  if (shifts.length === 0) return;
+  const scheduleIds = [...new Set(shifts.map((shift) => shift.schedule_id as number))];
+  const [rows] = await conn.execute<RowDataPacket[]>(
+    `SELECT status FROM schedules WHERE id IN (${inClause(scheduleIds)}) ORDER BY id FOR ${schedules}`
+  );
+  rows.forEach(assertOpen);
 };
 
 /** For a write that adds to the schedule. Returns the row it locked. */

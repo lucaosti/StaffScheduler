@@ -93,12 +93,14 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
   });
 
   router.get('/', validateQuery(shiftSwapListQuery), async (req: Request, res: Response) => {
-    const { userId, status } = res.locals.query;
+    const { userId, status, startDate, endDate } = res.locals.query;
     // A userId filter from a non-approver is ignored rather than obeyed.
     const isManager = userHasPermission(req.user, 'shiftswap.approve');
     const list = await service.list({
       userId: isManager ? userId : req.user!.id,
       status: status as never,
+      startDate,
+      endDate,
       visibleTo: { userId: req.user!.id, orgUnitIds: scopeFilter(req.user!, 'shiftswap.approve') },
     });
     res.json({ success: true, data: list });

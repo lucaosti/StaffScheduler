@@ -15,8 +15,12 @@ import { usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
 import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
+import { RbacService, grantRoles } from './RbacService';
 import { UserAuthorityService } from './access/UserAuthorityService';
+import { toAppError } from '../errors';
+import { createUserBody, directoryFieldsBody } from '../schemas';
 import { User } from '../types';
+import { firstProblem } from '../utils/firstProblem';
 
 interface CustomField {
   key: string;
@@ -48,6 +52,29 @@ const roleNamesOf = (card: VCard): string[] =>
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
+
+const accountOf = (card: VCard) => ({
+  email: card.email,
+  firstName: card.givenName ?? card.fn.split(/\s+/)[0],
+  lastName: card.familyName ?? card.fn.split(/\s+/).slice(1).join(' '),
+  employeeId: card.extra?.['X-EMPLOYEE-ID'],
+  phone: card.phone,
+  position: card.title,
+});
+
+/** The X- fields without a meaning of their own, as private directory fields. */
+const customFieldsOf = (card: VCard): CustomField[] =>
+  Object.entries(card.extra ?? {})
+    .filter(([name]) => name !== 'X-EMPLOYEE-ID' && name !== 'X-ROLE')
+    .map(([name, value]) => ({ key: name.replace(/^X-/, '').toLowerCase(), value, isPublic: false }));
+
+/** Why the API would refuse this card's account or fields, if it would. */
+const problemOf = (card: VCard): string | undefined => {
+  const account = createUserBody.safeParse({ ...accountOf(card), sendInvitation: true });
+  if (!account.success) return firstProblem(account.error);
+  const fields = directoryFieldsBody.safeParse({ fields: customFieldsOf(card) });
+  return fields.success ? undefined : firstProblem(fields.error);
+};
 
 export class UserDirectoryService {
   constructor(private pool: Pool) {}
@@ -91,7 +118,7 @@ export class UserDirectoryService {
   /** Bulk upserts fields for a user. Replaces values for keys that match. */
   async setFields(
     userId: number,
-    fields: Array<{ key: string; value: string; isPublic?: boolean }>
+    fields: CustomField[]
   ): Promise<void> {
     if (fields.length === 0) return;
     return usingConnection(this.pool, async (conn) => {
@@ -104,7 +131,7 @@ export class UserDirectoryService {
              ON DUPLICATE KEY UPDATE
                field_value = VALUES(field_value),
                is_public = VALUES(is_public)`,
-            [userId, f.key, f.value, f.isPublic ?? true ? 1 : 0]
+            [userId, f.key, f.value, f.isPublic ? 1 : 0]
           );
         }
         await conn.commit();
@@ -158,7 +185,7 @@ export class UserDirectoryService {
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
    * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
-   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
+   * with X- are stored as private user_custom_fields rows. With `sendInvitations`,
    * `invitationLinks` holds the links that could not be emailed.
    */
   async importVcf(
@@ -170,12 +197,18 @@ export class UserDirectoryService {
     invitationLinks: InvitationLink[];
   }> {
     const cards = parseVcf(vcfText);
-    // X-ROLE grants roles by name: the whole file is held to the
-    // anti-escalation rule before any card is written (#809).
-    await new UserAuthorityService(this.pool, 'user.manage').assertCanAssignRoleNames(
-      options.actor,
-      cards.flatMap((card) => roleNamesOf(card))
-    );
+    // X-ROLE names the roles of a card; unknown names count as none. The whole
+    // file is held to the anti-escalation rule before any card is written (#809).
+    const rbac = new RbacService(this.pool);
+    const authority = new UserAuthorityService(this.pool, 'user.manage');
+    const roleIdsOf = new Map<VCard, number[] | undefined>();
+    for (const card of cards) {
+      const ids = await Promise.all(roleNamesOf(card).map((name) => rbac.getRoleIdByName(name)));
+      const known = ids.filter((id): id is number => id !== null);
+      const roleIds = known.length > 0 ? known : undefined;
+      await authority.assertCanAssignRoles(options.actor, roleIds);
+      roleIdsOf.set(card, roleIds);
+    }
     let inserted = 0;
     const skipped: Array<{ email: string; reason: string }> = [];
     const invitations = new PasswordTokenService(this.pool);
@@ -184,6 +217,11 @@ export class UserDirectoryService {
     for (const card of cards) {
       if (!card.email) {
         skipped.push({ email: card.fn || '(unknown)', reason: 'missing email' });
+        continue;
+      }
+      const problem = problemOf(card);
+      if (problem) {
+        skipped.push({ email: card.email, reason: problem });
         continue;
       }
       const conn = await this.pool.getConnection();
@@ -198,7 +236,7 @@ export class UserDirectoryService {
           skipped.push({ email: card.email, reason: 'email already exists' });
           continue;
         }
-        const employeeId = card.extra?.['X-EMPLOYEE-ID'] ?? null;
+        const account = accountOf(card);
         const [userRes] = await conn.execute<ResultSetHeader>(
           `INSERT INTO users (email, password_hash, first_name, last_name,
                               employee_id, phone, position, is_active)
@@ -206,31 +244,21 @@ export class UserDirectoryService {
           [
             card.email,
             options.defaultPasswordHash,
-            card.givenName ?? card.fn.split(/\s+/)[0] ?? '',
-            card.familyName ?? card.fn.split(/\s+/).slice(1).join(' ') ?? '',
-            employeeId,
-            card.phone ?? null,
-            card.title ?? null,
+            account.firstName,
+            account.lastName,
+            account.employeeId ?? null,
+            account.phone ?? null,
+            account.position ?? null,
           ]
         );
         const userId = userRes.insertId;
 
-        // Assign roles referenced by name in the X-ROLE field (comma-separated).
-        // Unknown role names are ignored; the user is still created.
-        for (const roleName of roleNamesOf(card)) {
-          await conn.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id)
-             SELECT ?, id, NULL FROM roles WHERE name = ?`,
-            [userId, roleName]
-          );
-        }
-        for (const [k, v] of Object.entries(card.extra ?? {})) {
-          if (k === 'X-EMPLOYEE-ID' || k === 'X-ROLE') continue;
-          const cleanKey = k.replace(/^X-/, '').toLowerCase();
+        await grantRoles(conn, userId, roleIdsOf.get(card));
+        for (const { key, value } of customFieldsOf(card)) {
           await conn.execute(
             `INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public)
-             VALUES (?, ?, ?, 1)`,
-            [userId, cleanKey, v]
+             VALUES (?, ?, ?, 0)`,
+            [userId, key, value]
           );
         }
         await conn.execute(
@@ -243,10 +271,9 @@ export class UserDirectoryService {
         if (link) invitationLinks.push({ email: card.email, link });
       } catch (err) {
         await conn.rollback();
-        skipped.push({
-          email: card.email,
-          reason: (err as Error).message,
-        });
+        const refusal = toAppError(err);
+        if (!refusal) logger.error('vCard import: a card failed with an unexpected error:', err);
+        skipped.push({ email: card.email, reason: refusal?.message ?? 'An internal error occurred' });
       } finally {
         conn.release();
       }
@@ -281,9 +308,8 @@ export class UserDirectoryService {
       rows: cards.map((card) => {
         const name = card.fn || [card.givenName, card.familyName].filter(Boolean).join(' ') || '(unknown)';
         if (!card.email) return { email: '', name, outcome: 'skip' as const, reason: 'missing email' };
-        if (existing.has(card.email)) {
-          return { email: card.email, name, outcome: 'skip' as const, reason: 'email already exists' };
-        }
+        const reason = problemOf(card) ?? (existing.has(card.email) ? 'email already exists' : undefined);
+        if (reason) return { email: card.email, name, outcome: 'skip' as const, reason };
         existing.add(card.email);
         return { email: card.email, name, outcome: 'create' as const };
       }),

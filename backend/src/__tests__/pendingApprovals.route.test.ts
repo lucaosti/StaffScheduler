@@ -64,9 +64,8 @@ describe('GET /api/pending-approvals', () => {
       changeType: 'TimeOff.Request',
       targetEntityType: 'time_off_request',
       targetEntityId: null,
-      proposedPayload: {},
+      description: 'Klara Demo asks for time off (vacation) from 2026-07-01 to 2026-07-03',
       justification: null,
-      proposerUserId: 10,
     };
     (PendingApprovalService.prototype.listForUser as jest.Mock).mockResolvedValueOnce([item]);
 

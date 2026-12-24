@@ -93,6 +93,12 @@ export const correctAttendance = (
     { params: { id: Number(id) } }
   );
 
+/** Adds the record of a person who forgot to punch. */
+export const addAttendance = (
+  record: paths['/attendance']['post']['requestBody']['content']['application/json']
+): Promise<ApiResponse<AttendanceRecord>> =>
+  apiClient.post<AttendanceRecord, '/attendance'>('/attendance', record);
+
 export interface KioskPunchResult {
   action: 'clocked_in' | 'clocked_out';
   employeeName: string;

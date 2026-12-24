@@ -141,8 +141,6 @@ const Policies: React.FC = () => {
           canManage={canManage}
           currentUserId={user?.id}
           isAdmin={isAdmin}
-          policyForm={policyActions.policyForm}
-          onFormChange={policyActions.setPolicyForm}
           onCreatePolicy={policyActions.handleCreatePolicy}
           onToggleActive={policyActions.handleTogglePolicyActive}
           onDeletePolicy={policyActions.handleDeletePolicy}

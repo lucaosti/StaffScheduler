@@ -6,6 +6,7 @@
  * @author Luca Ostinelli
  */
 
+import compression from 'compression';
 import express from 'express';
 import request from 'supertest';
 
@@ -1623,7 +1624,7 @@ describe('preferences router (extended)', () => {
   });
 
   it('GET /:userId returns', async () => {
-    (PreferencesService.prototype.getByUserId as jest.Mock) = jest.fn().mockResolvedValue({});
+    (PreferencesService.prototype.getWithLimits as jest.Mock) = jest.fn().mockResolvedValue({});
     const res = await request(app()).get('/api/preferences/2');
     expect(res.status).toBe(200);
   });
@@ -2022,7 +2023,7 @@ describe('directory router (extended)', () => {
       .mockResolvedValue({ id: 2 });
     const ok = await request(app())
       .put('/api/directory/users/2/fields')
-      .send({ fields: [{ key: 'k', value: 'v' }] });
+      .send({ fields: [{ key: 'k', value: 'v', isPublic: false }] });
     expect(ok.status).toBe(200);
 
     (UserDirectoryService.prototype.setFields as jest.Mock) = jest
@@ -2102,7 +2103,7 @@ describe('directory router (extended)', () => {
 });
 
 describe('events router', () => {
-  it('GET /stream emits hello frame and unsubscribes on close', async () => {
+  it('GET /stream emits hello frame through the compression of the app, and unsubscribes on close', async () => {
     const { createEventsRouter } = await import('../routes/events');
     const { eventBus } = await import('../services/EventBus');
     // Waiting on the CLIENT socket's 'close' only proves the client saw the
@@ -2116,13 +2117,13 @@ describe('events router', () => {
       jest.spyOn(eventBus, 'unsubscribe').mockImplementation(() => resolve());
     });
 
-    const app = mountApp('/api/events', createEventsRouter());
+    const app = express().use(compression(), mountApp('/api/events', createEventsRouter()));
     const http = await import('http');
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, resolve));
     const port = (server.address() as { port: number }).port;
     await new Promise<void>((resolve) => {
-      const req = http.request({ port, path: '/api/events/stream' }, (res) => {
+      const req = http.request({ port, path: '/api/events/stream', headers: { 'Accept-Encoding': 'gzip' } }, (res) => {
         res.on('data', (chunk) => {
           if (chunk.toString().includes('hello')) {
             req.destroy();

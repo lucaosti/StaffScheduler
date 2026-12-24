@@ -40,6 +40,7 @@ export const SECTIONS = {
   skills: 'SELECT s.name, us.proficiency_level AS proficiencyLevel FROM user_skills us JOIN skills s ON s.id = us.skill_id WHERE us.user_id = ?',
   contracts: `SELECT c.name, ${day('uc.effective_from')} AS effectiveFrom, ${day('uc.effective_to')} AS effectiveTo
     FROM user_employment_contracts uc JOIN employment_contracts c ON c.id = uc.contract_id WHERE uc.user_id = ?`,
+  leaveEntitlements: 'SELECT year, days FROM leave_entitlements WHERE user_id = ? ORDER BY year',
   assignments: `SELECT ${day('s.date')} AS date, s.start_time AS startTime, s.end_time AS endTime, d.name AS department,
       sa.status, sa.notes, sa.assigned_at AS assignedAt, sa.confirmed_at AS confirmedAt
     FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id JOIN departments d ON d.id = s.department_id
@@ -51,10 +52,12 @@ export const SECTIONS = {
   closedHours: `SELECT ${day('p.start_date')} AS startDate, ${day('p.end_date')} AS endDate, l.total_hours AS totalHours,
       l.overtime_hours AS overtimeHours, l.night_hours AS nightHours, l.sunday_hours AS sundayHours
     FROM attendance_period_lines l JOIN attendance_periods p ON p.id = l.period_id WHERE l.user_id = ? ORDER BY p.start_date`,
-  timeOff: `SELECT ${day('start_date')} AS startDate, ${day('end_date')} AS endDate, type, reason, status,
+  timeOff: `SELECT ${day('start_date')} AS startDate, ${day('end_date')} AS endDate, start_time AS startTime,
+      end_time AS endTime, type, reason, status,
       review_notes AS reviewNotes, created_at AS createdAt
     FROM time_off_requests WHERE user_id = ? ORDER BY start_date`,
-  unavailability: `SELECT ${day('start_date')} AS startDate, ${day('end_date')} AS endDate, reason
+  unavailability: `SELECT ${day('start_date')} AS startDate, ${day('end_date')} AS endDate, start_time AS startTime,
+      end_time AS endTime, reason
     FROM user_unavailability WHERE user_id = ? ORDER BY start_date`,
   swapRequests: `SELECT status, notes, review_notes AS reviewNotes, created_at AS createdAt
     FROM shift_swap_requests WHERE requester_user_id = ? ORDER BY created_at`,
@@ -88,7 +91,7 @@ export type PersonalDataExport = Sections & {
 export const DELETED_FROM = [
   'refresh_tokens', 'password_tokens', 'two_factor_methods', 'sso_identities', 'calendar_tokens',
   'push_subscriptions', 'device_push_tokens', 'notifications', 'user_custom_fields', 'user_preferences',
-  'user_skills', 'user_roles', 'employee_pairings',
+  'user_skills', 'user_roles', 'employee_pairings', 'leave_entitlements',
 ];
 
 /** Free text about the person in records that stay. */

@@ -10,7 +10,7 @@ import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { Shift, Schedule } from '../../types';
 import { formatTime, toLocalDateString, todayIso } from '../../utils/format';
 import { useStaffingSuggestion } from '../../hooks/useStaffingSuggestion';
-import { useShiftRequiredSkills } from '../../hooks/useShifts';
+import { useShift } from '../../hooks/useShifts';
 import { useShiftTemplatesQuery } from '../../hooks/useShiftTemplates';
 import ErrorAlert from '../../components/ErrorAlert';
 import QueryState from '../../components/QueryState';
@@ -63,7 +63,7 @@ const ShiftModal: React.FC<Props> = ({
     if (date < first || date > toLocalDateString(chosen?.endDate)) setDate(first);
   };
 
-  const storedSkills = useShiftRequiredSkills(editingShift?.id);
+  const storedShift = useShift(editingShift?.id);
   const [changedSkills, setChangedSkills] = useState<NamedRequiredSkill[]>();
 
   // A saved shift keeps the template it came from.
@@ -283,13 +283,13 @@ const ShiftModal: React.FC<Props> = ({
 
               <div className="mb-3">
                 <QueryState
-                  isLoading={storedSkills.isLoading}
-                  isError={storedSkills.isError}
-                  error={storedSkills.error}
-                  onRetry={storedSkills.refetch}
+                  isLoading={storedShift.isLoading}
+                  isError={storedShift.isError}
+                  error={storedShift.error}
+                  onRetry={storedShift.refetch}
                 >
                   <RequiredSkillsEditor
-                    value={changedSkills ?? storedSkills.data ?? []}
+                    value={changedSkills ?? storedShift.data?.requiredSkills ?? []}
                     onChange={setChangedSkills}
                   />
                 </QueryState>

@@ -112,7 +112,7 @@ jobs:
           # Make the CP-SAT parity block mandatory (not skipped) now that
           # OR-Tools is installed above.
           REQUIRE_ORTOOLS: '1'
-        run: npm run test:coverage -- --ci --reporters=default --reporters=github-actions --runInBand --coverageReporters=text-summary --coverageReporters=html --coverageReporters=lcov --coverageReporters=json-summary
+        run: npm run test:coverage -- --ci --reporters=default --reporters=github-actions --runInBand --coverageReporters=text --coverageReporters=html --coverageReporters=lcov --coverageReporters=json-summary
 
       - name: Timezone independence (suite must pass off UTC)
         # The runner is in UTC, where a DATE read at local midnight and one
@@ -445,4 +445,49 @@ jobs:
           MYSQL_PASSWORD: ci-app
           JWT_SECRET: ci-jwt
           GRAFANA_ADMIN_PASSWORD: ci-grafana
+          # For the browser tests below: the second hop lets a spec sign in
+          # under its own address (see apiLogin in frontend/e2e/helpers.ts), and
+          # one runner sends the requests of every person in them.
+          TRUST_PROXY_HOPS: 2
+          RATE_LIMIT_MAX_REQUESTS: 5000
+          RATE_LIMIT_ORG_MAX_REQUESTS: 5000
         run: ./scripts/demo.sh up
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies (workspace root)
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright tests against the production images
+        working-directory: frontend
+        env:
+          # localhost, not 127.0.0.1: it is the configured origin, and a browser
+          # accepts the Secure cookies of production there without HTTPS.
+          E2E_BASE_URL: http://localhost:3000
+          REACT_APP_API_URL: http://localhost:3000/api/v1
+          E2E_SKIP_WEB_SERVER: '1'
+        run: npm run test:e2e -- --project=chromium
+
+      - name: Dump backend log on failure
+        if: failure()
+        run: docker logs --tail 400 "$(docker ps -aqf name=staffscheduler-demo-backend)"
+
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-production
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 14
+          if-no-files-found: ignore

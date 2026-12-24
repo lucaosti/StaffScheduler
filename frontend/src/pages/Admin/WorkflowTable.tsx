@@ -8,6 +8,9 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApprovalWorkflow, ApproverScope } from '../../services/approvalWorkflowService';
+import { usePeopleQuery } from '../../hooks/useEmployees';
+import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
+import { personName } from '../../utils/personName';
 
 export const SCOPE_LABEL_KEYS: Record<ApproverScope, string> = {
   policy_owner: 'admin.approvalWorkflows.scopes.policyOwner',
@@ -28,6 +31,9 @@ interface Props {
 const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const people = usePeopleQuery().data ?? [];
+  const roles = useRolesAndPermissionsQuery().data?.roles ?? [];
+  const roleName = (id: number) => roles.find((role) => role.id === id)?.name ?? `#${id}`;
 
   return (
     <div className="table-responsive">
@@ -44,14 +50,14 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
           {workflows.map((w) => (
             <React.Fragment key={w.id}>
               <tr>
-                <td className="font-monospace small fw-semibold">{w.changeType}</td>
+                <td className="fw-semibold">{t(`changeTypes.${w.changeType}`)}</td>
                 <td>
                   <button
                     className="btn btn-link btn-sm p-0 text-decoration-none"
                     onClick={() => setExpandedId(expandedId === w.id ? null : w.id)}
                     aria-label={expandedId === w.id
-                      ? t('admin.approvalWorkflows.collapseStepsAriaLabel', { changeType: w.changeType })
-                      : t('admin.approvalWorkflows.showStepsAriaLabel', { changeType: w.changeType })}
+                      ? t('admin.approvalWorkflows.collapseStepsAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })
+                      : t('admin.approvalWorkflows.showStepsAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })}
                   >
                     {t(w.steps.length === 1 ? 'admin.approvalWorkflows.stepsCount_one' : 'admin.approvalWorkflows.stepsCount_other', { count: w.steps.length })}
                     <i
@@ -65,14 +71,14 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                   <button
                     className="btn btn-sm btn-outline-secondary me-1"
                     onClick={() => onEdit(w)}
-                    aria-label={t('admin.approvalWorkflows.editAriaLabel', { changeType: w.changeType })}
+                    aria-label={t('admin.approvalWorkflows.editAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })}
                   >
                     <i className="bi bi-pencil" aria-hidden="true"></i>
                   </button>
                   <button
                     className="btn btn-sm btn-outline-danger"
                     onClick={() => onDelete(w)}
-                    aria-label={t('admin.approvalWorkflows.deleteAriaLabel', { changeType: w.changeType })}
+                    aria-label={t('admin.approvalWorkflows.deleteAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })}
                   >
                     <i className="bi bi-trash" aria-hidden="true"></i>
                   </button>
@@ -90,9 +96,11 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                           {w.steps.map((s) => (
                             <li key={s.id}>
                               <span className="badge bg-secondary me-2">{t(SCOPE_LABEL_KEYS[s.approverScope])}</span>
-                              {s.approverRoleId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.rolePrefix', { id: s.approverRoleId })}</span>}
-                              {s.approverUserId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.userPrefix', { id: s.approverUserId })}</span>}
-                              {s.approverPermissionCode && <code className="me-2">{s.approverPermissionCode}</code>}
+                              {s.approverRoleId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.rolePrefix', { name: roleName(s.approverRoleId) })}</span>}
+                              {s.approverUserId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.userPrefix', { name: personName(people, s.approverUserId) })}</span>}
+                              {s.approverPermissionCode && (
+                                <span className="me-2 text-muted">{t(`permissions.${s.approverPermissionCode}`, s.approverPermissionCode)}</span>
+                              )}
                               {s.autoApproveForOwner && <span className="badge bg-success me-2">{t('admin.approvalWorkflows.autoApproveBadge')}</span>}
                               {s.escalateAfterHours != null && (
                                 <span className="text-muted">{t('admin.approvalWorkflows.escalateAfter', { hours: s.escalateAfterHours })}</span>

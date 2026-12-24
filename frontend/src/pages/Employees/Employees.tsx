@@ -7,7 +7,8 @@
  *
  * The row list (with per-row actions and the empty state) lives in
  * EmployeeTable; the create/edit form lives in EmployeeModal; the skills of a
- * person are edited in EmployeeSkillsModal. This file owns
+ * person are edited in EmployeeSkillsModal, and the working-time limits in
+ * EmployeeLimitsModal. This file owns
  * the filters, the query wiring, and the delete-confirm flow.
  *
  * @author Luca Ostinelli
@@ -17,9 +18,10 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { Employee, Invited } from '../../types';
+import { CsvImportResult, Employee, Invited } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
+import CsvImportNotice from '../../components/CsvImportNotice';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useFreedShiftsText } from '../../hooks/useUserAccounts';
 import ExportCsvLink from '../../components/ExportCsvLink';
@@ -30,6 +32,8 @@ import Pagination from '../../components/Pagination';
 import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
 import EmployeeSkillsModal from './EmployeeSkillsModal';
+import ImportEmployeesModal from './ImportEmployeesModal';
+import EmployeeLimitsModal from './EmployeeLimitsModal';
 import {
   useEmployeesPage,
   useDepartmentsQuery,
@@ -56,17 +60,21 @@ const Employees: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canManage = can(user, 'employee.manage');
+  const canEditLimits = can(user, 'preferences.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [skillsEmployee, setSkillsEmployee] = useState<Employee | null>(null);
+  const [limitsEmployee, setLimitsEmployee] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; employeeId: number | string | null }>({ open: false, employeeId: null });
   // One-off error from a mutation (save/delete), separate from the query's own
   // load error which comes straight from the hook.
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<(Employee & Invited) | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [imported, setImported] = useState<CsvImportResult>();
 
   // Debounced so typing doesn't fetch on every keystroke; the debounced value
   // feeds the query key, and TanStack Query does the rest.
@@ -155,6 +163,12 @@ const Employees: React.FC = () => {
               className="btn btn-outline-secondary"
             />
             {canManage && (
+              <button type="button" className="btn btn-outline-secondary" onClick={() => setShowImport(true)}>
+                <i className="bi bi-upload me-1" aria-hidden="true"></i>
+                {t('employees.import.open')}
+              </button>
+            )}
+            {canManage && (
               <button
                 className="btn btn-primary"
                 onClick={() => setShowAddModal(true)}
@@ -208,6 +222,7 @@ const Employees: React.FC = () => {
 
       {actionError && <ErrorAlert message={actionError} />}
       <InvitationNotice account={saved} />
+      <CsvImportNotice result={imported} />
 
       {/* Employees Table */}
       <div className="card border-0 shadow-sm">
@@ -226,6 +241,7 @@ const Employees: React.FC = () => {
               canManage={canManage}
               onEdit={setEditingEmployee}
               onEditSkills={setSkillsEmployee}
+              onEditLimits={canEditLimits ? setLimitsEmployee : undefined}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}
             />
@@ -252,12 +268,26 @@ const Employees: React.FC = () => {
         />
       )}
 
+      {showImport && (
+        <ImportEmployeesModal
+          onImported={(result) => {
+            setImported(result);
+            setShowImport(false);
+          }}
+          onClose={() => setShowImport(false)}
+        />
+      )}
+
       {skillsEmployee && (
         <EmployeeSkillsModal
           employee={skillsEmployee}
           canManage={canManage}
           onClose={() => setSkillsEmployee(null)}
         />
+      )}
+
+      {limitsEmployee && (
+        <EmployeeLimitsModal employee={limitsEmployee} onClose={() => setLimitsEmployee(null)} />
       )}
     </div>
   );

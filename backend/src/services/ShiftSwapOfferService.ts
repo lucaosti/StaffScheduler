@@ -15,6 +15,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
@@ -26,6 +27,7 @@ import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
+import { describeSwap } from './requestDescriptions';
 
 type OfferStatus = 'open' | 'claimed' | 'cancelled';
 
@@ -180,9 +182,10 @@ export class ShiftSwapOfferService {
         WHERE o.status = 'open' AND ${board.sql}
           AND o.user_id ${mine ? '=' : '!='} ?
         ORDER BY s.date ASC, s.start_time ASC
-        LIMIT 200`,
+        ${UNPAGINATED_LIMIT}`,
       [...board.params, callerId]
     );
+    assertNotCut(rows, 'open shifts');
     return rows.map((row) => ({
       ...mapOfferRow(row),
       userName: row.user_name as string,
@@ -264,7 +267,7 @@ export class ShiftSwapOfferService {
       !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
       !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
     ) {
-      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill that it or a policy requires');
     }
 
     // Resolve the approval gate BEFORE creating the swap request — same dry
@@ -359,7 +362,7 @@ export class ShiftSwapOfferService {
       userId: offer.userId,
       type: 'shiftswap.offer_claimed',
       title: 'Your open shift was claimed',
-      body: `Someone claimed your open shift and offered a swap back (request #${created.id}), now awaiting manager approval.`,
+      body: `A manager decides next: ${describeSwap(created)}.`,
     });
 
     return this.decisions.approveOwnStep(autoApprove, created, (note) =>

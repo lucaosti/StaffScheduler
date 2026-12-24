@@ -28,8 +28,8 @@ import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -125,7 +125,7 @@ export class AssignmentOrchestrator {
   declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
     return this.transition(id, 'cancel', async (conn, before, write) => {
       await withShiftNotices(this.pool, conn, [before.shiftId], actorId, write);
-      if (before.status === 'confirmed') await noticeDeclined(this.pool, conn, before, actorId);
+      await noticeDeclined(this.pool, conn, before, actorId);
     });
   }
 
@@ -221,7 +221,7 @@ export class AssignmentOrchestrator {
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0
@@ -231,6 +231,7 @@ export class AssignmentOrchestrator {
         const [userRows] = await connection.execute<RowDataPacket[]>(
           `SELECT DISTINCT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.email
           FROM users u
+          JOIN shifts s ON s.id = ?
           LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
           WHERE u.is_active = 1
           AND ${loanedInCondition}
@@ -241,13 +242,11 @@ export class AssignmentOrchestrator {
             AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM user_unavailability un
-            WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
-          )
+          AND NOT ${ABSENT_SQL}
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
+          AND NOT ${LACKS_POLICY_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
-          [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
+          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftId]
         );
         return userRows as AvailableEmployee[];
       } catch (error) {

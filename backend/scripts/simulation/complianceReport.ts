@@ -2,7 +2,7 @@
  * Constraint verification of a generated schedule.
  *
  * Re-checks every live assignment on a schedule against the same
- * deterministic ComplianceEngine used in production — not a simulation-only
+ * placement check used in production — not a simulation-only
  * approximation. A violation is a finding; a clean schedule logs one
  * confirming line. This reads the database directly on purpose: it judges
  * what the API produced, it does not act.
@@ -11,13 +11,13 @@
  */
 
 import { RowDataPacket } from 'mysql2/promise';
-import { evaluateAssignmentCompliance } from '../../src/services/ComplianceEngine';
+import { findUnplaceable } from '../../src/services/placement';
 import { DateUtils } from '../../src/utils';
 import { World } from './world';
 
 export async function verifyComplianceForSchedule(world: World, scheduleId: number, label: string): Promise<void> {
   const [rows] = await world.pool.execute<RowDataPacket[]>(
-    `SELECT sa.id AS assignment_id, sa.user_id, s.date, s.start_time, s.end_time
+    `SELECT sa.id AS assignment_id, sa.shift_id, sa.user_id, s.date, s.start_time, s.end_time
        FROM shift_assignments sa
        JOIN shifts s ON s.id = sa.shift_id
       WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
@@ -26,17 +26,14 @@ export async function verifyComplianceForSchedule(world: World, scheduleId: numb
   let violations = 0;
   const reported = new Set<number>();
   for (const row of rows) {
-    const result = await evaluateAssignmentCompliance(
+    const [refusal] = await findUnplaceable(
       world.pool,
-      row.user_id as number,
-      {
-        date: typeof row.date === 'string' ? row.date : DateUtils.fromMySQLDate(row.date as Date),
-        startTime: row.start_time as string,
-        endTime: row.end_time as string,
-      },
-      { excludeAssignmentId: row.assignment_id as number }
+      [{ userId: row.user_id as number, shiftId: row.shift_id as number }],
+      { moving: [row.assignment_id as number] }
     );
-    if (!result.ok) {
+    // Only the working-time rules: someone may be absent or inactive since the schedule was made.
+    const broken = refusal?.violations.flatMap((v) => ('details' in v ? [v] : [])) ?? [];
+    if (broken.length > 0) {
       violations++;
       world.log.count('compliance.violations');
       // The violation details (rest hours, weekly total, the conflicting date)
@@ -59,7 +56,7 @@ export async function verifyComplianceForSchedule(world: World, scheduleId: numb
       }
       world.dbFinding(
         `compliance: assignment #${row.assignment_id} (user #${row.user_id}, schedule "${label}", ${row.start_time}-${row.end_time})`,
-        result.violations.map((v) => `${v.code} ${JSON.stringify(v.details ?? {})}`).join('; ') + week
+        broken.map((v) => `${v.code} ${JSON.stringify(v.details)}`).join('; ') + week
       );
     }
   }

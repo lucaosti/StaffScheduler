@@ -167,10 +167,11 @@ const UserAccounts: React.FC = () => {
               <select
                 id="account-role"
                 className="form-select"
+                aria-describedby="account-role-help"
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}
               >
-                <option value="">{t('admin.userAccounts.form.noRole')}</option>
+                <option value="">{t('admin.userAccounts.form.defaultRole')}</option>
                 {(rbac.data?.roles ?? []).map((r) => (
                   <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
                 ))}
@@ -180,6 +181,9 @@ const UserAccounts: React.FC = () => {
           <div className="col-md-3">
             <OrgUnitSelect value={orgUnitId} onChange={setOrgUnitId} />
           </div>
+          {canListRoles && (
+            <div id="account-role-help" className="col-12 form-text">{t('admin.userAccounts.form.roleHelp')}</div>
+          )}
           <div className="col-12">
             <CredentialChoice value={credential} onChange={setCredential} />
           </div>

@@ -71,7 +71,7 @@ test('a manager plans a week and the assigned person sees the shift', async ({ b
 
   // The grid opens on the current week, and weeks start on Sunday.
   const weeksAhead = Math.floor((new Date().getDay() + offset) / 7);
-  for (let week = 0; week < weeksAhead; week++) await page.locator('button:has(.bi-chevron-right)').click();
+  for (let week = 0; week < weeksAhead; week++) await page.getByRole('button', { name: 'Next week' }).click();
   const heading = shiftDay.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' });
   const column = (await page.getByRole('columnheader').allTextContents()).indexOf(heading);
   const row = page.getByRole('row').filter({ hasText: date }).filter({ hasText: '08:30 - 16:30' });

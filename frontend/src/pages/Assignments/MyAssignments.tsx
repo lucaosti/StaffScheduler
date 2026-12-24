@@ -19,13 +19,14 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import QueryState from '../../components/QueryState';
 import { useMyAssignmentsQuery, useAssignmentMutations } from '../../hooks/useAssignments';
 import type { ShiftAssignment } from '../../types';
-import { formatTime } from '../../utils/format';
+import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 
 /** The shared formatter, with the dash these tables use for an absent time. */
@@ -56,7 +57,8 @@ const MyAssignments: React.FC = () => {
   // The self-service endpoint, not the planner's listing with a filter: the
   // latter is gated on `assignment.manage` and would 403 for everyone this
   // page exists for.
-  const assignments = useMyAssignmentsQuery(user?.id ? Number(user.id) : null);
+  const [range, setRange] = useState<DateRange>({ startDate: todayIso() });
+  const assignments = useMyAssignmentsQuery(user?.id ? Number(user.id) : null, range);
   const { confirm, decline } = useAssignmentMutations();
 
 
@@ -69,6 +71,10 @@ const MyAssignments: React.FC = () => {
           {message}
         </div>
       )}
+
+      <div className="mb-3">
+        <DateRangeFields value={range} onChange={setRange} />
+      </div>
 
       <QueryState
         isLoading={assignments.isLoading}

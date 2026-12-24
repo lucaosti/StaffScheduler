@@ -18,9 +18,6 @@ export type SwapFilters = NonNullable<paths['/shift-swap']['get']['parameters'][
 type CreateSwapBody = NonNullable<
   paths['/shift-swap']['post']['requestBody']
 >['content']['application/json'];
-type DecisionBody = NonNullable<
-  paths['/shift-swap/{id}/approve']['post']['requestBody']
->['content']['application/json'];
 type RespondBody = NonNullable<
   paths['/shift-swap/{id}/respond']['post']['requestBody']
 >['content']['application/json'];
@@ -32,7 +29,7 @@ type ClaimOpenOfferBody = NonNullable<
   paths['/shift-swap/open/{id}/claim']['post']['requestBody']
 >['content']['application/json'];
 
-export interface SwapCandidate {
+interface SwapCandidate {
   assignmentId: number;
   userId: number;
   userName: string;
@@ -68,20 +65,6 @@ export const respondToSwap = (
   apiClient.post<ShiftSwapRequest, '/shift-swap/{id}/respond'>(
     '/shift-swap/{id}/respond',
     { accepted, notes } satisfies RespondBody,
-    { params: { id } }
-  );
-
-export const approveSwap = (id: number, notes?: string): Promise<ApiResponse<ShiftSwapRequest>> =>
-  apiClient.post<ShiftSwapRequest, '/shift-swap/{id}/approve'>(
-    '/shift-swap/{id}/approve',
-    { notes } satisfies DecisionBody,
-    { params: { id } }
-  );
-
-export const declineSwap = (id: number, notes?: string): Promise<ApiResponse<ShiftSwapRequest>> =>
-  apiClient.post<ShiftSwapRequest, '/shift-swap/{id}/decline'>(
-    '/shift-swap/{id}/decline',
-    { notes } satisfies DecisionBody,
     { params: { id } }
   );
 

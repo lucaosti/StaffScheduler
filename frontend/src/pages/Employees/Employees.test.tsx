@@ -2,9 +2,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
+import { ApiError } from '../../services/apiUtils';
 
 const mockGetEmployees = jest.fn();
 const mockCreateEmployee = jest.fn();
+const mockImportEmployees = jest.fn();
 const mockUpdateEmployee = jest.fn();
 const mockDeleteEmployee = jest.fn();
 const mockGetDepartments = jest.fn();
@@ -12,11 +14,20 @@ const mockGetEmployeeSkills = jest.fn();
 const mockSaveEmployeeSkill = jest.fn();
 const mockRemoveEmployeeSkill = jest.fn();
 const mockGetSkills = jest.fn();
+const mockGetPersonLimits = jest.fn();
+const mockSavePersonLimits = jest.fn();
+
+jest.mock('../../services/preferencesService', () => ({
+  __esModule: true,
+  getPersonLimits: (...args: unknown[]) => mockGetPersonLimits(...args),
+  savePersonLimits: (...args: unknown[]) => mockSavePersonLimits(...args),
+}));
 
 jest.mock('../../services/employeeService', () => ({
   __esModule: true,
   getEmployees: (...args: unknown[]) => mockGetEmployees(...args),
   createEmployee: (...args: unknown[]) => mockCreateEmployee(...args),
+  importEmployees: (...args: unknown[]) => mockImportEmployees(...args),
   updateEmployee: (...args: unknown[]) => mockUpdateEmployee(...args),
   deleteEmployee: (...args: unknown[]) => mockDeleteEmployee(...args),
   getEmployeeSkills: (...args: unknown[]) => mockGetEmployeeSkills(...args),
@@ -124,11 +135,11 @@ describe('<Employees />', () => {
 
   it('offers a reader no write action, on the list or when it is empty', async () => {
     mockPermissions = ['employee.read'];
-    mockGetEmployeeSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage', proficiencyLevel: 2 }]));
+    mockGetEmployeeSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage', proficiencyLevel: 2, validFrom: null, validUntil: null }]));
     mockGetSkills.mockResolvedValue(ok([]));
     render(<Employees />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add|import|edit|delete/i })).not.toBeInTheDocument();
 
     // The skills stay readable, without the controls that change them.
     await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
@@ -303,10 +314,58 @@ describe('<Employees />', () => {
     expect(await screen.findByText('Person 7')).toBeInTheDocument();
   });
 
+  it('imports a CSV file once its refused row is corrected', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    mockImportEmployees
+      .mockRejectedValueOnce(
+        new ApiError('Some rows cannot be imported', 400, 'IMPORT_INVALID', undefined, undefined, [
+          { row: 3, message: 'Missing lastName' },
+        ])
+      )
+      .mockResolvedValueOnce(ok({ inserted: 2, errors: [], invitationLinks: [{ email: 'new@x.com', link }] }));
+    const csvFile = (text: BlobPart) => new File([text], 'people.csv', { type: 'text/csv' });
+
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import employees' });
+    const submit = within(dialog).getByRole('button', { name: 'Import' });
+    expect(within(dialog).getByRole('link', { name: 'Download a template' })).toHaveAttribute(
+      'href',
+      `data:text/csv;charset=utf-8,${encodeURIComponent('email,firstName,lastName,role,employeeId,phone,position,hourlyRate\r\n')}`
+    );
+
+    // The file alone is not enough: everyone in it needs an org unit.
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('wrong'));
+    expect(submit).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText('Org unit'), 'Clinic');
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+    expect(mockImportEmployees).toHaveBeenLastCalledWith('wrong', 4, { sendInvitation: true });
+    expect(await within(dialog).findByText('Row 3: Missing lastName')).toBeInTheDocument();
+
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
+    await waitFor(() => expect(within(dialog).queryByText('Row 3: Missing lastName')).not.toBeInTheDocument());
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    // 0xE8 alone is an accented letter in the encoding of older Excel files, and not UTF-8.
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile(new Uint8Array([0xe8])));
+    expect(await within(dialog).findByText(/This file is not saved as UTF-8/)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(within(dialog).queryByText(/This file is not saved as UTF-8/)).not.toBeInTheDocument();
+    await userEvent.click(submit);
+    expect(mockImportEmployees).toHaveBeenLastCalledWith('right', 4, { sendInvitation: true });
+    expect(await screen.findByText('Rows imported: 2')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/give new@x\.com this one-time link/i)).toHaveValue(link);
+  });
+
   // #1024: the skills of a person could only be set through the API.
   it("adds a skill, changes a level and removes a skill in the person's dialog", async () => {
     mockGetEmployeeSkills.mockResolvedValue(
-      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2 }])
+      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2, validFrom: null, validUntil: null }])
     );
     mockGetSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage' }, { id: 6, name: 'ICU' }]));
     mockSaveEmployeeSkill.mockResolvedValue(ok(undefined));
@@ -318,24 +377,51 @@ describe('<Employees />', () => {
     const level = await within(dialog).findByLabelText('Level of Triage');
     expect(level).toHaveValue('2');
     await userEvent.selectOptions(level, '4');
-    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, 5, 4);
+    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, {
+      skillId: 5, proficiencyLevel: 4, validFrom: null, validUntil: null,
+    });
 
     // A skill already held is not offered again.
     const picker = within(dialog).getByLabelText('Skill');
     expect(within(picker).queryByRole('option', { name: 'Triage' })).not.toBeInTheDocument();
     await userEvent.selectOptions(picker, 'ICU');
     await userEvent.selectOptions(within(dialog).getByLabelText('Level'), '3');
+    await userEvent.type(within(dialog).getByLabelText('Valid until'), '2030-06-30');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add skill' }));
-    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, 6, 3);
+    expect(mockSaveEmployeeSkill).toHaveBeenLastCalledWith(1, {
+      skillId: 6, proficiencyLevel: 3, validFrom: null, validUntil: '2030-06-30',
+    });
 
     await waitFor(() => expect(picker).toHaveValue(''));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Triage' }));
     expect(mockRemoveEmployeeSkill).toHaveBeenCalledWith(1, 5);
   });
 
+  // #1057: a lapsed certificate looked like any other skill.
+  it('marks an expired skill and saves a renewal once the date is complete', async () => {
+    mockSaveEmployeeSkill.mockReset().mockResolvedValue(ok(undefined));
+    mockGetEmployeeSkills.mockResolvedValue(
+      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2, validFrom: null, validUntil: '2020-01-31' }])
+    );
+    mockGetSkills.mockResolvedValue(ok([]));
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Skills of Ada Lovelace' }));
+
+    expect(await screen.findByText('Expired')).toBeInTheDocument();
+    const until = screen.getByLabelText('Triage valid until');
+    expect(until).toHaveValue('2020-01-31');
+    fireEvent.change(until, { target: { value: '2040-01-31' } });
+    fireEvent.blur(until);
+    await waitFor(() => expect(mockSaveEmployeeSkill).toHaveBeenCalled());
+    // One call: typing the date saved nothing.
+    expect(mockSaveEmployeeSkill.mock.calls).toEqual([[1, {
+      skillId: 5, proficiencyLevel: 2, validFrom: null, validUntil: '2040-01-31',
+    }]]);
+  });
+
   it('shows why the server refused a skill change', async () => {
     mockGetEmployeeSkills.mockResolvedValue(
-      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2 }])
+      ok([{ id: 5, name: 'Triage', description: null, proficiencyLevel: 2, validFrom: null, validUntil: null }])
     );
     mockGetSkills.mockResolvedValue(ok([]));
     mockRemoveEmployeeSkill.mockRejectedValue(new Error('Insufficient permissions'));
@@ -343,6 +429,67 @@ describe('<Employees />', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Skills of Ada Lovelace' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Remove Triage' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient permissions');
+  });
+
+  describe('the limits of a person', () => {
+    const limits = {
+      maxHoursPerWeek: { value: 36, source: 'policy' },
+      maxConsecutiveDays: { value: 6, source: 'default' },
+      minRestHoursBetweenShifts: { value: 11, source: 'contract' },
+    };
+    const openLimits = async () => {
+      mockPermissions = ['employee.read', 'preferences.manage'];
+      render(<Employees />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Limits of Ada Lovelace' }));
+      return within(await screen.findByRole('dialog', { name: 'Limits: Ada Lovelace' }));
+    };
+
+    beforeEach(() => {
+      mockGetPersonLimits.mockReset().mockResolvedValue(ok({ preferences: null, limits }));
+      mockSavePersonLimits.mockReset().mockResolvedValue(ok({}));
+    });
+
+    it('shows what applies today and where it comes from', async () => {
+      const dialog = await openLimits();
+      const rest = await dialog.findByRole('row', { name: /rest between shifts/i });
+      expect(rest).toHaveTextContent('11');
+      expect(rest).toHaveTextContent('Contract');
+      expect(dialog.getByRole('row', { name: /hours per week/i })).toHaveTextContent('Organization policy');
+      expect(mockGetPersonLimits).toHaveBeenCalledWith(1);
+    });
+
+    it('starts from what applies, saves the values and shows the answer again', async () => {
+      const dialog = await openLimits();
+      const hours = await dialog.findByLabelText('Hours per week, at most');
+      await waitFor(() => expect(hours).toHaveValue(36));
+      expect(dialog.getByLabelText('Consecutive days, at most')).toHaveValue(6);
+
+      await userEvent.clear(hours);
+      await userEvent.type(hours, '24');
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+      expect(await dialog.findByRole('status')).toHaveTextContent('Saved');
+      expect(mockSavePersonLimits).toHaveBeenCalledWith(1, { maxHoursPerWeek: 24, maxConsecutiveDays: 6 });
+      await waitFor(() => expect(mockGetPersonLimits).toHaveBeenCalledTimes(2));
+    });
+
+    it('refuses a value the API would refuse', async () => {
+      const dialog = await openLimits();
+      const days = await dialog.findByLabelText('Consecutive days, at most');
+      await waitFor(() => expect(days).toHaveValue(6));
+      await userEvent.clear(days);
+      await userEvent.type(days, '15');
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+      expect(await dialog.findByText('Enter a whole number from 1 to 14.')).toBeInTheDocument();
+      expect(mockSavePersonLimits).not.toHaveBeenCalled();
+    });
+
+    it('is not offered without preferences.manage', async () => {
+      render(<Employees />);
+      await screen.findByRole('button', { name: 'Skills of Ada Lovelace' });
+      expect(screen.queryByRole('button', { name: 'Limits of Ada Lovelace' })).not.toBeInTheDocument();
+    });
   });
 
   it('shows the empty-state CTA when no employees exist', async () => {

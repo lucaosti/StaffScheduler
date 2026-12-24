@@ -31,6 +31,28 @@ import { AuditLogService } from './AuditLogService';
 import { PasswordTokenService } from './PasswordTokenService';
 import { ValidationUtils } from '../utils';
 
+/**
+ * Gives an account these roles, organization-wide. Without `roleIds` nobody
+ * chose any, and the account gets the default role; an empty list gives none.
+ */
+export const grantRoles = async (
+  connection: PoolConnection,
+  userId: number,
+  roleIds: number[] | undefined
+): Promise<void> => {
+  if (roleIds === undefined) {
+    await connection.execute(
+      'INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, NULL FROM roles WHERE is_default',
+      [userId]
+    );
+  } else if (roleIds.length > 0) {
+    await connection.execute(
+      `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${roleIds.map(() => '(?, ?, NULL)').join(', ')}`,
+      roleIds.flatMap((roleId) => [userId, roleId])
+    );
+  }
+};
+
 export class RbacService {
   private audit: AuditLogService;
   private passwordTokens: PasswordTokenService;
@@ -158,7 +180,7 @@ export class RbacService {
 
   async listRoles(): Promise<Role[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT r.id, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+      `SELECT r.id, r.name, r.description, r.is_system, r.is_default, r.created_at, r.updated_at,
               GROUP_CONCAT(p.code) AS perm_codes
          FROM roles r
          LEFT JOIN role_permissions rp ON rp.role_id = r.id
@@ -170,15 +192,24 @@ export class RbacService {
   }
 
   async getRoleById(id: number): Promise<Role | null> {
+    return this.findRole('r.id = ?', [id]);
+  }
+
+  /** The role an account gets when it is created without `roleIds`. */
+  async getDefaultRole(): Promise<Role | null> {
+    return this.findRole('r.is_default');
+  }
+
+  private async findRole(condition: string, params: SqlParam[] = []): Promise<Role | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT r.id, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+      `SELECT r.id, r.name, r.description, r.is_system, r.is_default, r.created_at, r.updated_at,
               GROUP_CONCAT(p.code) AS perm_codes
          FROM roles r
          LEFT JOIN role_permissions rp ON rp.role_id = r.id
          LEFT JOIN permissions p ON p.id = rp.permission_id
-        WHERE r.id = ?
+        WHERE ${condition}
         GROUP BY r.id`,
-      [id]
+      params
     );
     return rows.length ? this.mapRole(rows[0]) : null;
   }
@@ -225,12 +256,18 @@ export class RbacService {
           updates.push('description = ?');
           values.push(input.description);
         }
+        if (input.isDefault) {
+          await connection.execute('UPDATE roles SET is_default = NULL WHERE is_default');
+          updates.push('is_default = TRUE');
+        }
         if (updates.length > 0) {
           values.push(id);
-          await connection.execute(
+          const [result] = await connection.execute<ResultSetHeader>(
             `UPDATE roles SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
             values
           );
+          // Before the commit, or a missing id would leave no default role.
+          if (result.affectedRows === 0) throw new NotFoundError('Role not found');
         }
         if (input.permissionCodes !== undefined) {
           await this.replacePermissionsTx(connection, id, input.permissionCodes);
@@ -251,7 +288,8 @@ export class RbacService {
     const role = await this.getRoleById(id);
     if (!role) throw new NotFoundError('Role not found');
     if (role.isSystem) throw new ConflictError('System roles cannot be deleted');
-    await this.pool.execute('DELETE FROM roles WHERE id = ?', [id]);
+    const [result] = await this.pool.execute<ResultSetHeader>('DELETE FROM roles WHERE id = ? AND is_default IS NULL', [id]);
+    if (result.affectedRows === 0) throw new ConflictError('The default role for new accounts cannot be deleted');
     logger.info(`Role deleted: ${id}`);
   }
 
@@ -530,6 +568,7 @@ export class RbacService {
       name: r.name,
       description: r.description ?? undefined,
       isSystem: Boolean(r.is_system),
+      isDefault: Boolean(r.is_default),
       permissions: r.perm_codes ? String(r.perm_codes).split(',') : [],
       createdAt: r.created_at,
       updatedAt: r.updated_at,

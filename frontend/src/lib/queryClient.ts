@@ -31,8 +31,8 @@
  *   so one retry is the pragmatic middle ground.
  * - refetchOnWindowFocus off: for a back-office app, silently refetching every
  *   time the tab regains focus is noise, not value, and can clobber a form the
- *   user just tabbed away from. Explicit invalidation after mutations covers
- *   the cases that actually matter.
+ *   user just tabbed away from. Explicit invalidation after mutations, and
+ *   `useLiveUpdates` for the changes of others, cover the cases that matter.
  *
  * @author Luca Ostinelli
  */

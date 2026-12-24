@@ -23,7 +23,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
-import { inClause, limitOffsetClause } from '../utils/sql';
+import { assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
 import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
@@ -33,6 +33,7 @@ import { AuditLogService } from './AuditLogService';
 import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { grantRoles } from './RbacService';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
 
@@ -68,13 +69,7 @@ export class UserService {
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
         );
         const userId = result.insertId;
-        if (userData.roleIds && userData.roleIds.length > 0) {
-          const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-          await connection.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-            userData.roleIds.flatMap(roleId => [userId, roleId])
-          );
-        }
+        await grantRoles(connection, userId, userData.roleIds);
         if (userData.departmentIds && userData.departmentIds.length > 0) {
           const ph = userData.departmentIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -154,8 +149,8 @@ export class UserService {
       if (userRows.length === 0) return null;
       const row = userRows[0];
       const [[dRows], [sRows]] = await Promise.all([
-        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ? LIMIT 1000', [id]),
-        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ? LIMIT 1000', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ?', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ?', [id]),
       ]);
       const deptRows = dRows;
       const skillRows = sRows;
@@ -263,12 +258,9 @@ export class UserService {
       // `u.id` breaks name ties: without a total order MySQL may return the
       // same row on two pages and skip another.
       query += ' ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'users');
       return rows.map((row: any) => ({
         id: row.id,
         email: row.email,
@@ -543,29 +535,6 @@ export class UserService {
       'UPDATE delegations SET is_active = FALSE WHERE (delegator_id = ? OR delegatee_id = ?) AND is_active = TRUE',
       [id, id]
     );
-  }
-
-  async updateUserSkills(userId: number, skillIds: number[]): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        await connection.execute('DELETE FROM user_skills WHERE user_id = ?', [userId]);
-        if (skillIds.length > 0) {
-          const ph = skillIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO user_skills (user_id, skill_id) VALUES ${ph}`,
-            skillIds.flatMap(s => [userId, s])
-          );
-        }
-        await connection.commit();
-        logger.info('User skills updated: ' + userId);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update user skills:', error);
-        throw error;
-      }
-    });
   }
 
   private async getUserPasswordHash(userId: number): Promise<string | null> {

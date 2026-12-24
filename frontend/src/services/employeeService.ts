@@ -36,9 +36,11 @@
  * @author Luca Ostinelli
  */
 
-import type { ApiResponse, Employee, EmployeeSkill, Invited } from '../types';
+import type { EmployeeSkillInput } from '@staff-scheduler/shared';
+import type { ApiResponse, CsvImportResult, Employee, EmployeeSkill, InitialCredential, Invited } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
+import { importCredential } from './directoryService';
 
 export type EmployeeFilters = NonNullable<paths['/employees']['get']['parameters']['query']>;
 export type CreateEmployeeData =
@@ -69,6 +71,18 @@ export const createEmployee = (
 ): Promise<ApiResponse<Employee & Invited>> =>
   apiClient.post<Employee & Invited, '/employees'>('/employees', employeeData);
 
+/** Creates everyone in the file, or nobody when a row is refused. */
+export const importEmployees = (
+  csv: string,
+  orgUnitId: number,
+  credential: InitialCredential
+): Promise<ApiResponse<CsvImportResult>> =>
+  apiClient.post<CsvImportResult, '/import/employees'>('/import/employees', {
+    csv,
+    orgUnitId,
+    ...importCredential(credential),
+  });
+
 export const updateEmployee = (
   id: number | string,
   employeeData: UpdateEmployeeData
@@ -85,17 +99,11 @@ export const getEmployeeSkills = (employeeId: number): Promise<ApiResponse<Emplo
     params: { id: employeeId },
   });
 
-/** Gives the skill to the employee, or changes the level of one already held. */
-export const saveEmployeeSkill = (
-  employeeId: number,
-  skillId: number,
-  proficiencyLevel: number
-): Promise<ApiResponse<void>> =>
-  apiClient.post<void, '/employees/{id}/skills'>(
-    '/employees/{id}/skills',
-    { skillId, proficiencyLevel },
-    { params: { id: employeeId } }
-  );
+/** Gives the skill to the employee, or replaces the level and the dates of one already held. */
+export const saveEmployeeSkill = (employeeId: number, skill: EmployeeSkillInput): Promise<ApiResponse<void>> =>
+  apiClient.post<void, '/employees/{id}/skills'>('/employees/{id}/skills', skill, {
+    params: { id: employeeId },
+  });
 
 export const removeEmployeeSkill = (employeeId: number, skillId: number): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/employees/{id}/skills/{skillId}'>('/employees/{id}/skills/{skillId}', {

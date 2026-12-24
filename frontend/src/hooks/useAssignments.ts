@@ -12,6 +12,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AvailableEmployee, ShiftAssignment } from '../types';
+import type { DateRange } from '../components/DateRangeFields';
 import { schedulePageKey } from './useSchedulePage';
 import {
   AssignmentFilters,
@@ -27,7 +28,7 @@ import {
 
 const assignmentKeys = {
   all: ['assignments'] as const,
-  mine: (userId: number) => ['assignments', 'mine', userId] as const,
+  mine: (userId: number, range?: DateRange) => ['assignments', 'mine', userId, range] as const,
   list: (filters: AssignmentFilters) => ['assignments', filters] as const,
   available: (shiftId: number) => ['assignments', 'available', shiftId] as const,
 };
@@ -48,11 +49,11 @@ export function useAssignmentsQuery(filters: AssignmentFilters = {}) {
  * their own. Reaching for the collection with a `userId` filter looks
  * equivalent and fails for precisely the audience this serves.
  */
-export function useMyAssignmentsQuery(userId: number | null) {
+export function useMyAssignmentsQuery(userId: number | null, range?: DateRange) {
   return useQuery({
-    queryKey: assignmentKeys.mine(userId ?? 0),
+    queryKey: assignmentKeys.mine(userId ?? 0, range),
     queryFn: async (): Promise<ShiftAssignment[]> =>
-      (await getMyAssignments(userId as number)).data ?? [],
+      (await getMyAssignments(userId as number, range)).data ?? [],
     enabled: userId !== null,
   });
 }

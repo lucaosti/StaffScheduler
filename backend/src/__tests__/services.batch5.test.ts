@@ -22,18 +22,13 @@ jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
 }));
 
-jest.mock('../services/ComplianceEngine', () => ({
-  evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
-}));
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
+
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), findUnplaceable: async () => [] }));
 jest.mock('../services/PolicyValidator', () => ({
   PolicyValidator: jest.fn().mockImplementation(() => ({
     validateAssignment: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
-  })),
-}));
-jest.mock('../services/AssignmentValidator', () => ({
-  AssignmentValidator: jest.fn().mockImplementation(() => ({
-    checkConflicts: jest.fn().mockResolvedValue([]),
-    checkUserAvailability: jest.fn().mockResolvedValue(true),
   })),
 }));
 
@@ -101,31 +96,18 @@ describe('TwoFactorService.consumeRecoveryCode — no rows returns false', () =>
 // AssignmentService — createAssignment: null getAssignmentById after INSERT
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('AssignmentService.createAssignment — null after INSERT throws', () => {
-  it('throws Failed to retrieve created assignment when getAssignmentById returns null', async () => {
+describe('AssignmentService.createAssignment — deleted before it is read back', () => {
+  it('answers 404, not 500: a draft can be deleted right after the booking (#1260)', async () => {
     const { pool, execute, conn } = makePool();
-    const shiftRow = {
-      id: 1,
-      date: '2026-07-01',
-      start_time: '09:00',
-      end_time: '17:00',
-      department_id: 1,
-      max_staff: 5,
-      current_assignments: 0,
-    };
-    const userRow = { id: 10 };
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow], null]) // SELECT shift FOR UPDATE
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT current assignments
-      .mockResolvedValueOnce([[userRow], null])  // SELECT users
-      .mockResolvedValueOnce([[], null])          // SELECT shift_skills (no required skills)
-      .mockResolvedValueOnce([{ insertId: 99 }, null]); // INSERT shift_assignments
+    conn.execute.mockResolvedValueOnce([{ insertId: 99 }, null]); // INSERT shift_assignments
     execute.mockResolvedValueOnce([[], null] as Tuple); // getAssignmentById → null
     const svc = new AssignmentService(pool);
     await expect(
       svc.createAssignment({ shiftId: 1, userId: 10, notes: '' })
-    ).rejects.toThrow('Failed to retrieve created assignment');
-    expect(conn.rollback).toHaveBeenCalled();
+    ).rejects.toMatchObject({ status: 404 });
+    // The read-back follows the commit: there is nothing left to roll back.
+    expect(conn.commit).toHaveBeenCalled();
+    expect(conn.rollback).not.toHaveBeenCalled();
   });
 });
 
@@ -157,7 +139,10 @@ describe('EmployeeLoanService.create — notices', () => {
       .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null] as Tuple) // INSERT loan
       .mockResolvedValueOnce([[loanRow], null] as Tuple)              // getById
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)       // audit INSERT for loan.create
-      .mockResolvedValueOnce([[{ id: 1, manager_user_id: 4 }, { id: 2, manager_user_id: 8 }], null] as Tuple); // fanOut org_units
+      .mockResolvedValueOnce([[{ id: 1, manager_user_id: 4 }, { id: 2, manager_user_id: 8 }], null] as Tuple) // fanOut org_units
+      .mockResolvedValueOnce([[
+        { id: 5, name: 'Klara Demo', from_unit: 'Pediatrics', to_unit: 'Emergency', start_date: '2026-07-01', end_date: '2026-07-31' },
+      ], null] as Tuple); // what the loan is about
     const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const svc = new EmployeeLoanService(pool);
@@ -190,7 +175,9 @@ describe('EmployeeLoanService.create — notices', () => {
     // loan was created as pending with approverUserId=8
     expect(result.status).toBe('pending');
     expect(result.approverUserId).toBe(8);
-    expect(notifyAsync.mock.calls.map(([notice]) => notice.userId)).toEqual([4]);
+    expect(notifyAsync.mock.calls).toEqual([
+      [expect.objectContaining({ userId: 4, body: 'Pediatrics lends Klara Demo to Emergency from 2026-07-01 to 2026-07-31.' })],
+    ]);
   });
 });
 

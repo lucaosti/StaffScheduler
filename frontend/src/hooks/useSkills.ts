@@ -21,6 +21,7 @@ import {
   SkillFilters,
 } from '../services/skillService';
 import { getEmployeeSkills, removeEmployeeSkill, saveEmployeeSkill } from '../services/employeeService';
+import type { EmployeeSkillInput } from '@staff-scheduler/shared';
 import type { EmployeeSkill } from '../types';
 
 const skillKeys = {
@@ -73,8 +74,7 @@ export function useEmployeeSkillMutations(employeeId: number) {
 
   return {
     save: useMutation({
-      mutationFn: ({ skillId, level }: { skillId: number; level: number }) =>
-        saveEmployeeSkill(employeeId, skillId, level),
+      mutationFn: (skill: EmployeeSkillInput) => saveEmployeeSkill(employeeId, skill),
       onSuccess,
     }),
     remove: useMutation({

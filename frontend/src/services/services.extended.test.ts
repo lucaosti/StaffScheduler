@@ -245,6 +245,13 @@ describe('scheduleService', () => {
     });
   });
 
+  describe('getPredecessorCandidates', () => {
+    it('GETs /schedules/:id/predecessor-candidates', async () => {
+      await scheduleService.getPredecessorCandidates(2);
+      expect(lastUrl()).toMatch(/\/schedules\/2\/predecessor-candidates$/);
+    });
+  });
+
   describe('updateSchedule', () => {
     it('PUTs to /schedules/:id', async () => {
       await scheduleService.updateSchedule(2, { name: 'Updated' });
@@ -266,6 +273,14 @@ describe('scheduleService', () => {
       await scheduleService.generateSchedule(5);
       expect(lastInit().method).toBe('POST');
       expect(lastUrl()).toMatch(/\/schedules\/5\/generate$/);
+    });
+  });
+
+  describe('cancelOptimization', () => {
+    it('DELETEs /schedules/:id/optimization', async () => {
+      await scheduleService.cancelOptimization(6);
+      expect(lastInit().method).toBe('DELETE');
+      expect(lastUrl()).toMatch(/\/schedules\/6\/optimization$/);
     });
   });
 

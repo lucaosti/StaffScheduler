@@ -1,26 +1,25 @@
 /**
  * DecisionModal — approve/reject a pending approval with an optional note.
- * See PendingApprovals.tsx.
+ * See DecisionButtons.tsx.
  *
  * @author Luca Ostinelli
  */
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PendingApprovalItem } from '../../services/pendingApprovalService';
-import ButtonSpinner from '../../components/ButtonSpinner';
+import ButtonSpinner from './ButtonSpinner';
 
-type DecisionMode = 'approve' | 'reject';
+export type DecisionMode = 'approve' | 'reject';
 
 interface Props {
-  target: PendingApprovalItem;
+  title: string;
   mode: DecisionMode;
   deciding: boolean;
   onClose: () => void;
   onConfirm: (note: string) => Promise<void>;
 }
 
-const DecisionModal: React.FC<Props> = ({ target, mode, deciding, onClose, onConfirm }) => {
+const DecisionModal: React.FC<Props> = ({ title, mode, deciding, onClose, onConfirm }) => {
   const { t } = useTranslation();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -38,20 +37,13 @@ const DecisionModal: React.FC<Props> = ({ target, mode, deciding, onClose, onCon
   // `.modal-backdrop` child sat above the dialog inside .modal's stacking
   // context and swallowed every click (#941).
   return (
-    <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true"
+    <div className="modal d-block text-start" tabIndex={-1} role="dialog" aria-modal="true"
       style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-      aria-label={mode === 'approve'
-        ? t('approvals.approveAriaLabel', { id: target.id })
-        : t('approvals.rejectAriaLabel', { id: target.id })}>
+      aria-label={title}>
       <div className="modal-dialog">
         <div className="modal-content">
           <div className="modal-header">
-            <h5 className="modal-title">
-              {t('approvals.reviewModalTitle', {
-                action: mode === 'approve' ? t('approvals.approve') : t('approvals.reject'),
-                changeType: target.changeType,
-              })}
-            </h5>
+            <h5 className="modal-title">{title}</h5>
             <button type="button" className="btn-close" aria-label={t('common.close')} onClick={onClose}></button>
           </div>
           <div className="modal-body">

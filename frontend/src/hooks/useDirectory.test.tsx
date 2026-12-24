@@ -72,7 +72,7 @@ describe('useDirectoryMutations', () => {
     const spy = jest.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useDirectoryMutations(), { wrapper: makeWrapper(client) });
 
-    result.current.saveFields.mutate({ id: 1, fields: [{ key: 'phone', value: 'x' }] });
+    result.current.saveFields.mutate({ id: 1, fields: [{ key: 'phone', value: 'x', isPublic: false }] });
     await waitFor(() => expect(result.current.saveFields.isSuccess).toBe(true));
 
     result.current.removeField.mutate({ id: 1, key: 'phone' });
