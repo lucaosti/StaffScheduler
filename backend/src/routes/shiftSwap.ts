@@ -22,7 +22,7 @@ import {
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { ShiftSwapOfferService } from '../services/ShiftSwapOfferService';
 import { RbacService } from '../services/RbacService';
-import { scopeFor } from '../services/access/AccessPolicy';
+import { scopeFilter, scopeFor } from '../services/access/AccessPolicy';
 import { accessScope } from '../middleware/accessScope';
 
 const respondError = (res: Response, status: number, code: string, message: string): void => {
@@ -92,14 +92,13 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
 
   router.get('/', validateQuery(shiftSwapListQuery), async (req: Request, res: Response) => {
     const { userId, status } = res.locals.query;
-    // Approvers may list anyone's requests; everyone else is pinned to their
-    // own, so a userId filter from a non-approver is ignored rather than obeyed.
+    // A userId filter from a non-approver is ignored rather than obeyed.
     const isManager = userHasPermission(req.user, 'shiftswap.approve');
-    const filters = {
+    const list = await service.list({
       userId: isManager ? userId : req.user!.id,
       status: status as never,
-    };
-    const list = await service.list(filters);
+      visibleTo: { userId: req.user!.id, orgUnitIds: scopeFilter(req.user!, 'shiftswap.approve') },
+    });
     res.json({ success: true, data: list });
   });
 
@@ -111,6 +110,7 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
       item.requesterUserId === req.user!.id || item.targetUserId === req.user!.id;
     const isManager = userHasPermission(req.user, 'shiftswap.approve');
     if (!involves && !isManager) return respondError(res, 403, 'FORBIDDEN', 'Forbidden');
+    if (!involves) await scope.policy.assertReach(req.user!, 'shiftswap.approve', 'shiftSwap', id);
     res.json({ success: true, data: item });
   });
 
