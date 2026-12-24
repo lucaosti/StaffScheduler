@@ -17,6 +17,7 @@
 import { ApiResponse, InitialCredential } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
+import { API_BASE_URL } from './apiUtils';
 
 export interface DirectoryField {
   key: string;
@@ -88,7 +89,7 @@ export const removeProfileField = (id: number, key: string): Promise<ApiResponse
   );
 
 /** Where the browser should go to download one person's card. */
-export const vcardUrl = (id: number): string => `/api/directory/users/${id}/vcard`;
+export const vcardUrl = (id: number): string => `${API_BASE_URL}/directory/users/${id}/vcard`;
 
 /** Dry run: what a bulk vCard import WOULD do, without writing anything. */
 export const previewVcardImport = (vcf: string): Promise<ApiResponse<{ rows: VcardImportPreviewRow[] }>> =>

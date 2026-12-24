@@ -8,7 +8,6 @@
  *   - deleteDepartment "not found" path
  *   - getDepartmentEmployees / removeEmployeeFromDepartment / addUser/removeUser
  *   - assignEmployeesToDepartment (missing dept, skipped invalid user, dedupe)
- *   - getDepartmentsByManager mapping
  *   - getDepartmentStatistics with zero active depts
  *   - getDepartmentStatsByDepartment
  *

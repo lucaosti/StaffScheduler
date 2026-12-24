@@ -40,7 +40,7 @@ jest.mock('../../services/directoryService', () => ({
   removeProfileField: (...a: unknown[]) => removeProfileField(...a),
   previewVcardImport: (...a: unknown[]) => previewVcardImport(...a),
   importVcard: (...a: unknown[]) => importVcard(...a),
-  vcardUrl: (id: number) => `/api/directory/users/${id}/vcard`,
+  vcardUrl: (id: number) => `/api/v1/directory/users/${id}/vcard`,
 }));
 
 const getEmployees = jest.fn();
@@ -93,7 +93,7 @@ describe('own profile', () => {
     const link = await screen.findByRole('link', { name: /download vcard/i });
     // A blob round-trip through the typed client would achieve nothing an
     // anchor does not, and would lose the filename the server sets.
-    expect(link).toHaveAttribute('href', '/api/directory/users/5/vcard');
+    expect(link).toHaveAttribute('href', '/api/v1/directory/users/5/vcard');
   });
 
   it('does not offer other people without user.read', async () => {
