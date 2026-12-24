@@ -93,7 +93,7 @@ const Schedule: React.FC = () => {
           .flatMap((d) => d.orgUnitId ?? [])
       : []
   );
-  const holidayOn = (date: Date) => [...(holidays.byDay.get(toLocalDateString(date)) ?? [])].join(', ');
+  const holidayOn = (date: Date) => Array.from(holidays.byDay.get(toLocalDateString(date)) ?? []).join(', ');
 
   const formatDate = (date: Date) =>
     date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });

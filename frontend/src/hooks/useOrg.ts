@@ -155,7 +155,7 @@ const combineHolidays = (results: UseQueryResult<PublicHoliday[]>[]) => {
 
 /** The names of the holidays of several units, by calendar day. */
 export function useHolidaysByDay(unitIds: number[]) {
-  return useQueries({ queries: [...new Set(unitIds)].map(holidaysOptions), combine: combineHolidays });
+  return useQueries({ queries: Array.from(new Set(unitIds)).map(holidaysOptions), combine: combineHolidays });
 }
 
 /** Adds and removes holidays; the units below have them too, and the leave they save changes. */
