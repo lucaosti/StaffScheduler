@@ -1452,6 +1452,8 @@ const ssoProviderFields = {
   tokenUrl: url,
   jwksUrl: url,
   jitProvisioningEnabled: z.boolean().optional(),
+  /** Accept an address the provider says nothing about; one it calls unverified is still refused. */
+  trustsEmails: z.boolean().optional(),
   defaultRoleId: id.nullable().optional(),
 };
 

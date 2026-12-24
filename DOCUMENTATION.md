@@ -637,6 +637,8 @@ To change the key, set the new one, restart the backend and enter the client sec
 2. `GET /api/auth/sso/:id/login` — redirects to the IdP with a random `state` (CSRF) and `nonce` (ID-token replay protection), each set as a short-lived, path-scoped httpOnly cookie rather than server-side session state, since there is none.
 3. `GET /api/auth/sso/:id/callback` — the IdP redirects the browser back here. Verifies `state` against the cookie, exchanges the code for an ID token, verifies the token, resolves the result to a local account, and issues the SAME `setAccessCookie`/`setRefreshCookie` pair `/login` issues on a password sign-in — this is a top-level browser navigation, not an XHR call, so on success it redirects to the frontend rather than returning JSON.
 
+The callback address is `<first CORS_ORIGIN entry>/api/v1/auth/sso/<id>/callback`, whatever `Host` header the request carries, so it is right behind a proxy and on any port. `callbackUrl` in the provider responses gives it, to be registered at the identity provider. Sign-in works only when the API is served under the web app's own origin, as the proxy of the stack does, because the callback and its cookies belong to that origin.
+
 **Security properties the ID-token verification depends on, stated explicitly:**
 - Signature verified against the provider's OWN JWKS endpoint (`jwks-rsa`), with the algorithm PINNED to `RS256` rather than trusted from the token's own `alg` header — the standard defense against algorithm-confusion attacks.
 - `iss` and `aud` verified against the configured provider, so a validly-signed token from a different client registration on the same IdP cannot be replayed here. A token with several audiences must also name this client in `azp`.
@@ -647,6 +649,8 @@ To change the key, set the new one, restart the backend and enter the client sec
 **Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. A role that holds `role.manage`, `user.manage` or `settings.manage` is refused as the default. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
 Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again.
+
+Microsoft Entra ID does not send `email_verified`, so its people would always be refused. An administrator can set `trustsEmails` on a provider to state that the organization controls every address in it. A token without the claim is then accepted. One with any value but `true` is still refused. The flag is off by default because it moves the check from the provider to the administrator: with it on, whoever can set an address at that provider can sign in as the account that has the same address.
 
 ### Model
 
@@ -2068,9 +2072,9 @@ CORS_ORIGIN=https://app.example.com
 TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
 ```
 
-Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
-nginx and `backend-lb` pass the first on to the backend, which needs it to build
-an `https` callback address for single sign-on.
+Another proxy must set `X-Forwarded-For`. Links in emails and the callback address
+of single sign-on use the first `CORS_ORIGIN` entry, not the address of the
+request, so that entry must be the address people open.
 
 The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
 nginx configurations overwrote that header with their own `http`, so in

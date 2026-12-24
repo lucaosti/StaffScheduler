@@ -3,10 +3,7 @@
  *
  * Split out of `routes/auth.ts`, which had grown past ~600 lines mixing the
  * password-login session flow with this one. Mounted at the SAME `/auth`
- * prefix as that router (see `app.ts`) — a separate `Router` instance rather
- * than a sub-router of it, specifically so `req.baseUrl` here still resolves
- * to `/api/v1/auth` exactly as it did before the split, which is what the
- * state/nonce cookie paths and the IdP redirect URI are derived from.
+ * prefix as that router (see `app.ts`).
  *
  * Issues the SAME session cookies `routes/auth.ts`'s `/login` issues on
  * success, via the shared `createSessionCookies` (`routes/authSession.ts`) —
@@ -26,7 +23,7 @@ import { Pool } from 'mysql2/promise';
 import { requireModule } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
 import { idParam, ssoCallbackQuery } from '../schemas';
-import { SsoProviderService } from '../services/SsoProviderService';
+import { SsoProviderService, ssoCallbackPath } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { config } from '../config';
 import { createSessionCookies } from './authSession';
@@ -44,21 +41,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
 
   router.use('/sso', requireModule('sso'));
 
-  /**
-   * `redirect_uri` and the state/nonce cookie path both derive from
-   * `req.baseUrl` + the literal route, the same reasoning
-   * `refreshCookieOptions` already applies to the refresh cookie: a
-   * hardcoded path is exactly what broke `/api/v1`'s refresh flow before,
-   * and the identity provider is later asked to redirect back to this exact
-   * URL, so it has to be right regardless of which prefix served the login.
-   */
-  const ssoCallbackPath = (req: Request, providerId: number): string =>
-    `${req.baseUrl}/sso/${providerId}/callback`;
-
-  const ssoRedirectUri = (req: Request, providerId: number): string =>
-    `${req.protocol}://${req.get('host')}${ssoCallbackPath(req, providerId)}`;
-
-  const ssoStateCookieOptions = (req: Request, providerId: number) => ({
+  const ssoStateCookieOptions = (providerId: number) => ({
     httpOnly: true,
     secure: isProduction,
     // NOT the strict cookie options `routes/auth.ts` uses, deliberately: this
@@ -72,14 +55,14 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
     // is exactly what an IdP redirect is, while still refusing it on a
     // cross-site POST/embed.
     sameSite: 'lax' as const,
-    path: ssoCallbackPath(req, providerId),
+    path: ssoCallbackPath(providerId),
     // Long enough for a real login (IdP consent screens, MFA prompts), short
     // enough that a stale cookie isn't a standing CSRF-window concern.
     maxAge: 5 * 60 * 1000,
   });
 
-  const clearSsoCookies = (req: Request, res: Response, providerId: number): void => {
-    const path = ssoCallbackPath(req, providerId);
+  const clearSsoCookies = (res: Response, providerId: number): void => {
+    const path = ssoCallbackPath(providerId);
     res.clearCookie(STATE_COOKIE_NAME, { path });
     res.clearCookie(NONCE_COOKIE_NAME, { path });
   };
@@ -103,21 +86,16 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    *
    * @route GET /api/auth/sso/:id/login
    */
-  router.get('/sso/:id/login', validateParams(idParam), async (req: Request, res: Response) => {
+  router.get('/sso/:id/login', validateParams(idParam), async (_req: Request, res: Response) => {
     const provider = await ssoProviders.getForSignIn(res.locals.params.id);
 
     const state = crypto.randomUUID();
     const nonce = crypto.randomUUID();
-    const cookieOptions = ssoStateCookieOptions(req, provider.id);
+    const cookieOptions = ssoStateCookieOptions(provider.id);
     res.cookie(STATE_COOKIE_NAME, state, cookieOptions);
     res.cookie(NONCE_COOKIE_NAME, nonce, cookieOptions);
 
-    const authorizationUrl = ssoAuth.buildAuthorizationUrl(
-      provider,
-      ssoRedirectUri(req, provider.id),
-      state,
-      nonce
-    );
+    const authorizationUrl = ssoAuth.buildAuthorizationUrl(provider, state, nonce);
     res.redirect(authorizationUrl);
   });
 
@@ -137,7 +115,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    */
   router.get('/sso/:id/callback', validateParams(idParam), validateQuery(ssoCallbackQuery), async (req: Request, res: Response) => {
     const providerId = res.locals.params.id as number;
-    clearSsoCookies(req, res, providerId);
+    clearSsoCookies(res, providerId);
     const provider = await ssoProviders.getForSignIn(providerId);
 
     const { code, state } = res.locals.query as { code?: string; state?: string };
@@ -154,7 +132,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
       });
     }
 
-    const idToken = await ssoAuth.exchangeCodeForIdToken(provider, code, ssoRedirectUri(req, provider.id));
+    const idToken = await ssoAuth.exchangeCodeForIdToken(provider, code);
     const profile = await ssoAuth.verifyIdToken(provider, idToken, cookieNonce);
     const user = await ssoAuth.findOrCreateUser(provider, profile);
 

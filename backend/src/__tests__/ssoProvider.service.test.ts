@@ -42,6 +42,7 @@ const providerRow = (overrides: Record<string, unknown> = {}) => ({
   jwks_url: 'https://www.googleapis.com/oauth2/v3/certs',
   is_active: 1,
   jit_provisioning_enabled: 0,
+  trusts_emails: 0,
   default_role_id: null,
   created_at: '2026-01-01T00:00:00.000Z',
   updated_at: '2026-01-01T00:00:00.000Z',
@@ -55,6 +56,13 @@ describe('SsoProviderService.list', () => {
     const [provider] = await new SsoProviderService(pool).list();
     expect(provider).toMatchObject({ hasClientSecret: true, jitProvisioningEnabled: false });
     expect(provider).not.toHaveProperty('clientSecret');
+  });
+
+  it('gives the callback address on the configured origin (#1199)', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[providerRow({ id: 7 })], null] as Tuple);
+    const [provider] = await new SsoProviderService(pool).list();
+    expect(provider.callbackUrl).toBe(`${config.cors.origin}/api/v1/auth/sso/7/callback`);
   });
 
   it.each([
@@ -133,6 +141,8 @@ describe('SsoProviderService.create', () => {
     expect(decrypt(params[3], KEY)).toBe('secret-abc');
     // jitProvisioningEnabled defaults to false, never assumed true.
     expect(params[7]).toBe(false);
+    // Nor is an address trusted that the provider did not verify.
+    expect(params[8]).toBe(false);
   });
 
   it('stores nothing when the server has no key', async () => {
@@ -229,7 +239,7 @@ describe('SsoProviderService.update', () => {
     await new SsoProviderService(pool).update(1, { defaultRoleId: null });
 
     const [, params] = execute.mock.calls[1];
-    expect(params[9]).toBeNull();
+    expect(params[10]).toBeNull();
   });
 });
 

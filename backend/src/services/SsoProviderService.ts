@@ -29,7 +29,11 @@ export interface SsoProvider {
   jwksUrl: string;
   isActive: boolean;
   jitProvisioningEnabled: boolean;
+  /** The organization vouches for the addresses, so a token without `email_verified` is accepted. */
+  trustsEmails: boolean;
   defaultRoleId: number | null;
+  /** The redirect address to register at the identity provider. */
+  callbackUrl: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,6 +58,7 @@ export interface CreateSsoProviderInput {
   tokenUrl: string;
   jwksUrl: string;
   jitProvisioningEnabled?: boolean;
+  trustsEmails?: boolean;
   defaultRoleId?: number | null;
 }
 
@@ -67,6 +72,7 @@ export interface UpdateSsoProviderInput {
   jwksUrl?: string;
   isActive?: boolean;
   jitProvisioningEnabled?: boolean;
+  trustsEmails?: boolean;
   defaultRoleId?: number | null;
 }
 
@@ -75,6 +81,9 @@ export interface UpdateSsoProviderInput {
  * is granted by a person, never by a first sign-in.
  */
 const PRIVILEGED_PERMISSIONS = ['role.manage', 'user.manage', 'settings.manage'];
+
+/** Where a provider sends the browser back, on the web app's own origin. */
+export const ssoCallbackPath = (providerId: number): string => `/api/v1/auth/sso/${providerId}/callback`;
 
 const encryptSecret = (secret: string): string => {
   if (!config.sso.secretKey) {
@@ -108,7 +117,9 @@ const mapRow = (row: RowDataPacket): SsoProvider => ({
   jwksUrl: row.jwks_url as string,
   isActive: Boolean(row.is_active),
   jitProvisioningEnabled: Boolean(row.jit_provisioning_enabled),
+  trustsEmails: Boolean(row.trusts_emails),
   defaultRoleId: (row.default_role_id as number | null) ?? null,
+  callbackUrl: `${config.cors.origin}${ssoCallbackPath(row.id as number)}`,
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
 });
@@ -172,8 +183,8 @@ export class SsoProviderService {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO sso_providers
          (name, issuer, client_id, client_secret,
-          authorization_url, token_url, jwks_url, jit_provisioning_enabled, default_role_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          authorization_url, token_url, jwks_url, jit_provisioning_enabled, trusts_emails, default_role_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.name,
         input.issuer,
@@ -183,6 +194,7 @@ export class SsoProviderService {
         input.tokenUrl,
         input.jwksUrl,
         input.jitProvisioningEnabled ?? false,
+        input.trustsEmails ?? false,
         input.defaultRoleId ?? null,
       ]
     );
@@ -204,6 +216,7 @@ export class SsoProviderService {
       jwksUrl: patch.jwksUrl ?? existing.jwksUrl,
       isActive: patch.isActive ?? existing.isActive,
       jitProvisioningEnabled: patch.jitProvisioningEnabled ?? existing.jitProvisioningEnabled,
+      trustsEmails: patch.trustsEmails ?? existing.trustsEmails,
       defaultRoleId: patch.defaultRoleId !== undefined ? patch.defaultRoleId : existing.defaultRoleId,
     };
     // The secret goes to this address, so whoever changes it must know the secret.
@@ -215,7 +228,7 @@ export class SsoProviderService {
       `UPDATE sso_providers
           SET name = ?, issuer = ?, client_id = ?, client_secret = COALESCE(?, client_secret),
               authorization_url = ?, token_url = ?, jwks_url = ?,
-              is_active = ?, jit_provisioning_enabled = ?, default_role_id = ?
+              is_active = ?, jit_provisioning_enabled = ?, trusts_emails = ?, default_role_id = ?
         WHERE id = ?`,
       [
         merged.name,
@@ -227,6 +240,7 @@ export class SsoProviderService {
         merged.jwksUrl,
         merged.isActive ? 1 : 0,
         merged.jitProvisioningEnabled ? 1 : 0,
+        merged.trustsEmails ? 1 : 0,
         merged.defaultRoleId,
         id,
       ]

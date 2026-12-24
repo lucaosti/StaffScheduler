@@ -64,7 +64,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export interface OidcProfile {
   sub: string;
   email?: string;
-  /** True only when the provider asserts it checked that the person owns the address. */
+  /** The provider asserts that the person owns the address, or an administrator vouches for the provider. */
   emailVerified?: boolean;
   givenName?: string;
   familyName?: string;
@@ -96,15 +96,10 @@ export class SsoAuthService {
   constructor(private pool: Pool) {}
 
   /** The URL to redirect the browser to, to start the IdP's login flow. */
-  buildAuthorizationUrl(
-    provider: SsoProvider,
-    redirectUri: string,
-    state: string,
-    nonce: string
-  ): string {
+  buildAuthorizationUrl(provider: SsoProvider, state: string, nonce: string): string {
     const url = new URL(provider.authorizationUrl);
     url.searchParams.set('client_id', provider.clientId);
-    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('redirect_uri', provider.callbackUrl);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', 'openid email profile');
     url.searchParams.set('state', state);
@@ -113,11 +108,7 @@ export class SsoAuthService {
   }
 
   /** Exchanges an authorization code for an ID token at the provider's token endpoint. */
-  async exchangeCodeForIdToken(
-    provider: SsoSignInProvider,
-    code: string,
-    redirectUri: string
-  ): Promise<string> {
+  async exchangeCodeForIdToken(provider: SsoSignInProvider, code: string): Promise<string> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -127,7 +118,7 @@ export class SsoAuthService {
         body: new URLSearchParams({
           grant_type: 'authorization_code',
           code,
-          redirect_uri: redirectUri,
+          redirect_uri: provider.callbackUrl,
           client_id: provider.clientId,
           client_secret: provider.clientSecret,
         }).toString(),
@@ -200,7 +191,7 @@ export class SsoAuthService {
     return {
       sub: claims.sub,
       email: typeof claims.email === 'string' ? claims.email : undefined,
-      emailVerified: claims.email_verified === true,
+      emailVerified: claims.email_verified === true || (claims.email_verified === undefined && provider.trustsEmails),
       givenName: typeof claims.given_name === 'string' ? claims.given_name : undefined,
       familyName: typeof claims.family_name === 'string' ? claims.family_name : undefined,
       fullName: typeof claims.name === 'string' ? claims.name : undefined,

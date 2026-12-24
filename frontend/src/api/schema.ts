@@ -9012,6 +9012,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                     };
                 };
@@ -9098,6 +9099,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl?: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                         isActive?: boolean;
                     };

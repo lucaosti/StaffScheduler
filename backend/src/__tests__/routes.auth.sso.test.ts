@@ -24,7 +24,10 @@ jest.mock('../services/UserService');
 jest.mock('../services/RbacService');
 jest.mock('../services/RefreshTokenService');
 jest.mock('../services/TwoFactorService');
-jest.mock('../services/SsoProviderService');
+jest.mock('../services/SsoProviderService', () => ({
+  ...jest.createMockFromModule<object>('../services/SsoProviderService'),
+  ssoCallbackPath: jest.requireActual('../services/SsoProviderService').ssoCallbackPath,
+}));
 jest.mock('../services/SsoAuthService');
 // `SsoAuthService`'s real module (even auto-mocked) is loaded once to derive
 // its shape, which transitively pulls in `jwks-rsa` → `jose`, an ESM package
@@ -37,11 +40,11 @@ import { SsoProviderService } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { RefreshTokenService } from '../services/RefreshTokenService';
 
-const buildApp = (prefix = '/api/v1/auth') => {
+const buildApp = () => {
   const app = express();
   app.use(express.json());
   app.use(cookieParser());
-  app.use(prefix, createSsoAuthRouter({} as never));
+  app.use('/api/v1/auth', createSsoAuthRouter({} as never));
   app.use(errorHandler);
   return app;
 };
@@ -58,7 +61,9 @@ const activeProvider = {
   jwksUrl: 'https://idp.example.com/jwks',
   isActive: true,
   jitProvisioningEnabled: false,
+  trustsEmails: false,
   defaultRoleId: null,
+  callbackUrl: 'https://app.example.com/api/v1/auth/sso/1/callback',
   createdAt: 'x',
   updatedAt: 'x',
 };
@@ -123,7 +128,7 @@ describe('GET /sso/:id/login', () => {
     expect(nonce).toBeDefined();
   });
 
-  it('scopes the state/nonce cookies to this provider\'s own callback path, derived from the mount prefix', async () => {
+  it('scopes the state/nonce cookies to this provider\'s own callback path', async () => {
     (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest.fn().mockReturnValue('https://idp.example.com/authorize');
 
@@ -152,18 +157,6 @@ describe('GET /sso/:id/login', () => {
       expect(cookie.attrs).not.toContain('samesite=strict');
       expect(cookie.attrs).toContain('httponly');
     }
-  });
-
-  it('builds the authorization URL with a redirect_uri derived from the mount prefix', async () => {
-    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
-    const buildAuthorizationUrl = (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest
-      .fn()
-      .mockReturnValue('https://idp.example.com/authorize');
-
-    await request(buildApp()).get('/api/v1/auth/sso/1/login');
-
-    const [, redirectUri] = buildAuthorizationUrl.mock.calls[0];
-    expect(redirectUri).toMatch(/\/api\/v1\/auth\/sso\/1\/callback$/);
   });
 });
 
@@ -240,11 +233,7 @@ describe('GET /sso/:id/callback', () => {
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe(config.cors.origin);
 
-    expect(SsoAuthService.prototype.exchangeCodeForIdToken).toHaveBeenCalledWith(
-      activeProvider,
-      'auth-code',
-      expect.stringMatching(/\/api\/v1\/auth\/sso\/1\/callback$/)
-    );
+    expect(SsoAuthService.prototype.exchangeCodeForIdToken).toHaveBeenCalledWith(activeProvider, 'auth-code');
     expect(SsoAuthService.prototype.verifyIdToken).toHaveBeenCalledWith(activeProvider, 'id-token-xyz', 'n1');
 
     // The same session cookie a password login issues.

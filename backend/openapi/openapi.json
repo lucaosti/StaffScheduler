@@ -12288,6 +12288,9 @@
                   "jitProvisioningEnabled": {
                     "type": "boolean"
                   },
+                  "trustsEmails": {
+                    "type": "boolean"
+                  },
                   "defaultRoleId": {
                     "anyOf": [
                       {
@@ -12431,6 +12434,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {

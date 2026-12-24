@@ -55,7 +55,9 @@ const provider: SsoSignInProvider = {
   jwksUrl: 'https://idp.example.com/jwks',
   isActive: true,
   jitProvisioningEnabled: false,
+  trustsEmails: false,
   defaultRoleId: null,
+  callbackUrl: 'https://app.example.com/api/v1/auth/sso/1/callback',
   createdAt: 'x',
   updatedAt: 'x',
 };
@@ -78,12 +80,7 @@ const signIdToken = (claimOverrides: Record<string, unknown> = {}, key = private
 
 describe('SsoAuthService.buildAuthorizationUrl', () => {
   it('includes every required OIDC parameter', () => {
-    const url = new SsoAuthService({} as never).buildAuthorizationUrl(
-      provider,
-      'https://app.example.com/api/v1/auth/sso/1/callback',
-      'state-1',
-      'nonce-1'
-    );
+    const url = new SsoAuthService({} as never).buildAuthorizationUrl(provider, 'state-1', 'nonce-1');
     const parsed = new URL(url);
     expect(parsed.origin + parsed.pathname).toBe('https://idp.example.com/authorize');
     expect(parsed.searchParams.get('client_id')).toBe('client-123');
@@ -110,11 +107,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       json: () => Promise.resolve({ id_token: 'the-id-token' }),
     });
 
-    const idToken = await new SsoAuthService({} as never).exchangeCodeForIdToken(
-      provider,
-      'auth-code',
-      'https://app.example.com/callback'
-    );
+    const idToken = await new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'auth-code');
 
     expect(idToken).toBe('the-id-token');
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
@@ -124,6 +117,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
     expect(body.get('code')).toBe('auth-code');
     expect(body.get('client_id')).toBe(provider.clientId);
     expect(body.get('client_secret')).toBe(provider.clientSecret);
+    expect(body.get('redirect_uri')).toBe(provider.callbackUrl);
   });
 
   it('throws when the token endpoint responds with a non-2xx status', async () => {
@@ -133,14 +127,14 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       text: () => Promise.resolve('invalid_grant'),
     });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'bad-code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'bad-code')
     ).rejects.toThrow(/400.*invalid_grant/);
   });
 
   it('throws when the response has no id_token', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/did not include an id_token/);
   });
 
@@ -151,14 +145,14 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       text: () => Promise.reject(new Error('stream closed')),
     });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/^Identity provider token exchange failed \(500\)$/);
   });
 
   it('falls back to an empty object when the success body fails to parse as JSON', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.reject(new Error('not json')) });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/did not include an id_token/);
   });
 
@@ -171,11 +165,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
             init.signal.addEventListener('abort', () => reject(new Error('This operation was aborted')));
           })
       );
-      const resultPromise = new SsoAuthService({} as never).exchangeCodeForIdToken(
-        provider,
-        'code',
-        'https://app.example.com/callback'
-      );
+      const resultPromise = new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code');
       const assertion = expect(resultPromise).rejects.toThrow(/aborted/);
       await jest.advanceTimersByTimeAsync(20_000);
       await assertion;
@@ -223,6 +213,18 @@ describe('SsoAuthService.verifyIdToken', () => {
       'expected-nonce'
     );
     expect(profile.emailVerified).toBe(false);
+  });
+
+  it.each([
+    ['accepts a missing claim', undefined, true],
+    ['still refuses an address the provider calls unverified', false, false],
+  ])('from a trusted provider %s (#1199)', async (_case, claim, verified) => {
+    const profile = await new SsoAuthService({} as never).verifyIdToken(
+      { ...provider, trustsEmails: true },
+      signIdToken({ email_verified: claim }),
+      'expected-nonce'
+    );
+    expect(profile.emailVerified).toBe(verified);
   });
 
   it.each([
