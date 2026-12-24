@@ -289,6 +289,31 @@ describe('delegations (real DB) — regression for the missing delegation.manage
   });
 });
 
+describe('departments (real DB)', () => {
+  it('gives a member the same department fields an administrator gets', async () => {
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, manager_id, org_unit_id, is_active) VALUES ('Member view', ?, ?, 1)`,
+      [delegateeId, orgUnitId]
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?), (?, ?)`, [
+      delegateeId, dept.insertId, userId, dept.insertId,
+    ]);
+
+    const list = async (cookie: string) => {
+      const res = await request(app).get('/api/v1/departments').set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      return res.body.data.find((d: { id: number }) => d.id === dept.insertId);
+    };
+    const asAdmin = await list(await authCookie());
+    const asMember = await list(await loginCookie(DELEGATEE_EMAIL, DELEGATEE_PASSWORD));
+    await admin.query(`DELETE FROM departments WHERE id = ?`, [dept.insertId]);
+
+    const expected = { managerId: delegateeId, managerName: 'Itest Delegatee', orgUnitId, employeeCount: 2 };
+    expect(asAdmin).toMatchObject(expected);
+    expect(asMember).toMatchObject(expected);
+  });
+});
+
 describe('directory and dashboard (real DB)', () => {
   it('GET /api/users returns the seeded admin via the unscoped path', async () => {
     const cookie = await authCookie();
