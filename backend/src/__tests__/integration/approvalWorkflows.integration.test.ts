@@ -330,10 +330,10 @@ it('a swap approval that waited for a change to an assignment sees that change',
 
 describe('escalation', () => {
   /** Files a request whose only step has been waiting on `approver` for two days. */
-  const fileOverdue = async (approver: number) => {
+  const fileOverdue = async (approver: number, requester = employee) => {
     await setApprovers(approver);
     await admin.query('UPDATE approval_steps SET escalate_after_hours = 1, auto_approve_for_owner = 0');
-    const request = await fileTimeOff();
+    const request = await fileTimeOff(nextDate(), requester);
     await admin.query('UPDATE pending_approvals SET created_at = NOW() - INTERVAL 2 DAY');
     return request;
   };
@@ -352,6 +352,22 @@ describe('escalation', () => {
     const request = await fileOverdue(manager);
     await expect(services.decisions.processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
+  });
+
+  it('passes over the requester, to the manager above or to nobody', async () => {
+    const request = await fileOverdue(colleague, manager);
+    await services.decisions.processEscalations();
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
+
+    const director = await makeUser('director');
+    const parent = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Parent', ?, 1)`, [director]);
+    await admin.query('UPDATE org_units SET parent_id = ? WHERE id = ?', [parent, unit]);
+    await services.decisions.processEscalations();
+    await admin.query('UPDATE org_units SET parent_id = NULL WHERE id = ?', [unit]);
+    expect(await stepsOf(request.id)).toEqual([
+      expect.objectContaining({ status: 'escalated', assignee: colleague }),
+      expect.objectContaining({ status: 'pending', assignee: director }),
+    ]);
   });
 });
 

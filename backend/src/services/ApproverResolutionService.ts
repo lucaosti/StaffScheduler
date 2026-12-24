@@ -27,7 +27,7 @@ export interface ResolveContext {
   subjectRoleIds?: number[];
 }
 
-const MAX_ORG_DEPTH = 20;
+export const MAX_ORG_DEPTH = 20;
 
 export class ApproverResolutionService {
   private responsibilitySvc: ResponsibilityRuleService;

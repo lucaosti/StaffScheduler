@@ -688,10 +688,16 @@ describe('ApprovalDecisionService.cancelRequest', () => {
 });
 
 describe('ApprovalDecisionService.processEscalations', () => {
-  const overdueRow = (id: number, request: Record<string, number>) => ({
-    ...buildPaRow({ id, shift_swap_request_id: null, policy_exception_id: null, ...request }),
-    manager_id: 70,
-  });
+  const overdueRow = (id: number, request: Record<string, number>) =>
+    buildPaRow({ id, shift_swap_request_id: null, policy_exception_id: null, ...request });
+
+  /** Answers the lookup of the next manager with `managers`, and every write with `affectedRows`. */
+  const answer = (execute: jest.Mock, managers: number[], affectedRows: number) =>
+    execute.mockImplementation(async (sql: string) =>
+      sql.includes('WITH RECURSIVE chain')
+        ? [managers.map((id) => ({ manager_user_id: id })), null]
+        : [{ affectedRows, insertId: 99 }, null]
+    );
 
   it('returns an empty result when nothing is overdue', async () => {
     const { pool, execute } = makePool();
@@ -703,17 +709,15 @@ describe('ApprovalDecisionService.processEscalations', () => {
 
   it('marks each overdue row escalated and opens a new one for the manager, for every request type', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([
-        [
-          overdueRow(1, { time_off_request_id: 10 }),
-          overdueRow(2, { employee_loan_id: 11 }),
-          overdueRow(3, { shift_swap_request_id: 12 }),
-          overdueRow(4, { policy_exception_id: 13 }),
-        ],
-        null,
-      ])
-      .mockResolvedValue([{ affectedRows: 1, insertId: 99 }, null]);
+    answer(execute, [70], 1).mockResolvedValueOnce([
+      [
+        overdueRow(1, { time_off_request_id: 10 }),
+        overdueRow(2, { employee_loan_id: 11 }),
+        overdueRow(3, { shift_swap_request_id: 12 }),
+        overdueRow(4, { policy_exception_id: 13 }),
+      ],
+      null,
+    ]);
 
     const result = await new ApprovalDecisionService(pool).processEscalations();
 
@@ -726,7 +730,7 @@ describe('ApprovalDecisionService.processEscalations', () => {
         { pendingApprovalId: 4, entityRef: { policyExceptionId: 13 }, escalatedToUserId: 70 },
       ],
     });
-    const [, update, insert] = execute.mock.calls;
+    const [, , update, insert] = execute.mock.calls;
     expect(update[0]).toContain("AND status = 'pending'");
     expect(update[1]).toEqual(['escalated', 1]);
     expect(insert[0]).toContain('INSERT INTO pending_approvals');
@@ -735,9 +739,15 @@ describe('ApprovalDecisionService.processEscalations', () => {
 
   it('opens nothing for a row decided since it was read', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[overdueRow(1, { time_off_request_id: 10 })], null])
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    answer(execute, [70], 0).mockResolvedValueOnce([[overdueRow(1, { time_off_request_id: 10 })], null]);
+
+    await expect(new ApprovalDecisionService(pool).processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves a row nobody above can take as it is', async () => {
+    const { pool, execute } = makePool();
+    answer(execute, [], 1).mockResolvedValueOnce([[overdueRow(1, { time_off_request_id: 10 })], null]);
 
     await expect(new ApprovalDecisionService(pool).processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
     expect(execute).toHaveBeenCalledTimes(2);
