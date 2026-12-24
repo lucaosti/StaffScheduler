@@ -5,8 +5,7 @@
  *   - countUsers (entire method, all filter branches + error)
  *   - updateUser with position / hourlyRate / roleIds (empty + non-empty)
  *   - verifyPassword catch when bcrypt.compare throws
- *   - getUsersForManager search + departmentId filters and pagination
- *   - countUsersForManager admin path, manager path with filters, error
+ *   - managerId filter of getAllUsers and countUsers
  *
  * @author Luca Ostinelli
  */
@@ -294,109 +293,15 @@ describe('UserService.verifyPassword error path', () => {
   });
 });
 
-// ─── getUsersForManager — search, departmentId, pagination ───────────────────
+// ─── managerId filter ─────────────────────────────────────────────────────────
 
-describe('UserService.getUsersForManager filters and pagination', () => {
-  const managerActor = { id: 99, email: 'm@x', isActive: true, permissions: [] } as never;
-
-  it('applies search filter', async () => {
+describe('UserService managerId filter', () => {
+  it.each(['getAllUsers', 'countUsers'] as const)('%s limits the result to people in departments the manager manages', async (method) => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[userRow], null] as Tuple);
-    const svc = new UserService(pool);
-    const out = await svc.getUsersForManager(managerActor, { search: 'alice' });
-    expect(out.length).toBe(1);
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/first_name LIKE/);
-  });
-
-  it('applies departmentId filter', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[userRow], null] as Tuple);
-    const svc = new UserService(pool);
-    const out = await svc.getUsersForManager(managerActor, { departmentId: 7 });
-    expect(out.length).toBe(1);
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/ud\.department_id/);
-  });
-
-  it('appends LIMIT/OFFSET when pagination provided', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[userRow], null] as Tuple);
-    const svc = new UserService(pool);
-    await svc.getUsersForManager(managerActor, {}, { limit: 5, offset: 10 });
-    // Inlined, never bound: MySQL rejects a bound LIMIT/OFFSET under execute() (#824).
+    execute.mockResolvedValueOnce([[], null] as Tuple);
+    await new UserService(pool)[method]({ managerId: 9, departmentId: 4 });
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toMatch(/LIMIT 5 OFFSET 10$/);
-    expect(params).toEqual([99]);
-  });
-});
-
-// ─── countUsersForManager ─────────────────────────────────────────────────────
-
-describe('UserService.countUsersForManager', () => {
-  it('delegates to countUsers for admin', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ total: 20 }], null] as Tuple);
-    const svc = new UserService(pool);
-    const count = await svc.countUsersForManager(
-      { id: 1, email: 'a@x', isActive: true, permissions: ['settings.manage'] } as never
-    );
-    expect(count).toBe(20);
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/COUNT\(DISTINCT u\.id\)/);
-  });
-
-  it('counts by manager without filters', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ total: 3 }], null] as Tuple);
-    const svc = new UserService(pool);
-    const count = await svc.countUsersForManager(
-      { id: 9, email: 'm@x', isActive: true, permissions: [] } as never
-    );
-    expect(count).toBe(3);
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/d\.manager_id/);
-  });
-
-  it('applies search filter for manager path', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ total: 1 }], null] as Tuple);
-    const svc = new UserService(pool);
-    await svc.countUsersForManager(
-      { id: 9, email: 'm@x', isActive: true, permissions: [] } as never,
-      { search: 'bob' }
-    );
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/first_name LIKE/);
-  });
-
-  it('applies departmentId filter for manager path', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ total: 2 }], null] as Tuple);
-    const svc = new UserService(pool);
-    await svc.countUsersForManager(
-      { id: 9, email: 'm@x', isActive: true, permissions: [] } as never,
-      { departmentId: 4 }
-    );
-    const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/ud\.department_id/);
-  });
-
-  it('returns 0 when result row missing total', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{}], null] as Tuple);
-    const svc = new UserService(pool);
-    expect(await svc.countUsersForManager(
-      { id: 9, email: 'm@x', isActive: true, permissions: [] } as never
-    )).toBe(0);
-  });
-
-  it('bubbles errors from DB', async () => {
-    const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('conn lost'));
-    const svc = new UserService(pool);
-    await expect(
-      svc.countUsersForManager({ id: 9, email: 'm@x', isActive: true, permissions: [] } as never)
-    ).rejects.toThrow('conn lost');
+    expect(sql).toMatch(/u\.id IN \(SELECT .* WHERE md\.manager_id = \?\)/s);
+    expect(params).toEqual([4, 9]);
   });
 });

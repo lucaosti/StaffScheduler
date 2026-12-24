@@ -66,14 +66,16 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { RbacService } from '../RbacService';
 import { ForbiddenError, ValidationError } from '../../errors';
 import { User } from '../../types';
-import { assertInScope, scopeFor } from './AccessPolicy';
+import { AccessPolicy, assertInScope, scopeFor } from './AccessPolicy';
 
 export class UserAuthorityService {
   private readonly rbac: RbacService;
+  private readonly policy: AccessPolicy;
 
   /** `permission` is the code admitting the calling surface; its scope bounds the actor. */
   constructor(private readonly pool: Pool, private readonly permission: string) {
     this.rbac = new RbacService(pool);
+    this.policy = new AccessPolicy(pool);
   }
 
   /**
@@ -149,5 +151,25 @@ export class UserAuthorityService {
     if (targetPermissions.some((code) => !held.has(code))) {
       throw new ForbiddenError('You cannot modify an account with permissions you do not hold');
     }
+  }
+
+  /**
+   * Refuses (404) adding the target to, or removing them from, a department
+   * outside the actor's scope. Memberships that stay as they are need no
+   * authority, so a person shared with another unit can still be moved within
+   * the actor's own. Absent `departmentIds` means "unchanged".
+   */
+  async assertCanSetDepartments(actor: User, targetUserId: number, departmentIds: number[] | undefined): Promise<void> {
+    if (departmentIds === undefined || scopeFor(actor, this.permission) === null) return;
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT department_id FROM user_departments WHERE user_id = ?',
+      [targetUserId]
+    );
+    const current = rows.map((r) => r.department_id as number);
+    const changed = [
+      ...departmentIds.filter((id) => !current.includes(id)),
+      ...current.filter((id) => !departmentIds.includes(id)),
+    ];
+    await this.policy.assertReach(actor, this.permission, 'department', changed);
   }
 }

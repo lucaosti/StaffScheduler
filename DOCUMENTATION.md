@@ -49,7 +49,7 @@ Three-tier separation of concerns:
 └─────────────────────┘    JSON     └─────────────────────┘          └──────────────────┘
 ```
 
-The frontend is a React SPA. The backend is an Express REST API. Durable state lives in MySQL; JWTs are stored client-side and validated on every request. Ephemeral shared state — the token-revocation blacklist, the auth-context cache and the module cache — uses **Redis when reachable** (on by default, `backend/src/config/redis.ts`), so several backend instances stay consistent and revocation survives a restart; without Redis those caches fall back transparently to process-local state, keeping single-instance and local runs zero-configuration. The API layer itself remains stateless, so it scales horizontally behind a load balancer once Redis holds the shared caches.
+The frontend is a React SPA. The backend is an Express REST API. Durable state lives in MySQL; JWTs are stored client-side and validated on every request. Ephemeral shared state — the token-revocation blacklist, the auth-context cache and the module cache — uses **Redis when reachable** (on by default, `backend/src/config/redis.ts`), so several backend instances stay consistent and revocation survives a restart; without Redis those caches fall back transparently to process-local state, keeping single-instance and local runs zero-configuration. That cross-instance guarantee holds only while Redis is reachable: a logout recorded during a Redis outage lives in the serving instance's memory (which keeps honouring it after Redis recovers), so other replicas, or a restarted one, accept that access token until it expires — at most `JWT_EXPIRES_IN`, 15 minutes by default. Refresh tokens and deactivation are enforced from MySQL and are unaffected. The API layer itself remains stateless, so it scales horizontally behind a load balancer once Redis holds the shared caches.
 
 ### Backend structure
 
@@ -665,6 +665,7 @@ One rule, enforced by `UserAuthorityService` on every surface that writes accoun
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
 - **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all: the accounts they create, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
+- **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
 - Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules — scope included, since `role.manage` already admits `/roles/users/:id`, which assigns any role organization-wide. Refusals are `403 FORBIDDEN`; an account outside the actor's scope is `404`, as for any out-of-scope row.
 - Not covered yet: comparing the *breadth* of a target's own scope with the actor's. The sound form compares per permission, and under the default roles (the Employee role is unscoped) it would refuse every scoped manager every employee; it needs a decision about the default roles first.
@@ -690,6 +691,43 @@ reports `engine` (`"or-tools"` or `"greedy"`) and `degraded`. `degraded: true`
 means the optimum was requested but the run fell back to greedy, so the output
 is a draft; the UI surfaces this prominently and a warning is logged. This makes
 it unambiguous whenever a schedule is a draft rather than the optimum.
+
+**Every run is re-checked by ComplianceEngine before anything is persisted or
+proposed** (#963). Both engines are held to the validator, which proves only that
+they obeyed the problem they were given; this check guards against the problem
+itself having left out work ComplianceEngine counts. So it reads nothing the
+problem was built from: `generatedScheduleCompliance.ts` loads, with its own
+query, every pending/confirmed assignment of the people the run assigns within
+14 days of each candidate, resolves their limits through WorkingTimeLimitsService
+on the candidate's own date, and runs ComplianceEngine's own `checkCompliance`
+over every assignment the run would add — exactly what `evaluateAssignmentCompliance`
+does for a manual assignment, with **one documented difference**: rows on a
+same-department schedule that never happened (a draft other than this one and its
+chosen predecessor, or an archived schedule never published) are excluded, since a
+department's drafts are alternative versions of a period and at most one happens.
+On a published schedule its own rows are excluded too, as its proposal replaces
+them. An assignment the check refuses is **withheld**, never written, and the run
+reports `degraded: true` with a `degradedReason` naming the first five (user,
+shift, rule), logs the first twenty with the total, and counts each on
+`optimization_withheld_assignments_total{rule}`. Withholding was chosen over
+refusing the whole schedule: removing work can never create a working-time
+violation, so the result is always legal and loses only coverage — the accepted
+failure mode of a best-effort engine — whereas refusing would turn one bad pairing
+into an empty result for the planner. An engine that returns a shift or person it
+was never given is not a compliance case but an engine fault: the run fails with
+`OPTIMIZATION_FAILED` and nothing is written.
+
+**One generation per schedule at a time.** `AutoScheduleService.generate` holds the
+MySQL named lock `schedule-generate-<id>` (hashed with the database name, since lock
+names are server-wide) from load to persist; a second caller —
+the synchronous path, a queued job, or both — gets `409 CONFLICT` at once instead of
+a duplicate solve that would stack on the first. A named lock rather than
+`SELECT … FOR UPDATE`: it belongs to a connection, not a transaction, so nothing
+keeps a transaction open across a solve, the server releases it if the holder
+dies, and it holds across replicas.
+
+On a re-run of a draft, `coveragePercentage` counts the rows the draft already held
+as well as those the run created — it describes the schedule, not the run.
 
 Install the Python solver in a virtual environment (the backend spawns `python3`
 from `PATH`, so start it from a shell where the environment is active):
@@ -859,9 +897,42 @@ Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.
 Constraints 2, 2b, 5, 6 and 7 also account for shifts the employee already holds
 on **other** schedules (`existing_assignments`), so back-to-back schedule periods
 cannot jointly bust a limit each satisfies alone. **Which** other schedules count
-is a decision, not a sweep: assignments on **published** schedules within ±14 days,
-plus the schedule this one explicitly continues from (`previous_schedule_id`),
-whatever its status. A monthly schedule is consequent on the one before it, and
+is a decision, not a sweep: every live assignment within ±14 days on any other
+schedule **except a draft of the same department** — those are competing
+generations of a period, at most one of which will happen — unless that draft is
+the schedule this one explicitly continues from (`previous_schedule_id`). Another
+department's draft counts (#963): it is a second unit planning the same person —
+a loan, or someone in two departments — and counting only published schedules let
+two units' drafts give a loaned person 8 h of rest under an 11 h limit. An archived
+schedule counts when it was ever published (`published_at` set) or belongs to
+another department: archiving accepts drafts too, and a discarded same-department
+draft must not constrain the generation that replaced it. This is the set
+ComplianceEngine judges a manual assignment against, less the same department's
+schedules that never happened — the same exclusion the post-solve check makes.
+
+**Work already on the draft being generated is fixed work.** Each live assignment
+on the schedule enters the problem as an `existing_assignment` of its holder and
+as a seat taken on its shift (`min_staff`/`max_staff` lowered), so the run fills
+only what is still open. The solve used to ignore these rows while the draft path's
+`INSERT IGNORE` kept them, so a manual assignment was invisible and a second
+`generate` stacked a whole second solution on the first — each compliant alone,
+the union giving people 0 h of rest from a night shift into a morning and 64 h
+weeks. Replacing a draft's unpinned rows on every run was rejected: nothing tells
+an earlier run's row from one a manager made by hand, and silently deleting manual
+work is the worse failure. A published schedule is different — its re-solve
+proposes a whole replacement set, so its rows are the pinned commitments the
+solver weighs instead. Held people also count toward the shift's "at least N at
+level L" requirements (#974): each requirement is lowered by the holders who meet
+it — the skill at that level or above, an unrecorded level reading as 0 — and
+dropped when they meet it fully, the same way the seats are lowered, so the
+validator and both engines keep enforcing "N qualified among the people this run
+assigns" and only the open N changes. Pairing rules need identities rather than
+a count, so each shift also lists its holders (`held_employee_ids`), and the
+validator and both engines treat them as present (#1011): a trainee may join a
+shift their supervisor already holds, and nobody joins one held by a person they
+must be kept apart from.
+
+The predecessor exception exists because a monthly schedule is consequent on the one before it, and
 when several generations cover the same period — an abandoned one alongside the
 one that happened — which is the predecessor is the manager's judgement:
 `GET /schedules/:id/predecessor-candidates` lists them, `PUT /schedules/:id`
@@ -1038,13 +1109,17 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 **Lifecycle**: `clock-in` creates a record with `clock_out = NULL, status = 'pending'`. `clock-out` fills `clock_out`. Only a clocked-out record (`clock_out IS NOT NULL`) can be approved; a still-open record can only be rejected outright.
 
+**One open record per user (#851)**: the schema enforces it, not only the service. `attendance_records.open_marker` is a stored generated column, `1` while `clock_out IS NULL` and `NULL` once closed, under `UNIQUE (user_id, open_marker)` — MySQL has no partial unique index, and a unique key admits any number of NULLs, so closed records are unrestricted. The service still checks for an open record first, for the common case; two concurrent clock-ins that both pass that check are settled by the key, and the losing INSERT's `ER_DUP_ENTRY` is mapped to the same `409 CONFLICT`. Before the key existed, a double tap could create two open records whose hours were later paid twice. The migration that added the key (`20261108120000_harden_attendance_punches`) first closed any duplicates already present: per user the newest open record stays open and each older one is closed at its own `clock_in` (zero hours), keeping its status and gaining a note that says so.
+
+**Punch source**: each record stores `source` (`self` or `kiosk`) and, for a kiosk punch, `kiosk_device_id` — where the record was opened. The `attendance.clock_in` and `attendance.clock_out` audit entries carry the same pair in their `after` payload, since a record opened at a kiosk can be closed elsewhere.
+
 **Separation of duties**: a reviewer holding `attendance.approve` still cannot approve or reject their own record — `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
 
 **Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `payroll` module in addition to `attendance`, and by `attendance.read`.
 
 Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
-**Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect and the coordinates (if any) are stored but not checked. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
+**Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry against the `user` entity, since a rejected punch creates no record) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. The coordinates are used for that check only and never stored (#1051): an accepted punch keeps the id of the fence that contained it (`attendance_records.geofence_id`, `NULL` when no fence was checked), and a rejected one keeps only the audit entry. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
 
 ```text
 GET    /api/departments/:id/geofences               list a department's fences
@@ -1064,7 +1139,7 @@ DELETE /api/departments/:id/kiosks/:kioskId      revoke a device
 POST   /api/attendance/kiosk/punch                punch (toggle) by employee id — kiosk-token auth, no user session
 ```
 
-`POST /kiosk/punch` is mounted ahead of `authenticate` in `routes/attendance.ts` so it never runs through user auth: `authenticateKiosk` (`middleware/kioskAuth.ts`) is the only gate. It resolves the employee id to a user scoped to the device's own department (`KioskService.resolveEmployee`, an active `users` row joined to `user_departments`), then calls `AttendanceService.punch(userId)`, which toggles — clocks in if the user has no open record, clocks out the open one otherwise — so the same button on the tablet serves both directions without the employee having to remember their current state.
+`POST /kiosk/punch` is mounted ahead of `authenticate` in `routes/attendance.ts` so it never runs through user auth: `authenticateKiosk` (`middleware/kioskAuth.ts`) is the only gate. It resolves the employee id to a user scoped to the device's own department (`KioskService.resolveEmployee`, an active `users` row joined to `user_departments`), then calls `AttendanceService.punch(userId, deviceId)`, which toggles — clocks in if the user has no open record, clocks out the open one otherwise — so the same button on the tablet serves both directions without the employee having to remember their current state. A punch arriving less than 10 seconds after that user's previous one is treated as a double tap (or a client retry): nothing is recorded and the earlier punch is returned, so a double tap at the end of a shift does not clock the person back in. Of two simultaneous taps the second gets a `409`. Kiosk punches are **exempt from the geofence**: the device is bound to one department and physically placed there, and it sends no coordinates, so checking the fence rejected every kiosk clock-in in a fenced department. Self punches are always checked. Each kiosk punch records `source = 'kiosk'` and the device id on the record and in its audit entry.
 
 Device management uses the same `canManageDepartment` access rule as geofences. Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person.
 
@@ -1646,7 +1721,7 @@ Every keep/delegate/open-to-structure action appends one row to `decision_reassi
 ## 9d. Shift swaps
 
 ```text
-GET    /api/shift-swap                    list requests, scoped to the caller unless shiftswap.approve (authenticated)
+GET    /api/shift-swap                    list the caller's requests; shiftswap.approve also lists those inside its scope (authenticated)
 POST   /api/shift-swap                    propose a swap (authenticated)
 GET    /api/assignments/:id/swap-candidates  eligible target assignments for one of the caller's own assignments (authenticated)
 POST   /api/shift-swap/:id/respond        the target accepts or declines (identity-gated: target only)
@@ -1702,6 +1777,7 @@ them ships as an opt-in Docker Compose profile.
 - `db_pool_connections` — a gauge of the mysql2 pool by state
   (`total`/`free`/`in_use`/`queued`), sampled at scrape time;
 - `optimization_queue_depth` — optimization jobs waiting in the BullMQ queue.
+- `optimization_withheld_assignments_total{rule}` — generated assignments the post-solve compliance check withheld, by ComplianceEngine rule (#963). Labelled by rule only, never by id. Any non-zero rate is a disagreement between the engines or the problem builder and ComplianceEngine, and worth chasing.
 
 `/metrics` is mounted **outside** `/api` (a scraper is not a JWT user) and guarded
 by a static bearer token: set `METRICS_TOKEN` and scrapers must send
@@ -1970,6 +2046,14 @@ must pass `--scale backend=N`, or Compose scales back to one replica.
 Requires Redis (the default): with `REDIS_ENABLED=false` the caches are
 process-local and replicas would disagree with each other.
 
+Redis runs with `--maxmemory 256mb --maxmemory-policy noeviction`. BullMQ
+requires `noeviction`, and an eviction policy would silently drop token
+revocations: `allkeys-*` evicts anything, and `volatile-*` evicts exactly the
+revocation keys, which all carry a TTL. At the limit Redis refuses writes
+instead; the cache store then falls back to process-local state, so alert on
+Redis memory usage (`used_memory` against `maxmemory`) rather than discovering
+it as replicas disagreeing.
+
 ### MySQL read-replica routing for analytical reads
 
 Distinct from the backend-instance replicas above: this is a **MySQL** read
@@ -2203,13 +2287,13 @@ The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former
 | The timeline is lanes and bars, not "the schedule drawn" | A view that renders `shifts` on a time axis would have to be rewritten the first time anything else needs the same picture — a hospital wants its operating theatres on a timeline, where the lane is a room and the bar is a procedure, and none of that is a shift. So the model is deliberately smaller than scheduling: a **lane** is something time is booked against, a **bar** is a half-open interval on one lane, and a **scope** is a date range plus the org units the caller may see. Two sources exist rather than one because an abstraction with a single implementation is an indirection that breaks on the second caller; shifts and on-call periods are both already in the schema, genuinely different in shape, and overlap in time — which is itself what a planner wants to see. Operating theatres are **not** implemented: there is no room, procedure or equipment entity to draw, and inventing one would be the opposite mistake. Each source scopes inside its own query, because "which org unit owns this bar" has a different answer for a person and for a room, so a single downstream filter would be wrong the moment a lane stops being an employee. |
 | Timeline visibility is its own permission, and its projection is narrow | `timeline.read` shows the caller's own organization units and their subtrees; `timeline.read_all` lifts the **membership** bound — a planner is not limited to the ward they happen to belong to — while the org-unit scope a role carries still binds in both cases, so a manager scoped to one ward never sees another's. Two codes because `allowedOrgUnitIds` is NULL — meaning unrestricted — for anyone whose roles carry no org-unit scope, so one code granted to the Employee role would publish the whole organization's movements to everyone in it. The scope is computed from **membership** (`user_org_units`, expanded through the subtree) and intersected with the role scope when there is one, so a scoped role can only narrow it. Someone attached to no unit sees an empty timeline rather than everything — the direction in which a misconfigured membership is visible rather than catastrophic. `schedule.read` is not reused: it governs the schedule as an object of planning, while this governs seeing *people*. The projection is name, activity, start, end and status — never pay, never assignment notes, and **absences do not appear at all**, because showing who is away on the covered days makes leave and sickness deducible. Columns are listed explicitly rather than selected and trimmed, so a column added to `users` later cannot surface here by omission. |
 | Permission-based RBAC (no hardcoded roles) | Roles are customer data. Hard-wiring `admin`/`manager`/`employee` prevents multi-tier hierarchies. `user_roles` grants are scoped and time-bound, supporting org-unit subtree access and temporary elevation. |
-| JWT in httpOnly cookie + JTI blacklist | The cookie prevents XSS from stealing the token. The `jti` claim in each token enables server-side revocation on logout through a blacklist in the shared cache store: Redis when reachable, so revocation holds across replicas and restarts, with an in-process map as the single-instance fallback. |
+| JWT in httpOnly cookie + JTI blacklist | The cookie prevents XSS from stealing the token. The `jti` claim in each token enables server-side revocation on logout through a blacklist in the shared cache store: Redis when reachable, so revocation holds across replicas and restarts, with an in-process map as the single-instance fallback. A lookup consults both stores, so a revocation written to memory during a Redis outage is still honoured on that instance after Redis recovers; on other replicas, or after a restart, the token stays valid for the rest of its lifetime (≤ `JWT_EXPIRES_IN`). Failing closed on a Redis error was rejected because it turns every Redis outage into an authentication outage. Redis runs with `--maxmemory-policy noeviction` because an LRU policy would evict revocations and BullMQ jobs under memory pressure (#979). |
 | Auth cookie is `SameSite=Strict` | The SPA's HTML shell is public and all authenticated calls are same-site fetches, so Strict costs nothing and closes the residual CSRF window Lax leaves for top-level GET navigations. |
 | Single MySQL pool per process | `src/index.ts` reuses the pool owned by the `database` singleton (`config/database.ts`) instead of creating a second one, so the configured `DB_POOL_LIMIT` is the real ceiling against MySQL. |
 | Working-time limits live on an effective-dated employment contract | A contract is a shared, named bundle of limits (`employment_contracts`) associated with a person over a period (`user_employment_contracts`). Previously they were columns on `user_preferences`: unshareable, so each person's limits were retyped and drifted independently; undated, so moving to part-time overwrote the value and last month's schedule appeared to violate a limit that did not apply then; and incomplete, since the daily cap was not stored at all — the engines invented `max(8, weekly/5)`, a formula appearing in no contract and no documentation as a decision, yet enforced as a hard constraint. A dedicated entity rather than a `policies` scope because `policies` has no validity period, and effective dating is the whole point. When a schedule period spans a contract change the optimizer takes the **most restrictive** limit in force at any point in it: conservative in the direction that matters, since it can under-schedule someone whose limits rose but never produces a schedule breaching a limit that applied while it ran. Per-shift resolution is the eventual answer and is deliberately not built first, because it makes limits vary per shift and reshapes the problem format both engines agree on. |
 | Equity carries a deviation from the team average, not a raw count | Weekend and night loads were counted per solve, so someone who worked every weekend in March started April level with a colleague who worked none. Carrying raw totals fixes that and creates a worse problem: a person who joined mid-period appears never to have worked a weekend and is chosen for the next ones until they "catch up", which is a penalty for having been hired later. A deviation puts a new joiner at zero — neither owed nor owing. The average is taken over **the candidates of this solve**, not the whole organization, because the comparison that means anything is with the people the solver is choosing between; averaging across departments would compare a ward with an office. Carried values are normalised to be non-negative, which changes nothing the solver optimises (`max − min` is invariant under adding the same constant to every load) and spares both engines a negative lower bound on every load variable. |
 | Labour cost is the lowest objective level, never a weight | `hourly_rate` reaches the CP-SAT engine as the last of four lexicographic levels (MEDIUM > DISRUPTION > SOFT > COST, §6): it can only choose between plans already tied on coverage, disruption, preferences and fairness. It was first kept out of the objective entirely, because a cost term makes the solver systematically prefer cheaper staff and pay correlates with seniority, age and tenure — indirect discrimination by a system nobody reads as a pay decision. That objection holds against a **weighted** term, where "all else equal, pick the cheaper" happens often and lands on the same people every time; as a strict tie-breaker below fairness it cannot trade a person's equity for money. A hard budget ceiling stays rejected: under a tight budget coverage collapses and the solver ends up deciding which shifts go unstaffed, a service decision disguised as a technical constraint. The greedy engine does not read cost at all. |
-| A schedule continues from ONE chosen predecessor, not from every other schedule | The boundary read used to take every other schedule within ±14 days and filter on the *assignment's* status, never the *schedule's* — so drafts and archived generations counted as though they had happened. A planner comparing candidate generations for a period had all of them read at once: one person appeared to be working several overlapping sets of shifts, their consecutive-days and weekly-hours history at the boundary was inflated by however many existed, and the new month was constrained by work that will never happen, since at most one of them can be published. Now: published schedules, which are what happened, plus the explicitly chosen predecessor whatever its status — a planner who names a draft means it. `previous_schedule_id` is a column and not an inferred rule because the inference (latest published schedule for the department ending before this one) is right in the ordinary case and cannot settle the case it exists for; NULL therefore means "resolve the default", not "no predecessor". The candidate list deliberately includes archived schedules — an abandoned generation is precisely what the choice may be between — and flags which one the default would pick, so the UI never re-derives the rule. |
+| A schedule continues from ONE chosen predecessor, not from every other schedule | The boundary read used to take every other schedule within ±14 days and filter on the *assignment's* status, never the *schedule's* — so drafts and archived generations counted as though they had happened. A planner comparing candidate generations for a period had all of them read at once: one person appeared to be working several overlapping sets of shifts, their consecutive-days and weekly-hours history at the boundary was inflated by however many existed, and the new month was constrained by work that will never happen, since at most one of them can be published. Now: every other schedule except the same department's drafts — the competing generations — plus the explicitly chosen predecessor whatever its status, since a planner who names a draft means it. The exclusion was first written as "published only" and that was too wide (#963): another department's draft is a second unit planning the same person, not a competing version of this period, and an archived schedule that was ever published is a period that happened; both are counted by ComplianceEngine, which judges the generated schedule afterwards. A same-department archived schedule that was never published is a discarded draft and stays excluded with the drafts. `previous_schedule_id` is a column and not an inferred rule because the inference (latest published schedule for the department ending before this one) is right in the ordinary case and cannot settle the case it exists for; NULL therefore means "resolve the default", not "no predecessor". The candidate list deliberately includes archived schedules — an abandoned generation is precisely what the choice may be between — and flags which one the default would pick, so the UI never re-derives the rule. |
 | A replanning proposal stores the whole solved plan, not just the diff | The plan sits between solving and deciding, and the world moves in between. Storing only the diff and re-deriving the rest at apply time means trusting that nothing else moved. Re-solving at approval and requiring the diff to match was rejected: a solver is not required to return the same optimum twice, so an approved diff could legitimately fail to reproduce and the planner would have approved a decision the system then declines to make. Storing the whole set and verifying it against live data means what gets applied is exactly what was approved, or nothing. The verification is deliberately narrow — shifts still exist and still belong to the schedule, people are still active — and does **not** re-run the constraint validator: the plan was legal when solved, and re-litigating it here would create a second authority on what is legal. A plan invalidated by a genuine change in the inputs is caught by re-solving, not by a second opinion. |
 | Replanning proposals live in their own table, not `change_requests` | `change_requests` carries a proposed payload and routes it through `approval_workflows`, which is the right shape — but its `apply` executes no domain effect for any change type: it marks the row applied and writes an audit entry, leaving a human to perform the change. A replanning diff cannot be performed by hand, and approving it is precisely what must write the rows. Its payload is also unlike the others: hundreds of assignments plus the diff against what people were told, which has to be verified against live data before it can be applied at all. |
 | Pairing rules are gated on `employee.manage`, not `employee.read` | Every other staff-record read uses `employee.read`, which the default Employee role holds — so the same gate here would publish, to everyone in the organization, the list of which colleagues must be kept apart. An `apart` rule is an inference about two named people even with no text attached: the fact that someone decided these two must not share a shift is itself the sensitive part. Writes take the same permission rather than `preferences.manage`, because a pairing is an employer-imposed constraint on staff, not something anyone wants. The free-text `reason` is deliberately **not** separately gated: a caller who can already see that two named people must be kept apart infers the substance without the sentence, so hiding the text while showing the rule protects nothing and only makes the record less useful to the next manager. A genuine need-to-know tier would belong in the permission catalogue as its own code, not as a field the API omits on a guess. There is no self-service view for the same reason — an employee asking why they are never scheduled with a colleague is asking a question a manager should answer in person. |
@@ -2428,15 +2512,34 @@ to judge, not a gate to satisfy.
 
 ### Workforce simulation harness
 
-`backend/scripts/simulation/` contains a database-level simulation harness that complements the Playwright UI smoke tests:
+`backend/scripts/simulation/` contains a seeded workforce simulation that drives the real HTTP API, complementing the Playwright UI smoke tests:
 
 ```bash
 cd backend
-npm run sim:run        # one full simulation against the configured database
-npm run sim:campaign   # many simulations, each on a freshly created database
+NODE_ENV=test npm run sim:run -- --departments="Emergency:40,Surgery:30" --rounds=2 --seed=424242
+NODE_ENV=test npm run sim:campaign   # many simulations, each on a freshly created database
 ```
 
-- `sim:run` simulates a whole organization in rolling rounds: employee actors file time-off / employee-loan / shift-swap requests, manager actors decide or delegate every pending approval, the period schedule is generated with the real `AutoScheduleService`, and every outcome is verified against actual database state plus the production `ComplianceEngine`.
+`sim:run` boots the app in-process on loopback (with the optimization worker, as `src/index.ts` runs it) and simulates an organization over rolling schedule periods. **Every actor action is an HTTP request made with that actor's own session**: each person logs in with their password, holds the `token` and path-scoped `refresh_token` cookies the server sets, is refreshed by the real rotation (explicitly once, and automatically whenever the access token expires), and logs out at the end — after which the replayed pre-logout cookies must be refused. Each actor reads its permissions and org-unit reach from `GET /auth/verify` and derives its expectations from them, so an authorization change alters what the run expects rather than breaking it. The database is read only by the verification step.
+
+| Actor | Over its own session |
+|---|---|
+| Administrator | builds the structure (unit-scoped department heads, departments, rosters via `POST /employees/batch`); configures skills, contracts, shift templates, policies and a compliance preset, approval matrix and workflows, responsibility rules, roles, settings, modules, field policies, translations, SSO providers, kiosks, geofences; imports accounts by CSV and vCard; reviews change requests, cost plans, payroll export, audit log, escalation |
+| Department head | schedules, shifts (CSV import and by hand), on-call periods, loans; works the approval queue (decide through the entity route or the generic one, keep, delegate, open to the unit); attendance and policy-exception decisions; pairings, preferences, contracts, change requests, delegations; reports and exports; generation (queued and polled), publication, and re-planning of a published schedule (one proposal rejected, one applied) |
+| Employee | time off, direct swaps (via swap candidates), open offers and claims, answers to swaps, policy exceptions, assignment confirm/decline, clock-in/out, preferences, notifications, calendar tokens and feeds, dashboard, directory, timeline |
+| Delegate | decides what was delegated or opened to their unit |
+| Kiosk | punches people in and out with a device token (and a forged token must be refused) |
+
+**Out-of-scope attempts are part of the run.** Each head aims every operation kind at another department in the first round (and two per round after): editing its people, schedules and department, lending its staff, approving its time off, reading its swaps. The only correct answer is 403 or 404; a success is reported as a `scope_leak` finding. Each employee likewise attempts something their permissions exclude.
+
+**Verification.** Every filed request is checked against the database once decided (time off ↔ unavailability, loans in force, swaps ↔ assignment owners), every generated schedule is re-checked against the production `ComplianceEngine`, and the side effects of every other domain are re-read at the end (attendance, on-call, policy exceptions, change requests, delegations, pairings, cost plans, notifications read, calendar tokens, imported accounts, preferences), including that no approval created by the run is left pending.
+
+**Operation coverage.** Every response is attributed to its operation in `backend/openapi/openapi.json`. The run fails if any operation is never reached, or is reached but never succeeds unless it is in the reviewed `NEVER_SUCCEEDS` list in `coverage.ts` (each entry states why — e.g. the SSO callback needs a real identity provider; the run proves a forged code is refused). Requests that match no mounted route fail the run too. Destructive administrative operations run in a dedicated final step against entities created for the purpose, each read back afterwards.
+
+**Findings.** A non-2xx on an action the actor is entitled to, any 5xx, a scope leak, or a database mismatch is a finding with seed, actor, request and response; the summary lists them deduplicated. Server-side errors (normally silent under `NODE_ENV=test`) are written to `sim-<timestamp>-server-errors.log` next to the run log, keyed by the request id the finding quotes.
+
+Knobs (all on the CLI, so large runs can execute elsewhere): `--employees`/`--department` or `--departments="Name:count,..."`, `--requestsMin`/`--requestsMax` (per employee per round), `--rounds`, `--periodDays`, `--seed`, `--concurrency`, `--adminEmail`/`--adminPassword` (the bootstrap administrator; the demo seed's by default). `NODE_ENV=test` is required, and the run trusts one proxy hop so each actor's `X-Forwarded-For` address keys the login limiter (see `simEnv.ts`).
+
 - `sim:campaign` fans out N runs over parallel lanes. Each run derives its org structure, pacing, and approval-authorization model deterministically from `--baseSeed`, and gets a fresh per-lane database (drop, re-create, schema init, demo seed). Requires root credentials via `DB_ROOT_PASSWORD` (or `MYSQL_ROOT_PASSWORD`). Results land in `backend/scripts/simulation/output/campaign-<timestamp>/` (`run-XX.log` per run plus `summary.log`); the exit code is non-zero if any run reports a verification failure.
 
 ---

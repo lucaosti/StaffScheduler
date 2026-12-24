@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { usingConnection, withNamedLock, withTransaction } from '../utils/transaction';
 import { ConflictError } from '../errors';
 import { logger } from '../config/logger';
 
@@ -20,6 +20,7 @@ const makePool = () => {
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
     release: jest.fn(),
+    destroy: jest.fn(),
     execute: jest.fn().mockResolvedValue([[], null]),
   };
   const pool = { getConnection: jest.fn().mockResolvedValue(conn) } as never;
@@ -163,5 +164,60 @@ describe('withTransaction', () => {
     });
     expect(conn.execute).toHaveBeenCalledTimes(2);
     expect(conn.commit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('withNamedLock', () => {
+  const lockPool = (acquired: number | null) => {
+    const { pool, conn } = makePool();
+    const query = jest.fn().mockResolvedValueOnce([[{ acquired }], null]).mockResolvedValue([[], null]);
+    Object.assign(conn, { query });
+    return { pool, conn, query };
+  };
+  const busy = () => new ConflictError('busy');
+
+  it('runs the work holding the lock, then releases lock and connection', async () => {
+    const { pool, conn, query } = lockPool(1);
+    await expect(withNamedLock(pool, 'k', busy, async () => 'done')).resolves.toBe('done');
+    expect(query.mock.calls.map((c) => c[0])).toEqual([
+      "SELECT GET_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)), 0) AS acquired",
+      "SELECT RELEASE_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)))",
+    ]);
+    expect(query.mock.calls.map((c) => c[1])).toEqual([['k'], ['k']]);
+    expect(conn.destroy).not.toHaveBeenCalled();
+    expect(conn.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the lock when the work throws', async () => {
+    const { pool, query } = lockPool(1);
+    await expect(
+      withNamedLock(pool, 'k', busy, async () => {
+        throw new Error('boom');
+      })
+    ).rejects.toThrow('boom');
+    expect(query).toHaveBeenLastCalledWith(expect.stringContaining('RELEASE_LOCK'), ['k']);
+  });
+
+  it.each([
+    ['returns the result of the work', async () => 'done', 'done'],
+    ['keeps the error of the work', async () => Promise.reject(new Error('boom')), 'boom'],
+  ])('destroys the connection when the release fails and %s', async (_name, work, outcome) => {
+    const { pool, conn, query } = lockPool(1);
+    query.mockRejectedValue(new Error('connection lost'));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    const settled = await withNamedLock<string>(pool, 'k', busy, work).catch((e: Error) => e.message);
+    expect(settled).toBe(outcome);
+    expect(conn.destroy).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.any(String), { name: 'k', error: 'connection lost' });
+    error.mockRestore();
+  });
+
+  it.each([0, null])('throws busy() without running the work when GET_LOCK answers %p', async (acquired) => {
+    const { pool, conn, query } = lockPool(acquired);
+    const work = jest.fn();
+    await expect(withNamedLock(pool, 'k', busy, work)).rejects.toThrow(ConflictError);
+    expect(work).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(conn.release).toHaveBeenCalledTimes(1);
   });
 });

@@ -302,8 +302,12 @@ export function findConstraintViolations(
 
   for (const rule of problem.pairings ?? []) {
     for (const [shiftId, assignees] of assigneesByShift) {
+      const held = shiftsById.get(shiftId)?.held_employee_ids ?? [];
+      const present = new Set([...assignees, ...held]);
       if (rule.kind === 'apart') {
-        if (assignees.has(rule.employee_id) && assignees.has(rule.other_id)) {
+        // Two holders are a fact this run cannot change, so one must be newly assigned.
+        const assignsOne = assignees.has(rule.employee_id) || assignees.has(rule.other_id);
+        if (assignsOne && present.has(rule.employee_id) && present.has(rule.other_id)) {
           violations.push({
             rule: 'pairing',
             employeeId: rule.employee_id,
@@ -311,7 +315,7 @@ export function findConstraintViolations(
             detail: `employees ${rule.employee_id} and ${rule.other_id} must not share shift ${shiftId}`,
           });
         }
-      } else if (assignees.has(rule.employee_id) && !assignees.has(rule.other_id)) {
+      } else if (assignees.has(rule.employee_id) && !present.has(rule.other_id)) {
         // Directional: the dependent may not work without the other, but the
         // other is free to work alone.
         violations.push({

@@ -379,9 +379,9 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /settings/time-period': h(org(CONFIG)),
   'PUT /settings/time-period': h(org(CONFIG), 'settings.manage'),
 
-  'GET /shift-swap': self('own swaps; approvers see every unit'),
+  'GET /shift-swap': h({ requires: [], owner: 'own swaps; shiftswap.approve sees swaps inside their scope', scope: 'filtered' }, 'shiftswap.approve'),
   'POST /shift-swap': self('the caller must own the offered assignment'),
-  'GET /shift-swap/{id}': self('a party to the swap, or an approver'),
+  'GET /shift-swap/{id}': h(owned('a party to the swap, or shiftswap.approve over both units'), 'shiftswap.approve'),
   'POST /shift-swap/{id}/approve': unit('shiftswap.approve'),
   'POST /shift-swap/{id}/cancel': self('the requester only'),
   'POST /shift-swap/{id}/decline': unit('shiftswap.approve'),
