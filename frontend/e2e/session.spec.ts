@@ -8,7 +8,7 @@
 
 import { expect, test } from '@playwright/test';
 import { totp } from '../../backend/src/utils/totp';
-import { apiLogin, newAccountPage } from './helpers';
+import { apiLogin, loginFromOwnAddress, newAccountPage } from './helpers';
 
 test('a session refreshes, ends on logout and starts again with a second factor', async ({ browser, browserName }) => {
   test.skip(browserName !== 'chromium', 'Nothing here depends on the engine');
@@ -61,6 +61,7 @@ test('a session refreshes, ends on logout and starts again with a second factor'
   });
 
   await test.step('signing in asks for the code', async () => {
+    await loginFromOwnAddress(page);
     await page.goto('/login');
     await page.getByLabel('Email').fill(account.email);
     await page.getByLabel('Password').fill(account.password);

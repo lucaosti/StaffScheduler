@@ -11,7 +11,6 @@
 import { expect, test } from '@playwright/test';
 import { adminPage, apiLogin, login } from './helpers';
 
-// One run is enough, and it leaves room in the login limit of ten per address.
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
 test('an account works with its role until it is deactivated', async ({ browser, page }) => {
