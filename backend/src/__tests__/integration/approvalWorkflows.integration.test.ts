@@ -468,6 +468,14 @@ describe('a shift swap', () => {
     expect(await listedFor(manager)).toMatchObject({ ...parties, status: 'approved', pendingApprovalId: null });
   });
 
+  it('is listed newest first, also among those made in the same second', async () => {
+    const ids: number[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await askColleague()).id);
+    await admin.query('UPDATE shift_swap_requests SET created_at = NOW() + INTERVAL 1 HOUR WHERE id IN (?)', [ids]);
+    const listed = (await services.swaps.list({ userId: manager })).map((swap) => swap.id);
+    expect(listed.slice(0, 3)).toEqual([...ids].reverse());
+  });
+
   it('leaves the shifts alone once declined', async () => {
     const swap = await fileSwap();
     await services.swaps.decline(swap.id, manager);

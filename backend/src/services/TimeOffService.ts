@@ -274,7 +274,7 @@ export class TimeOffService {
     const step = filters.callerId && (await this.authority.openStep('time_off_request_id', filters.callerId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT ${REQUEST_COLUMNS}, ${step ? step.sql : 'NULL'} AS pending_approval_id
-         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC LIMIT 500`,
+         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC, r.id DESC LIMIT 500`,
       [...(step ? step.params : []), ...params]
     );
     return rows.map(mapRow);
