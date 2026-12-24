@@ -149,15 +149,16 @@ export class EmployeeService {
    *
    * @param id - Employee ID
    * @param userData - Employee update data
+   * @param actorId - Who makes the change, for the audit log
    * @returns Promise resolving to the updated employee
    */
-  async updateEmployee(id: number, userData: UpdateUserRequest): Promise<User> {
+  async updateEmployee(id: number, userData: UpdateUserRequest, actorId?: number): Promise<User> {
     try {
       const employee = await this.getEmployeeById(id);
       if (!employee) {
         throw new NotFoundError('Employee not found');
       }
-      return await this.userService.updateUser(id, userData);
+      return await this.userService.updateUser(id, userData, actorId);
     } catch (error) {
       logger.error('Error updating employee:', error);
       throw error;

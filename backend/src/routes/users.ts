@@ -104,7 +104,7 @@ export const createUsersRouter = (pool: Pool) => {
     }
 
     const [shown] = await scope.policy.hidePrivate(req.user!, [targetUser]);
-    res.json({ success: true, data: { ...shown, futureShifts: await userService.countFutureShifts(targetUser.id) } });
+    res.json({ success: true, data: { ...shown, ...(await userService.countDutiesAhead(targetUser.id)) } });
   });
 
   // Update user

@@ -44,7 +44,7 @@ export const getUserAccounts = (
 ): Promise<ApiResponse<UserAccount[]>> =>
   apiClient.get<UserAccount[], '/users'>('/users', { query: filters });
 
-/** One account, with `futureShifts`: what deactivating or erasing it would leave open. */
+/** One account, with `futureShifts` and `futureOnCallPeriods`: what deactivating or erasing it would leave open. */
 export const getUserAccount = (id: number): Promise<ApiResponse<User>> =>
   apiClient.get<User, '/users/{id}'>('/users/{id}', { params: { id } });
 

@@ -222,6 +222,8 @@ export const userSchema = z.object({
   erasedAt: timestamp.optional(),
   /** Shifts ahead that deactivating the account would leave without the person. Only on `GET /users/{id}`. */
   futureShifts: z.number().int().min(0).optional(),
+  /** The same for on-call periods. */
+  futureOnCallPeriods: z.number().int().min(0).optional(),
 });
 export type User = z.infer<typeof userSchema>;
 

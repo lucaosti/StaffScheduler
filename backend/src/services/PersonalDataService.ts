@@ -19,6 +19,7 @@ import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { invalidateAuthContext } from './cacheStore';
 import { cancelFutureAssignments } from './futureShifts';
+import { OnCallService } from './OnCallService';
 import { unusablePassword } from './PasswordTokenService';
 import { PersonHistoryService, PersonHistorySnapshot } from './PersonHistoryService';
 import { RefreshTokenService } from './RefreshTokenService';
@@ -116,11 +117,13 @@ export class PersonalDataService {
   private readonly audit: AuditLogService;
   private readonly history: PersonHistoryService;
   private readonly refreshTokens: RefreshTokenService;
+  private readonly onCall: OnCallService;
 
   constructor(private readonly pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.history = new PersonHistoryService(pool);
     this.refreshTokens = new RefreshTokenService(pool);
+    this.onCall = new OnCallService(pool);
   }
 
   /** Everything the system holds about a person, except secrets and what names other people. */
@@ -162,6 +165,7 @@ export class PersonalDataService {
   async erase(id: number, name: string, actorId: number): Promise<void> {
     await withTransaction(this.pool, async (conn) => {
       const cancelledAssignments = await cancelFutureAssignments(conn, id);
+      const freedOnCallPeriods = await this.onCall.takeOffForEndedAccount(conn, id, actorId);
       await this.assertAnotherAdministrator(id, conn);
       const [[person]] = await conn.execute<RowDataPacket[]>(
         'SELECT email, first_name, last_name, erased_at FROM users WHERE id = ? FOR UPDATE',
@@ -198,7 +202,7 @@ export class PersonalDataService {
           entityType: 'user',
           entityId: id,
           description: 'Personal data erased',
-          after: { cancelledAssignments },
+          after: { cancelledAssignments, freedOnCallPeriods },
           throwOnFailure: true,
         },
         conn

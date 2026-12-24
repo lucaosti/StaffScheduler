@@ -211,7 +211,7 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds, id);
   await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
   await enforceFieldPolicy(req, res.locals.body, true);
-  const employee = await employeeService.updateEmployee(id, res.locals.body);
+  const employee = await employeeService.updateEmployee(id, res.locals.body, req.user!.id);
   res.json({
     success: true,
     data: await shownOne(req, employee),

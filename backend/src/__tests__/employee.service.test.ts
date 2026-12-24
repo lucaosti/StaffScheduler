@@ -91,8 +91,9 @@ describe('EmployeeService', () => {
   it('updateEmployee delegates when target is an employee', async () => {
     mockUserService.getUserById = jest.fn().mockResolvedValue(buildUser());
     mockUserService.updateUser = jest.fn().mockResolvedValue(buildUser({ firstName: 'X' }));
-    const result = await service.updateEmployee(7, { firstName: 'X' });
+    const result = await service.updateEmployee(7, { firstName: 'X' }, 1);
     expect(result.firstName).toBe('X');
+    expect(mockUserService.updateUser).toHaveBeenCalledWith(7, { firstName: 'X' }, 1);
   });
 
   it('deleteEmployee soft-deletes via UserService', async () => {

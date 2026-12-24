@@ -5855,7 +5855,7 @@ describe('a role is granted once per person and scope (#821)', () => {
   });
 });
 
-describe('the shifts of a person whose account ends (#1227)', () => {
+describe('the duties of a person whose account ends (#1227, #1236)', () => {
   let cookie: string;
   const statuses = async (person: number): Promise<string[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
@@ -5864,7 +5864,18 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     );
     return rows.map((row) => row.status as string);
   };
-  /** A person on a shift of yesterday, two ahead, and one ahead in an archived schedule. */
+  const onCallDays = async (person: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATEDIFF(p.date, CURDATE()) AS days FROM on_call_assignments a JOIN on_call_periods p ON p.id = a.period_id
+        WHERE a.user_id = ? ORDER BY p.date`,
+      [person]
+    );
+    return rows.map((row) => Number(row.days));
+  };
+  /**
+   * A person on a shift of yesterday, two ahead, and one ahead in an archived
+   * schedule; and on call yesterday and in three days.
+   */
   const addPersonWithShifts = async (): Promise<number> => {
     const [person] = await admin.query<mysql.ResultSetHeader>(
       "INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Grace', 'Hopper', 1)",
@@ -5888,6 +5899,13 @@ describe('the shifts of a person whose account ends (#1227)', () => {
       );
       await admin.query('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shift.insertId, person.insertId, status]);
     }
+    for (const days of [-1, 3]) {
+      const [period] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time) VALUES (?, CURDATE() + INTERVAL ? DAY, '20:00:00', '23:00:00')`,
+        [departmentId, days]
+      );
+      await admin.query('INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)', [period.insertId, person.insertId]);
+    }
     return person.insertId;
   };
   const FREED = ['confirmed', 'cancelled', 'cancelled', 'confirmed'];
@@ -5901,14 +5919,14 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     ['DELETE /users/:id', (id: number) => request(app).delete(`/api/v1/users/${id}`)],
     ['DELETE /employees/:id', (id: number) => request(app).delete(`/api/v1/employees/${id}`)],
     ['POST /users/:id/erase', (id: number) => request(app).post(`/api/v1/users/${id}/erase`).send({ name: 'Grace Hopper' })],
-  ])('%s frees the shifts ahead, as many as the account said', async (_route, end) => {
+  ])('%s frees the duties ahead, as many as the account said', async (_route, end) => {
     const person = await addPersonWithShifts();
-    const futureShifts = async () =>
-      (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data.futureShifts;
-    expect(await futureShifts()).toBe(2);
+    const ahead = async () => (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data;
+    expect(await ahead()).toMatchObject({ futureShifts: 2, futureOnCallPeriods: 1 });
     expect((await end(person).set('Cookie', cookie)).status).toBe(200);
     expect(await statuses(person)).toEqual(FREED);
-    expect(await futureShifts()).toBe(0);
+    expect(await onCallDays(person)).toEqual([-1]);
+    expect(await ahead()).toMatchObject({ futureShifts: 0, futureOnCallPeriods: 0 });
   });
 
   it('frees nothing when the change is refused or keeps the account', async () => {
@@ -5919,6 +5937,7 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     const edit = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ lastName: 'Murray' });
     expect(edit.status).toBe(200);
     expect(await statuses(person)).toEqual(before);
+    expect(await onCallDays(person)).toEqual([-1, 3]);
   });
 });
 

@@ -10187,7 +10187,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person. */
+                /** @description User object, with `futureShifts` and `futureOnCallPeriods`: the shifts and on-call periods ahead that deactivating the account would leave without the person. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -13684,6 +13684,7 @@ export interface components {
             /** Format: date-time */
             erasedAt?: string;
             futureShifts?: number;
+            futureOnCallPeriods?: number;
         };
         Department: {
             id: number;

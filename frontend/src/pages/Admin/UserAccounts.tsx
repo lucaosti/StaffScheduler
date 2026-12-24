@@ -31,7 +31,7 @@ import InvitationNotice from '../../components/InvitationNotice';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
-import { useFreedShiftsText, useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
+import { useFreedDutiesText, useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import type { UserAccount } from '../../services/userAccountService';
 import type { InitialCredential, Invited } from '../../types';
@@ -57,7 +57,7 @@ const UserAccounts: React.FC = () => {
   const [invited, setInvited] = useState<({ email: string } & Invited) | null>(null);
   const [erasing, setErasing] = useState<UserAccount | null>(null);
   const [deactivating, setDeactivating] = useState<UserAccount | null>(null);
-  const freedShifts = useFreedShiftsText(deactivating?.id);
+  const freedDuties = useFreedDutiesText(deactivating?.id);
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
   const rbac = useRolesAndPermissionsQuery(canListRoles);
@@ -117,7 +117,7 @@ const UserAccounts: React.FC = () => {
           title={t('admin.userAccounts.deactivateTitle', {
             name: `${deactivating.firstName} ${deactivating.lastName}`.trim(),
           })}
-          message={`${t('admin.userAccounts.deactivateWarning')} ${freedShifts}`}
+          message={`${t('admin.userAccounts.deactivateWarning')} ${freedDuties}`}
           confirmLabel={t('admin.userAccounts.deactivate')}
           cancelLabel={t('common.cancel')}
           onConfirm={() => {

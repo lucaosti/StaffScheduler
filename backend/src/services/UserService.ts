@@ -9,7 +9,8 @@
  * `deleteUser` is a soft delete (`is_active = 0`): users are referenced by
  * assignments, audit entries and approval history, so a real DELETE would
  * either cascade through data that must stay for the record or leave
- * orphaned foreign keys. A deactivation cancels the assignments still ahead.
+ * orphaned foreign keys. A deactivation cancels the assignments still
+ * ahead and takes the person off call.
  *
  * Every mutation writes an `AuditLogService` entry — this service owns user
  * accounts, so create/update/delete here always change something worth being
@@ -31,6 +32,7 @@ import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
 import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
+import { OnCallService } from './OnCallService';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { RefreshTokenService } from './RefreshTokenService';
@@ -44,10 +46,12 @@ export class UserService {
   private audit: AuditLogService;
   private refreshTokens: RefreshTokenService;
   private passwordTokens: PasswordTokenService;
+  private onCall: OnCallService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.refreshTokens = new RefreshTokenService(pool);
     this.passwordTokens = new PasswordTokenService(pool);
+    this.onCall = new OnCallService(pool);
   }
 
   async createUser(userData: CreateUserRequest, actorId?: number | null): Promise<CreatedUser> {
@@ -351,8 +355,7 @@ export class UserService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
-        const cancelledAssignments =
-          userData.isActive === false ? await cancelFutureAssignments(connection, id) : undefined;
+        const freed = userData.isActive === false ? await this.freeDutiesAhead(connection, id, actorId ?? null) : undefined;
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -455,7 +458,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User updated: ${updatedUser.email}`,
-          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, cancelledAssignments },
+          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, ...freed },
         });
         return updatedUser;
       } catch (error) {
@@ -495,7 +498,7 @@ export class UserService {
         await connection.beginTransaction();
         const [exists] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ? LIMIT 1', [id]);
         if ((exists as RowDataPacket[]).length === 0) throw new NotFoundError('User not found');
-        const cancelledAssignments = await cancelFutureAssignments(connection, id);
+        const freed = await this.freeDutiesAhead(connection, id, actorId ?? null);
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
@@ -509,7 +512,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User deactivated: ${id}`,
-          after: { cancelledAssignments },
+          after: freed,
         });
         return true;
       } catch (error) {
@@ -520,9 +523,20 @@ export class UserService {
     });
   }
 
-  /** How many shifts deactivating or erasing the person would leave without them. */
-  countFutureShifts(id: number): Promise<number> {
-    return countFutureShifts(this.pool, id);
+  /** The shifts and on-call periods that deactivating or erasing the person would leave without them. */
+  async countDutiesAhead(id: number): Promise<Pick<User, 'futureShifts' | 'futureOnCallPeriods'>> {
+    return {
+      futureShifts: await countFutureShifts(this.pool, id),
+      futureOnCallPeriods: await this.onCall.countDutiesAhead(id),
+    };
+  }
+
+  /** Frees them, and returns what the audit entry records. */
+  private async freeDutiesAhead(connection: PoolConnection, id: number, actorId: number | null) {
+    return {
+      cancelledAssignments: await cancelFutureAssignments(connection, id),
+      freedOnCallPeriods: await this.onCall.takeOffForEndedAccount(connection, id, actorId),
+    };
   }
 
   /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */

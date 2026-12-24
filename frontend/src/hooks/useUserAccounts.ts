@@ -35,18 +35,18 @@ export function useUserAccountsQuery(filters: UserFilters = {}, enabled = true) 
   });
 }
 
-/** What ending an account does to the shifts ahead of its person, for the confirmation. */
-export function useFreedShiftsText(id: number | undefined): string {
+/** What ending an account does to the shifts and on-call periods ahead of its person, for the confirmation. */
+export function useFreedDutiesText(id: number | undefined): string {
   const { t } = useTranslation();
-  const { data: shifts } = useQuery({
-    queryKey: [...accountKeys.all, id, 'future-shifts'],
-    queryFn: async () => (await getUserAccount(id!)).data!.futureShifts,
+  const { data: account } = useQuery({
+    queryKey: [...accountKeys.all, id, 'duties-ahead'],
+    queryFn: async () => (await getUserAccount(id!)).data!,
     enabled: id !== undefined,
     staleTime: 0,
   });
-  return shifts === undefined
-    ? t('admin.userAccounts.freedShiftsUnknown')
-    : t('admin.userAccounts.freedShifts', { shifts });
+  return account === undefined
+    ? t('admin.userAccounts.freedDutiesUnknown')
+    : t('admin.userAccounts.freedDuties', { shifts: account.futureShifts, onCall: account.futureOnCallPeriods });
 }
 
 export function useUserAccountMutations() {

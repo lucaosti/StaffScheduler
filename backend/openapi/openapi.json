@@ -312,6 +312,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "futureOnCallPeriods": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -13621,7 +13626,7 @@
         ],
         "responses": {
           "200": {
-            "description": "User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person."
+            "description": "User object, with `futureShifts` and `futureOnCallPeriods`: the shifts and on-call periods ahead that deactivating the account would leave without the person."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
