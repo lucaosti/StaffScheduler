@@ -2,7 +2,7 @@
  * Pending Approvals Router
  *
  * Endpoints for approvers to view and act on workflow-routed decisions
- * (change requests, time-off, loans, shift swaps) — plus the
+ * (time off, loans, shift swaps, policy exceptions) — plus the
  * structure-delegation actions a unit head can take on a decision assigned
  * to their org unit as a whole, and the chain-of-command view.
  *
@@ -77,8 +77,8 @@ export function createPendingApprovalsRouter(pool: Pool): express.Router {
   });
 
   // Structure-delegation actions + chain-of-command view. Entity-agnostic —
-  // apply to any pending_approvals row (change request, time-off, loan, or
-  // shift swap) that was assigned to a structure (`assigned_to_org_unit_id`).
+  // apply to any pending_approvals row (time off, loan, shift swap or
+  // policy exception) that was assigned to a structure (`assigned_to_org_unit_id`).
 
   router.post('/:id/keep', authenticate, validateParams(idParam), async (req, res) => {
     const engine = new ApprovalDecisionService(pool);

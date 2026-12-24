@@ -128,7 +128,6 @@ const ROUTE_MOUNTS: Array<{ file: string; variable: string; prefix: string }> = 
   { file: 'approvalWorkflows.ts', variable: 'router', prefix: '/approval-workflows' },
   { file: 'modules.ts', variable: 'router', prefix: '/modules' },
   { file: 'responsibilityRules.ts', variable: 'router', prefix: '/responsibility-rules' },
-  { file: 'changeRequests.ts', variable: 'router', prefix: '/change-requests' },
   { file: 'pendingApprovals.ts', variable: 'router', prefix: '/pending-approvals' },
   { file: 'employeeFieldPolicies.ts', variable: 'router', prefix: '/employee-field-policies' },
   { file: 'costPlans.ts', variable: 'router', prefix: '/cost-plans' },
@@ -292,11 +291,13 @@ const DOMAIN_COMPONENTS: Record<string, z.ZodType> = {
   ShiftSwapRequest: sharedSchemas.shiftSwapRequestSchema,
   AuditLogEntry: sharedSchemas.auditLogEntrySchema,
   Assignment: sharedSchemas.shiftAssignmentSchema,
+  EmployeeSkill: sharedSchemas.employeeSkillSchema,
   PaginationMeta: sharedSchemas.paginationMetaSchema,
   Geofence: sharedSchemas.geofenceSchema,
   KioskDevice: sharedSchemas.kioskDeviceSchema,
   WebhookSubscription: sharedSchemas.webhookSubscriptionSchema,
   CostPlan: sharedSchemas.costPlanSchema,
+  ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
 };
 
 const main = (): void => {

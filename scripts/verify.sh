@@ -21,6 +21,8 @@
 #                stopped (not part of `all`)
 #
 # The gate list mirrors .github/workflows/ci.yml; keep the two in step.
+# The exception is the production stack: scripts/smoke-deploy.sh needs a Docker
+# daemon, which this container does not have.
 #
 # Author: Luca Ostinelli
 

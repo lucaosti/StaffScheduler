@@ -41,6 +41,7 @@ import { ForbiddenError, NotFoundError } from '../errors';
 import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
+import { visibleSchedule } from './access/AccessPolicy';
 
 export interface SwapCandidate {
   assignmentId: number;
@@ -87,7 +88,7 @@ export class SwapCandidateService {
       `SELECT sa.id, sa.user_id, sa.shift_id, s.date, s.start_time, s.end_time
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
-        WHERE sa.id = ? LIMIT 1`,
+        WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
       [assignmentId]
     );
     if (ownRows.length === 0) throw new NotFoundError('Assignment not found');
@@ -121,6 +122,7 @@ export class SwapCandidateService {
         WHERE sa.user_id != ?
           AND sa.shift_id != ?
           AND sa.status IN ('pending', 'confirmed')
+          AND ${visibleSchedule([])}
           AND u.is_active = 1
           -- A shift that has already run cannot be swapped, and CURDATE()
           -- rather than the source shift's date: swapping a future shift for
