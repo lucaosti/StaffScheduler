@@ -129,7 +129,7 @@ describe('PolicyService extended', () => {
     execute.mockResolvedValueOnce([[policyRow()], null] as Tuple);
     const svc = new PolicyService(pool);
     await svc.list(true);
-    expect(execute.mock.calls[0][0]).toMatch(/WHERE is_active = 1/);
+    expect(execute.mock.calls[0][0]).toMatch(/WHERE p\.is_active = 1/);
   });
 
   it('getById returns null when missing', async () => {
