@@ -11,6 +11,7 @@
  */
 
 import { AssignmentService } from '../services/AssignmentService';
+import { AssignmentValidator } from '../services/AssignmentValidator';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
 jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
@@ -651,26 +652,26 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
   });
 });
 
-describe('AssignmentService.checkUserAvailability', () => {
+describe('AssignmentValidator.checkUserAvailability', () => {
   it('returns true when no row', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(true);
+    const validator = new AssignmentValidator(pool);
+    expect(await validator.checkUserAvailability(7, 'shifts', 1, pool)).toBe(true);
   });
 
   it('returns false when row present', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ id: 1 }], null] as Tuple);
-    const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(false);
+    const validator = new AssignmentValidator(pool);
+    expect(await validator.checkUserAvailability(7, 'shifts', 1, pool)).toBe(false);
   });
 
   it('bubbles DB errors', async () => {
     const { pool, execute } = makePool();
     execute.mockRejectedValueOnce(new Error('boom'));
-    const svc = new AssignmentService(pool);
-    await expect(svc.checkUserAvailability(7, '2026-05-01')).rejects.toThrow(
+    const validator = new AssignmentValidator(pool);
+    await expect(validator.checkUserAvailability(7, 'shifts', 1, pool)).rejects.toThrow(
       /boom/
     );
   });

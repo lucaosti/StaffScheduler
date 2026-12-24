@@ -864,6 +864,23 @@ describe('AutoScheduleService.generate', () => {
     ]);
   });
 
+  it('keeps a person absent for some hours off the shifts they overlap, not off the day', async () => {
+    const { pool, conn, execute } = makePool();
+    const morning = { user_id: 7, start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-01') };
+    primeQueries(execute, {
+      employees: [{ ...EMPLOYEE_ROW, id: 7 }],
+      unavailability: [{ ...morning, shift_id: 10 }, { ...morning, shift_id: 11 }],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 2 }, null]);
+
+    await new AutoScheduleService(pool).generate(1, 1);
+
+    expect(lastProblemGiven().employees[0]).toMatchObject({
+      unavailable_dates: [],
+      unavailable_shift_ids: ['10', '11'],
+    });
+  });
+
   it('feeds other-schedule assignments into the optimizer as busy time', async () => {
     // The ±14-day window query exists so the engines see cross-schedule
     // commitments; this pins the per-user grouping of those rows.

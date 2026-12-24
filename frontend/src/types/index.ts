@@ -31,6 +31,7 @@ import type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -54,6 +55,7 @@ export type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -214,6 +216,13 @@ export type InitialCredential = { password: string } | { sendInvitation: true };
 /** An answer that may carry an invitation: `null` when it was emailed, otherwise the one-time link to hand over. */
 export interface Invited {
   invitationLink?: string | null;
+}
+
+/** What a CSV import created. */
+export interface CsvImportResult {
+  inserted: number;
+  /** One-time links to hand over; empty when the invitations were emailed. */
+  invitationLinks?: Array<{ email: string; link: string }>;
 }
 
 // Authentication types

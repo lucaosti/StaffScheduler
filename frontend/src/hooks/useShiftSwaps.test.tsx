@@ -13,8 +13,6 @@ import {
   getSwapCandidates,
   createSwapRequest,
   respondToSwap,
-  approveSwap,
-  declineSwap,
   cancelSwap,
   getOpenOffers,
   createOpenOffer,
@@ -28,8 +26,6 @@ jest.mock('../services/shiftSwapService', () => ({
   getSwapCandidates: jest.fn(),
   createSwapRequest: jest.fn(),
   respondToSwap: jest.fn(),
-  approveSwap: jest.fn(),
-  declineSwap: jest.fn(),
   cancelSwap: jest.fn(),
   getOpenOffers: jest.fn(),
   createOpenOffer: jest.fn(),
@@ -75,8 +71,6 @@ describe('useSwapMutations', () => {
   const mocks: Array<[jest.Mock, unknown]> = [
     [createSwapRequest as jest.Mock, { success: true, data: { id: 1 } }],
     [respondToSwap as jest.Mock, { success: true, data: { id: 1 } }],
-    [approveSwap as jest.Mock, { success: true, data: { id: 1 } }],
-    [declineSwap as jest.Mock, { success: true, data: { id: 1 } }],
     [cancelSwap as jest.Mock, { success: true, data: { id: 1 } }],
   ];
 
@@ -91,7 +85,7 @@ describe('useSwapMutations', () => {
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual(['shift-swap']);
   });
 
-  it('respond/approve/decline/cancel all invalidate the shift-swap cache', async () => {
+  it('respond and cancel both invalidate the shift-swap cache', async () => {
     const client = makeClient();
     const spy = jest.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useSwapMutations(), { wrapper: makeWrapper(client) });
@@ -99,16 +93,10 @@ describe('useSwapMutations', () => {
     result.current.respond.mutate({ id: 1, accepted: true });
     await waitFor(() => expect(result.current.respond.isSuccess).toBe(true));
 
-    result.current.approve.mutate({ id: 1 });
-    await waitFor(() => expect(result.current.approve.isSuccess).toBe(true));
-
-    result.current.decline.mutate({ id: 1 });
-    await waitFor(() => expect(result.current.decline.isSuccess).toBe(true));
-
     result.current.cancel.mutate(1);
     await waitFor(() => expect(result.current.cancel.isSuccess).toBe(true));
 
-    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 });
 

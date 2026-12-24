@@ -9,8 +9,6 @@ import {
   getSwapRequests,
   createSwapRequest,
   respondToSwap,
-  approveSwap,
-  declineSwap,
   cancelSwap,
   getSwapCandidates,
   getOpenOffers,
@@ -73,22 +71,6 @@ describe('respondToSwap', () => {
     expect(url).toMatch(/\/shift-swap\/1\/respond$/);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ accepted: true, notes: 'sure' });
-  });
-});
-
-describe('approveSwap / declineSwap', () => {
-  it('POSTs to /shift-swap/:id/approve', async () => {
-    await approveSwap(1, 'ok');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/shift-swap\/1\/approve$/);
-    expect(init?.method).toBe('POST');
-  });
-
-  it('POSTs to /shift-swap/:id/decline', async () => {
-    await declineSwap(1, 'no');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/shift-swap\/1\/decline$/);
-    expect(init?.method).toBe('POST');
   });
 });
 

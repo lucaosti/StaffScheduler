@@ -675,11 +675,26 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "userName": {
+            "type": "string"
+          },
           "startDate": {
             "type": "string"
           },
           "endDate": {
             "type": "string"
+          },
+          "startTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endTime": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "type": "string",
@@ -704,6 +719,50 @@
               "rejected",
               "cancelled"
             ]
+          },
+          "pendingApprovalId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "entitlement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "taken": {
+                  "type": "number"
+                },
+                "requested": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "year",
+                "entitlement",
+                "taken",
+                "requested"
+              ],
+              "additionalProperties": false
+            }
           },
           "reviewerId": {
             "anyOf": [
@@ -791,8 +850,11 @@
         "required": [
           "id",
           "userId",
+          "userName",
           "startDate",
           "endDate",
+          "startTime",
+          "endTime",
           "type",
           "reason",
           "status",
@@ -818,20 +880,74 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "requesterName": {
+            "type": "string"
+          },
           "requesterAssignmentId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "requesterShift": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string"
+              },
+              "endTime": {
+                "type": "string"
+              },
+              "departmentName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "startTime",
+              "endTime",
+              "departmentName"
+            ],
+            "additionalProperties": false
           },
           "targetUserId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "targetName": {
+            "type": "string"
+          },
           "targetAssignmentId": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "targetShift": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string"
+              },
+              "endTime": {
+                "type": "string"
+              },
+              "departmentName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "startTime",
+              "endTime",
+              "departmentName"
+            ],
+            "additionalProperties": false
           },
           "status": {
             "type": "string",
@@ -841,6 +957,18 @@
               "approved",
               "declined",
               "cancelled"
+            ]
+          },
+          "pendingApprovalId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "declinedBy": {
@@ -904,9 +1032,13 @@
         "required": [
           "id",
           "requesterUserId",
+          "requesterName",
           "requesterAssignmentId",
+          "requesterShift",
           "targetUserId",
+          "targetName",
           "targetAssignmentId",
+          "targetShift",
           "status",
           "declinedBy",
           "notes",
@@ -1000,6 +1132,9 @@
           "isSystem": {
             "type": "boolean"
           },
+          "isDefault": {
+            "type": "boolean"
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -1018,7 +1153,8 @@
         "required": [
           "id",
           "name",
-          "isSystem"
+          "isSystem",
+          "isDefault"
         ],
         "additionalProperties": false
       },
@@ -9390,6 +9526,7 @@
           "RBAC"
         ],
         "summary": "Update role",
+        "description": "`isDefault: true` makes this the role an account gets when it is created without `roleIds`; the previous default loses it.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9418,6 +9555,10 @@
                       "minLength": 1,
                       "maxLength": 80
                     }
+                  },
+                  "isDefault": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }
@@ -9444,7 +9585,7 @@
           "RBAC"
         ],
         "summary": "Delete role",
-        "description": "Cannot delete built-in roles.",
+        "description": "Cannot delete a built-in role or the default role for new accounts.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9455,13 +9596,16 @@
             "description": "Deleted."
           },
           "400": {
-            "description": "Cannot delete a built-in role."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The role is built in, or is the default for new accounts."
           }
         }
       }
@@ -12576,7 +12720,7 @@
           "Time Off"
         ],
         "summary": "List time-off requests",
-        "description": "Employees see their own requests; managers see all requests in their departments.",
+        "description": "Employees see their own requests; managers see all requests in their departments. A pending vacation request carries `leave`: per year, the days it uses, the days already taken and the entitlement.",
         "parameters": [
           {
             "name": "status",
@@ -12622,7 +12766,7 @@
           "Time Off"
         ],
         "summary": "Create time-off request",
-        "description": "Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.",
+        "description": "Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit. `startTime` and `endTime`, on a single day, ask for a part of it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12644,6 +12788,14 @@
                     "type": "string",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "startTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+                  },
+                  "endTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
                   },
                   "type": {
                     "type": "string",
@@ -18217,6 +18369,296 @@
         "responses": {
           "200": {
             "description": "Cost plan deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/time-off/leave": {
+      "get": {
+        "tags": [
+          "Time Off"
+        ],
+        "summary": "Count the leave a period uses",
+        "description": "For each year of the period: the entitlement (null when none is set), the days of approved vacation, and the days the period would use. Public holidays do not count and a part of a day counts half. One's own, or with `userId` someone else's, which requires `timeoff.approve` over their org unit.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "partOfDay",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per year."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/employment-contracts/users/{userId}/leave": {
+      "get": {
+        "summary": "List a user's yearly vacation entitlements",
+        "description": "Requires `employee.read`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entitlements, latest first. Each holds from its year until the next one."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "summary": "Set a user's vacation days from a year on",
+        "description": "Replaces the entitlement of the same year. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's entitlements."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 9999
+                  },
+                  "days": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 366,
+                    "multipleOf": 0.5
+                  }
+                },
+                "required": [
+                  "year",
+                  "days"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/org/units/{id}/holidays": {
+      "get": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "List the public holidays of an org unit",
+        "description": "Its own and those of the units above it. Requires `org_unit.read`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holidays, latest first."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "Add a public holiday to an org unit",
+        "description": "It also holds for every unit below. Requires `org_unit.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Holiday added."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The unit already has a holiday on that date."
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "date",
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/org/holidays/{id}": {
+      "delete": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "Remove a public holiday",
+        "description": "Requires `org_unit.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holiday removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

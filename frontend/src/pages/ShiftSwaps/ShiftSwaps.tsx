@@ -16,9 +16,10 @@
  * (gated on identity, not a permission code — whether to agree to a swap of
  * your own shift isn't a manager privilege). Accepting moves the request to
  * `pending`, which now means "target accepted, awaiting manager" rather
- * than "request submitted"; only then do `approve`/`decline` (gated on
- * `shiftswap.approve`) become available. A target decline ends the request
- * immediately — there is nothing left for a manager to approve. See
+ * than "request submitted"; only then does the server name the step
+ * (`pendingApprovalId`) to whoever may decide it, and only they see the
+ * buttons. A target decline ends the request immediately — there is nothing
+ * left for a manager to approve. See
  * SwapRequestsTable.
  *
  * THE OPEN BOARD IS A DISCOVERY LAYER, NOT A THIRD FLOW. Proposing a swap
@@ -37,7 +38,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
-import { can } from '../../utils/permissions';
 import { todayIso } from '../../utils/format';
 import type { DateRange } from '../../components/DateRangeFields';
 import { useMyAssignmentsQuery } from '../../hooks/useAssignments';
@@ -53,14 +53,13 @@ const ShiftSwaps: React.FC = () => {
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
   const myId = user?.id ? Number(user.id) : null;
-  const canDecide = can(user, 'shiftswap.approve');
 
   const [giving, setGiving] = useState<ShiftAssignment | null>(null);
 
   const mine = useMyAssignmentsQuery(myId);
   const [range, setRange] = useState<DateRange>({ startDate: todayIso() });
   const requests = useSwapRequestsQuery(range);
-  const { propose, respond, approve, decline, cancel } = useSwapMutations();
+  const { propose, respond, cancel } = useSwapMutations();
 
   const swappable = (mine.data ?? []).filter(
     (a: ShiftAssignment) => a.status === 'pending' || a.status === 'confirmed'
@@ -92,10 +91,7 @@ const ShiftSwaps: React.FC = () => {
         range={range}
         onRangeChange={setRange}
         myId={myId}
-        canDecide={canDecide}
         respond={respond}
-        approve={approve}
-        decline={decline}
         cancel={cancel}
         act={act}
       />

@@ -6,6 +6,7 @@
  * request through the same approval machinery the targeted flow uses).
  */
 
+import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { ShiftSwapOfferService } from '../services/ShiftSwapOfferService';
 
@@ -32,6 +33,7 @@ const offerRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const swapRow = (overrides: Record<string, unknown> = {}) => ({
+  ...swapParties,
   id: 501,
   requester_user_id: 7,
   requester_assignment_id: 100,

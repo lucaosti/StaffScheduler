@@ -33,6 +33,7 @@ import { AuditLogService } from './AuditLogService';
 import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { grantRoles } from './RbacService';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
 
@@ -68,13 +69,7 @@ export class UserService {
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
         );
         const userId = result.insertId;
-        if (userData.roleIds && userData.roleIds.length > 0) {
-          const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-          await connection.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-            userData.roleIds.flatMap(roleId => [userId, roleId])
-          );
-        }
+        await grantRoles(connection, userId, userData.roleIds);
         if (userData.departmentIds && userData.departmentIds.length > 0) {
           const ph = userData.departmentIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -406,13 +401,7 @@ export class UserService {
             'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
             [id]
           );
-          if (userData.roleIds.length > 0) {
-            const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-            await connection.execute(
-              `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-              userData.roleIds.flatMap(roleId => [id, roleId])
-            );
-          }
+          await grantRoles(connection, id, userData.roleIds);
         }
         if (userData.departmentIds !== undefined) {
           await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [id]);

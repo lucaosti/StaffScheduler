@@ -30,14 +30,19 @@ import {
   createEmploymentContractBody,
   updateEmploymentContractBody,
   assignEmploymentContractBody,
+  leaveEntitlementBody,
 } from '../schemas';
+import { AuditLogService } from '../services/AuditLogService';
 import { EmploymentContractService } from '../services/EmploymentContractService';
+import { LeaveService } from '../services/LeaveService';
 import { ContractAssignmentService } from '../services/ContractAssignmentService';
 import { accessScope } from '../middleware/accessScope';
 
 export const createEmploymentContractsRouter = (pool: Pool) => {
   const router = Router();
   const service = new EmploymentContractService(pool);
+  const leave = new LeaveService(pool);
+  const audit = new AuditLogService(pool);
   const assignments = new ContractAssignmentService(pool);
   // Contracts themselves are an organization-wide catalog; which contract a
   // PERSON is on is that person's, and held to the caller's scope (#813 review).
@@ -56,6 +61,22 @@ export const createEmploymentContractsRouter = (pool: Pool) => {
   router.post('/users/:userId', authenticate, requirePermission('preferences.manage'), validateParams(userIdParam), validateBody(assignEmploymentContractBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
     const assigned = await assignments.assign(res.locals.params.userId, res.locals.body, req.user!.id);
     res.status(201).json({ success: true, data: assigned, message: 'Contract assigned' });
+  });
+
+  // The other yearly term of employment: the days of vacation.
+  router.get('/users/:userId/leave', authenticate, requirePermission('employee.read'), validateParams(userIdParam), scope.reach('employee.read', 'user', 'params.userId'), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await leave.entitlements(res.locals.params.userId) });
+  });
+
+  router.put('/users/:userId/leave', authenticate, requirePermission('preferences.manage'), validateParams(userIdParam), validateBody(leaveEntitlementBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+    const { userId } = res.locals.params;
+    await leave.setEntitlement(userId, res.locals.body);
+    await audit.write({
+      actorId: req.user!.id, action: 'leave_entitlement.set',
+      entityType: 'user', entityId: userId,
+      after: res.locals.body,
+    });
+    res.json({ success: true, data: await leave.entitlements(userId) });
   });
 
   router.put('/users/:userId/:id', authenticate, requirePermission('preferences.manage'), validateParams(idAndUserIdParam), validateBody(assignEmploymentContractBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {

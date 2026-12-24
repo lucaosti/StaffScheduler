@@ -307,6 +307,26 @@ describe('delegations (real DB) — regression for the missing delegation.manage
     expect(me.status).toBe(200);
     expect(me.body.data.permissions).not.toContain('schedule.read');
   });
+
+  it('lists the delegations by the names of the people and of the org unit', async () => {
+    const cookie = await authCookie();
+    const send = (scopeOrgUnitId: number | null) =>
+      request(app)
+        .post('/api/v1/delegations')
+        .set('Cookie', cookie)
+        .send({ delegateeId, permissionCodes: ['schedule.read'], expiresAt: '2031-12-31T18:00:00Z', scopeOrgUnitId });
+    const [forUnit, forAll] = [(await send(orgUnitId)).body.data, (await send(null)).body.data];
+    const [[unit]] = await admin.query<mysql.RowDataPacket[]>('SELECT name FROM org_units WHERE id = ?', [orgUnitId]);
+
+    const listed = await request(app).get('/api/v1/delegations').set('Cookie', cookie);
+    await admin.query('DELETE FROM delegations WHERE id IN (?, ?)', [forUnit.id, forAll.id]);
+
+    const names = { delegatorName: 'Itest Admin', delegateeName: 'Itest Delegatee' };
+    expect(listed.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: forUnit.id, ...names, scopeOrgUnitName: unit.name }),
+      expect.objectContaining({ id: forAll.id, ...names, scopeOrgUnitName: null }),
+    ]));
+  });
 });
 
 describe('departments (real DB)', () => {
@@ -1288,6 +1308,14 @@ describe('shift-swap and import run against the real schema', () => {
     return body === undefined ? req : req.send(body);
   };
 
+  it('lists the newest request first, also among those of one second', async () => {
+    const filed = [await fileSwap(), await fileSwap(), await fileSwap()];
+    await admin.query('UPDATE shift_swap_requests SET created_at = NOW() + INTERVAL 1 DAY WHERE id IN (?)', [filed]);
+    const res = await request(app).get('/api/v1/shift-swap').set('Cookie', await authCookie());
+    expect(res.body.data.slice(0, 3).map((swap: { id: number }) => swap.id)).toEqual([...filed].reverse());
+    await admin.query('UPDATE shift_swap_requests SET created_at = NOW() WHERE id IN (?)', [filed]);
+  });
+
   it('lists the requests for shifts in a range of dates (#1215)', async () => {
     const id = await fileSwap();
     const [[{ before, day, after }]] = await admin.query<mysql.RowDataPacket[]>(
@@ -1660,6 +1688,19 @@ describe('overnight shifts run against the real schema', () => {
       );
       expect(await isOffered(await openShift('2033-09-15', '09:00:00', '17:00:00'))).toBe(false);
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
+    });
+
+    it('leaves out a person away for some hours only from the shifts they overlap', async () => {
+      await admin.query(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time)
+         VALUES (?, '2033-09-24', '2033-09-24', '08:00:00', '12:00:00')`,
+        [userId]
+      );
+      expect(await isOffered(await openShift('2033-09-24', '06:00:00', '08:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '11:00:00', '15:00:00'))).toBe(false);
+      expect(await isOffered(await openShift('2033-09-24', '12:00:00', '16:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '22:00:00', '06:00:00'))).toBe(true);
+      expect(await isOffered(await openShift('2033-09-24', '10:00:00', '02:00:00'))).toBe(false);
     });
 
     it('leaves out a person missing a skill the shift requires, or below its level', async () => {
@@ -3705,6 +3746,33 @@ describe('user-management authority (#809, #810)', () => {
       }
     });
 
+    it.each([
+      ['scoped to one unit', true],
+      ['of the whole organization', false],
+    ])('a manager %s adds a person who signs in and sees the published schedule (#1180)', async (_label, scoped) => {
+      const unit = await makeUnit();
+      const manager = scoped ? await scopedManager(unit) : await makeUser('Manager');
+      const departmentId = await makeDepartment(unit);
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES (?, '2031-03-01', '2031-03-31', ?, 'published', ?)`,
+        [`Published ${tag()}`, departmentId, manager.id]
+      );
+      const email = `authority-default-${tag()}@example.com`;
+      const created = await request(app)
+        .post('/api/v1/employees')
+        .set('Cookie', await loginCookie(manager.email, PASSWORD))
+        .send({ email, password: PASSWORD, firstName: 'New', lastName: 'Person', departmentIds: [departmentId] });
+      expect(created.status).toBe(201);
+      expect(await roleNamesOf(created.body.data.id)).toEqual(['Employee']);
+
+      const own = await loginCookie(email, PASSWORD);
+      for (const path of [`/schedules/${schedule.insertId}`, '/org/units', '/policies']) {
+        const { status } = await request(app).get(`/api/v1${path}`).set('Cookie', own);
+        expect({ path, status }).toEqual({ path, status: 200 });
+      }
+    });
+
     it('cannot mint an organization-wide account by granting an unscoped role', async () => {
       const unit = await makeUnit();
       const manager = await scopedManager(unit);
@@ -3724,6 +3792,139 @@ describe('user-management authority (#809, #810)', () => {
         .send({ csv: `email,firstName,lastName,role\n${csvEmail},W,C,Manager`, orgUnitId: unit, defaultPassword: 'Password1!' });
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
+    });
+
+    it('imports people without naming a role, and they get the default one', async () => {
+      const unit = await makeUnit();
+      const cookie = await loginCookie((await scopedManager(unit)).email, PASSWORD);
+      const [first, second] = [`authority-csv-${tag()}@example.com`, `authority-csv-${tag()}@example.com`];
+      const csv = await request(app)
+        .post('/api/v1/import/employees')
+        .set('Cookie', cookie)
+        .send({
+          csv: `email;firstName;lastName;role;hourlyRate\n${first};O;K;;21,50\n${second};O;K;;`,
+          orgUnitId: unit,
+          defaultPassword: 'Password1!',
+        });
+      expect(csv.status).toBe(200);
+      expect(await roleNamesOf((await userByEmail(first))!)).toEqual(['Employee']);
+      expect(await roleNamesOf((await userByEmail(second))!)).toEqual(['Employee']);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT u.hourly_rate, m.org_unit_id FROM users u JOIN user_org_units m ON m.user_id = u.id WHERE u.email = ?',
+        [first]
+      );
+      expect(rows).toEqual([{ hourly_rate: expect.anything(), org_unit_id: unit }]);
+      expect(Number(rows[0].hourly_rate)).toBe(21.5);
+    });
+  });
+
+  describe('the default role (#1180)', () => {
+    const editRole = async (id: number, body: object) =>
+      request(app).put(`/api/v1/roles/${id}`).set('Cookie', await authCookie()).send(body);
+    const defaults = async (): Promise<string[]> => {
+      const res = await request(app).get('/api/v1/roles').set('Cookie', await authCookie());
+      return res.body.data.filter((r: { isDefault: boolean }) => r.isDefault).map((r: { name: string }) => r.name);
+    };
+    const createEmployee = async (cookie: string) =>
+      request(app).post('/api/v1/employees').set('Cookie', cookie)
+        .send({ email: `default-${tag()}@example.com`, password: PASSWORD, firstName: 'New', lastName: 'Person', orgUnitId });
+    const importCard = async (cookie: string, roleLine = '') => {
+      const email = `default-vcf-${tag()}@example.com`;
+      const res = await request(app).post('/api/v1/directory/import-vcard').set('Cookie', cookie).send({
+        vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:New Person\nEMAIL:${email}\n${roleLine}END:VCARD`,
+        orgUnitId,
+        defaultPassword: PASSWORD,
+      });
+      return { email, res };
+    };
+
+    afterEach(async () => {
+      await editRole(await roleId('Employee'), { isDefault: true });
+    });
+
+    it('is chosen by an administrator, given to new accounts, and not deletable meanwhile', async () => {
+      expect(await defaults()).toEqual(['Employee']);
+      const name = `Starter ${tag()}`;
+      const role = (await request(app).post('/api/v1/roles').set('Cookie', await authCookie()).send({ name })).body.data;
+      const remove = async () => request(app).delete(`/api/v1/roles/${role.id}`).set('Cookie', await authCookie());
+
+      expect((await editRole(role.id, { isDefault: true })).status).toBe(200);
+      expect(await defaults()).toEqual([name]);
+      const created = await createEmployee(await authCookie());
+      expect(await roleNamesOf(created.body.data.id)).toEqual([name]);
+      expect((await remove()).status).toBe(409);
+
+      expect((await editRole(2147483647, { isDefault: true })).status).toBe(404);
+      expect((await editRole(role.id, { isDefault: false })).status).toBe(400);
+      expect(await defaults()).toEqual([name]);
+
+      await editRole(await roleId('Employee'), { isDefault: true });
+      expect((await remove()).status).toBe(200);
+    });
+
+    it('stays organization-wide beside a role for one unit, until it is revoked', async () => {
+      const cookie = await authCookie();
+      const other = await makeDepartment(orgUnitId);
+      const colleague = (await createEmployee(cookie)).body.data.id;
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES (?, '2031-04-01', '2031-04-30', ?, 'published', ?)`,
+        [`Other unit ${tag()}`, other, colleague]
+      );
+      const [unit] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO org_units (name, is_active) VALUES (?, 1)`,
+        [`Own unit ${tag()}`]
+      );
+      const email = `default-manager-${tag()}@example.com`;
+      const created = await request(app).post('/api/v1/users').set('Cookie', cookie)
+        .send({ email, password: PASSWORD, firstName: 'New', lastName: 'Manager', orgUnitId: unit.insertId });
+      const grants = `/api/v1/roles/users/${created.body.data.id}`;
+      const granted = await request(app).post(grants).set('Cookie', cookie)
+        .send({ roleId: await roleId('Manager'), scopeOrgUnitId: unit.insertId });
+      expect(granted.status).toBe(201);
+
+      const own = await loginCookie(email, PASSWORD);
+      const otherUnit = async () =>
+        Promise.all(
+          [`employees/${colleague}`, `schedules/${schedule.insertId}`].map(
+            async (path) => (await request(app).get(`/api/v1/${path}`).set('Cookie', own)).status
+          )
+        );
+      expect(await otherUnit()).toEqual([200, 200]);
+
+      const revoked = await request(app).delete(`${grants}/${await roleId('Employee')}`).set('Cookie', cookie).send({});
+      expect(revoked.status).toBe(200);
+      expect(await otherUnit()).toEqual([404, 404]);
+    });
+
+    it('does not let a manager create an account with more permissions than their own', async () => {
+      await editRole(await roleId('Administrator'), { isDefault: true });
+      const manager = await makeUser('Manager');
+      const cookie = await loginCookie(manager.email, PASSWORD);
+      expect((await createEmployee(cookie)).status).toBe(403);
+      const { email, res } = await importCard(cookie);
+      expect(res.status).toBe(403);
+      expect(await userByEmail(email)).toBeNull();
+      const csvEmail = `default-csv-${tag()}@example.com`;
+      const csv = await request(app).post('/api/v1/import/employees').set('Cookie', cookie)
+        .send({ csv: `email,firstName,lastName\n${csvEmail},New,Person`, orgUnitId, defaultPassword: PASSWORD });
+      expect(csv.status).toBe(403);
+      expect(await userByEmail(csvEmail)).toBeNull();
+    });
+
+    it.each([
+      ['no role', '', ['Employee']],
+      ['only unknown roles', 'X-ROLE:Ghost,Phantom\n', ['Employee']],
+      ['one known role among others', 'X-ROLE:Ghost,Manager\n', ['Manager']],
+    ])('is given to the person of a vCard unless the card names a known role: %s', async (_label, line, roles) => {
+      const { email, res } = await importCard(await authCookie(), line);
+      expect(res.status).toBe(200);
+      expect(await roleNamesOf((await userByEmail(email))!)).toEqual(roles);
+    });
+
+    it('is one at most, whatever writes the table', async () => {
+      await expect(admin.query(`UPDATE roles SET is_default = TRUE WHERE name = 'Manager'`)).rejects.toThrow(/Duplicate/);
+      await expect(admin.query(`UPDATE roles SET is_default = FALSE WHERE name = 'Manager'`)).rejects.toThrow(/default_role_is_true_or_null/);
     });
   });
 
@@ -3826,6 +4027,84 @@ describe('user-management authority (#809, #810)', () => {
       expect((await send(path, { ...file(email), defaultPassword: 'Password1!' })).status).toBe(400);
       expect((await send(path, { ...file(email), orgUnitId: unit, defaultPassword: 'Password1!' })).status).toBe(200);
       expect(await unitsOf(email)).toEqual([{ unit, isPrimary: 1 }]);
+    });
+  });
+
+  describe('a file is held to the limits of the API (#1187)', () => {
+    const send = async (path: string, body: Record<string, unknown>) =>
+      request(app).post(`/api/v1${path}`).set('Cookie', await authCookie()).send(body);
+    const credentials = () => ({ orgUnitId, defaultPassword: 'Password1!' });
+    const EMPLOYEES = 'email,firstName,lastName,role,employeeId,hourlyRate';
+    const SHIFTS = 'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff';
+
+    it.each([
+      ['a cell that is too long', 'L'.repeat(101), '', 'firstName'],
+      ['a number out of range', 'L', '100000000', 'hourlyRate'],
+    ])('reports %s in an employee row and creates nobody', async (_label, firstName, hourlyRate, field) => {
+      const good = `limits-${tag()}@example.com`;
+      const res = await send('/import/employees', {
+        csv: `${EMPLOYEES}\n${good},O,K,Employee,,\nlimits-bad-${tag()}@example.com,${firstName},K,Employee,,${hourlyRate}`,
+        ...credentials(),
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({
+        code: 'IMPORT_INVALID',
+        details: [{ row: 3, message: expect.stringMatching(new RegExp(`^${field}: `)) }],
+      });
+      expect(await userByEmail(good)).toBeNull();
+    });
+
+    it('reports an employee ID already in use by its row', async () => {
+      const employeeId = tag().slice(-20);
+      const [first, second] = [`limits-${tag()}@example.com`, `limits-${tag()}@example.com`];
+      const res = await send('/import/employees', {
+        csv: `${EMPLOYEES}\n${first},O,K,Employee,${employeeId},\n${second},O,K,Employee,${employeeId},`,
+        ...credentials(),
+      });
+      expect(res.body.error.details).toEqual([{ row: 3, message: `Email or employee ID already exists: ${second}` }]);
+      expect(await userByEmail(first)).toBeNull();
+    });
+
+    it.each([
+      ['a cell that is too long', () => `${scheduleId},${departmentId},${inDays(24)},${'0'.repeat(300)}9:00,17:00,1,2`, /^startTime: /],
+      ['a number out of range', () => `${scheduleId},${departmentId},${inDays(24)},09:00,17:00,1,2147483648`, /^maxStaff: /],
+      ['a schedule that does not exist', () => `2147483647,${departmentId},${inDays(24)},09:00,17:00,1,2`, /^Schedule not found$/],
+    ])('reports %s in a shift row and creates nothing', async (_label, line, message) => {
+      const good = `${scheduleId},${departmentId},${inDays(24)},03:07,17:00,1,2`;
+      const res = await send('/import/shifts', { csv: `${SHIFTS}\n${good}\n${line()}` });
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toEqual([{ row: 3, message: expect.stringMatching(message) }]);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>("SELECT id FROM shifts WHERE start_time = '03:07:00'");
+      expect(rows).toEqual([]);
+    });
+
+    it('refuses a shift in an inactive department by its row', async () => {
+      const inactive = await makeDepartment();
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES ('Limits', CURDATE(), CURDATE() + INTERVAL 27 DAY, ?, 'draft', ?)`,
+        [inactive, userId]
+      );
+      await admin.query('UPDATE departments SET is_active = 0 WHERE id = ?', [inactive]);
+      const res = await send('/import/shifts', { csv: `${SHIFTS}\n${schedule.insertId},${inactive},${inDays(24)},09:00,17:00,1,2` });
+      expect(res.body.error.details).toEqual([{ row: 2, message: 'Department not found' }]);
+    });
+
+    it('skips a vCard the database would refuse, without its text', async () => {
+      const employeeId = tag().slice(-20);
+      const card = (name: string, email: string) => `BEGIN:VCARD\nFN:${name}\nEMAIL:${email}\nX-EMPLOYEE-ID:${employeeId}\nEND:VCARD`;
+      const [long, first, second] = ['a', 'b', 'c'].map((name) => `limits-${name}-${tag()}@example.com`);
+      const res = await send('/directory/import-vcard', {
+        vcf: [card(`${'L'.repeat(101)} K`, long), card('O K', first), card('O K', second)].join('\n'),
+        ...credentials(),
+      });
+      expect(res.body.data).toMatchObject({
+        inserted: 1,
+        skipped: [
+          { email: long, reason: expect.stringMatching(/^firstName: /) },
+          { email: second, reason: 'A record with the same values already exists' },
+        ],
+      });
     });
   });
 });
@@ -5451,6 +5730,28 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(result.assignmentsCreated).toBe(0);
   });
 
+  it('gives a person away in the morning the evening shift of the day, not the morning one', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    const id = await draft(dept.id, 125, 125);
+    await shift(id, dept.id, 125, '07:00:00', '11:00:00');
+    const evening = await shift(id, dept.id, 125, '18:00:00', '22:00:00');
+    await admin.query(
+      `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time)
+       VALUES (?, CURDATE() + INTERVAL 125 DAY, CURDATE() + INTERVAL 125 DAY, '08:00:00', '12:00:00')`,
+      [a]
+    );
+
+    expectOptimum(await generate(id));
+
+    const [held] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT sa.shift_id FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+        WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
+      [id]
+    );
+    expect(held.map((row) => row.shift_id)).toEqual([evening]);
+  });
+
   it('keeps the weekly hours under the cap, counting the hours already held on the draft', async () => {
     const dept = await department();
     const a = await person(dept.id);
@@ -6357,6 +6658,8 @@ describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
   it('nobody is on call while absent or on shift, nor moved there', async () => {
     const absence = { userId: person, startDate: '2046-04-02', endDate: '2046-04-02', type: 'vacation' };
     expect((await send('post', '/time-off', absence)).status).toBe(201);
+    const morning = { ...absence, startDate: '2046-04-03', endDate: '2046-04-03', startTime: '08:00', endTime: '12:00' };
+    expect((await send('post', '/time-off', morning)).status).toBe(201);
     const schedule = await insert(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status) VALUES ('On-call shifts', '2046-04-01', '2046-04-30', ?, 'published')`,
       [department]
@@ -6369,6 +6672,8 @@ describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
     await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, person]);
 
     const absentDay = await makePeriod('2046-04-02', '18:00', '22:00');
+    const absentMorning = await makePeriod('2046-04-03', '10:00', '14:00');
+    const presentEvening = await makePeriod('2046-04-03', '18:00', '22:00');
     const intoTheShift = await makePeriod('2046-04-08', '20:00', '10:00');
     const afterTheShift = await makePeriod('2046-04-09', '17:00', '23:00');
     const assign = async (period: string) => {
@@ -6376,6 +6681,8 @@ describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
       return [res.status, res.body.error?.message];
     };
     expect(await assign(absentDay)).toEqual([409, 'Oncall Person is absent on 2046-04-02']);
+    expect(await assign(absentMorning)).toEqual([409, 'Oncall Person is absent on 2046-04-03']);
+    expect(await assign(presentEvening)).toEqual([201, undefined]);
     expect(await assign(intoTheShift)).toEqual([409, 'Oncall Person works a shift at that time: 2046-04-09 09:00–17:00']);
     expect(await assign(afterTheShift)).toEqual([201, undefined]);
 
@@ -6556,15 +6863,17 @@ describe('personal data requests (#1036)', () => {
       [person]
     );
     const [absence] = await admin.query<mysql.ResultSetHeader>(
-      "INSERT INTO user_unavailability (user_id, start_date, end_date, reason) VALUES (?, '2020-03-09', '2020-03-10', 'Surgery')",
+      `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time, reason)
+       VALUES (?, '2020-03-09', '2020-03-09', '08:00', '12:00', 'Surgery')`,
       [person]
     );
     const [request_] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO time_off_requests (user_id, start_date, end_date, type, reason, status, unavailability_id)
-       VALUES (?, '2020-03-09', '2020-03-10', 'sick', 'Surgery', 'approved', ?)`,
+      `INSERT INTO time_off_requests (user_id, start_date, end_date, start_time, end_time, type, reason, status, unavailability_id)
+       VALUES (?, '2020-03-09', '2020-03-09', '08:00', '12:00', 'sick', 'Surgery', 'approved', ?)`,
       [person, absence.insertId]
     );
     timeOff = request_.insertId;
+    await admin.query('INSERT INTO leave_entitlements (user_id, year, days) VALUES (?, 2020, 25.5)', [person]);
     await admin.query("INSERT INTO user_custom_fields (user_id, field_key, field_value) VALUES (?, 'allergy', 'Nuts')", [person]);
     await admin.query("INSERT INTO notifications (user_id, type, title, body) VALUES (?, 'info', 'Hello', 'Ada')", [person]);
     await admin.query("INSERT INTO email_outbox (recipient_email, subject) VALUES (?, 'Hello')", [EMAIL]);
@@ -6602,7 +6911,9 @@ describe('personal data requests (#1036)', () => {
       customFields: [{ key: 'allergy', value: 'Nuts' }],
       assignments: [{ status: 'completed', notes: 'Knee injury' }],
       attendance: [{ notes: 'Left for the doctor' }],
-      timeOff: [{ startDate: '2020-03-09', endDate: '2020-03-10', type: 'sick', reason: 'Surgery' }],
+      leaveEntitlements: [{ year: 2020, days: '25.5' }],
+      timeOff: [{ startDate: '2020-03-09', endDate: '2020-03-09', startTime: '08:00:00', endTime: '12:00:00', type: 'sick', reason: 'Surgery' }],
+      unavailability: [{ startDate: '2020-03-09', endDate: '2020-03-09', startTime: '08:00:00', endTime: '12:00:00' }],
       roles: [{ name: 'Employee' }],
     });
     expect(JSON.stringify(res.body)).not.toContain('$2b$');
@@ -6625,7 +6936,7 @@ describe('personal data requests (#1036)', () => {
       email: `erased-${person}@erased.invalid`, first_name: 'Erased', last_name: `person ${person}`,
       employee_id: null, phone: null, is_active: 0,
     });
-    for (const table of ['user_custom_fields', 'notifications', 'user_roles', 'refresh_tokens']) {
+    for (const table of ['user_custom_fields', 'notifications', 'user_roles', 'refresh_tokens', 'leave_entitlements']) {
       expect([table, await count(table)]).toEqual([table, 0]);
     }
     expect(await count('email_outbox', `recipient_email = '${EMAIL}'`)).toBe(0);

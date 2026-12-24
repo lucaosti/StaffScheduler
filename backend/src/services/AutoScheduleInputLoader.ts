@@ -22,7 +22,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
@@ -418,10 +418,14 @@ export class AutoScheduleInputLoader {
     // member's.
     const unavailRows = await this.rowsForCandidates(
       employeeIds,
-      (ids) => `SELECT user_id, start_date, end_date FROM user_unavailability
-            WHERE user_id IN (${ids})`
+      // An absence of some hours comes once for each shift it touches; one of whole days has no shift.
+      (ids) => `SELECT un.user_id, un.start_date, un.end_date, s.id AS shift_id
+             FROM user_unavailability un
+             LEFT JOIN shifts s ON un.start_time IS NOT NULL AND s.schedule_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL}
+            WHERE un.user_id IN (${ids}) AND (un.start_time IS NULL OR s.id IS NOT NULL)`,
+      [scheduleId]
     );
-    const unavailableByUser = expandUnavailability(unavailRows);
+    const unavailableByUser = expandUnavailability(unavailRows.filter((r) => !r.shift_id));
     // A borrowed person belongs to the pool only on the days of their loans
     // (#1196): the other days are unavailable, which both engines respect.
     const shiftDays = shifts.map((s) => DateUtils.toDateString(s.date));
@@ -510,6 +514,7 @@ export class AutoScheduleInputLoader {
       contracts,
       workingTimeLimits,
       unavailableByUser,
+      unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({
@@ -536,6 +541,15 @@ const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
     }
     const userId = row.user_id as number;
     byUser.set(userId, [...(byUser.get(userId) ?? []), ...dates]);
+  }
+  return byUser;
+};
+
+/** The shifts that absences of some hours keep each user off. */
+const shiftsByUser = (rows: RowDataPacket[]): Map<number, string[]> => {
+  const byUser = new Map<number, string[]>();
+  for (const { user_id: userId, shift_id: shiftId } of rows) {
+    byUser.set(userId, [...(byUser.get(userId) ?? []), String(shiftId)]);
   }
   return byUser;
 };

@@ -2,9 +2,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
+import { ApiError } from '../../services/apiUtils';
 
 const mockGetEmployees = jest.fn();
 const mockCreateEmployee = jest.fn();
+const mockImportEmployees = jest.fn();
 const mockUpdateEmployee = jest.fn();
 const mockDeleteEmployee = jest.fn();
 const mockGetDepartments = jest.fn();
@@ -25,6 +27,7 @@ jest.mock('../../services/employeeService', () => ({
   __esModule: true,
   getEmployees: (...args: unknown[]) => mockGetEmployees(...args),
   createEmployee: (...args: unknown[]) => mockCreateEmployee(...args),
+  importEmployees: (...args: unknown[]) => mockImportEmployees(...args),
   updateEmployee: (...args: unknown[]) => mockUpdateEmployee(...args),
   deleteEmployee: (...args: unknown[]) => mockDeleteEmployee(...args),
   getEmployeeSkills: (...args: unknown[]) => mockGetEmployeeSkills(...args),
@@ -136,7 +139,7 @@ describe('<Employees />', () => {
     mockGetSkills.mockResolvedValue(ok([]));
     render(<Employees />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add|import|edit|delete/i })).not.toBeInTheDocument();
 
     // The skills stay readable, without the controls that change them.
     await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
@@ -309,6 +312,54 @@ describe('<Employees />', () => {
     // A filter starts again from its first page.
     await userEvent.type(screen.getByPlaceholderText(/search employees/i), 'p7@');
     expect(await screen.findByText('Person 7')).toBeInTheDocument();
+  });
+
+  it('imports a CSV file once its refused row is corrected', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    mockImportEmployees
+      .mockRejectedValueOnce(
+        new ApiError('Some rows cannot be imported', 400, 'IMPORT_INVALID', undefined, undefined, [
+          { row: 3, message: 'Missing lastName' },
+        ])
+      )
+      .mockResolvedValueOnce(ok({ inserted: 2, errors: [], invitationLinks: [{ email: 'new@x.com', link }] }));
+    const csvFile = (text: BlobPart) => new File([text], 'people.csv', { type: 'text/csv' });
+
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import employees' });
+    const submit = within(dialog).getByRole('button', { name: 'Import' });
+    expect(within(dialog).getByRole('link', { name: 'Download a template' })).toHaveAttribute(
+      'href',
+      `data:text/csv;charset=utf-8,${encodeURIComponent('email,firstName,lastName,role,employeeId,phone,position,hourlyRate\r\n')}`
+    );
+
+    // The file alone is not enough: everyone in it needs an org unit.
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('wrong'));
+    expect(submit).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText('Org unit'), 'Clinic');
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+    expect(mockImportEmployees).toHaveBeenLastCalledWith('wrong', 4, { sendInvitation: true });
+    expect(await within(dialog).findByText('Row 3: Missing lastName')).toBeInTheDocument();
+
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
+    await waitFor(() => expect(within(dialog).queryByText('Row 3: Missing lastName')).not.toBeInTheDocument());
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    // 0xE8 alone is an accented letter in the encoding of older Excel files, and not UTF-8.
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile(new Uint8Array([0xe8])));
+    expect(await within(dialog).findByText(/This file is not saved as UTF-8/)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(within(dialog).queryByText(/This file is not saved as UTF-8/)).not.toBeInTheDocument();
+    await userEvent.click(submit);
+    expect(mockImportEmployees).toHaveBeenLastCalledWith('right', 4, { sendInvitation: true });
+    expect(await screen.findByText('Rows imported: 2')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/give new@x\.com this one-time link/i)).toHaveValue(link);
   });
 
   // #1024: the skills of a person could only be set through the API.

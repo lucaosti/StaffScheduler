@@ -90,7 +90,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
             </>
           }
           alignEnd
-          menuStyle={{ minWidth: '20rem' }}
+          menuStyle={{ width: '20rem' }}
         >
           {/* A role="menu" holds menuitems: every <li> is role="none", and
               "Mark all read" is an item of its own like the notifications —
@@ -117,13 +117,13 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
           {recent.map((n) => (
             <li key={n.id} role="none">
               <button
-                className="dropdown-item"
+                className="dropdown-item text-wrap"
                 role="menuitem"
                 type="button"
                 onClick={() => handleSelect(n)}
               >
                 <div className={n.isRead ? 'text-muted' : 'fw-semibold'}>{n.title}</div>
-                {n.body && <div className="small text-muted text-truncate">{n.body}</div>}
+                {n.body && <div className="small text-muted">{n.body}</div>}
               </button>
             </li>
           ))}

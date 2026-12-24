@@ -170,12 +170,12 @@ export function findConstraintViolations(
     // Unavailability + skills — single-shift rules, decision shifts only
     // (external shifts are immutable facts, not something this run chose).
     for (const shift of decisionShifts) {
-      if (emp.unavailable_dates.includes(shift.date)) {
+      if (emp.unavailable_dates.includes(shift.date) || emp.unavailable_shift_ids?.includes(shift.id)) {
         violations.push({
           rule: 'unavailability',
           employeeId: emp.id,
           shiftIds: [shift.id],
-          detail: `employee ${emp.id} assigned on unavailable date ${shift.date}`,
+          detail: `employee ${emp.id} assigned while unavailable on ${shift.date}`,
         });
       }
       const empSkills = new Set(emp.skills);

@@ -17,6 +17,7 @@ const JUNE = [
   [{ department_id: 2, status: 'draft', start_date: driverDate('2026-06-01'), end_date: driverDate('2026-06-30') }],
   null,
 ];
+const ACTIVE = [[{ id: 2 }], null];
 
 const makePool = () => {
   const conn = {
@@ -46,6 +47,20 @@ describe('BulkImportService.importEmployees — DB error rollback', () => {
     expect(conn.rollback).toHaveBeenCalled();
     expect(conn.release).toHaveBeenCalled();
   });
+
+  it('reports a database constraint as the error of its row, without the text of the driver', async () => {
+    const csv = 'email,firstName,lastName,role\na@x.com,A,A,employee\n';
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null])
+      .mockRejectedValueOnce(Object.assign(new Error("Duplicate entry 'a@x.com' for key 'users.email'"), { code: 'ER_DUP_ENTRY' }));
+
+    const out = await new BulkImportService(pool).importEmployees(csv, 4, 'pw', ADMIN_ACTOR);
+
+    expect(out).toMatchObject({ inserted: 0, errors: [{ row: 2, message: 'A record with the same values already exists' }] });
+    expect(conn.rollback).toHaveBeenCalled();
+  });
 });
 
 describe('BulkImportService.importShifts', () => {
@@ -66,8 +81,10 @@ describe('BulkImportService.importShifts', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce(ACTIVE)
       .mockResolvedValueOnce([{ insertId: 10, affectedRows: 1 }, null])
       .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce(ACTIVE)
       .mockResolvedValueOnce([{ insertId: 11, affectedRows: 1 }, null]);
 
     const service = new BulkImportService(pool);
@@ -75,7 +92,7 @@ describe('BulkImportService.importShifts', () => {
     expect(out.inserted).toBe(2);
     expect(out.errors).toHaveLength(0);
     expect(conn.commit).toHaveBeenCalled();
-    expect(conn.execute.mock.calls[1][0]).toMatch(/INSERT INTO shifts/);
+    expect(conn.execute.mock.calls[2][0]).toMatch(/INSERT INTO shifts/);
   });
 
   it('rolls back and re-throws when an INSERT fails', async () => {
@@ -83,7 +100,7 @@ describe('BulkImportService.importShifts', () => {
       'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n' + '1,2,2026-06-01,08:00,16:00,2,4\n';
     const { pool, conn } = makePool();
     const dbErr = new Error('FK constraint');
-    conn.execute.mockResolvedValueOnce(JUNE).mockRejectedValueOnce(dbErr);
+    conn.execute.mockResolvedValueOnce(JUNE).mockResolvedValueOnce(ACTIVE).mockRejectedValueOnce(dbErr);
 
     const service = new BulkImportService(pool);
     await expect(service.importShifts(csv, UNSCOPED)).rejects.toThrow('FK constraint');
@@ -91,23 +108,28 @@ describe('BulkImportService.importShifts', () => {
     expect(conn.release).toHaveBeenCalled();
   });
 
-  it('names every row that does not fit its schedule, and keeps none', async () => {
+  it('names every row whose schedule or department refuses it, and keeps none', async () => {
     const csv =
       'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n' +
       '1,3,2026-06-01,08:00,16:00,2,4\n' +
       '1,2,2026-06-02,08:00,16:00,2,4\n' +
-      '1,2,2026-07-01,08:00,16:00,2,4\n';
+      '1,2,2026-07-01,08:00,16:00,2,4\n' +
+      '1,2,2026-06-03,08:00,16:00,2,4\n';
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce(JUNE)
       .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce(ACTIVE)
       .mockResolvedValueOnce([{ insertId: 10, affectedRows: 1 }, null])
-      .mockResolvedValueOnce(JUNE);
+      .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce([[], null]); // the department was deactivated
     expect(await new BulkImportService(pool).importShifts(csv, UNSCOPED)).toEqual({
       inserted: 0,
       errors: [
         { row: 2, message: "The shift must belong to the schedule's department" },
         { row: 4, message: "The date must be within the schedule's period" },
+        { row: 5, message: 'Department not found' },
       ],
     });
     expect(conn.commit).not.toHaveBeenCalled();

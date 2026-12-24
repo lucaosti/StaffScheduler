@@ -24,6 +24,7 @@ const makeService = (orgUnitRows: Array<{ org_unit_id: number }> = []) => {
 };
 
 const getRoleById = RbacService.prototype.getRoleById as jest.Mock;
+const getDefaultRole = RbacService.prototype.getDefaultRole as jest.Mock;
 const getRoleIdByName = RbacService.prototype.getRoleIdByName as jest.Mock;
 const getEffectivePermissions = RbacService.prototype.getEffectivePermissions as jest.Mock;
 
@@ -74,6 +75,16 @@ describe('assertCanAssignRoles', () => {
     await expect(service.assertCanAssignRoles(nobody, [4])).resolves.toBeUndefined();
     getEffectivePermissions.mockResolvedValue(['employee.read']);
     await expect(service.assertCanManageUser(nobody, 20)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('allows a new account without roles only when the actor holds what the default role grants', async () => {
+    const { service } = makeService();
+    getDefaultRole.mockResolvedValue({ id: 3, permissions: ['employee.read'] });
+    await expect(service.assertCanAssignRoles(actor(['employee.read'], [5]), undefined)).resolves.toBeUndefined();
+    await expect(service.assertCanAssignRoles(actor(['role.manage']), undefined)).resolves.toBeUndefined();
+    await expect(service.assertCanAssignRoles(actor(['user.manage'], [5]), undefined)).rejects.toThrow('default role');
+    getDefaultRole.mockResolvedValue(null);
+    await expect(service.assertCanAssignRoles(actor(['user.manage']), undefined)).resolves.toBeUndefined();
   });
 
   it('refuses an unknown role id', async () => {
@@ -184,7 +195,7 @@ describe('scope and self-deactivation (review of #809/#810)', () => {
     await expect(service.assertCanAssignRoleNames(actor(['employee.read'], [5]), ['Employee'])).rejects.toThrow(ForbiddenError);
   });
 
-  it('still lets a scoped actor clear roles and create accounts without roles', async () => {
+  it('still lets a scoped actor clear roles and import accounts with an unknown role name', async () => {
     const { service } = makeService();
     await expect(service.assertCanAssignRoles(actor(['employee.read'], [5]), [], 20)).resolves.toBeUndefined();
     await expect(service.assertCanAssignRoleNames(actor(['employee.read'], [5]), ['Ghost'])).resolves.toBeUndefined();

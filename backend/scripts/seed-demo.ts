@@ -171,6 +171,8 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'schedules',
     'user_preferences',
     'user_unavailability',
+    'leave_entitlements',
+    'public_holidays',
     'user_custom_fields',
     'user_skills',
     'user_departments',
@@ -694,6 +696,12 @@ const insertOrgTreeAndPolicies = async (
     'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1), (?, ?, 0)',
     [adminId, hospitalId, managerId, icuId]
   );
+
+  const year = new Date().getFullYear();
+  await conn.execute('INSERT INTO public_holidays (org_unit_id, date, name) VALUES (?, ?, ?)', [
+    hospitalId, `${year}-12-25`, 'Christmas Day',
+  ]);
+  await conn.execute('INSERT INTO leave_entitlements (user_id, year, days) SELECT id, ?, 25 FROM users', [year]);
 
   await conn.execute(
     `INSERT INTO policies

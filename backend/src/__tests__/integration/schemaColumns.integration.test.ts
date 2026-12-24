@@ -34,6 +34,8 @@ const TABLES: Record<string, string> = {
   createGeofenceBody: 'department_geofences',
   updateGeofenceBody: 'department_geofences',
   createKioskDeviceBody: 'kiosk_devices',
+  publicHolidayBody: 'public_holidays',
+  leaveEntitlementBody: 'leave_entitlements',
   createOrgUnitBody: 'org_units',
   updateOrgUnitBody: 'org_units',
   createSkillBody: 'skills',

@@ -24,7 +24,7 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as employeeService from '../services/employeeService';
 import type { CreateEmployeeData, EmployeeFilters, UpdateEmployeeData } from '../services/employeeService';
-import type { ApiResponse, Employee, Invited } from '../types';
+import type { ApiResponse, Employee, InitialCredential, Invited } from '../types';
 import { getDepartments } from '../services/departmentService';
 
 /**
@@ -100,6 +100,16 @@ export function useDeleteEmployee() {
   return useMutation({
     mutationFn: (id: number | string) => employeeService.deleteEmployee(id),
     onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** Create everyone in a CSV file, then refresh every employees list. */
+export function useImportEmployees() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ csv, orgUnitId, credential }: { csv: string; orgUnitId: number; credential: InitialCredential }) =>
+      employeeService.importEmployees(csv, orgUnitId, credential),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: employeeKeys.all }),
   });
 }
 

@@ -11,6 +11,7 @@
 import type { PoolConnection } from 'mysql2/promise';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
 import { NotificationService } from '../services/NotificationService';
+import * as requestDescriptions from '../services/requestDescriptions';
 import { WebhookService } from '../services/WebhookService';
 import { ConflictError } from '../errors';
 
@@ -33,8 +34,9 @@ const makePool = () => {
   };
 };
 
-// Who is told is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
+// Who is told, and what, is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
 beforeEach(() => {
+  jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('a request');
   jest.spyOn(NotificationService.prototype, 'notifyWithin').mockResolvedValue(1);
   // Its query would shift the queued answers; the webhook cases below restore it.
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();

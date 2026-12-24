@@ -32,7 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
-import { assertFitsSchedule } from './shiftPlacement';
+import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
 import {
   Shift,
   CreateShiftRequest,
@@ -80,15 +80,7 @@ export class ShiftService {
         await connection.beginTransaction();
 
         await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
-
-        const [deptRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
-          [shiftData.departmentId]
-        );
-
-        if (deptRows.length === 0) {
-          throw new NotFoundError('Department not found');
-        }
+        await assertActiveDepartment(connection, shiftData.departmentId);
 
         if (shiftData.templateId) await this.templateOf(connection, shiftData.templateId, shiftData.departmentId);
 

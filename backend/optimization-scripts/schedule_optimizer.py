@@ -205,6 +205,8 @@ class ScheduleOptimizerORTools:
                 return False
         if shift['date'] in set(employee.get('unavailable_dates', [])):
             return False
+        if shift['id'] in employee.get('unavailable_shift_ids', []):
+            return False
         return True
 
     def _var(self, employee_id: str, shift_id: str):

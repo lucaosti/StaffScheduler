@@ -9,6 +9,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -286,6 +287,7 @@ describe('OnCallService', () => {
 
 describe('ShiftSwapService', () => {
   const swap = {
+    ...swapParties,
     id: 1,
     requester_user_id: 1,
     requester_assignment_id: 10,

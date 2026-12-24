@@ -247,7 +247,7 @@ export class PolicyExceptionService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${SELECT_EXCEPTIONS}${where} ORDER BY e.created_at DESC ${UNPAGINATED_LIMIT}`,
+      `${SELECT_EXCEPTIONS}${where} ORDER BY e.created_at DESC, e.id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
     assertNotCut(rows, 'exception requests');

@@ -129,7 +129,7 @@ const ApprovalWorkflows: React.FC = () => {
               </div>
               <div className="modal-body">
                 {deleteError && <ErrorAlert message={deleteError} />}
-                {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{deleteTarget.changeType}</strong>?
+                {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{t(`changeTypes.${deleteTarget.changeType}`)}</strong>?
                 <p className="mt-2 text-muted small">
                   {t('admin.approvalWorkflows.deleteModal.warning')}
                 </p>
@@ -141,7 +141,7 @@ const ApprovalWorkflows: React.FC = () => {
                   className="btn btn-danger"
                   onClick={handleDeleteConfirm}
                   disabled={deleting}
-                  aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: deleteTarget.changeType })}
+                  aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: t(`changeTypes.${deleteTarget.changeType}`) })}
                 >
                   {deleting ? (
                     <><ButtonSpinner />{t('admin.approvalWorkflows.deleteModal.deleting')}</>

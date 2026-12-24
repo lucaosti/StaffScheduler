@@ -170,7 +170,8 @@ export class AssignmentService {
 
         const isAvailable = await this.validator.checkUserAvailability(
           assignmentData.userId,
-          shift.date,
+          'shifts',
+          assignmentData.shiftId,
           connection
         );
 
@@ -510,10 +511,6 @@ export class AssignmentService {
 
   async checkConflicts(userId: number, date: string | Date, startTime: string, endTime: string): Promise<any[]> {
     return this.validator.checkConflicts(userId, date, startTime, endTime);
-  }
-
-  async checkUserAvailability(userId: number, date: string): Promise<boolean> {
-    return this.validator.checkUserAvailability(userId, date);
   }
 
   // ── Delegated to AssignmentOrchestrator ───────────────────────────────────

@@ -24,6 +24,7 @@ import type {
   EmploymentContract,
 } from '../../services/employmentContractService';
 import { todayIso } from '../../utils/format';
+import LeaveEntitlements from './LeaveEntitlements';
 
 interface FormProps {
   contracts: EmploymentContract[];
@@ -210,6 +211,7 @@ const ContractAssignments: React.FC<Props> = ({ contracts }) => {
               </tbody>
             </table>
           </QueryState>
+          <LeaveEntitlements key={personId} userId={personId} />
         </>
       )}
 

@@ -5,15 +5,13 @@
  * two things that can actually break: the SQL parameter wiring (status filter
  * present/absent, userId bound twice for the membership check) and the mapRow
  * projection, which must classify each row into exactly one of the four
- * entity types and synthesize changeType / proposedPayload / proposer /
- * justification from the type-specific joined columns.
- *
- * Every mapRow branch is exercised: all four entity types and the
- * null-coalescing chains for proposer and justification.
+ * entity types and give each its own sentence. The sentences themselves are
+ * tested on MySQL (integration/approvalWorkflows.integration.test.ts).
  */
 
 import { DecisionAuthority } from '../services/access/DecisionAuthority';
 import { PendingApprovalService } from '../services/PendingApprovalService';
+import * as requestDescriptions from '../services/requestDescriptions';
 
 const makePool = () => {
   const execute = jest.fn();
@@ -44,6 +42,9 @@ const baseRow = {
 
 beforeEach(() => {
   jest.spyOn(DecisionAuthority.prototype, 'condition').mockResolvedValue({ sql: '(may decide)', params: [7] });
+  jest
+    .spyOn(requestDescriptions, 'describeRequests')
+    .mockImplementation(async (_db, refs) => refs.map((_ref, index) => `request ${index + 1}`));
 });
 
 describe('PendingApprovalService.listForUser', () => {
@@ -76,11 +77,7 @@ describe('PendingApprovalService.listForUser', () => {
     execute.mockResolvedValueOnce([[{
       ...baseRow,
       time_off_request_id: 9,
-      tor_user_id: 4,
-      tor_start_date: '2026-07-01',
-      tor_end_date: '2026-07-03',
-      tor_type: 'vacation',
-      tor_reason: 'holidays',
+      justification: 'holidays',
     }]]);
 
     const [item] = await new PendingApprovalService(pool).listForUser(7);
@@ -88,8 +85,7 @@ describe('PendingApprovalService.listForUser', () => {
     expect(item.targetEntityType).toBe('time_off_request');
     expect(item.targetEntityId).toBe(9);
     expect(item.changeType).toBe('TimeOff.Request');
-    expect(item.proposedPayload).toEqual({ startDate: '2026-07-01', endDate: '2026-07-03', type: 'vacation' });
-    expect(item.proposerUserId).toBe(4);
+    expect(item.description).toBe('request 1');
     expect(item.justification).toBe('holidays');
   });
 
@@ -98,12 +94,7 @@ describe('PendingApprovalService.listForUser', () => {
     execute.mockResolvedValueOnce([[{
       ...baseRow,
       employee_loan_id: 13,
-      el_user_id: 5,
-      el_from_org_unit_id: 1,
-      el_to_org_unit_id: 2,
-      el_start_date: '2026-08-01',
-      el_end_date: '2026-08-15',
-      el_reason: 'coverage',
+      justification: 'coverage',
     }]]);
 
     const [item] = await new PendingApprovalService(pool).listForUser(7);
@@ -111,19 +102,15 @@ describe('PendingApprovalService.listForUser', () => {
     expect(item.targetEntityType).toBe('employee_loan');
     expect(item.targetEntityId).toBe(13);
     expect(item.changeType).toBe('Loan.Request');
-    expect(item.proposedPayload).toEqual({ fromOrgUnitId: 1, toOrgUnitId: 2, startDate: '2026-08-01', endDate: '2026-08-15' });
     expect(item.justification).toBe('coverage');
   });
 
-  it('maps a shift-swap row (the fall-through entity type) with its payload and notes', async () => {
+  it('maps a shift-swap row (the fall-through entity type) with its notes', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{
       ...baseRow,
       shift_swap_request_id: 21,
-      ssr_requester_user_id: 6,
-      ssr_requester_assignment_id: 100,
-      ssr_target_assignment_id: 200,
-      ssr_notes: 'please',
+      justification: 'please',
       assigned_to_org_unit_id: 3,
       open_to_structure: 1,
       decided_by_user_id: 8,
@@ -134,14 +121,28 @@ describe('PendingApprovalService.listForUser', () => {
 
     expect(item.targetEntityType).toBe('shift_swap_request');
     expect(item.changeType).toBe('ShiftSwap.Request');
-    expect(item.proposedPayload).toEqual({ requesterAssignmentId: 100, targetAssignmentId: 200 });
-    expect(item.proposerUserId).toBe(6);
     expect(item.justification).toBe('please');
     // Nullable columns pass through, booleans normalize.
     expect(item.openToStructure).toBe(true);
     expect(item.assignedToOrgUnitId).toBe(3);
     expect(item.decidedByUserId).toBe(8);
     expect(item.decisionNote).toBe('ok');
+  });
+
+  it('describes every row by the request it is about', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[
+      { ...baseRow, employee_loan_id: 13 },
+      { ...baseRow, id: 12, time_off_request_id: 9 },
+    ]]);
+
+    const items = await new PendingApprovalService(pool).listForUser(7);
+
+    expect(requestDescriptions.describeRequests).toHaveBeenCalledWith(pool, [
+      expect.objectContaining({ employeeLoanId: 13, timeOffRequestId: null }),
+      expect.objectContaining({ employeeLoanId: null, timeOffRequestId: 9 }),
+    ]);
+    expect(items.map((item) => [item.id, item.description])).toEqual([[11, 'request 1'], [12, 'request 2']]);
   });
 
   it('degrades safely on a row with no entity id at all (defensive fall-through)', async () => {

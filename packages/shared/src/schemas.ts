@@ -171,6 +171,14 @@ const DATE_ORDER_MESSAGE = {
   path: ['endDate'],
 };
 
+/** Leave is counted year by year, so an absence cannot span more than five. */
+const leaveLength = (data: { startDate: string; endDate: string }): boolean =>
+  Date.parse(data.endDate) - Date.parse(data.startDate) <= 5 * 366 * 86_400_000;
+const LEAVE_LENGTH_MESSAGE = {
+  message: 'An absence cannot be longer than five years',
+  path: ['endDate'],
+};
+
 const staffOrder = (data: { minStaff?: number; maxStaff?: number }): boolean =>
   data.minStaff === undefined || data.maxStaff === undefined || data.minStaff <= data.maxStaff;
 const STAFF_ORDER_MESSAGE = {
@@ -642,6 +650,14 @@ export const timeOffListQuery = z.object({
   ...exportFormatQuery,
 });
 
+/** A period of leave to count, saved or not. */
+export const leaveUsageQuery = z.object({
+  userId: positiveInt.optional(),
+  startDate: dateString,
+  endDate: dateString,
+  partOfDay: booleanFlag,
+}).refine(dateOrder, DATE_ORDER_MESSAGE).refine(leaveLength, LEAVE_LENGTH_MESSAGE);
+
 /**
  * Free-text audit justification on a destructive action (role revocation,
  * delegation removal). Optional, but bounded: these were read straight off
@@ -912,9 +928,33 @@ export const createTimeOffBody = z.object({
   userId: id.optional(),
   startDate: dateString,
   endDate: dateString,
+  // The hours away, for an absence that takes a part of one day.
+  startTime: timeString.optional(),
+  endTime: timeString.optional(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),
   reason: note.optional(),
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
+}).refine(dateOrder, DATE_ORDER_MESSAGE)
+  .refine(leaveLength, LEAVE_LENGTH_MESSAGE)
+  .refine((data) => (data.startTime === undefined) === (data.endTime === undefined), {
+    message: 'startTime and endTime go together',
+    path: ['endTime'],
+  })
+  .refine((data) => data.startTime === undefined || data.startDate === data.endDate, {
+    message: 'Hours can only be given for a single day',
+    path: ['endDate'],
+  })
+  .refine((data) => !data.startTime || !data.endTime || data.startTime < data.endTime, {
+    message: 'endTime must be after startTime',
+    path: ['endTime'],
+  });
+
+export const publicHolidayBody = z.object({ date: dateString, name });
+
+export const leaveEntitlementBody = z.object({
+  /** The first year it applies to, until a later one is set. */
+  year: z.number().int().min(1000).max(9999),
+  days: z.number().nonnegative().max(366).multipleOf(0.5, 'Must be whole or half days'),
+});
 
 export const clockInBody = z.object({
   notes: note.optional(),
@@ -1022,6 +1062,8 @@ export const updateRoleBody = z.object({
   name: name.max(80).optional(),
   description: z.string().max(255).optional(),
   permissionCodes: z.array(permissionCode).optional(),
+  /** Only `true`: the default moves to another role, it is never taken away. */
+  isDefault: z.literal(true).optional(),
 });
 
 export const createOrgUnitBody = z.object({

@@ -18,9 +18,10 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { Employee, Invited } from '../../types';
+import { CsvImportResult, Employee, Invited } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
+import CsvImportNotice from '../../components/CsvImportNotice';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useFreedShiftsText } from '../../hooks/useUserAccounts';
 import ExportCsvLink from '../../components/ExportCsvLink';
@@ -31,6 +32,7 @@ import Pagination from '../../components/Pagination';
 import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
 import EmployeeSkillsModal from './EmployeeSkillsModal';
+import ImportEmployeesModal from './ImportEmployeesModal';
 import EmployeeLimitsModal from './EmployeeLimitsModal';
 import {
   useEmployeesPage,
@@ -71,6 +73,8 @@ const Employees: React.FC = () => {
   // load error which comes straight from the hook.
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<(Employee & Invited) | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [imported, setImported] = useState<CsvImportResult>();
 
   // Debounced so typing doesn't fetch on every keystroke; the debounced value
   // feeds the query key, and TanStack Query does the rest.
@@ -159,6 +163,12 @@ const Employees: React.FC = () => {
               className="btn btn-outline-secondary"
             />
             {canManage && (
+              <button type="button" className="btn btn-outline-secondary" onClick={() => setShowImport(true)}>
+                <i className="bi bi-upload me-1" aria-hidden="true"></i>
+                {t('employees.import.open')}
+              </button>
+            )}
+            {canManage && (
               <button
                 className="btn btn-primary"
                 onClick={() => setShowAddModal(true)}
@@ -212,6 +222,7 @@ const Employees: React.FC = () => {
 
       {actionError && <ErrorAlert message={actionError} />}
       <InvitationNotice account={saved} />
+      <CsvImportNotice result={imported} />
 
       {/* Employees Table */}
       <div className="card border-0 shadow-sm">
@@ -254,6 +265,16 @@ const Employees: React.FC = () => {
           departments={departments}
           onClose={closeModal}
           onSubmit={handleSaveEmployee}
+        />
+      )}
+
+      {showImport && (
+        <ImportEmployeesModal
+          onImported={(result) => {
+            setImported(result);
+            setShowImport(false);
+          }}
+          onClose={() => setShowImport(false)}
         />
       )}
 

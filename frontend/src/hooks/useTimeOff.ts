@@ -6,10 +6,8 @@
  * both at once — folding them together would mean one refetch could not
  * distinguish "my request changed" from "someone else's did".
  *
- * Every mutation invalidates both. A decision changes a row in the queue AND,
- * when a manager decides their own request, in their own list; invalidating
- * only the one the click came from would leave the other stale on screen. An
- * approval also opens the shifts the absence covers, hence the schedule views.
+ * Every mutation invalidates both. A recorded absence also opens the shifts it
+ * covers, hence the schedule views. Decisions live in usePendingApprovals.
  *
  * @author Luca Ostinelli
  */
@@ -18,15 +16,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TimeOffRequest } from '../types';
 import { invalidateScheduleDependents } from './useSchedulePage';
 import {
-  approveTimeOff,
   cancelTimeOff,
   createTimeOffRequest,
+  getLeaveUsage,
   getTimeOffRequests,
-  rejectTimeOff,
+  LeaveUsageQuery,
   TimeOffFilters,
 } from '../services/timeOffService';
 
-const timeOffKeys = {
+export const timeOffKeys = {
   all: ['time-off'] as const,
   list: (filters: TimeOffFilters) => ['time-off', filters] as const,
 };
@@ -40,24 +38,24 @@ export function useTimeOffQuery(filters: TimeOffFilters = {}, enabled = true) {
   });
 }
 
+/** What a period would use of the leave of each year it touches. */
+export function useLeaveUsageQuery(query: LeaveUsageQuery, enabled: boolean) {
+  return useQuery({
+    queryKey: ['time-off', 'leave', query],
+    queryFn: async () => (await getLeaveUsage(query)).data ?? [],
+    enabled,
+  });
+}
+
 export function useTimeOffMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: timeOffKeys.all });
-  const invalidateWithSchedule = () => Promise.all([invalidate(), invalidateScheduleDependents(queryClient)]);
 
   return {
     request: useMutation({
       mutationFn: (body: Parameters<typeof createTimeOffRequest>[0]) =>
         createTimeOffRequest(body),
-      onSuccess: invalidateWithSchedule,
-    }),
-    approve: useMutation({
-      mutationFn: ({ id, notes }: { id: number; notes?: string }) => approveTimeOff(id, notes),
-      onSuccess: invalidateWithSchedule,
-    }),
-    reject: useMutation({
-      mutationFn: ({ id, notes }: { id: number; notes?: string }) => rejectTimeOff(id, notes),
-      onSuccess: invalidate,
+      onSuccess: () => Promise.all([invalidate(), invalidateScheduleDependents(queryClient)]),
     }),
     cancel: useMutation({ mutationFn: (id: number) => cancelTimeOff(id), onSuccess: invalidate }),
   };

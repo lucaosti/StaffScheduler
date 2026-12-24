@@ -43,17 +43,21 @@ import { AuditLogService } from './AuditLogService';
 import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { DecisionAuthority } from './access/DecisionAuthority';
+import { SWAP_COLUMNS, SWAP_FROM, SwapParties, describeSwap, mapSwapParties, withNote } from './requestDescriptions';
 
 export type SwapStatus = 'pending_target' | 'pending' | 'approved' | 'declined' | 'cancelled';
 type DeclinedBy = 'target' | 'manager';
 
-export interface ShiftSwapRequest {
+export interface ShiftSwapRequest extends SwapParties {
   id: number;
   requesterUserId: number;
   requesterAssignmentId: number;
   targetUserId: number;
   targetAssignmentId: number;
   status: SwapStatus;
+  /** Only on lists: the step the caller may decide, null when it is not theirs. */
+  pendingApprovalId?: number | null;
   declinedBy: DeclinedBy | null;
   notes: string | null;
   reviewerId: number | null;
@@ -77,14 +81,15 @@ interface SwapRefusal {
   violations: ComplianceViolation[];
 }
 
-/** Exported so `ShiftSwapOfferService` reads the same row shape when it claims an offer into a real request. */
-export const mapShiftSwapRequestRow = (row: RowDataPacket): ShiftSwapRequest => ({
+const mapShiftSwapRequestRow = (row: RowDataPacket): ShiftSwapRequest => ({
+  ...mapSwapParties(row),
   id: row.id as number,
   requesterUserId: row.requester_user_id as number,
   requesterAssignmentId: row.requester_assignment_id as number,
   targetUserId: row.target_user_id as number,
   targetAssignmentId: row.target_assignment_id as number,
   status: row.status as SwapStatus,
+  pendingApprovalId: row.pending_approval_id as number | null | undefined,
   declinedBy: (row.declined_by as DeclinedBy | null) ?? null,
   notes: (row.notes as string) ?? null,
   reviewerId: (row.reviewer_id as number | null) ?? null,
@@ -108,6 +113,7 @@ export class ShiftSwapService {
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
   private validator: AssignmentValidator;
+  private authority: DecisionAuthority;
 
   constructor(private pool: Pool, notifications?: NotificationService) {
     this.notifications = notifications ?? new NotificationService(pool);
@@ -116,6 +122,7 @@ export class ShiftSwapService {
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
     this.validator = new AssignmentValidator(pool);
+    this.authority = new DecisionAuthority(pool);
   }
 
   /**
@@ -192,7 +199,7 @@ export class ShiftSwapService {
       userId: created.targetUserId,
       type: 'shiftswap.requested',
       title: 'Shift swap requested',
-      body: `Someone wants to swap shifts with you (request #${created.id}). Review it to accept or decline.`,
+      body: `${describeSwap(created)}. Review it to accept or decline.`,
     });
 
     return created;
@@ -244,7 +251,7 @@ export class ShiftSwapService {
         userId: declined.requesterUserId,
         type: 'shiftswap.declined',
         title: 'Shift swap declined',
-        body: `Your shift swap request #${declined.id} was declined.`,
+        body: withNote(`${declined.targetName} declined: ${describeSwap(declined)}.`, notes),
       });
       return declined;
     }
@@ -306,7 +313,7 @@ export class ShiftSwapService {
       userId: accepted_.requesterUserId,
       type: 'shiftswap.accepted_by_target',
       title: 'Shift swap accepted',
-      body: `Your shift swap request #${accepted_.id} was accepted and is now awaiting manager approval.`,
+      body: `${accepted_.targetName} accepted, and a manager decides next: ${describeSwap(accepted_)}.`,
     });
     return this.decisions.approveOwnStep(autoApprove, accepted_, (note) =>
       this.approve(id, existing.requesterUserId, note)
@@ -323,7 +330,7 @@ export class ShiftSwapService {
 
   async getById(id: number): Promise<ShiftSwapRequest | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM shift_swap_requests WHERE id = ? LIMIT 1`,
+      `SELECT ${SWAP_COLUMNS} ${SWAP_FROM} WHERE r.id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapShiftSwapRequestRow(rows[0]);
@@ -336,43 +343,45 @@ export class ShiftSwapService {
       /** Requests with one of their two shifts from `startDate` to `endDate`. */
       startDate?: string;
       endDate?: string;
-      /** The caller's own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
+      /** `userId` is the caller. Their own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
       visibleTo?: { userId: number; orgUnitIds?: number[] };
     } = {}
   ): Promise<ShiftSwapRequest[]> {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
     if (filters.userId !== undefined) {
-      conditions.push('(requester_user_id = ? OR target_user_id = ?)');
+      conditions.push('(r.requester_user_id = ? OR r.target_user_id = ?)');
       params.push(filters.userId, filters.userId);
     }
     if (filters.status) {
-      conditions.push('status = ?');
+      conditions.push('r.status = ?');
       params.push(filters.status);
     }
     if (filters.startDate || filters.endDate) {
       conditions.push(`EXISTS (
         SELECT 1 FROM shift_assignments sa
           JOIN shifts s ON s.id = sa.shift_id
-         WHERE sa.id IN (requester_assignment_id, target_assignment_id)
+         WHERE sa.id IN (r.requester_assignment_id, r.target_assignment_id)
            AND s.date BETWEEN ? AND ?)`);
       params.push(filters.startDate ?? '1000-01-01', filters.endDate ?? '9999-12-31');
     }
     const units = unitCondition('d.org_unit_id', filters.visibleTo?.orgUnitIds);
     if (filters.visibleTo && units) {
       // IS NOT TRUE also excludes a shift whose department belongs to no unit.
-      conditions.push(`(? IN (requester_user_id, target_user_id) OR NOT EXISTS (
+      conditions.push(`(? IN (r.requester_user_id, r.target_user_id) OR NOT EXISTS (
         SELECT 1 FROM shift_assignments sa
           JOIN shifts s ON s.id = sa.shift_id
           LEFT JOIN departments d ON d.id = s.department_id
-         WHERE sa.id IN (requester_assignment_id, target_assignment_id)
+         WHERE sa.id IN (r.requester_assignment_id, r.target_assignment_id)
            AND (${units.sql}) IS NOT TRUE))`);
       params.push(filters.visibleTo.userId, ...units.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const step = filters.visibleTo && (await this.authority.openStep('shift_swap_request_id', filters.visibleTo.userId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM shift_swap_requests${where} ORDER BY created_at DESC ${UNPAGINATED_LIMIT}`,
-      params
+      `SELECT ${SWAP_COLUMNS}, ${step?.sql ?? 'NULL'} AS pending_approval_id
+         ${SWAP_FROM}${where} ORDER BY r.created_at DESC, r.id DESC ${UNPAGINATED_LIMIT}`,
+      [...(step?.params ?? []), ...params]
     );
     assertNotCut(rows, 'swap requests');
     return rows.map(mapShiftSwapRequestRow);
@@ -509,13 +518,13 @@ export class ShiftSwapService {
       if (!result.isFinalStep) return result;
 
       const [rows] = await conn.execute<RowDataPacket[]>(
-        `SELECT * FROM shift_swap_requests WHERE id = ? FOR UPDATE`,
+        `SELECT status FROM shift_swap_requests WHERE id = ? FOR UPDATE`,
         [id]
       );
-      const swap = mapShiftSwapRequestRow(rows[0]);
-      if (swap.status !== 'pending') {
-        throw new ConflictError(`Cannot approve swap in status '${swap.status}'`);
+      if (rows[0].status !== 'pending') {
+        throw new ConflictError(`Cannot approve swap in status '${rows[0].status}'`);
       }
+      const swap = existingForAuth;
 
       refusal = await this.checkSwapCompliance(swap, conn);
       if (refusal) {
@@ -561,18 +570,14 @@ export class ShiftSwapService {
       after: { status: 'approved', reviewerId },
     });
 
-    this.notifications.notifyAsync({
-      userId: refreshed.requesterUserId,
-      type: 'shiftswap.approved',
-      title: 'Shift swap approved',
-      body: `Your shift swap request #${refreshed.id} has been approved.`,
-    });
-    this.notifications.notifyAsync({
-      userId: refreshed.targetUserId,
-      type: 'shiftswap.approved',
-      title: 'Shift swap approved',
-      body: `A shift swap request involving your assignment (#${refreshed.id}) has been approved.`,
-    });
+    for (const userId of [refreshed.requesterUserId, refreshed.targetUserId]) {
+      this.notifications.notifyAsync({
+        userId,
+        type: 'shiftswap.approved',
+        title: 'Shift swap approved',
+        body: withNote(`${describeSwap(refreshed)}.`, notes),
+      });
+    }
 
     return refreshed;
   }
@@ -624,7 +629,7 @@ export class ShiftSwapService {
       userId: refreshed.requesterUserId,
       type: 'shiftswap.declined',
       title: 'Shift swap declined',
-      body: `Your shift swap request #${refreshed.id} has been declined.`,
+      body: withNote(`${describeSwap(refreshed)}.`, notes),
     });
 
     return refreshed;

@@ -39,7 +39,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
-import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL, UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
 
 /** Anything that can run a prepared statement — a pool or a transaction connection. */
 type SqlExecutor = Pick<Pool, 'execute'>;
@@ -94,8 +94,8 @@ export class AssignmentValidator {
   }
 
   /**
-   * Returns true when the user has no unavailability window covering `date`.
-   * Unavailability is tracked per calendar day, so no time-of-day arguments.
+   * Returns true when no absence of the user keeps them off this shift or
+   * on-call period, whose day and times are read from its row.
    *
    * An overnight shift is checked against its START date only, consistently
    * with how its hours are attributed (see `DateUtils.shiftBounds`). Someone
@@ -105,16 +105,18 @@ export class AssignmentValidator {
    */
   async checkUserAvailability(
     userId: number,
-    date: string,
-    executor: SqlExecutor = this.pool
+    table: 'shifts' | 'on_call_periods',
+    id: number,
+    executor: SqlExecutor
   ): Promise<boolean> {
     try {
       const [rows] = await executor.execute<RowDataPacket[]>(
-        `SELECT id FROM user_unavailability
-         WHERE user_id = ?
-           AND ? BETWEEN start_date AND end_date
-         LIMIT 1`,
-        [userId, date]
+        `SELECT un.id
+           FROM user_unavailability un
+           JOIN ${table} s ON s.id = ?
+          WHERE un.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL}
+          LIMIT 1`,
+        [id, userId]
       );
 
       return rows.length === 0;
@@ -133,7 +135,7 @@ export class AssignmentValidator {
         WHERE u.id = ?
           AND NOT EXISTS (
             SELECT 1 FROM user_unavailability un
-             WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)
+             WHERE un.user_id = u.id AND ${UNAVAILABLE_FOR_SHIFT_SQL})
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}`,
       [shiftId, userId, shiftId]
     );

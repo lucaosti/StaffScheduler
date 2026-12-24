@@ -84,6 +84,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null]) // existing email
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT user
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept
       .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership

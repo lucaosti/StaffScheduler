@@ -20,11 +20,11 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { adminPage, managerPage } from './helpers';
+import { adminPage, inboxRow, managerPage } from './helpers';
 
-const WORKFLOW_TYPE = 'Policy.Exception';
-// The demo seed's manager account (emergency.manager@…) has user id 2.
-const MANAGER_USER_ID = '2';
+const WORKFLOW_TYPE = 'Policy exception';
+// The demo seed's manager account (emergency.manager@…).
+const MANAGER_NAME = 'Mara Demo';
 
 const dialog = (page: Page) => page.getByRole('dialog');
 
@@ -48,15 +48,15 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await expect(dialog(admin).getByRole('alert')).toContainText('This record is still in use');
     await dialog(admin).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(admin)).toBeHidden();
-    await expect(admin.getByText(WORKFLOW_TYPE)).toBeVisible();
+    await expect(admin.getByText(WORKFLOW_TYPE, { exact: true })).toBeVisible();
   });
 
   test('approval workflow modal submits its form and closes', async () => {
     await admin.goto('/admin/approval-workflows');
     await admin.getByRole('button', { name: /new workflow/i }).click();
-    await dialog(admin).locator('#wfChangeType').selectOption(WORKFLOW_TYPE);
+    await dialog(admin).locator('#wfChangeType').selectOption({ label: WORKFLOW_TYPE });
     await dialog(admin).locator('#stepScope-0').selectOption('company_user');
-    await dialog(admin).locator('#stepUserId-0').fill(MANAGER_USER_ID);
+    await dialog(admin).locator('#stepUserId-0').selectOption({ label: MANAGER_NAME });
     await dialog(admin).getByRole('button', { name: 'Create workflow' }).click();
     await expect(dialog(admin).getByRole('alert')).toContainText('already exists');
     await dialog(admin).getByRole('button', { name: 'Cancel' }).click();
@@ -82,13 +82,10 @@ test.describe.serial('modal dialogs accept clicks', () => {
       },
     });
     expect(filed.status()).toBe(201);
-    const { id: loanId } = (await filed.json()).data;
 
     const page = await managerPage(browser);
-    await page.goto('/approvals/pending');
-
-    const row = page.getByRole('row').filter({ hasText: `employee_loan #${loanId}` });
-    await row.getByRole('button', { name: /^approve item/i }).click();
+    const row = await inboxRow(page, 'Hospital lends Ada Demo to Emergency Department from 2099-01-01 to 2099-01-02');
+    await row.getByRole('button', { name: /^approve/i }).click();
     await dialog(page).locator('#decisionNote').fill('Approved in e2e');
     await dialog(page).getByRole('button', { name: 'Confirm approve' }).click();
 
@@ -101,11 +98,10 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await admin.goto('/delegations');
 
     await admin.getByRole('button', { name: /new delegation/i }).click();
-    await dialog(admin).locator('#delegDelegateeId').fill(MANAGER_USER_ID);
+    await dialog(admin).locator('#delegDelegatee').selectOption({ label: MANAGER_NAME });
     const expiry = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().slice(0, 16);
     await dialog(admin).locator('#delegExpiry').fill(expiry);
-    await dialog(admin).locator('#delegPermissionInput').fill('schedule.read');
-    await dialog(admin).getByRole('button', { name: /add permission/i }).click();
+    await dialog(admin).locator('#delegPermission').selectOption('schedule.read');
     await dialog(admin).getByRole('button', { name: 'Submit delegation' }).click();
     await expect(dialog(admin)).toBeHidden();
 
