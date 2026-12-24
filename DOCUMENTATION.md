@@ -2240,6 +2240,11 @@ docker compose exec -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD=<MYS
 
 Drop `restore_check` when done.
 
+**Upgrades are tested with data.** On a pull request that changes a migration,
+the same workflow fills a database with the demo data of the base branch, applies
+the new migrations on top, and fails if people, schedules, shifts, assignments,
+requests, attendance or contracts lose a row.
+
 **Restores are tested, not assumed.** The `.github/workflows/backup-restore.yml`
 job runs weekly (and whenever the backup scripts or migrations change): it applies
 the migrations, seeds a marker row, runs the real `backup.sh`, DROPs the database,
