@@ -259,6 +259,10 @@ export const config = {
     mutationRate: parseFloat(process.env.OPTIMIZATION_MUTATION_RATE || '0.1'),
     crossoverRate: parseFloat(process.env.OPTIMIZATION_CROSSOVER_RATE || '0.8'),
   },
+  approvals: {
+    // How often overdue approval steps are escalated. 0 turns it off.
+    escalationIntervalMs: parseInt(process.env.ESCALATION_INTERVAL_MS || '300000', 10),
+  },
   metrics: {
     // Static bearer token protecting GET /metrics. Empty leaves the endpoint
     // open (dev only); set it in any networked deployment.
