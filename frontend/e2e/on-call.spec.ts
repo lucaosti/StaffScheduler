@@ -1,6 +1,6 @@
 /**
  * On call from end to end (#1032): a manager creates a period and puts a person
- * on it, changes its hours, and the person finds it on their own page.
+ * on it, changes its hours, and the person is told and finds it on their own page.
  *
  * @author Luca Ostinelli
  */
@@ -48,6 +48,9 @@ test('a manager puts a person on call and the person sees it', async ({ browser 
   await expect(period).toContainText('20:00–09:00');
 
   const employee = await employeePage(browser);
+  await employee.getByRole('button', { name: /^Notifications/ }).click();
+  await employee.getByRole('menuitem').filter({ hasText: `Assigned to you: on call ${date} 20:00–08:00.` }).click();
+  await expect(employee).toHaveURL(/\/on-call$/);
   await openDay(employee, date);
   await expect(employee.getByRole('listitem').filter({ hasText: date })).toHaveText(`${date} 20:00–09:00 — Emergency`);
 });
