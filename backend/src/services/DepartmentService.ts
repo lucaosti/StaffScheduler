@@ -18,6 +18,7 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { 
   Department, 
@@ -220,9 +221,10 @@ export class DepartmentService {
         query += ' WHERE ' + conditions.join(' AND ');
       }
 
-      query += ' GROUP BY d.id ORDER BY d.name ASC LIMIT 1000'; // Bounded at 1000.
+      query += ' GROUP BY d.id ORDER BY d.name ASC ' + UNPAGINATED_LIMIT;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      assertNotCut(rows, 'departments');
 
       const departments: Department[] = rows.map(row => ({
         id: row.id,
@@ -527,50 +529,6 @@ export class DepartmentService {
       };
     } catch (error) {
       logger.error('Failed to get department statistics:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Gets departments managed by a specific user
-   * 
-   * @param managerId - Manager user ID
-   * @returns Promise resolving to array of departments
-   */
-  async getDepartmentsByManager(managerId: number): Promise<Department[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          d.id, d.name, d.description, d.manager_id, d.is_active,
-          d.created_at, d.updated_at,
-          u.first_name as manager_first_name,
-          u.last_name as manager_last_name,
-          COUNT(DISTINCT ud.user_id) as employee_count
-        FROM departments d
-        LEFT JOIN users u ON d.manager_id = u.id
-        LEFT JOIN user_departments ud ON d.id = ud.department_id
-        WHERE d.manager_id = ? AND d.is_active = 1
-        GROUP BY d.id
-        ORDER BY d.name ASC
-        LIMIT 1000`, // Bounded at 1000.
-        [managerId]
-      );
-
-      return rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        managerId: row.manager_id,
-        managerName: row.manager_first_name && row.manager_last_name
-          ? `${row.manager_first_name} ${row.manager_last_name}`
-          : undefined,
-        isActive: Boolean(row.is_active),
-        employeeCount: row.employee_count || 0,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-    } catch (error) {
-      logger.error('Failed to get departments by manager:', error);
       throw error;
     }
   }

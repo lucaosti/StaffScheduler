@@ -13,7 +13,6 @@ import express from 'express';
 import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (_req: any, _res: any, next: any) => next(),
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
   requireModule: () => (_req: any, _res: any, next: any) => next(),

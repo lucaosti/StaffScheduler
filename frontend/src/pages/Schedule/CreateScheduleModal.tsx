@@ -2,7 +2,8 @@
  * CreateScheduleModal — modal form for creating a schedule, and for editing or
  * copying the one given as `source`. The department of an existing schedule
  * never changes, and the server writes the notes of a copy, so those fields
- * are not offered there.
+ * are not offered there. The previous schedule is chosen only on edit: which
+ * ones qualify depends on the saved department and dates.
  *
  * WHY REACT HOOK FORM + THE SHARED ZOD SCHEMA
  * -------------------------------------------
@@ -29,6 +30,9 @@ import { z } from 'zod';
 import { createScheduleBody } from '@staff-scheduler/shared';
 import type { Department } from '../../services/departmentService';
 import type { Schedule } from '../../types';
+import { usePredecessorCandidates } from '../../hooks/useSchedulePage';
+import ErrorAlert from '../../components/ErrorAlert';
+import { formatDate } from '../../utils/format';
 
 export type CreateScheduleValues = z.infer<typeof createScheduleBody>;
 
@@ -42,10 +46,13 @@ const EMPTY = { name: '', startDate: '', endDate: '', notes: '' };
 /** A copy starts without dates: its period has to be another one. */
 const initialValues = (source: ScheduleSource | null) => {
   if (!source) return EMPTY;
-  const { name, departmentId, startDate, endDate, notes } = source.schedule;
+  const { name, departmentId, startDate, endDate, notes, previousScheduleId } = source.schedule;
   return source.mode === 'duplicate'
     ? { ...EMPTY, name, departmentId }
-    : { name, departmentId, startDate: String(startDate).slice(0, 10), endDate: String(endDate).slice(0, 10), notes: notes ?? '' };
+    : {
+        name, departmentId, previousScheduleId,
+        startDate: String(startDate).slice(0, 10), endDate: String(endDate).slice(0, 10), notes: notes ?? '',
+      };
 };
 
 interface Props {
@@ -78,6 +85,8 @@ const CreateScheduleModal: React.FC<Props> = ({
     defaultValues: EMPTY,
   });
   const editing = source?.mode === 'edit';
+  const previous = usePredecessorCandidates(show && editing && source ? source.schedule.id : null);
+  const automatic = previous.data?.find((schedule) => schedule.isDefault);
   const title = editing
     ? t('schedule.createModal.editTitle')
     : source
@@ -193,6 +202,33 @@ const CreateScheduleModal: React.FC<Props> = ({
                   {errors.departmentId && (
                     <div className="invalid-feedback">{t('schedule.createModal.departmentRequired')}</div>
                   )}
+                </div>
+              )}
+              {previous.isError && <ErrorAlert error={previous.error} />}
+              {editing && previous.data && (
+                <div className="mb-3">
+                  <label htmlFor="schedule-previous" className="form-label">
+                    {t('schedule.createModal.previous')}
+                  </label>
+                  <select
+                    id="schedule-previous"
+                    className="form-select"
+                    aria-describedby="schedule-previous-help"
+                    disabled={isSaving}
+                    {...register('previousScheduleId', { setValueAs: (value) => (value ? Number(value) : null) })}
+                  >
+                    <option value="">
+                      {automatic
+                        ? t('schedule.createModal.previousAutomaticNamed', { name: automatic.name })
+                        : t('schedule.createModal.previousAutomatic')}
+                    </option>
+                    {previous.data.map(({ id, name, startDate, endDate, status }) => (
+                      <option key={id} value={id}>
+                        {`${name} (${formatDate(startDate)} - ${formatDate(endDate)}, ${status})`}
+                      </option>
+                    ))}
+                  </select>
+                  <div id="schedule-previous-help" className="form-text">{t('schedule.createModal.previousHelp')}</div>
                 </div>
               )}
               {source?.mode !== 'duplicate' && (

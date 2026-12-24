@@ -13,9 +13,13 @@
 
 import { ReplanProposalService } from '../services/ReplanProposalService';
 import { AuditLogService } from '../services/AuditLogService';
-import { assertPlaceable, lockPersons, lockShifts } from '../services/placement';
+import { assertPlaceable, lockPersons } from '../services/placement';
+import { lockOpenShifts } from '../services/archivedSchedules';
 import { ConflictError, NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
+
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenSchedule: async () => undefined, lockOpenShifts: jest.fn() }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -23,7 +27,7 @@ jest.mock('../services/shiftNotices', () => ({
 }));
 
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 jest.mock('../services/AuditLogService');
 
@@ -191,7 +195,7 @@ describe('apply', () => {
 
     const out = await new ReplanProposalService(pool).apply(5, 3, 'Approved');
 
-    expect(lockShifts).toHaveBeenCalledWith(conn, [10, 11]);
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [10, 11]);
     expect(out.removed).toBe(1);
     expect(out.inserted).toBe(2);
     // The deletion is the whole point: without it `brokenCommitments` names

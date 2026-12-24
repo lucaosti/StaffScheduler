@@ -15,7 +15,6 @@ import express from 'express';
 import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = {
       id: 1,
@@ -122,7 +121,7 @@ describe('directory route — PUT /users/:id/fields', () => {
     const app = mount('/api/directory', createDirectoryRouter(fakePool));
     const res = await request(app)
       .put('/api/directory/users/1/fields')
-      .send({ fields: [{ key: 'bad key!', value: 'v' }] });
+      .send({ fields: [{ key: 'bad key!', value: 'v', isPublic: false }] });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });

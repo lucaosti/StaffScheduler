@@ -22,9 +22,9 @@ import { startOutboxWorker, stopOutboxWorker } from './services/OutboxWorker';
 import { startPushWorker, stopPushWorker } from './services/PushWorker';
 import { startNativePushWorker, stopNativePushWorker } from './services/NativePushWorker';
 import { startWebhookWorker, stopWebhookWorker } from './services/WebhookWorker';
-import { startPayrollExportWorker, stopPayrollExportWorker } from './services/PayrollExportWorker';
 import { startEscalationWorker, stopEscalationWorker } from './services/EscalationWorker';
 import { startSkillExpiryWorker, stopSkillExpiryWorker } from './services/SkillExpiryWorker';
+import { startRetentionWorker, stopRetentionWorker } from './services/RetentionWorker';
 import { initModuleCacheInvalidation } from './services/moduleCache';
 import { shutdownTracing } from './observability/tracing';
 import { buildApp } from './app';
@@ -96,17 +96,14 @@ export async function startServer(): Promise<void> {
     // unused deployment just polls an empty table.
     startWebhookWorker(pool);
 
-    // Start the payroll export delivery worker. Same no-config-gate
-    // reasoning as webhooks: it only has rows once an admin triggers an
-    // export, and the provider itself (e.g. Gusto) refuses to send until
-    // its own credentials are configured.
-    startPayrollExportWorker(pool);
-
     // Escalate overdue approval steps (no-op when ESCALATION_INTERVAL_MS is 0).
     startEscalationWorker(pool);
 
     // Warn people whose skills are about to expire.
     startSkillExpiryWorker(pool);
+
+    // Delete old records of the types an administrator set a period for.
+    startRetentionWorker(pool);
 
     const server = app.listen(port, () => {
       logger.info(`Staff Scheduler API server is running on port ${port}`);
@@ -121,9 +118,9 @@ export async function startServer(): Promise<void> {
         try { stopPushWorker(); } catch { /* ignore */ }
         try { stopNativePushWorker(); } catch { /* ignore */ }
         try { stopWebhookWorker(); } catch { /* ignore */ }
-        try { stopPayrollExportWorker(); } catch { /* ignore */ }
         try { stopEscalationWorker(); } catch { /* ignore */ }
         try { stopSkillExpiryWorker(); } catch { /* ignore */ }
+        try { stopRetentionWorker(); } catch { /* ignore */ }
         try { await closeOptimizationQueue(); } catch { /* ignore */ }
         try { await pool.end(); } catch { /* ignore */ }
         // Only end readPool when it's a distinct pool (a replica was
@@ -137,6 +134,7 @@ export async function startServer(): Promise<void> {
         logger.info('Connection pool closed, process exiting');
         process.exit(0);
       });
+      eventBus.closeAll();
       /* istanbul ignore next */
       setTimeout(() => {
         logger.warn('Graceful shutdown timed out, forcing exit');

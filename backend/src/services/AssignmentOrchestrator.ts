@@ -26,6 +26,7 @@ import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
+import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
 import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
 import { findUnplaceable } from './placement';
@@ -75,16 +76,19 @@ export class AssignmentOrchestrator {
 
   /**
    * Applies `action` to the assignment. `around` receives the write and may add
-   * work to its transaction.
+   * work to its transaction; it must lock the shift, as `withShiftNotices` does.
    */
   private async transition(
     id: number,
     action: AssignmentAction,
-    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = (
-      _conn,
-      _before,
+    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = async (
+      conn,
+      before,
       write
-    ) => write()
+    ) => {
+      await lockOpenShifts(conn, [before.shiftId]);
+      await write();
+    }
   ): Promise<ShiftAssignment> {
     const before = await this.fetchById(id);
     if (!before) throw new NotFoundError('Assignment not found');
@@ -121,7 +125,7 @@ export class AssignmentOrchestrator {
   declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
     return this.transition(id, 'cancel', async (conn, before, write) => {
       await withShiftNotices(this.pool, conn, [before.shiftId], actorId, write);
-      if (before.status === 'confirmed') await noticeDeclined(this.pool, conn, before, actorId);
+      await noticeDeclined(this.pool, conn, before, actorId);
     });
   }
 
@@ -216,7 +220,7 @@ export class AssignmentOrchestrator {
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0

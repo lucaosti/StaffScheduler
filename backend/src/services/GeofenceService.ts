@@ -140,9 +140,8 @@ export class GeofenceService {
       `SELECT g.id, g.polygon
          FROM department_geofences g
          JOIN user_departments ud ON ud.department_id = g.department_id
-         JOIN users u ON u.id = ud.user_id
         WHERE ud.user_id = ? AND g.is_active = 1
-          AND ${moduleEnabledSql('kiosk', 'u.organization_name')}`,
+          AND ${moduleEnabledSql('kiosk')}`,
       [userId]
     );
 

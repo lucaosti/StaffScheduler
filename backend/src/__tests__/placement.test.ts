@@ -11,7 +11,7 @@
  * @author Luca Ostinelli
  */
 
-import { assertPlaceable, findUnplaceable, lockPersons, lockShifts } from '../services/placement';
+import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
 import { WorkingTimeLimitsService, type WorkingTimeLimits } from '../services/WorkingTimeLimitsService';
 import { driverDate } from './helpers/driverDate';
 
@@ -77,26 +77,11 @@ const codes = (refusals: Array<{ shiftId: number; violations: Array<{ code: stri
 
 const MORNING = shift(10, '2026-05-01', '08:00', '16:00');
 
-describe('locks', () => {
-  it('lock in id order, and name the people who are active', async () => {
-    const execute = jest
-      .fn()
-      .mockResolvedValueOnce([[{ id: 10, schedule_id: 4 }, { id: 11, schedule_id: 4 }, { id: 12, schedule_id: 3 }], null])
-      .mockResolvedValueOnce([[], null])
-      .mockResolvedValueOnce([[{ id: 7 }], null]);
-    await lockShifts({ execute } as never, [11, 10, 12]);
+describe('lockPersons', () => {
+  it('locks in id order, and names the people who are active', async () => {
+    const execute = jest.fn().mockResolvedValue([[{ id: 7 }], null]);
     await expect(lockPersons({ execute } as never, [7, 8])).resolves.toEqual([7]);
-    expect(execute.mock.calls.map(([sql]) => sql)).toEqual([
-      'SELECT id, schedule_id FROM shifts WHERE id IN (11,10,12) ORDER BY id FOR UPDATE',
-      'SELECT id FROM schedules WHERE id IN (4,3) ORDER BY id FOR SHARE',
-      'SELECT id FROM users WHERE id IN (7,8) AND is_active = 1 ORDER BY id FOR UPDATE',
-    ]);
-  });
-
-  it('lock no schedule when the shifts are gone', async () => {
-    const execute = jest.fn().mockResolvedValue([[], null]);
-    await lockShifts({ execute } as never, [10]);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][0]).toBe('SELECT id FROM users WHERE id IN (7,8) AND is_active = 1 ORDER BY id FOR UPDATE');
   });
 });
 
@@ -126,7 +111,7 @@ describe('findUnplaceable', () => {
     [
       'ABSENT',
       { people: [{ ...ANN, absent: 1 }] },
-      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they are absent that day',
+      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they are absent at that time',
     ],
     [
       'MISSING_SKILL',
@@ -356,7 +341,7 @@ describe('assertPlaceable', () => {
       code: 'PLACEMENT_REFUSED',
       userId: 1,
       message: expect.stringContaining('Ann Lee cannot take the shift'),
-      details: [{ code: 'ABSENT', message: 'they are absent that day' }],
+      details: [{ code: 'ABSENT', message: 'they are absent at that time' }],
     });
   });
 });

@@ -35,7 +35,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { NotFoundError } from '../errors';
+import { ConflictError, NotFoundError } from '../errors';
 import { ScheduleService } from '../services/ScheduleService';
 import { ShiftService } from '../services/ShiftService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
@@ -234,6 +234,9 @@ router.post('/:id/generate', authenticate, requirePermission('schedule.optimize'
       error: { code: 'NOT_FOUND', message: 'Schedule not found' }
     });
   }
+
+  // Asked here as well as when the result is written, so that nothing is queued.
+  if (schedule.status === 'archived') throw new ConflictError('An archived schedule cannot be generated');
 
   const jobId = await enqueueOptimization({ scheduleId: id, createdBy: user.id });
   if (jobId) {

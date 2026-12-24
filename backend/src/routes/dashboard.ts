@@ -10,12 +10,11 @@
  * - Counters cover the scope of `report.read` for whoever holds it, and the
  *   org units a caller belongs to for anyone else.
  * - Monthly labor cost is only computed for holders of `report.read`; other
- *   users receive `monthlyCost: null`. `monthlyCostPlan` — the sum of every
- *   admin-set cost plan target whose period overlaps the current month —
- *   carries the exact same gate and the exact same null-when-absent behavior,
- *   since it is the other half of the same comparison. Setting a target is a
+ *   users receive `monthlyCost: null`. `monthlyCostByDepartment`,
+ *   which sets each department's cost against the share of its cost plans
+ *   that falls in the month, has the same gate and is null in the same case. Setting a target is a
  *   separate, stronger permission (`report.manage`, see `routes/costPlans.ts`);
- *   this route only reads the sum.
+ *   this route only reads it.
  * - Attention items cover the same units.
  *
  * @author Luca Ostinelli

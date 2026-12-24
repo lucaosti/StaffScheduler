@@ -1,18 +1,9 @@
 /**
- * Renaming or correcting shipped translation strings per organization,
- * without a code deploy.
+ * Renaming or correcting shipped translation strings without a code deploy.
  *
  * WHY A PLAIN LIST + FORM RATHER THAN A DEDICATED PAGE. One override row is a
- * locale, an organization scope, and a key→value map — the same proportion
+ * locale and a key→value map — the same proportion
  * `CostPlansSection` already applies to a comparably small admin surface.
- *
- * WHY THE GLOBAL ROW IS A DELIBERATE, LABELLED CHOICE. A row with no
- * organization is the fallback every organization without its own row gets;
- * one naming yours overrides it for your organization only. Someone editing
- * the first while meaning the second changes strings for everyone else on
- * the deployment too, so the scope is a control at the top with its
- * consequence spelled out — the same shape `FieldPolicySection` uses for the
- * same reason.
  *
  * @author Luca Ostinelli
  */
@@ -29,26 +20,19 @@ import {
 import type { TranslationOverride } from '../../services/translationOverrideService';
 import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
 
-interface Props {
-  /** The signed-in administrator's organization, or null if they have none. */
-  organizationName: string | null;
-}
-
 interface Pair {
   key: string;
   value: string;
 }
 
 interface Draft {
-  organizationName: string;
   locale: string;
   pairs: Pair[];
 }
 
 const EMPTY_PAIR: Pair = { key: '', value: '' };
 
-const toDraft = (organizationName: string, locale: string, overrides?: Record<string, string>): Draft => ({
-  organizationName,
+const toDraft = (locale: string, overrides?: Record<string, string>): Draft => ({
   locale,
   pairs: overrides && Object.keys(overrides).length > 0
     ? Object.entries(overrides).map(([key, value]) => ({ key, value }))
@@ -65,7 +49,7 @@ const pairsToOverrides = (pairs: Pair[]): Record<string, string> => {
   return result;
 };
 
-const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
+const TranslationOverridesSection: React.FC = () => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const { success: message, error, run, setSuccess: setMessage, setError } = useSettingsSectionSave();
@@ -77,20 +61,18 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
 
   const rows = overridesQuery.data ?? [];
 
-  const scopeLabel = (row: TranslationOverride) => row.organizationName ?? 'Global';
-
   const startCreating = () => {
     setMessage(null);
     setError(null);
     setEditingId(null);
-    setDraft(toDraft(organizationName ?? '', SUPPORTED_LOCALES[0]));
+    setDraft(toDraft(SUPPORTED_LOCALES[0]));
   };
 
   const startEditing = (row: TranslationOverride) => {
     setMessage(null);
     setError(null);
     setEditingId(row.id);
-    setDraft(toDraft(row.organizationName ?? '', row.locale, row.overrides));
+    setDraft(toDraft(row.locale, row.overrides));
   };
 
   const resetForm = () => {
@@ -122,11 +104,7 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
       () =>
         editingId !== null
           ? update.mutateAsync({ id: editingId, overrides })
-          : create.mutateAsync({
-              organizationName: draft.organizationName === '' ? null : draft.organizationName,
-              locale: draft.locale,
-              overrides,
-            }),
+          : create.mutateAsync({ locale: draft.locale, overrides }),
       editingId !== null ? 'Translation override updated.' : 'Translation override saved.',
       'Failed to save the translation override'
     );
@@ -134,15 +112,7 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
   };
 
   const handleDelete = async (row: TranslationOverride) => {
-    if (
-      !window.confirm(
-        row.organizationName === null
-          ? `Remove the GLOBAL ${row.locale} overrides? Every organization without its own row for this locale is affected.`
-          : `Remove ${row.organizationName}'s ${row.locale} overrides?`
-      )
-    ) {
-      return;
-    }
+    if (!window.confirm(`Remove the ${row.locale} overrides?`)) return;
     await run(() => remove.mutateAsync(row.id), 'Translation override removed.', 'Failed to remove the translation override');
   };
 
@@ -156,9 +126,8 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
       </div>
       <div className="card-body">
         <p className="text-muted small">
-          Renames or corrects shipped translation strings per organization, layered over the base
-          catalog at sign-in and whenever the locale changes — no code deploy needed. A row with no
-          organization is the fallback every organization without one of its own uses.
+          Renames or corrects shipped translation strings, layered over the base catalog at sign-in
+          and whenever the locale changes — no code deploy needed.
         </p>
 
         {message && (
@@ -183,7 +152,6 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
             <table className="table table-sm align-middle">
               <thead>
                 <tr>
-                  <th scope="col">Scope</th>
                   <th scope="col">Locale</th>
                   <th scope="col">Keys</th>
                   <th scope="col"></th>
@@ -192,20 +160,13 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="text-muted text-center">
+                    <td colSpan={3} className="text-muted text-center">
                       No translation overrides set yet.
                     </td>
                   </tr>
                 )}
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td>
-                      {row.organizationName === null ? (
-                        <span className="badge bg-secondary">Global</span>
-                      ) : (
-                        scopeLabel(row)
-                      )}
-                    </td>
                     <td className="text-uppercase small text-muted">{row.locale}</td>
                     <td>{Object.keys(row.overrides).length}</td>
                     <td className="text-end">
@@ -236,21 +197,6 @@ const TranslationOverridesSection: React.FC<Props> = ({ organizationName }) => {
             <h6 className="mb-3">{editingId !== null ? 'Edit override' : 'New override'}</h6>
 
             <div className="row g-3 mb-3">
-              <div className="col-md-4">
-                <label className="form-label" htmlFor="override-scope">
-                  Applies to
-                </label>
-                <select
-                  id="override-scope"
-                  className="form-select"
-                  disabled={editingId !== null}
-                  value={draft.organizationName}
-                  onChange={(e) => setDraft({ ...draft, organizationName: e.target.value })}
-                >
-                  {organizationName && <option value={organizationName}>{organizationName}</option>}
-                  <option value="">Every organization (global)</option>
-                </select>
-              </div>
               <div className="col-md-4">
                 <label className="form-label" htmlFor="override-locale">
                   Locale

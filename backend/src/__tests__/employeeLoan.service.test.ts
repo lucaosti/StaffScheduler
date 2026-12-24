@@ -7,6 +7,16 @@
  */
 
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { NotificationService } from '../services/NotificationService';
+import * as requestDescriptions from '../services/requestDescriptions';
+import { driverDate } from './helpers/driverDate';
+import { stubCancel } from './helpers/stubCancel';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -61,56 +71,24 @@ describe('EmployeeLoanService.create', () => {
   });
 });
 
-describe('EmployeeLoanService.isOnLoan', () => {
-  it('returns true when an approved loan covers the date', async () => {
+describe('EmployeeLoanService.listLoansInto', () => {
+  it.each([
+    ['a period', ['2026-08-01', '2026-08-31'], [2, '2026-08-31', '2026-08-01']],
+    ['one day', ['2026-08-01'], [2, '2026-08-01', '2026-08-01']],
+    ['today', [], [2, null, null]],
+  ])('returns the approved loans of %s with their days', async (_name, days, bound) => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 1 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ok = await service.isOnLoan(7, 2, '2026-05-12');
-    expect(ok).toBe(true);
-  });
-
-  it('returns false otherwise', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ok = await service.isOnLoan(7, 2, '2026-05-12');
-    expect(ok).toBe(false);
-  });
-});
-
-describe('EmployeeLoanService.listLoanedInUserIds', () => {
-  it('returns the distinct user ids from the query', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ user_id: 7 }, { user_id: 8 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ids = await service.listLoanedInUserIds(2, '2026-05-01', '2026-05-31');
-    expect(ids).toEqual([7, 8]);
+    execute.mockResolvedValueOnce([
+      [{ user_id: 9, start_date: driverDate('2026-08-01'), end_date: driverDate('2026-08-14') }],
+      null,
+    ] as Tuple);
+    const loans = await new EmployeeLoanService(pool).listLoansInto(2, days[0], days[1]);
+    expect(loans).toEqual([{ userId: 9, startDate: '2026-08-01', endDate: '2026-08-14' }]);
     const [sql, params] = execute.mock.calls[0];
     expect(sql).toMatch(/to_org_unit_id = \?/);
     expect(sql).toMatch(/status = 'approved'/);
-    expect(params).toEqual([2, '2026-05-31', '2026-05-01']);
-  });
-
-  it('returns an empty array when nothing matches', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    expect(await service.listLoanedInUserIds(2, '2026-05-01', '2026-05-31')).toEqual([]);
-  });
-});
-
-describe('EmployeeLoanService.listActiveLoansInto', () => {
-  it('returns active loans with normalized date strings', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [{ user_id: 9, start_date: '2026-08-01', end_date: '2026-08-14' }],
-      null,
-    ] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const loans = await service.listActiveLoansInto(2);
-    expect(loans).toEqual([{ userId: 9, startDate: '2026-08-01', endDate: '2026-08-14' }]);
-    expect(execute.mock.calls[0][0]).toMatch(/CURDATE\(\)/);
+    expect(sql).toMatch(/CURDATE\(\)/);
+    expect(params).toEqual(bound);
   });
 });
 
@@ -312,11 +290,35 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE
       .mockResolvedValueOnce([[loanRow({ status: 'rejected' })], null]) // refresh
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const service = new EmployeeLoanService(pool);
     spyDecide(service, undefined);
 
     const rejected = await service.reject(1, 99, 'not needed');
     expect(rejected.status).toBe('rejected');
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 99, body: 'Pediatrics lends Klara Demo to Emergency. Note: not needed' })
+    );
+  });
+});
+
+describe('EmployeeLoanService.cancel', () => {
+  it.each([
+    ['approved', '2026-05-01T08:00:00.000Z', 1],
+    ['pending', null, 0],
+  ])('cancels a loan that was %s: the person is told only of an approved one', async (_, reviewed_at, notices) => {
+    const { pool, execute } = makePool();
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ status: 'cancelled', reviewed_at })], null]);
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
+    notifyAsync.mockClear();
+
+    await new EmployeeLoanService(pool).cancel(1, 99);
+
+    const told = notifyAsync.mock.calls.filter(([notice]) => notice.userId === 7 && notice.type === 'loan.ended');
+    expect(told).toHaveLength(notices);
   });
 });

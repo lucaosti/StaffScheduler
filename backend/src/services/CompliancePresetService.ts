@@ -25,11 +25,12 @@
 
 import { Pool } from 'mysql2/promise';
 import { ValidationError } from '../errors';
+import type { PolicyKey } from '../schemas';
 import { PolicyService, Policy } from './PolicyService';
 
 export interface CompliancePresetRule {
-  policyKey: string;
-  policyValue: unknown;
+  policyKey: PolicyKey;
+  policyValue: Record<string, unknown>;
   description: string;
 }
 

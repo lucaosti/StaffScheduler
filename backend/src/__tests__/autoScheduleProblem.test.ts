@@ -69,6 +69,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   workingTimeLimits: new Map([1, 2, 7].map((id) => [id, DEFAULT_LIMITS])),
   unavailableByUser: new Map(),
   barredShiftsByUser: new Map(),
+  unavailableShiftsByUser: new Map(),
   externalAssignmentsByUser: new Map(),
   carried: new Map(),
   rotationHistory: new Map(),
@@ -397,6 +398,7 @@ describe('buildOptimizationProblem', () => {
         inputs({
           employees: [EMPLOYEE, { ...EMPLOYEE, id: 2 }],
           unavailableByUser: new Map([[1, ['2026-05-02']]]),
+          unavailableShiftsByUser: new Map([[2, ['10']]]),
           externalAssignmentsByUser: new Map([
             [2, [{ date: '2026-05-03', start_time: '08:00', end_time: '16:00' }]],
           ]),
@@ -405,6 +407,7 @@ describe('buildOptimizationProblem', () => {
       expect(problem.employees[0].unavailable_dates).toEqual(['2026-05-02']);
       expect(problem.employees[0].existing_assignments).toEqual([]);
       expect(problem.employees[1].unavailable_dates).toEqual([]);
+      expect(problem.employees[1].unavailable_shift_ids).toEqual(['10']);
       expect(problem.employees[1].existing_assignments).toHaveLength(1);
     });
 

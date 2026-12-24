@@ -40,7 +40,9 @@ export class ApiError extends Error {
     public data?: unknown,
     // The id the backend logged a 5xx under (`error.requestId`, or the
     // X-Request-Id header) — what a user quotes to support.
-    public requestId?: string
+    public requestId?: string,
+    // `error.details`: the refused fields of a body, or the refused rows of a file.
+    public details?: Array<{ field?: string; row?: number; message?: string }>
   ) {
     super(message);
     this.name = 'ApiError';
@@ -99,6 +101,7 @@ export const handleResponse = async <T>(response: Response): Promise<ApiResponse
     let errorMessage = `HTTP error! status: ${response.status}`;
     let errorCode: string | undefined;
     let errorData: unknown;
+    let details: ApiError['details'];
     let requestId = response.headers.get('X-Request-Id') ?? undefined;
     if (data !== null && typeof data === 'object') {
       const dataObj = data as Record<string, unknown>;
@@ -110,6 +113,8 @@ export const handleResponse = async <T>(response: Response): Promise<ApiResponse
         if (typeof code === 'string') errorCode = code;
         const bodyRequestId = (errField as Record<string, unknown>)['requestId'];
         if (typeof bodyRequestId === 'string') requestId = bodyRequestId;
+        const errorDetails = (errField as Record<string, unknown>)['details'];
+        if (Array.isArray(errorDetails)) details = errorDetails;
         errorData = dataObj['data'];
       } else if (typeof dataObj['message'] === 'string') {
         errorMessage = dataObj['message'];
@@ -121,7 +126,7 @@ export const handleResponse = async <T>(response: Response): Promise<ApiResponse
     // a future deliberate one (say, a 503 telling the user what to do) needs
     // an exception here keyed on its `code`, never on the message text.
     if (response.status >= 500) errorMessage = serverErrorMessage(requestId);
-    throw new ApiError(errorMessage, response.status, errorCode, errorData, requestId);
+    throw new ApiError(errorMessage, response.status, errorCode, errorData, requestId, details);
   }
 
   return data as ApiResponse<T>;

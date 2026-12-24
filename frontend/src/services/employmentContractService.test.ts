@@ -11,6 +11,8 @@ import {
   updateContract,
   getUserContracts,
   assignContract,
+  correctUserContract,
+  removeUserContract,
 } from './employmentContractService';
 
 const okJson = (body: unknown): Response =>
@@ -85,5 +87,17 @@ describe('assignContract', () => {
     expect(url).toMatch(/\/employment-contracts\/users\/7$/);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual(body);
+  });
+});
+
+describe('one assignment of a person', () => {
+  it.each([
+    ['PUT', () => correctUserContract(7, 4, { contractId: 3, effectiveFrom: '2026-01-01' })],
+    ['DELETE', () => removeUserContract(7, 4)],
+  ])('is changed with %s /employment-contracts/users/:userId/:id', async (method, call) => {
+    await call();
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/employment-contracts\/users\/7\/4$/);
+    expect(init?.method).toBe(method);
   });
 });

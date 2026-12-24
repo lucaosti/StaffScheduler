@@ -136,6 +136,7 @@ export interface ScheduleInputs {
   unavailableByUser: Map<number, string[]>;
   /** The shifts a `skill_required` policy or a lapsed skill keeps each person off. */
   barredShiftsByUser: Map<number, string[]>;
+  unavailableShiftsByUser: Map<number, string[]>;
   externalAssignmentsByUser: Map<
     number,
     Array<{ date: string; start_time: string; end_time: string }>
@@ -342,6 +343,7 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
         skill_levels: parseSkillLevels(e.skill_levels),
         unavailable_dates: inputs.unavailableByUser.get(e.id) ?? [],
         barred_shift_ids: inputs.barredShiftsByUser.get(e.id),
+        unavailable_shift_ids: inputs.unavailableShiftsByUser.get(e.id),
         existing_assignments: [
           ...(inputs.externalAssignmentsByUser.get(e.id) ?? []),
           ...(fixedWork.get(String(e.id)) ?? []),

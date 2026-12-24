@@ -30,7 +30,6 @@ jest.mock('../../services/notificationService', () => ({
 
 jest.mock('../../services/preferencesService', () => ({
   __esModule: true,
-  getMyPreferences: jest.fn(),
   updateMyPreferences: jest.fn(),
 }));
 

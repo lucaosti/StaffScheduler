@@ -32,7 +32,6 @@ jest.mock('../middleware/auth', () => ({
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   userHasPermission: () => true,
 }));
 
@@ -317,7 +316,7 @@ describe('preferences route error handlers', () => {
   });
 
   it('GET /:userId 500 when service throws', async () => {
-    (PreferencesService.prototype.getByUserId as jest.Mock).mockRejectedValueOnce(new Error('db'));
+    (PreferencesService.prototype.getWithLimits as jest.Mock).mockRejectedValueOnce(new Error('db'));
     const res = await request(app()).get('/api/preferences/2');
     expect(res.status).toBe(500);
   });

@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, Invited } from '../types';
+import { ApiResponse, Invited, User } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -25,6 +25,7 @@ export interface UserAccount {
   lastName: string;
   isActive: boolean;
   lastLogin?: string | null;
+  erasedAt?: string;
   position?: string | null;
   roles?: Array<{ id: number; name: string }>;
 }
@@ -42,6 +43,10 @@ export const getUserAccounts = (
 ): Promise<ApiResponse<UserAccount[]>> =>
   apiClient.get<UserAccount[], '/users'>('/users', { query: filters });
 
+/** One account, with `futureShifts`: what deactivating or erasing it would leave open. */
+export const getUserAccount = (id: number): Promise<ApiResponse<User>> =>
+  apiClient.get<User, '/users/{id}'>('/users/{id}', { params: { id } });
+
 export const createUserAccount = (body: CreateUserBody): Promise<ApiResponse<UserAccount & Invited>> =>
   apiClient.post<UserAccount & Invited, '/users'>('/users', body);
 
@@ -51,9 +56,13 @@ export const updateUserAccount = (
 ): Promise<ApiResponse<UserAccount>> =>
   apiClient.put<UserAccount, '/users/{id}'>('/users/{id}', body, { params: { id } });
 
-/** Invites an account that has never signed in; an earlier link stops working. */
-export const inviteUserAccount = (id: number): Promise<ApiResponse<Invited>> =>
-  apiClient.post<Invited, '/users/{id}/invitation'>('/users/{id}/invitation', undefined, { params: { id } });
+/** Sends a person a link to set a password; an earlier one stops working. `null` once it is on its way by email. */
+export const sendPasswordLink = (id: number): Promise<ApiResponse<{ passwordLink: string | null }>> =>
+  apiClient.post<{ passwordLink: string | null }, '/users/{id}/password-link'>(
+    '/users/{id}/password-link',
+    undefined,
+    { params: { id } }
+  );
 
 /**
  * Deactivates an account. The endpoint is `DELETE`, the effect is not: the row
@@ -61,3 +70,7 @@ export const inviteUserAccount = (id: number): Promise<ApiResponse<Invited>> =>
  */
 export const deactivateUserAccount = (id: number): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/users/{id}'>('/users/{id}', { params: { id } });
+
+/** Erases the person's data for good; `name` is their full name, typed again. */
+export const erasePersonalData = (id: number, name: string): Promise<ApiResponse<void>> =>
+  apiClient.post<void, '/users/{id}/erase'>('/users/{id}/erase', { name }, { params: { id } });

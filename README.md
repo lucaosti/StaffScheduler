@@ -38,8 +38,9 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 - Shifts with a time window, minimum and maximum staffing and required skills,
   including overnight shifts. A skill can ask for a level from everyone, or for
   a number of people at a higher one.
-- Reusable shift templates, which carry the same requirements. Filling a draft
-  schedule from a template over a date range is API only.
+- Reusable shift templates, which carry the same requirements. "From
+  template" on a draft schedule fills a date range with one, and a new shift
+  can start from one. A shift stays within the dates and department of its schedule.
 - Assignments checked before they are written for double-booking, skills,
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
@@ -66,7 +67,9 @@ Constraints, objective levels and the fallback rules are in
 ### Requests and approvals
 
 - Time off: request, approve or reject, cancel while pending. The optimizer and
-  manual assignment both respect approved absences. A manager can record a sick
+  manual assignment both respect approved absences, of whole days or of some
+  hours. The form and the approver see how many days of the year's leave a
+  vacation uses, public holidays left out. A manager can record a sick
   call for someone else, and the shifts an absence leaves open are listed with a
   link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
@@ -78,22 +81,23 @@ Constraints, objective levels and the fallback rules are in
 ### Workforce
 
 - Employees with skills, hourly rate, position and contact data. They are
-  deactivated, never deleted. Each organization can set its own field rules.
+  deactivated, never deleted. An administrator sets the field rules.
 - Employment contracts with working-time limits and an effective date. Pairing
   rules between employees are API only.
 - Departments, and an org-unit tree with memberships and an org chart.
 - A directory with custom fields and vCard import and export.
 - A skills catalogue. The skill-gap analysis per department is API only.
-- CSV import of employees and shifts, with a result per row (API only).
+- CSV import of employees and shifts, with a template and the refused rows by
+  number.
 - Preferences for shifts, set by the employee. Working-time limits are set by a
   manager.
 
 ### Attendance
 
 Employees clock in and out, and a manager corrects, approves or rejects each
-record. A timesheet shows the hours per person of an org unit: ordinary,
-overtime, night and Sunday. A manager closes a period to lock its hours, and the
-records and the hours of a closed period can be exported.
+record, or adds one that is missing. A timesheet shows the hours per person of
+an org unit: ordinary, overtime, night and Sunday. A manager closes a period to
+lock its hours, and the records and the hours of a closed period can be exported.
 
 ### Security and access control
 
@@ -138,13 +142,13 @@ answer 404.
 | Kiosk and geofence | a shared tablet for clocking in, and clock-in bound to a place | the mobile app does not ask for the location permission, so people in a geofenced department cannot clock in from it |
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
-| Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Single sign-on | sign-in through OIDC providers | sign-in does not use PKCE yet ([#874](https://github.com/lucaosti/StaffScheduler/issues/874)); not in the mobile app |
+| Integrations | signed webhooks, native push | native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
 - English, Italian, Spanish and Arabic (right to left), with translation
-  overrides per organization.
+  overrides.
 - A Capacitor project that wraps the app for iOS and Android. It has not been
   run on a device or simulator yet
   ([#961](https://github.com/lucaosti/StaffScheduler/issues/961)).
@@ -427,10 +431,11 @@ Defaults worth knowing:
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
+| `SSO_SECRET_KEY` | unset | 64 hexadecimal digits (`openssl rand -hex 32`) that encrypt the client secrets of the identity providers; single sign-on needs it |
 
-Email, push, payroll, tracing, metrics authentication and the read
-replica are off until their variables are set; each is described where it is
-documented in [`DOCUMENTATION.md`](./DOCUMENTATION.md).
+Email, push, tracing, metrics authentication and the read replica are off
+until their variables are set; each is described where it is documented in
+[`DOCUMENTATION.md`](./DOCUMENTATION.md).
 
 The SPA reads its API base from `REACT_APP_API_URL` at **build time** (default
 `/api/v1`, served through the dev proxy or nginx). Set it in the build

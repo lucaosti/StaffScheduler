@@ -10,7 +10,8 @@ type Tuple = [unknown, unknown];
 
 const makePool = () => {
   const execute = jest.fn();
-  return { pool: { execute } as never, execute };
+  // The department feed reads with `query`; both answer from the one list.
+  return { pool: { execute, query: execute } as never, execute };
 };
 
 describe('GET /api/calendar/feed.ics', () => {

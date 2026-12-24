@@ -28,7 +28,7 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { EmployeeService } from '../services/EmployeeService';
-import { authenticate, requirePermission, invalidateAuthContext } from '../middleware/auth';
+import { authenticate, requirePermission } from '../middleware/auth';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { z } from 'zod';
@@ -57,24 +57,20 @@ export const createEmployeesRouter = (pool: Pool) => {
   const scope = accessScope(pool);
 
 /**
- * The per-organization field rules, applied AFTER the Zod schema.
+ * The field rules, applied AFTER the Zod schema.
  *
  * The two answer different questions and must stay separate: Zod says what the
  * API accepts and is the published contract, while a policy says what this
  * organization requires and is configuration. Folding the second into the first
  * would publish one customer's rules in the OpenAPI document as though they
  * were the API's.
- *
- * The organization is the ACTOR's, not a value from the payload — otherwise a
- * caller could pick which organization's rules to be judged by, which is the
- * whole ruleset defeated by one field.
  */
 const enforceFieldPolicy = async (
   req: Request,
   payload: Record<string, unknown>,
   isPartial: boolean
 ): Promise<void> => {
-  const policies = await fieldPolicies.listForOrganization(req.user?.organizationName ?? null);
+  const policies = await fieldPolicies.list();
   if (policies.length === 0) return;
   assertPolicies(
     checkAgainstPolicies(payload, policies, {
@@ -208,8 +204,6 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
   await enforceFieldPolicy(req, res.locals.body, true);
   const employee = await employeeService.updateEmployee(id, res.locals.body);
-  // Role changes must not linger in the auth-context cache.
-  if (res.locals.body.roleIds !== undefined) await invalidateAuthContext(id);
   res.json({
     success: true,
     data: employee,

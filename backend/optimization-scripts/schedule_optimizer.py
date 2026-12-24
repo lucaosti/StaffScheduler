@@ -212,7 +212,10 @@ class ScheduleOptimizerORTools:
                 return False
         if shift['date'] in set(employee.get('unavailable_dates', [])):
             return False
-        return shift['id'] not in (employee.get('barred_shift_ids') or [])
+        shift_id = shift['id']
+        if shift_id in employee.get('unavailable_shift_ids', []):
+            return False
+        return shift_id not in (employee.get('barred_shift_ids') or [])
 
     def _var(self, employee_id: str, shift_id: str):
         """The decision variable for a pairing, or None when it was excluded."""

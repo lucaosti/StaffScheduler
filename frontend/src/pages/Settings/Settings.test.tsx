@@ -20,16 +20,16 @@ jest.mock('../../contexts/AuthContext', () => ({
 }));
 
 jest.mock('../../services/settingsService', () => ({
-  getSystemSettings: jest.fn().mockResolvedValue({ success: true, data: [] }),
+  getCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
   updateCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
-  updateTimePeriod: jest.fn().mockResolvedValue({ success: true, data: { timePeriod: 'monthly' } }),
+  getRetention: jest.fn().mockResolvedValue({ success: true, data: [] }),
 }));
 
-const mockGetPreferences = jest.fn();
+const mockGetLimits = jest.fn();
 const mockUpdatePreferences = jest.fn();
 
 jest.mock('../../services/preferencesService', () => ({
-  getMyPreferences: (...args: unknown[]) => mockGetPreferences(...args),
+  getMyWorkingTimeLimits: (...args: unknown[]) => mockGetLimits(...args),
   updateMyPreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
 }));
 
@@ -44,10 +44,7 @@ let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
   listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
   listModules: jest.fn().mockResolvedValue({ success: true, data: [] }),
-  listModulesForOrg: jest.fn().mockResolvedValue({ success: true, data: [] }),
   setModuleEnabled: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  setModuleOrgOverride: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  removeModuleOrgOverride: jest.fn().mockResolvedValue({ success: true }),
 }));
 
 jest.mock('../../services/fieldPolicyService', () => ({
@@ -73,7 +70,7 @@ const renderSettings = () =>
 
 describe('<Settings />', () => {
   beforeEach(() => {
-    mockGetPreferences.mockResolvedValue({
+    mockGetLimits.mockResolvedValue({
       success: true,
       data: { maxHoursPerWeek: 40, maxConsecutiveDays: 5 },
     });
@@ -101,6 +98,7 @@ describe('<Settings />', () => {
     expect(await screen.findByLabelText(/max hours per week/i)).toBeInTheDocument();
 
     await userEvent.click(systemTab);
+    expect(await screen.findByText('Data retention')).toBeInTheDocument();
     await userEvent.click(personalTab);
 
     const themeSelect = screen.getByLabelText(/^theme$/i) as HTMLSelectElement;
@@ -120,6 +118,33 @@ describe('<Settings />', () => {
     mockModules = [];
   });
 
+  it('shows the webhooks tab only to administrators and while integrations are on', async () => {
+    mockModules = ['integrations'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Webhooks' })).toBeInTheDocument();
+    unmount();
+
+    mockUseAuth.mockReturnValue({ user: { id: 2, email: 'planner@x', permissions: ['report.manage'] } });
+    mockModules = ['integrations', 'budgets'];
+    renderSettings();
+    expect(await screen.findByRole('button', { name: 'Cost Plans' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Webhooks' })).not.toBeInTheDocument();
+    mockModules = [];
+  });
+
+  it('shows the Single Sign-On tab only to an administrator with the module on (#886)', async () => {
+    mockModules = ['sso'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Single Sign-On' })).toBeInTheDocument();
+    unmount();
+
+    mockModules = [];
+    renderSettings();
+    expect(screen.queryByRole('button', { name: 'Single Sign-On' })).not.toBeInTheDocument();
+  });
+
   it('hides the System tab for non-admin users', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 2, email: 'mgr@x', role: 'manager' },
@@ -128,11 +153,11 @@ describe('<Settings />', () => {
     expect(screen.queryByRole('button', { name: /^System$/ })).not.toBeInTheDocument();
   });
 
-  it('hydrates work settings when preferences load with data', async () => {
+  it('shows the working-time limits that apply', async () => {
     mockUseAuth.mockReturnValue({
       user: { id: 1, email: 'admin@x', permissions: [] },
     });
-    mockGetPreferences.mockResolvedValue({
+    mockGetLimits.mockResolvedValue({
       success: true,
       data: { maxHoursPerWeek: 35, maxConsecutiveDays: 4 },
     });
@@ -209,7 +234,7 @@ describe('<Settings />', () => {
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: /^Modules$/ }));
-    expect(screen.getByText(/Global Modules/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeInTheDocument();
   });
 
   it('shows the Employee Fields tab for admin users', () => {
@@ -231,7 +256,7 @@ describe('<Settings />', () => {
 
   it('renders FieldPolicySection when admin clicks the Employee Fields tab', async () => {
     mockUseAuth.mockReturnValue({
-      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'], organizationName: 'Acme' },
+      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] },
     });
 
     renderSettings();

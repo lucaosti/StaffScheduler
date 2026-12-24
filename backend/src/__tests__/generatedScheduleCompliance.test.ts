@@ -43,6 +43,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   workingTimeLimits: new Map(),
   unavailableByUser: new Map(),
   barredShiftsByUser: new Map(),
+  unavailableShiftsByUser: new Map(),
   externalAssignmentsByUser: new Map(),
   carried: new Map(),
   rotationHistory: new Map(),

@@ -1,12 +1,12 @@
 /**
- * PasswordTokenService: issuing and spending the one-time links. The SQL runs
+ * PasswordTokenService: changing a password, and issuing and spending the one-time links. The SQL runs
  * against a real MySQL, races included, in integration/api.integration.test.ts.
  */
 
 import { createHash } from 'crypto';
 import bcrypt from 'bcrypt';
 import { config } from '../config';
-import { ValidationError } from '../errors';
+import { ConflictError, ValidationError } from '../errors';
 import { invalidateAuthContext } from '../services/cacheStore';
 import { isEmailConfigured } from '../services/MailerService';
 import { PasswordTokenService } from '../services/PasswordTokenService';
@@ -23,6 +23,7 @@ const makePool = (results: Record<string, unknown> = {}) => {
   const answers: Record<string, unknown> = {
     'SELECT email': [{ email: 'anna@example.com' }],
     'SELECT id': [{ id: 7 }],
+    'SELECT password_hash': [{ password_hash: 'current-hash' }],
     'DELETE FROM password_tokens': { affectedRows: 1 },
     ...results,
   };
@@ -41,12 +42,12 @@ beforeEach(() => {
   jest.spyOn(bcrypt, 'hash').mockResolvedValue('hashed' as never);
 });
 
-describe('invite', () => {
+describe('sendLink', () => {
   it('returns a link on the configured origin, storing only the hash of its token', async () => {
     emailConfigured.mockReturnValue(false);
     const { service, conn, paramsOf } = makePool();
 
-    const link = await service.invite(7, conn as never);
+    const link = await service.sendLink(7, 'invitation', conn as never);
 
     const [base, token] = link!.split('#token=');
     expect(base).toBe(`${config.cors.origin}/set-password`);
@@ -56,16 +57,19 @@ describe('invite', () => {
     expect(Math.abs(expiresAt.getTime() - Date.now() - config.security.invitationTtlMs)).toBeLessThan(5_000);
   });
 
-  it('refuses a missing or deactivated account', async () => {
-    emailConfigured.mockReturnValue(false);
-    const { service, conn } = makePool({ 'SELECT email': [] });
-    await expect(service.invite(7, conn as never)).rejects.toThrow('User not found');
+  it.each([
+    ['without email', false, { 'SELECT email': [] }],
+    ['by email', true, { 'INSERT INTO email_outbox': { affectedRows: 0 } }],
+  ])('refuses, %s, an account that is deactivated or has no password', async (_how, configured, results) => {
+    emailConfigured.mockReturnValue(configured);
+    const { service, conn } = makePool(results);
+    await expect(service.sendLink(7, 'reset', conn as never)).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('queues an email and creates no token yet when email is configured', async () => {
     emailConfigured.mockReturnValue(true);
     const { service, conn, paramsOf } = makePool();
-    expect(await service.invite(7, conn as never)).toBeNull();
+    expect(await service.sendLink(7, 'invitation', conn as never)).toBeNull();
     expect(paramsOf('INSERT INTO email_outbox')).toEqual([expect.any(String), 'invitation', 7]);
     expect(paramsOf('INSERT INTO password_tokens')).toBeUndefined();
   });
@@ -101,6 +105,32 @@ describe('composeEmail', () => {
     expect(Math.abs(expiresAt.getTime() - Date.now() - config.security.passwordResetTtlMs)).toBeLessThan(5_000);
     expect(email.text).toContain(expiresAt.toUTCString());
     expect(conn.commit).toHaveBeenCalled();
+  });
+});
+
+describe('changePassword', () => {
+  it('stores the new hash, ends every session and drops an outstanding link', async () => {
+    const compare = jest.spyOn(bcrypt, 'compare').mockResolvedValue(true as never);
+    const { service, conn, paramsOf } = makePool();
+    await service.changePassword(7, 'current', 'new-password');
+    expect(compare).toHaveBeenCalledWith('current', 'current-hash');
+    expect(paramsOf('UPDATE users')).toEqual(['hashed', 7]);
+    expect(paramsOf('UPDATE refresh_tokens')).toEqual([7]);
+    expect(paramsOf('DELETE FROM password_tokens')).toEqual([7]);
+    expect(conn.commit).toHaveBeenCalled();
+    expect(invalidateAuthContext).toHaveBeenCalledWith(7);
+    expect(JSON.stringify(paramsOf('INSERT INTO audit_logs'))).toContain('auth.password_changed');
+  });
+
+  it.each([
+    ['the current password is wrong', {}, ValidationError],
+    ['the account has no password', { 'SELECT password_hash': [{ password_hash: null }] }, ConflictError],
+  ])('changes nothing when %s', async (_why, results, error) => {
+    jest.spyOn(bcrypt, 'compare').mockResolvedValue(false as never);
+    const { service, conn, paramsOf } = makePool(results);
+    await expect(service.changePassword(7, 'wrong', 'new-password')).rejects.toBeInstanceOf(error);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(paramsOf('UPDATE users')).toBeUndefined();
   });
 });
 

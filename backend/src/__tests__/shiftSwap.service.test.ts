@@ -10,14 +10,26 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
-import { assertPlaceable, lockPersons, lockShifts } from '../services/placement';
+import { assertPlaceable, lockPersons } from '../services/placement';
+import { lockOpenShifts } from '../services/archivedSchedules';
 import { PlacementRefusedError } from '../errors';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
+
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
 
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 const buildSwap = (overrides: Record<string, unknown> = {}) => ({
+  ...swapParties,
   id: 1,
   requester_user_id: 7,
   requester_assignment_id: 100,
@@ -107,6 +119,17 @@ describe('ShiftSwapService.create', () => {
     ).rejects.toThrow(/different user/);
   });
 
+  it.each(['completed', 'cancelled'])('refuses to swap an assignment that is %s', async (status) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[{ id: 100, user_id: 7, status: 'confirmed' }], null])
+      .mockResolvedValueOnce([[{ id: 200, user_id: 8, status }], null]);
+    await expect(
+      new ShiftSwapService(pool).create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
+    ).rejects.toMatchObject({ status: 409, message: `Cannot swap an assignment that is ${status}` });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('inserts the swap as pending_target and returns the persisted row (no workflow configured)', async () => {
     const { pool, execute } = makePool();
     execute
@@ -116,13 +139,20 @@ describe('ShiftSwapService.create', () => {
       .mockResolvedValueOnce([{ insertId: 42 }, null])
       .mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
 
-    const service = new ShiftSwapService(pool);
+    const notifyAsync = jest.fn();
+    const service = new ShiftSwapService(pool, { notifyAsync } as never);
     const created = await service.create({
       requesterUserId: 7,
       requesterAssignmentId: 100,
       targetAssignmentId: 200,
       notes: 'Family event',
     });
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 8,
+        body: 'Klara Demo gives 2026-05-01 08:00-16:00 Pediatrics to Luca Demo and takes 2026-05-02 08:00-16:00 Pediatrics. Review it to accept or decline.',
+      })
+    );
     expect(created.id).toBe(42);
     expect(created.targetUserId).toBe(8);
     expect(created.status).toBe('pending_target');
@@ -272,9 +302,13 @@ describe('ShiftSwapService.decline', () => {
     queueDecideNoNextStep(conn.execute, 'rejected');
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
 
-    const service = new ShiftSwapService(pool);
+    const notifyAsync = jest.fn();
+    const service = new ShiftSwapService(pool, { notifyAsync } as never);
     const result = await service.decline(1, 99, 'no capacity');
     expect(result.status).toBe('declined');
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 7, body: expect.stringMatching(/^Klara Demo gives .* Note: no capacity$/) })
+    );
   });
 });
 
@@ -531,12 +565,12 @@ describe('ShiftSwapService.approve — non-final step', () => {
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute).not.toHaveBeenCalled();
     // Shifts, then people, then anything that reads.
-    expect(lockShifts).toHaveBeenCalledWith(conn, [71, 72]);
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [71, 72]);
     expect(lockPersons).toHaveBeenCalledWith(conn, [7, 8]);
-    const order = [lockShifts, lockPersons, decide].map((fn) => (fn as jest.Mock).mock.invocationCallOrder[0]);
+    const order = [lockOpenShifts, lockPersons, decide].map((fn) => (fn as jest.Mock).mock.invocationCallOrder[0]);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
@@ -668,5 +702,17 @@ describe('ShiftSwapService — residual failure arms', () => {
     await expect(new ShiftSwapService(pool).decline(1, 99)).rejects.toThrow(
       'No pending approval found for this shift swap'
     );
+  });
+});
+
+describe('ShiftSwapService.list', () => {
+  it('reads the swaps from a day on that lie in the units of the caller', async () => {
+    const { pool, execute } = makePool();
+    await new ShiftSwapService(pool).list({ startDate: '2026-05-01', visibleTo: { userId: 5, orgUnitIds: [3, 4] } });
+
+    const [sql, params] = execute.mock.calls.at(-1)!;
+    expect(sql).toContain('s.date BETWEEN ? AND ?');
+    expect(sql).toContain('d.org_unit_id IN (?, ?)');
+    expect(params.slice(-5)).toEqual(['2026-05-01', '9999-12-31', 5, 3, 4]);
   });
 });

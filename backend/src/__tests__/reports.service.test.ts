@@ -91,27 +91,27 @@ describe('ReportsService.costByDepartment', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
       [
-        { department_id: 1, department_name: 'Emergency', hours: '160.00', cost: '4000.00' },
+        { department_id: 1, department_name: 'Emergency', hours: '160.00', cost: '4000.00', without_rate: 2 },
       ],
       null,
     ]);
     const service = new ReportsService(pool);
     const rows = await service.costByDepartment('2026-04-01', '2026-04-30');
     expect(rows).toEqual([
-      { departmentId: 1, departmentName: 'Emergency', hours: 160, cost: 4000 },
+      { departmentId: 1, departmentName: 'Emergency', hours: 160, cost: 4000, withoutRate: 2 },
     ]);
   });
 
   it('falls back to zero hours and cost when the aggregates are not numbers', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
-      [{ department_id: 1, department_name: 'Emergency', hours: null, cost: null }],
+      [{ department_id: 1, department_name: 'Emergency', hours: null, cost: null, without_rate: 0 }],
       null,
     ]);
     const service = new ReportsService(pool);
     const rows = await service.costByDepartment('2026-04-01', '2026-04-30');
     expect(rows).toEqual([
-      { departmentId: 1, departmentName: 'Emergency', hours: 0, cost: 0 },
+      { departmentId: 1, departmentName: 'Emergency', hours: 0, cost: 0, withoutRate: 0 },
     ]);
   });
 });

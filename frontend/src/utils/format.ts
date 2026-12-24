@@ -8,7 +8,6 @@
  */
 
 const DEFAULT_LOCALE = 'en-US';
-const DEFAULT_CURRENCY = 'EUR';
 
 /** A Date's LOCAL calendar day as "YYYY-MM-DD" — see `todayIso` for why. */
 const localIso = (d: Date): string => {
@@ -150,15 +149,18 @@ export const formatShiftDuration = (start?: string | null, end?: string | null):
 };
 
 /**
- * Formats a numeric amount as currency.
+ * Formats an amount in a currency, or as a plain number without one. Components
+ * use `useFormatCurrency`, which supplies the organization's currency.
  */
 export const formatCurrency = (
   amount: number,
-  currency: string = DEFAULT_CURRENCY,
+  currency: string | undefined,
   locale: string = DEFAULT_LOCALE
-): string => {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);
-};
+): string =>
+  new Intl.NumberFormat(
+    locale,
+    currency ? { style: 'currency', currency } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  ).format(amount);
 
 /**
  * Formats a 0-1 ratio (or 0-100 if `asRatio` is false) as a localized percentage.

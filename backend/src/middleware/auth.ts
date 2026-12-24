@@ -305,11 +305,11 @@ export const requirePermission = (code: string) => {
 };
 
 /**
- * Module-guard Middleware (global check)
+ * Module-guard Middleware
  *
- * Returns 404 when the specified module is disabled at the global level.
- * Call this BEFORE `authenticate` on routes where the entire module should
- * be invisible regardless of user context.
+ * Returns 404 when the module is off, so its routes are invisible. Apply it
+ * after `authenticate`, or before it where there is no user (the kiosk punch
+ * and the SSO sign-in).
  *
  * @param code - Module code to check (e.g. `on_call`, `kiosk`)
  */
@@ -327,44 +327,6 @@ export const requireModule = (code: string) => {
       next();
     } catch (err) {
       logger.error('requireModule check failed:', err);
-      return res.status(503).json({
-        success: false,
-        error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },
-      });
-    }
-  }, { requiredModule: code });
-};
-
-/**
- * Organization-aware Module-guard Middleware
- *
- * Must be called AFTER `authenticate`. Checks the module state against the
- * authenticated user's organization. If the user has no `organizationName`,
- * falls back to the global module state.
- *
- * Returns 404 when the module is disabled — either globally or by the user's
- * org-specific override — so the route is invisible to the caller.
- *
- * @param code - Module code to check (e.g. `on_call`, `kiosk`)
- */
-export const requireModuleForUser = (code: string) => {
-  return Object.assign(async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgName = req.user?.organizationName ?? null;
-      const svc = getModuleService();
-      const enabled = orgName
-        ? await svc.isEnabledForOrg(code, orgName)
-        : await svc.isEnabled(code);
-
-      if (!enabled) {
-        return res.status(404).json({
-          success: false,
-          error: { code: 'NOT_FOUND', message: 'Not Found' },
-        });
-      }
-      next();
-    } catch (err) {
-      logger.error('requireModuleForUser check failed:', err);
       return res.status(503).json({
         success: false,
         error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },

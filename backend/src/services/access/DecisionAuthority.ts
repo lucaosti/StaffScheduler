@@ -1,8 +1,9 @@
 /**
  * DecisionAuthority: who may decide a pending approval.
  *
- * The inbox, its badge and the decision itself all ask here, so a person is
- * never shown a request they would be refused, nor refused one they are shown.
+ * The inbox, its badge, the request lists and the decision itself all ask here,
+ * so a person is never offered a decision they would be refused, nor refused
+ * one they are offered.
  * Three ways in:
  *   - the approval is assigned to them;
  *   - it was opened to an org unit they belong to;
@@ -54,6 +55,18 @@ export class DecisionAuthority {
                        AND pa.assigned_to_org_unit_id IN (SELECT org_unit_id FROM user_org_units WHERE user_id = ?))
                       OR ${delegated.length > 0 ? `pa.id IN (${delegated.map(() => '?').join(', ')})` : 'FALSE'})))`,
       params: [userId, ...REQUESTS.map(() => userId), userId, ...delegated],
+    };
+  }
+
+  /** SQL for the id of the step of request `r` this user may decide now, or NULL. */
+  async openStep(
+    column: 'time_off_request_id' | 'shift_swap_request_id',
+    userId: number
+  ): Promise<{ sql: string; params: number[] }> {
+    const { sql, params } = await this.condition(userId);
+    return {
+      sql: `(SELECT MAX(pa.id) FROM pending_approvals pa WHERE pa.${column} = r.id AND pa.status = 'pending' AND ${sql})`,
+      params,
     };
   }
 

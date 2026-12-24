@@ -1,6 +1,6 @@
 /**
  * Signs each demo account in once per run and saves the session for its page
- * helper (`adminPage`, `managerPage`, `employeePage`).
+ * helper (`adminPage`, `managerPage`, `employeePage`, or `sessionPage`).
  *
  * One login here serves every spec that is not about logging in.
  *
@@ -9,7 +9,7 @@
 
 import { expect, request, type FullConfig } from '@playwright/test';
 import {
-  ADMIN, ADMIN_STATE_FILE, EMPLOYEE, EMPLOYEE_STATE_FILE, MANAGER, MANAGER_STATE_FILE, apiLogin,
+  ADMIN, ADMIN_STATE_FILE, EMPLOYEE, EMPLOYEE_STATE_FILE, MANAGER, MANAGER_STATE_FILE, PEDIATRICS, apiLogin,
 } from './helpers';
 
 export default async function globalSetup(config: FullConfig): Promise<void> {
@@ -20,6 +20,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     [ADMIN, ADMIN_STATE_FILE],
     [MANAGER, MANAGER_STATE_FILE],
     [EMPLOYEE, EMPLOYEE_STATE_FILE],
+    ...Object.values(PEDIATRICS).map((account) => [account, account.stateFile] as const),
   ] as const) {
     const context = await request.newContext({ baseURL });
     expect((await apiLogin(context, account)).status(), account.email).toBe(200);

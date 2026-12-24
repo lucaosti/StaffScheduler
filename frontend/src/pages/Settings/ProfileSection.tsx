@@ -10,11 +10,10 @@
  * real templates is a feature of its own; until then the controls are absent
  * rather than pretending.
  *
- * What remains is what the server holds: the working-time limits. They are
+ * What remains is the working-time limits that apply today, whichever of the
+ * contract, the policies or the preferences states them (#884). They are
  * shown, not editable — they are hard constraints the optimizer enforces and
- * legally bounded in most jurisdictions, and the self-service endpoint is
- * guarded by authentication alone; changing them requires
- * `preferences.manage` through `PUT /preferences/:userId`.
+ * legally bounded in most jurisdictions, so a manager sets them.
  *
  * A failed fetch shows the error (#843 review): it used to read "no limits
  * are on record", a false statement about the caller's contract.
@@ -24,13 +23,13 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMyPreferencesQuery } from '../../hooks/usePreferences';
+import { useMyWorkingTimeLimitsQuery } from '../../hooks/usePreferences';
 import QueryState from '../../components/QueryState';
 
 const ProfileSection: React.FC = () => {
   const { t } = useTranslation();
-  const preferencesQuery = useMyPreferencesQuery();
-  const preferences = preferencesQuery.data;
+  const limitsQuery = useMyWorkingTimeLimitsQuery();
+  const limits = limitsQuery.data;
 
   return (
     <div className="row">
@@ -46,13 +45,13 @@ const ProfileSection: React.FC = () => {
               {t('settings.work.limitsNote')}
             </div>
             <QueryState
-              isLoading={preferencesQuery.isLoading}
-              isError={preferencesQuery.isError}
-              error={preferencesQuery.error}
-              onRetry={() => preferencesQuery.refetch()}
+              isLoading={limitsQuery.isLoading}
+              isError={limitsQuery.isError}
+              error={limitsQuery.error}
+              onRetry={() => limitsQuery.refetch()}
               loadingMessage={t('settings.work.loading')}
             >
-              {preferences ? (
+              {limits && (
                 <div className="row">
                   <div className="col-md-4 mb-3">
                     <label htmlFor="maxHoursPerWeek" className="form-label">{t('settings.work.maxHoursPerWeek')}</label>
@@ -60,7 +59,7 @@ const ProfileSection: React.FC = () => {
                       type="number"
                       className="form-control"
                       id="maxHoursPerWeek"
-                      value={preferences.maxHoursPerWeek}
+                      value={limits.maxHoursPerWeek}
                       readOnly
                       aria-describedby="limitsSetByManager"
                     />
@@ -71,14 +70,12 @@ const ProfileSection: React.FC = () => {
                       type="number"
                       className="form-control"
                       id="maxConsecutiveDays"
-                      value={preferences.maxConsecutiveDays}
+                      value={limits.maxConsecutiveDays}
                       readOnly
                       aria-describedby="limitsSetByManager"
                     />
                   </div>
                 </div>
-              ) : (
-                <p className="text-muted mb-0">{t('settings.work.noLimits')}</p>
               )}
             </QueryState>
           </div>

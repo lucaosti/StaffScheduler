@@ -1,27 +1,31 @@
 /**
  * Policy exception requests (deroghe).
  *
- * A user requests a derogation to a specific policy for one person and target.
+ * A user requests a derogation to a specific policy for one person on one shift.
  * The request is routed through the modern `approval_workflows`/`pending_approvals`
  * engine, exactly like time-off, loans, and shift-swap decisions, with the same ordered
  * multi-step routing, structure delegation, and responsibility rules those
  * request types get, including the immediate approval of a policy owner's own
  * request when the workflow allows it.
  *
- * Scheduling code uses `hasApproved()` to know whether a policy violation
- * has been waived for the person on the target.
+ * `PolicyValidator` waives the violation of the person on that shift once the
+ * request is approved, so only a policy that stops them there can have one.
  *
  * @author Luca Ostinelli
  */
 
-import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
+import { DateUtils } from '../utils';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
+import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
+import { PolicyValidator } from './PolicyValidator';
 import { AuditLogService } from './AuditLogService';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
@@ -30,13 +34,18 @@ type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 interface PolicyExceptionRequest {
   id: number;
   policyId: number;
+  policyKey: string;
   targetType: string;
   targetId: number;
+  /** Null once the shift is deleted. */
+  shift: { date: string; startTime: string; endTime: string; departmentName: string } | null;
   /** Null on requests older than the column; those waive nothing. */
   userId: number | null;
+  userName: string | null;
   reason: string | null;
   status: ExceptionStatus;
   requestedByUserId: number;
+  requestedByName: string;
   reviewerUserId: number | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
@@ -46,8 +55,7 @@ interface PolicyExceptionRequest {
 
 interface CreateExceptionInput {
   policyId: number;
-  targetType: string;
-  targetId: number;
+  shiftId: number;
   userId: number;
   reason?: string | null;
   requestedByUserId: number;
@@ -66,12 +74,23 @@ interface ListExceptionFilters {
 const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
   id: row.id as number,
   policyId: row.policy_id as number,
+  policyKey: row.policy_key as string,
   targetType: row.target_type as string,
   targetId: row.target_id as number,
+  shift: row.shift_date
+    ? {
+        date: DateUtils.toDateString(row.shift_date),
+        startTime: row.start_time as string,
+        endTime: row.end_time as string,
+        departmentName: row.department_name as string,
+      }
+    : null,
   userId: row.user_id as number | null,
+  userName: row.user_name as string | null,
   reason: (row.reason as string | null) ?? null,
   status: row.status as ExceptionStatus,
   requestedByUserId: row.requested_by_user_id as number,
+  requestedByName: row.requested_by_name as string,
   reviewerUserId: (row.reviewer_user_id as number | null) ?? null,
   reviewedAt: (row.reviewed_at as string | null) ?? null,
   reviewNotes: (row.review_notes as string | null) ?? null,
@@ -79,11 +98,23 @@ const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
   updatedAt: row.updated_at as string,
 });
 
+const SELECT_EXCEPTIONS = `
+  SELECT e.*, p.policy_key, s.date AS shift_date, s.start_time, s.end_time, d.name AS department_name,
+         CONCAT(u.first_name, ' ', u.last_name) AS user_name,
+         CONCAT(r.first_name, ' ', r.last_name) AS requested_by_name
+    FROM policy_exception_requests e
+    JOIN policies p ON p.id = e.policy_id
+    JOIN users r ON r.id = e.requested_by_user_id
+    LEFT JOIN users u ON u.id = e.user_id
+    LEFT JOIN shifts s ON s.id = e.target_id AND e.target_type IN ('shift_assignment', 'shift')
+    LEFT JOIN departments d ON d.id = s.department_id`;
+
 export class PolicyExceptionService {
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
   private notifications: NotificationService;
   private policies: PolicyService;
+  private validator: PolicyValidator;
   private audit: AuditLogService;
 
   constructor(private pool: Pool) {
@@ -91,6 +122,7 @@ export class PolicyExceptionService {
     this.decisions = new ApprovalDecisionService(pool);
     this.notifications = new NotificationService(pool);
     this.policies = new PolicyService(pool);
+    this.validator = new PolicyValidator(pool);
     this.audit = new AuditLogService(pool);
   }
 
@@ -98,8 +130,22 @@ export class PolicyExceptionService {
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
     if (!policy) throw new NotFoundError('Policy not found');
-    const [people] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ?', [input.userId]);
+    if (!ASSIGNMENT_POLICY_KEYS.some((key) => key === policy.policyKey)) {
+      throw new ConflictError(`A '${policy.policyKey}' policy cannot have exceptions: working-time limits apply to everyone.`);
+    }
+    const [people] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT EXISTS (SELECT 1 FROM policy_exception_requests e
+                       WHERE e.policy_id = ? AND e.target_type = 'shift_assignment' AND e.target_id = ?
+                         AND e.user_id = u.id AND e.status = 'pending') AS is_pending
+         FROM users u WHERE u.id = ?`,
+      [input.policyId, input.shiftId, input.userId]
+    );
     if (people.length === 0) throw new NotFoundError('User not found');
+    if (people[0].is_pending) throw new ConflictError('This exception has already been requested and is waiting for a decision.');
+    const { violations } = await this.validator.validateAssignment(input);
+    if (!violations.some((v) => v.policyId === policy.id && !v.hasApprovedException)) {
+      throw new ConflictError('This policy does not stop this person from working this shift, so no exception is needed.');
+    }
 
     const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
@@ -116,11 +162,10 @@ export class PolicyExceptionService {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policy_exception_requests
          (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+       VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
       [
         input.policyId,
-        input.targetType,
-        input.targetId,
+        input.shiftId,
         input.userId,
         input.reason ?? null,
         input.requestedByUserId,
@@ -134,7 +179,7 @@ export class PolicyExceptionService {
       action: 'policy_exception.create',
       entityType: 'policy_exception_request',
       entityId: created.id,
-      description: `Policy exception requested for policy ${input.policyId} on ${input.targetType}#${input.targetId} for user ${input.userId}`,
+      description: `Policy exception requested for policy ${input.policyId} on shift ${input.shiftId} for user ${input.userId}`,
       justification: input.reason ?? null,
       after: { id: created.id, status: created.status, policyId: input.policyId },
     });
@@ -160,7 +205,7 @@ export class PolicyExceptionService {
 
   async getById(id: number): Promise<PolicyExceptionRequest | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policy_exception_requests WHERE id = ? LIMIT 1`,
+      `${SELECT_EXCEPTIONS} WHERE e.id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);
@@ -170,58 +215,43 @@ export class PolicyExceptionService {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
     if (filters.policyId !== undefined) {
-      conditions.push('policy_id = ?');
+      conditions.push('e.policy_id = ?');
       params.push(filters.policyId);
     }
     if (filters.targetType) {
-      conditions.push('target_type = ?');
+      conditions.push('e.target_type = ?');
       params.push(filters.targetType);
     }
     if (filters.targetId !== undefined) {
-      conditions.push('target_id = ?');
+      conditions.push('e.target_id = ?');
       params.push(filters.targetId);
     }
     if (filters.status) {
-      conditions.push('status = ?');
+      conditions.push('e.status = ?');
       params.push(filters.status);
     }
     if (filters.requestedByUserId !== undefined) {
-      conditions.push('requested_by_user_id = ?');
+      conditions.push('e.requested_by_user_id = ?');
       params.push(filters.requestedByUserId);
     }
     if (filters.orgUnitIds) {
       // The same rule as the `policyException` kind: the shift's unit, or the requester's units.
       const units = unitCondition('d.org_unit_id', filters.orgUnitIds)!;
-      const requester = memberCondition('requested_by_user_id', filters.orgUnitIds)!;
+      const requester = memberCondition('e.requested_by_user_id', filters.orgUnitIds)!;
       conditions.push(
-        `IF(target_type IN ('shift_assignment', 'shift'),
-            target_id IN (SELECT s.id FROM shifts s JOIN departments d ON d.id = s.department_id WHERE ${units.sql}),
+        `IF(e.target_type IN ('shift_assignment', 'shift'),
+            e.target_id IN (SELECT s.id FROM shifts s JOIN departments d ON d.id = s.department_id WHERE ${units.sql}),
             ${requester.sql})`
       );
       params.push(...units.params, ...requester.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policy_exception_requests${where} ORDER BY created_at DESC LIMIT 500`,
+      `${SELECT_EXCEPTIONS}${where} ORDER BY e.created_at DESC, e.id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'exception requests');
     return rows.map(mapRow);
-  }
-
-  /** True when an approved exception covers the person on the given target. */
-  async hasApproved(
-    policyId: number,
-    targetType: string,
-    targetId: number,
-    userId: number,
-    db: Pool | PoolConnection = this.pool
-  ): Promise<boolean> {
-    const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT COUNT(*) AS c FROM policy_exception_requests
-        WHERE policy_id = ? AND target_type = ? AND target_id = ? AND user_id = ? AND status = 'approved'`,
-      [policyId, targetType, targetId, userId]
-    );
-    return ((rows[0] as { c: number }).c) > 0;
   }
 
   private async findPendingApprovalId(policyExceptionId: number): Promise<number | null> {
@@ -235,8 +265,7 @@ export class PolicyExceptionService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -254,8 +283,7 @@ export class PolicyExceptionService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -271,7 +299,7 @@ export class PolicyExceptionService {
     if (!refreshed) throw new Error('Failed to refresh exception');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedByUserId, note, organizationName)
+        this.approve(id, existing.requestedByUserId, note)
       );
     }
     await this.audit.write({
@@ -295,8 +323,7 @@ export class PolicyExceptionService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -314,8 +341,7 @@ export class PolicyExceptionService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId })
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE policy_exception_requests

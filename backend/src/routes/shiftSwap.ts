@@ -93,12 +93,14 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
   });
 
   router.get('/', validateQuery(shiftSwapListQuery), async (req: Request, res: Response) => {
-    const { userId, status } = res.locals.query;
+    const { userId, status, startDate, endDate } = res.locals.query;
     // A userId filter from a non-approver is ignored rather than obeyed.
     const isManager = userHasPermission(req.user, 'shiftswap.approve');
     const list = await service.list({
       userId: isManager ? userId : req.user!.id,
       status: status as never,
+      startDate,
+      endDate,
       visibleTo: { userId: req.user!.id, orgUnitIds: scopeFilter(req.user!, 'shiftswap.approve') },
     });
     res.json({ success: true, data: list });
@@ -134,13 +136,13 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
   // approver must hold shiftswap.approve over both units (#813 review).
   router.post('/:id/approve', requirePermission('shiftswap.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('shiftswap.approve', 'shiftSwap', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
   router.post('/:id/decline', requirePermission('shiftswap.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('shiftswap.approve', 'shiftSwap', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.decline(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.decline(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 

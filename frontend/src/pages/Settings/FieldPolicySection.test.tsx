@@ -1,15 +1,7 @@
 /**
  * The employee field-rules admin panel.
  *
- * The case with the most weight is the scope switch. A policy row with no
- * organization is the global fallback for everyone; one naming an organization
- * overrides it — and editing the wrong one silently changes the rules for
- * organizations that never asked for it. So the tests pin: the panel starts on
- * the administrator's own organization, the global scope is visibly labelled as
- * a warning, and switching scope re-queries rather than reusing cached data from
- * the other one.
- *
- * The second case is the always-required fields. The server forces `email`,
+ * The case with the most weight is the always-required fields. The server forces `email`,
  * `firstName`, `lastName` required no matter what a policy says; the panel must
  * show that as a disabled, explained control rather than a toggle that looks
  * live and is silently ignored.
@@ -62,33 +54,16 @@ beforeEach(() => {
 });
 
 describe('<FieldPolicySection />', () => {
-  it('starts on the caller\'s own organization', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
-    await waitFor(() => expect(mockList).toHaveBeenCalledWith('Acme'));
-    // The warning that appears only on the global scope must not show here.
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
-  });
-
-  it('labels the global scope as affecting every organization without its own rule', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
-    await screen.findByText('phone');
-
-    await userEvent.selectOptions(screen.getByLabelText('Applies to'), '');
-
-    await waitFor(() => expect(mockList).toHaveBeenLastCalledWith(undefined));
-    expect(screen.getByRole('note')).toHaveTextContent(/global/i);
-  });
-
   it('lists the governable fields the server sent, not a hard-coded set', async () => {
     mockList.mockResolvedValue(fieldSet({ governableCoreFields: ['email', 'badgeNumber'] }));
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
 
     expect(await screen.findByText('badgeNumber')).toBeInTheDocument();
     expect(screen.queryByText('phone')).not.toBeInTheDocument();
   });
 
   it('shows an always-required field as a disabled, explained switch', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('email');
 
     const rows = screen.getAllByRole('row');
@@ -102,7 +77,7 @@ describe('<FieldPolicySection />', () => {
   });
 
   it('shows no rule for a field that has none, and "Add rule"', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
@@ -111,8 +86,8 @@ describe('<FieldPolicySection />', () => {
     expect(phoneRow?.querySelector('button')).toHaveTextContent('Add rule');
   });
 
-  it('saves a new rule with the current scope', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+  it('saves a new rule', async () => {
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
@@ -128,31 +103,14 @@ describe('<FieldPolicySection />', () => {
         expect.objectContaining({
           fieldKey: 'phone',
           isRequired: true,
-          organizationName: 'Acme',
           helpText: 'We need a number to reach you.',
         })
       )
     );
   });
 
-  it('sends null organizationName when saving under the global scope', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
-    await screen.findByText('phone');
-    await userEvent.selectOptions(screen.getByLabelText('Applies to'), '');
-    await screen.findByText('phone');
-
-    const rows = screen.getAllByRole('row');
-    const phoneRow = rows.find((row) => row.textContent?.includes('phone'))!;
-    await userEvent.click(within(phoneRow).getByRole('button', { name: 'Add rule' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save rule' }));
-
-    await waitFor(() =>
-      expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ organizationName: null }))
-    );
-  });
-
   it('parses a comma-separated vocabulary into a list', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('position');
 
     const rows = screen.getAllByRole('row');
@@ -171,7 +129,7 @@ describe('<FieldPolicySection />', () => {
 
   it('treats an empty numeric field as no rule rather than zero', async () => {
     mockList.mockResolvedValue(fieldSet({ policies: [policy({ minLength: 5 })] }));
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
@@ -188,7 +146,7 @@ describe('<FieldPolicySection />', () => {
 
   it('relays a save failure instead of pretending it worked', async () => {
     mockSave.mockRejectedValue(new Error('Pattern is not a valid regular expression'));
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
@@ -199,19 +157,17 @@ describe('<FieldPolicySection />', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/not a valid regular expression/);
   });
 
-  it('asks before removing, and names the consequence for the global scope', async () => {
+  it('asks before removing', async () => {
     mockList.mockResolvedValue(fieldSet({ policies: [policy({ isRequired: true })] }));
     const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<FieldPolicySection organizationName="Acme" />);
-    await screen.findByText('phone');
-    await userEvent.selectOptions(screen.getByLabelText('Applies to'), '');
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
     const phoneRow = rows.find((row) => row.textContent?.includes('phone'))!;
     await userEvent.click(within(phoneRow).getByRole('button', { name: 'Remove' }));
 
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/every organization without its own rule/i);
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/remove the rule for phone/i);
     expect(mockDelete).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
@@ -219,24 +175,24 @@ describe('<FieldPolicySection />', () => {
   it('removes the rule once confirmed', async () => {
     mockList.mockResolvedValue(fieldSet({ policies: [policy({ isRequired: true })] }));
     jest.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
     const phoneRow = rows.find((row) => row.textContent?.includes('phone'))!;
     await userEvent.click(within(phoneRow).getByRole('button', { name: 'Remove' }));
 
-    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('phone', 'Acme'));
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('phone'));
   });
 
   it('surfaces a load failure', async () => {
     mockList.mockRejectedValue(new Error('boom'));
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     expect(await screen.findByRole('alert')).toHaveTextContent('boom');
   });
 
   it('saves every optional constraint the form exposes', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');
@@ -266,7 +222,7 @@ describe('<FieldPolicySection />', () => {
   });
 
   it('cancelling the editor discards the draft without saving', async () => {
-    render(<FieldPolicySection organizationName="Acme" />);
+    render(<FieldPolicySection />);
     await screen.findByText('phone');
 
     const rows = screen.getAllByRole('row');

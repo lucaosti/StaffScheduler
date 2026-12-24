@@ -49,6 +49,28 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { ServiceUnavailableError } from '../errors';
 
+const effects = new WeakMap<PoolConnection, Array<() => void>>();
+
+/** Runs `effect` once the transaction on `conn` has been committed with `commit`. */
+export const afterCommit = (conn: PoolConnection, effect: () => void): void => {
+  effects.set(conn, [...(effects.get(conn) ?? []), effect]);
+};
+
+/** Commits, then runs what the transaction registered with `afterCommit`. */
+export const commit = async (conn: PoolConnection): Promise<void> => {
+  await conn.commit();
+  const due = effects.get(conn) ?? [];
+  effects.delete(conn);
+  for (const effect of due) {
+    try {
+      effect();
+    } catch (error) {
+      // The change is saved: what follows it must not fail the request.
+      logger.error('An effect after a commit failed', { error: (error as Error).message });
+    }
+  }
+};
+
 /**
  * Runs `work` with a connection borrowed from `pool`, releasing it afterwards
  * whether `work` resolves or throws. Errors propagate untouched — a service's
@@ -66,6 +88,8 @@ export const usingConnection = async <T>(
   try {
     return await work(conn);
   } finally {
+    // Left over after a rollback, and not for the next user of the connection.
+    effects.delete(conn);
     conn.release();
   }
 };
@@ -132,7 +156,7 @@ const runTransaction = <T>(
     try {
       await conn.beginTransaction();
       const result = await work(conn);
-      await conn.commit();
+      await commit(conn);
       return result;
     } catch (error) {
       // WHY THE ROLLBACK IS ITSELF GUARDED. `rollback()` talks to the server,

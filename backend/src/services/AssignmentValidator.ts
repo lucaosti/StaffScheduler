@@ -36,11 +36,10 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
-import { logger } from '../config/logger';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
-import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
 
 export class AssignmentValidator {
   constructor(private pool: Pool) {}
@@ -52,53 +51,47 @@ export class AssignmentValidator {
    * mysql2 hands back for a DATE column; an `endTime` at or before
    * `startTime` means the shift runs into the following day.
    *
-   * A plain read, blind to other transactions' uncommitted inserts: it may
-   * inform an offer, never an insert (#829).
+   * A plain read: a caller that writes on its answer locks the person first
+   * and passes that connection as `db` (#829).
    */
   async checkConflicts(
     userId: number,
     date: string | Date,
     startTime: string,
-    endTime: string
+    endTime: string,
+    db: Pool | PoolConnection = this.pool
   ): Promise<any[]> {
-    try {
-      const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          sa.id, s.date as shift_date, s.start_time, s.end_time,
-          d.name as department_name
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        JOIN departments d ON s.department_id = d.id
-        WHERE sa.user_id = ?
-        AND ${ACTIVE_ASSIGNMENT}
-        AND ${SHIFT_OVERLAP_SQL}`,
-        [userId, date, date, candidateEnd, candidateStart]
-      );
+    const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT
+        sa.id, s.date as shift_date, s.start_time, s.end_time,
+        d.name as department_name
+      FROM shift_assignments sa
+      JOIN shifts s ON sa.shift_id = s.id
+      JOIN departments d ON s.department_id = d.id
+      WHERE sa.user_id = ?
+      AND ${ACTIVE_ASSIGNMENT}
+      AND ${SHIFT_OVERLAP_SQL}`,
+      [userId, date, date, candidateEnd, candidateStart]
+    );
 
-      return rows.map((row: any) => ({
-        assignmentId: row.id,
-        shiftDate: row.shift_date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        departmentName: row.department_name
-      }));
-    } catch (error) {
-      logger.error('Failed to check conflicts:', error);
-      throw error;
-    }
+    return rows.map((row: any) => ({
+      assignmentId: row.id,
+      shiftDate: row.shift_date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      departmentName: row.department_name
+    }));
   }
 
-  /** Whether a person may take over a shift: present on its day and holding every skill it or a policy requires. */
+  /** Whether a person may take over a shift: present for it and holding every skill it or a policy requires. */
   async canTake(userId: number, shiftId: number): Promise<boolean> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 1
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.id = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM user_unavailability un
-             WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)
+          AND NOT ${ABSENT_SQL}
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}`,
       [shiftId, userId]

@@ -1,11 +1,9 @@
 /**
- * Organization translation overrides — `/api/i18n/overrides`.
+ * Translation overrides — `/api/i18n/overrides`.
  *
  * WHY `GET /overrides` NEEDS ONLY `authenticate`, NOT `settings.manage`.
  * This is what every signed-in user's own frontend calls to render itself
- * correctly — not an admin surface. It is scoped to the caller's OWN
- * organization (read from `req.user`, never accepted as a parameter), so
- * there is nothing here for a plain read to leak.
+ * correctly, not an admin surface, and it holds nothing but interface text.
  *
  * WHY THE ADMIN CRUD BELOW IT NEEDS `settings.manage`. Managing translation
  * overrides is a system-level configuration act, the same class SSO provider
@@ -33,16 +31,9 @@ export const createI18nOverridesRouter = (pool: Pool): Router => {
 
   router.use(authenticate);
 
-  /**
-   * The override map the caller's own frontend applies over the base catalog
-   * for the requested locale: the caller's organization's own row, falling
-   * back to the platform-wide (`organization_name IS NULL`) row when the
-   * organization has none.
-   */
-  router.get('/overrides', validateQuery(translationOverrideQuery), async (req: Request, res: Response) => {
-    const organizationName = req.user?.organizationName ?? null;
-    const data = await overrides.resolveForOrganization(organizationName, res.locals.query.locale);
-    res.json({ success: true, data });
+  /** The override map a frontend applies over the base catalog for the requested locale. */
+  router.get('/overrides', validateQuery(translationOverrideQuery), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await overrides.forLocale(res.locals.query.locale) });
   });
 
   router.get('/overrides/admin', requirePermission('settings.manage'), async (_req: Request, res: Response) => {

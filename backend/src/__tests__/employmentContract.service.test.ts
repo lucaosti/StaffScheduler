@@ -11,7 +11,7 @@
  */
 
 import { EmploymentContractService } from '../services/EmploymentContractService';
-import { NotFoundError, ValidationError } from '../errors';
+import { NotFoundError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
 export {};
@@ -285,52 +285,6 @@ describe('resolveLimitsForPeriod', () => {
   });
 });
 
-describe('assign', () => {
-  it('rejects a period overlapping an existing assignment', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ id: 3 }], []]); // an overlapping row exists
-
-    await expect(
-      new EmploymentContractService(pool).assign({
-        userId: 7,
-        contractId: 2,
-        effectiveFrom: '2033-04-01',
-        effectiveTo: null,
-      })
-    ).rejects.toBeInstanceOf(ValidationError);
-  });
-
-  it('rejects an end before the start', async () => {
-    const { pool } = makePool();
-    await expect(
-      new EmploymentContractService(pool).assign({
-        userId: 7,
-        contractId: 2,
-        effectiveFrom: '2033-04-30',
-        effectiveTo: '2033-04-01',
-      })
-    ).rejects.toBeInstanceOf(ValidationError);
-  });
-
-  it('treats an open-ended assignment as overlapping anything after it', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ id: 3 }], []]);
-
-    await expect(
-      new EmploymentContractService(pool).assign({
-        userId: 7,
-        contractId: 2,
-        effectiveFrom: '2040-01-01',
-      })
-    ).rejects.toBeInstanceOf(ValidationError);
-
-    // `effective_to IS NULL` means still in force, so the comparison has to
-    // substitute a far-future date rather than treating NULL as "ended".
-    const [sql] = execute.mock.calls[0];
-    expect(sql).toContain("COALESCE(effective_to, '9999-12-31')");
-  });
-});
-
 describe('contract CRUD', () => {
   const row = contractRow();
 
@@ -411,77 +365,5 @@ describe('contract CRUD', () => {
     // Explicit null must clear the daily cap, not be treated as "unchanged" —
     // `?? current` would have kept 8 and made the field impossible to unset.
     expect(params[5]).toBeNull();
-  });
-
-  it('returns a user contract history with dates normalised to YYYY-MM-DD', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          id: 3,
-          user_id: 7,
-          contract_id: 1,
-          contract_name: 'Full time',
-          effective_from: driverDate('2033-01-01'),
-          effective_to: null,
-        },
-      ],
-      [],
-    ]);
-
-    const history = await new EmploymentContractService(pool).assignmentsForUser(7);
-    expect(history[0]).toEqual({
-      id: 3,
-      userId: 7,
-      contractId: 1,
-      contractName: 'Full time',
-      effectiveFrom: '2033-01-01',
-      effectiveTo: null,
-    });
-  });
-
-  it('assigns a contract when the period is free', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[], []]) // no overlap
-      .mockResolvedValueOnce([{ insertId: 4 }, []])
-      .mockResolvedValueOnce([
-        [
-          {
-            id: 4,
-            user_id: 7,
-            contract_id: 2,
-            contract_name: 'Part time',
-            effective_from: '2033-04-01',
-            effective_to: '2033-06-30',
-          },
-        ],
-        [],
-      ]);
-
-    const created = await new EmploymentContractService(pool).assign({
-      userId: 7,
-      contractId: 2,
-      effectiveFrom: '2033-04-01',
-      effectiveTo: '2033-06-30',
-    });
-    expect(created).toMatchObject({ id: 4, contractId: 2 });
-  });
-
-  it('throws when the newly created assignment cannot be found in the re-read history', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[], []]) // no overlap
-      .mockResolvedValueOnce([{ insertId: 4 }, []])
-      .mockResolvedValueOnce([[], []]); // re-read comes back empty — no id 4
-
-    await expect(
-      new EmploymentContractService(pool).assign({
-        userId: 7,
-        contractId: 2,
-        effectiveFrom: '2033-04-01',
-        effectiveTo: '2033-06-30',
-      })
-    ).rejects.toThrow('Failed to retrieve contract assignment after insert');
   });
 });

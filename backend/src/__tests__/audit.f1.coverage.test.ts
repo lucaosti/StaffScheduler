@@ -10,11 +10,21 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { AuditLogService } from '../services/AuditLogService';
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
+
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -85,6 +95,7 @@ const timeOffRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const swapRow = (overrides: Record<string, unknown> = {}) => ({
+  ...swapParties,
   id: 1,
   requester_user_id: 7,
   requester_assignment_id: 100,
@@ -242,6 +253,7 @@ describe('TimeOffService — audit log', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple) // not on call on those days
       .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
@@ -367,9 +379,8 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute, conn } = makeConnPool();
     // getAssignmentById (snapshot)
     execute.mockResolvedValueOnce([[assignmentRow()], null] as Tuple);
-    // The shift's lock, records check, then DELETE inside transaction
+    // Records check, then DELETE inside transaction
     conn.execute
-      .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
@@ -389,7 +400,6 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute } = makeConnPool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ notes: 'Bring keys' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);
@@ -407,8 +417,6 @@ describe('AssignmentService — audit log', () => {
   it('createAssignment writes assignment.create audit with justification', async () => {
     const { pool, execute, conn } = makeConnPool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 10, schedule_id: 1 }], null] as Tuple) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple) // schedule FOR SHARE
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // user FOR UPDATE
       .mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
     // getAssignmentById after commit (pool.execute)

@@ -20,7 +20,8 @@
  *      external assignments
  *   2b. Minimum rest between shifts — same rule as ComplianceEngine's
  *       checkMinRest, including across different (typically adjacent) days
- *   3. Declared unavailability — date-level blocks from user_unavailability
+ *   3. Declared unavailability — whole days, and the shifts that overlap an
+ *      absence of some hours
  *   4. Skill requirements — employee must hold every skill the shift demands
  *   5. Daily hours cap — total hours already assigned on that date must not
  *      exceed the employee's daily budget (max_hours_per_week / 5)
@@ -772,8 +773,12 @@ export class ScheduleOptimizer {
       return false;
     }
 
-    // 3. Declared unavailability, and shifts the person is barred from
-    if (emp.unavailable_dates.includes(shift.date) || emp.barred_shift_ids?.includes(shift.id)) {
+    // 3. Absences, and shifts the person is barred from
+    if (
+      emp.unavailable_dates.includes(shift.date) ||
+      emp.unavailable_shift_ids?.includes(shift.id) ||
+      emp.barred_shift_ids?.includes(shift.id)
+    ) {
       return false;
     }
 

@@ -10,7 +10,7 @@
  * THE LOCK ORDER, for every transaction that writes schedules, shifts or
  * assignments (#1260). Two writers that keep it cannot wait for each other:
  *
- *   1. the shifts, by id, then their schedules, by id (`lockShifts`)
+ *   1. the shifts, by id, then their schedules, by id (`lockOpenShifts`)
  *   2. the people, by id (`lockPersons`)
  *   3. the assignments, and only then plain reads
  *
@@ -31,7 +31,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
 import { checkCompliance, type ComplianceViolation } from './ComplianceEngine';
@@ -100,21 +100,6 @@ const append = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   map.set(key, [...(map.get(key) ?? []), value]);
 };
 
-/** Locks shifts and then their schedules, which `UPDATE` keeps for the caller alone: a shared lock cannot safely be raised later. */
-export const lockShifts = async (
-  conn: PoolConnection,
-  shiftIds: number[],
-  schedules: 'SHARE' | 'UPDATE' = 'SHARE'
-): Promise<void> => {
-  const [shifts] = await conn.execute<RowDataPacket[]>(
-    `SELECT id, schedule_id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`
-  );
-  if (shifts.length === 0) return;
-  // A second statement: joined, one schedule would be locked before the next shift.
-  const scheduleIds = [...new Set(shifts.map((shift) => shift.schedule_id as number))];
-  await conn.execute(`SELECT id FROM schedules WHERE id IN (${inClause(scheduleIds)}) ORDER BY id FOR ${schedules}`);
-};
-
 /** Locks people. Returns the active ones. */
 export const lockPersons = async (conn: PoolConnection, userIds: number[]): Promise<number[]> => {
   const [rows] = await conn.execute<RowDataPacket[]>(
@@ -143,8 +128,7 @@ const readPeople = async (
   for (const [shiftId, userIds] of byShift) {
     const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name,
-              EXISTS (SELECT 1 FROM user_unavailability un
-                       WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date) AS absent,
+              ${ABSENT_SQL} AS absent,
               ${LACKS_REQUIRED_SKILL_SQL} AS unskilled,
               ${LACKS_POLICY_SKILL_SQL} AS barred
          FROM users u
@@ -297,7 +281,7 @@ export const findUnplaceable = async (
     if (addsSeats && taken.length + (accepted.get(shiftId) ?? 0) >= shift.maxStaff) {
       violations.push({ code: 'SHIFT_FULL', message: 'it is already at maximum capacity' });
     }
-    if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent that day' });
+    if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent at that time' });
     if (person.unskilled) {
       violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill that day, or hold it at too low a level' });
     }

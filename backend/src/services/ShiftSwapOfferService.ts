@@ -15,6 +15,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
@@ -27,6 +28,7 @@ import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { findUnplaceable } from './placement';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
+import { describeSwap } from './requestDescriptions';
 
 type OfferStatus = 'open' | 'claimed' | 'cancelled';
 
@@ -182,9 +184,10 @@ export class ShiftSwapOfferService {
         WHERE o.status = 'open' AND ${board.sql}
           AND o.user_id ${mine ? '=' : '!='} ?
         ORDER BY s.date ASC, s.start_time ASC
-        LIMIT 200`,
+        ${UNPAGINATED_LIMIT}`,
       [...board.params, callerId]
     );
+    assertNotCut(rows, 'open shifts');
     const takeable = mine ? rows : await this.takeableBy(callerId, rows);
     return takeable.map((row) => ({
       ...mapOfferRow(row),
@@ -385,7 +388,7 @@ export class ShiftSwapOfferService {
       userId: offer.userId,
       type: 'shiftswap.offer_claimed',
       title: 'Your open shift was claimed',
-      body: `Someone claimed your open shift and offered a swap back (request #${created.id}), now awaiting manager approval.`,
+      body: `A manager decides next: ${describeSwap(created)}.`,
     });
 
     return this.decisions.approveOwnStep(autoApprove, created, (note) =>

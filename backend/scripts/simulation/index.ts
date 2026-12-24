@@ -15,13 +15,13 @@
  *   configure  administrator configures the company (adminActor.ts)
  *   per round:
  *     plan     heads create the period's schedule, shifts, on-call; lend people
- *     file     employees file time-off, swaps, open offers, exceptions; clock
+ *     file     employees file time-off, swaps, open offers; clock
  *              in/out; read their dashboard, notifications, calendar...
  *     answer   swap targets accept or decline
  *     decide   heads decide/keep/delegate/open; delegates decide; heads mop up;
  *              attendance and policy exceptions; administrator reviews
- *     manage   pairings, preferences, contracts, delegations, reports and
- *              exports
+ *     manage   pairings, preferences, contracts, delegations, policy
+ *              exceptions, reports and exports
  *     probe    heads aim at another department — must be 403/404
  *     verify   every request's outcome against the database
  *     generate heads generate (queued, polled) and publish; compliance check
@@ -208,7 +208,6 @@ async function main(): Promise<void> {
         requestsMin: a.requestsMin,
         requestsMax: a.requestsMax,
         ledger,
-        exceptionPolicyId: adminState.exceptionPolicyId,
       };
       const thoroughRound = r === 1;
       log.section(`ROUND ${r}/${a.rounds}: ${ctx.periodStart}..${ctx.periodEnd}`);

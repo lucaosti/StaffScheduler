@@ -28,7 +28,7 @@ import { RefreshTokenService } from '../services/RefreshTokenService';
 import { authenticate, revokePresentedAccessToken } from '../middleware/auth';
 import { createLoginLimiter, createPasswordLinkLimiter, createResetAddressLimiter } from '../middleware/rateLimit';
 import { validateBody } from '../middleware/validation';
-import { loginBody, passwordResetConfirmBody, passwordResetRequestBody, refreshBody, twoFactorLoginChallengeBody } from '../schemas';
+import { loginBody, passwordChangeBody, passwordResetConfirmBody, passwordResetRequestBody, refreshBody, twoFactorLoginChallengeBody } from '../schemas';
 import { TwoFactorMethodType } from '../services/TwoFactorMethodProvider';
 import { logger } from '../config/logger';
 import {
@@ -269,6 +269,29 @@ router.post('/password-reset/confirm', passwordLinkLimiter, validateBody(passwor
   const { token, password } = res.locals.body as { token: string; password: string };
   await passwordTokens.setPassword(token, password);
   res.json({ success: true, data: null, message: 'Password set' });
+});
+
+/**
+ * Changes the caller's own password and ends all their sessions. This one goes
+ * on with the new tokens it is given, as after a login.
+ *
+ * @route POST /api/auth/password
+ * @middleware authenticate
+ * @body  {string} currentPassword
+ * @body  {string} newPassword
+ */
+router.post('/password', authenticate, passwordLinkLimiter, validateBody(passwordChangeBody), async (req: Request, res: Response) => {
+  const { currentPassword, newPassword } = res.locals.body as { currentPassword: string; newPassword: string };
+  const { id } = req.user!;
+  await passwordTokens.changePassword(id, currentPassword, newPassword);
+  // Read again: the change raised the version an access token must carry.
+  const accessToken = setAccessCookie(res, (await userService.getUserById(id))!);
+  const refreshToken = await setRefreshCookie(req, res, id);
+  res.json({
+    success: true,
+    data: isMobileClient(req) ? { accessToken, refreshToken } : null,
+    message: 'Password changed',
+  });
 });
 
 /**

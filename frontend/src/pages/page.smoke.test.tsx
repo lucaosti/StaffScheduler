@@ -16,7 +16,6 @@
 
 import { screen, waitFor } from '@testing-library/react';
 import { render } from '../test-utils/renderWithClient';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
 const okResponse = <T,>(data: T) =>
@@ -162,14 +161,5 @@ describe('Page smoke tests', () => {
         screen.getAllByText(/attendance/i).length
       ).toBeGreaterThan(0)
     );
-  });
-
-  it('Policies tabs are clickable', async () => {
-    const { default: Policies } = await import('./Policies/Policies');
-    render(<Policies />);
-    const tabs = await screen.findAllByRole('button');
-    if (tabs.length > 1) {
-      await userEvent.click(tabs[1]);
-    }
   });
 });

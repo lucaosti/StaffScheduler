@@ -6,16 +6,15 @@
  * WHY HAND-ROLLED RATHER THAN PASSPORT. `passport`'s strategy model assumes
  * `req.session`/`req.login()` — this application has no `express-session`
  * anywhere (JWT cookies are the entire session model, by design), and every
- * `sso_providers` row is a DIFFERENT, per-organization IdP configuration
+ * `sso_providers` row is a DIFFERENT IdP configuration
  * resolved at request time, not a strategy registered once at startup the
  * way passport expects. Adding a session-based auth framework on top of a
  * stateless-JWT app to gain a library wrapper around "redirect here, verify
  * that" would be more surface area than the wrapper saves. The actual
  * protocol work below — building the authorization URL, exchanging a code,
- * verifying a JWT against a JWKS endpoint — is exactly what `WebhookWorker`/
- * `GustoProvider` already do for their own outbound HTTP calls in this
- * codebase, so this follows the same fetch+AbortController shape rather than
- * introducing a different one.
+ * verifying a JWT against a JWKS endpoint — is exactly what `WebhookWorker`
+ * already does for its own outbound HTTP calls in this codebase, so this follows
+ * the same fetch+AbortController shape rather than introducing a different one.
  *
  * WHY MANUAL ENDPOINT CONFIGURATION, NOT `.well-known/openid-configuration`
  * DISCOVERY. Discovery is one more runtime network call and one more trust
@@ -54,17 +53,17 @@ import jwt, { JwtHeader, JwtPayload, SigningKeyCallback } from 'jsonwebtoken';
 import type { JwksClient } from 'jwks-rsa';
 import { TwoFactorService } from './TwoFactorService';
 import { UserService } from './UserService';
-import { ConflictError, ForbiddenError } from '../errors';
+import { AppError, ConflictError } from '../errors';
 import { logger } from '../config/logger';
 import type { User } from '../types';
-import type { SsoProvider } from './SsoProviderService';
+import type { SsoProvider, SsoSignInProvider } from './SsoProviderService';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
 export interface OidcProfile {
   sub: string;
   email?: string;
-  /** True only when the provider asserts it checked that the person owns the address. */
+  /** The provider asserts that the person owns the address, or an administrator vouches for the provider. */
   emailVerified?: boolean;
   givenName?: string;
   familyName?: string;
@@ -96,15 +95,10 @@ export class SsoAuthService {
   constructor(private pool: Pool) {}
 
   /** The URL to redirect the browser to, to start the IdP's login flow. */
-  buildAuthorizationUrl(
-    provider: SsoProvider,
-    redirectUri: string,
-    state: string,
-    nonce: string
-  ): string {
+  buildAuthorizationUrl(provider: SsoProvider, state: string, nonce: string): string {
     const url = new URL(provider.authorizationUrl);
     url.searchParams.set('client_id', provider.clientId);
-    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('redirect_uri', provider.callbackUrl);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', 'openid email profile');
     url.searchParams.set('state', state);
@@ -113,11 +107,7 @@ export class SsoAuthService {
   }
 
   /** Exchanges an authorization code for an ID token at the provider's token endpoint. */
-  async exchangeCodeForIdToken(
-    provider: SsoProvider,
-    code: string,
-    redirectUri: string
-  ): Promise<string> {
+  async exchangeCodeForIdToken(provider: SsoSignInProvider, code: string): Promise<string> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -127,7 +117,7 @@ export class SsoAuthService {
         body: new URLSearchParams({
           grant_type: 'authorization_code',
           code,
-          redirect_uri: redirectUri,
+          redirect_uri: provider.callbackUrl,
           client_id: provider.clientId,
           client_secret: provider.clientSecret,
         }).toString(),
@@ -200,7 +190,7 @@ export class SsoAuthService {
     return {
       sub: claims.sub,
       email: typeof claims.email === 'string' ? claims.email : undefined,
-      emailVerified: claims.email_verified === true,
+      emailVerified: claims.email_verified === true || (claims.email_verified === undefined && provider.trustsEmails),
       givenName: typeof claims.given_name === 'string' ? claims.given_name : undefined,
       familyName: typeof claims.family_name === 'string' ? claims.family_name : undefined,
       fullName: typeof claims.name === 'string' ? claims.name : undefined,
@@ -239,10 +229,10 @@ export class SsoAuthService {
     }
 
     if (!profile.email) {
-      throw new ConflictError('The identity provider did not supply an email address');
+      throw new AppError('The identity provider did not supply an email address', 403, 'SSO_EMAIL_UNVERIFIED');
     }
     if (!profile.emailVerified) {
-      throw new ForbiddenError('The identity provider has not verified this email address');
+      throw new AppError('The identity provider has not verified this email address', 403, 'SSO_EMAIL_UNVERIFIED');
     }
 
     const existingUser = await userService.getUserByEmail(profile.email);
@@ -250,10 +240,7 @@ export class SsoAuthService {
       // The email column ignores accents and trailing spaces when it compares,
       // so the row found may belong to somebody else's address.
       if (existingUser.email.toLowerCase() !== profile.email.toLowerCase()) {
-        throw new ForbiddenError('No account exists for this identity');
-      }
-      if (provider.organizationName && existingUser.organizationName !== provider.organizationName) {
-        throw new ForbiddenError('This account does not belong to the organization of this identity provider');
+        throw new AppError('No account exists for this identity', 403, 'SSO_NO_ACCOUNT');
       }
       await this.admit(existingUser);
       await this.linkIdentity(existingUser.id as number, provider.id, profile);
@@ -261,24 +248,22 @@ export class SsoAuthService {
     }
 
     if (!provider.jitProvisioningEnabled) {
-      throw new ForbiddenError(
-        'No account exists for this identity, and just-in-time provisioning is disabled for this provider'
+      throw new AppError(
+        'No account exists for this identity, and just-in-time provisioning is disabled for this provider',
+        403,
+        'SSO_NO_ACCOUNT'
       );
     }
 
     const [givenFallback, ...familyFallback] = (profile.fullName ?? 'SSO User').split(' ');
     const created = await userService.createUser({
       email: profile.email,
-      // No password: this account authenticates through the IdP, so createUser
-      // stores one nobody knows.
+      // No password: this account authenticates through the IdP alone.
       firstName: profile.givenName || givenFallback || 'SSO',
       lastName: profile.familyName || familyFallback.join(' ') || 'User',
       roleIds: provider.defaultRoleId ? [provider.defaultRoleId] : undefined,
       orgUnitId: null,
     });
-    if (provider.organizationName) {
-      await userService.updateUser(created.id as number, { organizationName: provider.organizationName });
-    }
     await this.linkIdentity(created.id as number, provider.id, profile);
     logger.info(`JIT-provisioned user ${created.id} via SSO provider ${provider.id} (${provider.name})`);
     return created;
@@ -286,10 +271,12 @@ export class SsoAuthService {
 
   /** Returns the account if SSO alone may open a session for it. */
   private async admit(user: User | null): Promise<User> {
-    if (!user?.isActive) throw new ForbiddenError('This account is not active');
+    if (!user?.isActive) throw new AppError('This account is not active', 403, 'SSO_ACCOUNT_INACTIVE');
     if (await new TwoFactorService(this.pool).hasAnyEnabled(user.id)) {
-      throw new ForbiddenError(
-        'This account uses two-factor authentication. Sign in with your password and code instead'
+      throw new AppError(
+        'This account uses two-factor authentication. Sign in with your password and code instead',
+        403,
+        'SSO_TWO_FACTOR'
       );
     }
     return user;
@@ -297,8 +284,8 @@ export class SsoAuthService {
 
   private async linkIdentity(userId: number, providerId: number, profile: OidcProfile): Promise<void> {
     await this.pool.execute(
-      `INSERT INTO sso_identities (user_id, provider_id, subject_id, raw_profile) VALUES (?, ?, ?, ?)`,
-      [userId, providerId, profile.sub, JSON.stringify(profile)]
+      `INSERT INTO sso_identities (user_id, provider_id, subject_id) VALUES (?, ?, ?)`,
+      [userId, providerId, profile.sub]
     );
   }
 }

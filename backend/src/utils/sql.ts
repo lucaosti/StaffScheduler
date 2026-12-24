@@ -18,6 +18,8 @@
  * @author Luca Ostinelli
  */
 
+import { ValidationError } from '../errors';
+
 /**
  * Duration of a shift in hours, overnight-aware, for a `shifts` row aliased `s`.
  *
@@ -102,6 +104,27 @@ export const PAGE_SIZE_DEFAULT = 25;
 export const PAGE_SIZE_MAX = 200;
 
 /**
+ * Rows an unpaginated listing may return before it refuses: enough for any
+ * plausible department and period, far below what strains the memory.
+ */
+const MAX_UNPAGINATED_ROWS = 5000;
+
+/** One row more than allowed, so that `assertNotCut` can tell a full list from a longer one. */
+export const UNPAGINATED_LIMIT = `LIMIT ${MAX_UNPAGINATED_ROWS + 1}`;
+
+/**
+ * Refuses a list read with `UNPAGINATED_LIMIT` that has more rows than allowed:
+ * a list cut short looks complete, and hides what is missing from it.
+ */
+export const assertNotCut = (rows: unknown[], what: string): void => {
+  if (rows.length > MAX_UNPAGINATED_ROWS) {
+    throw new ValidationError(
+      `Too many ${what} match this query (more than ${MAX_UNPAGINATED_ROWS}). Narrow the filters.`
+    );
+  }
+};
+
+/**
  * A safe `LIMIT n OFFSET m` for a paginated SELECT.
  *
  * WHY NOT PLACEHOLDERS. `pool.execute()` uses MySQL's binary prepared-statement
@@ -151,6 +174,21 @@ export const limitOffsetClause = (
     : 0;
   return `LIMIT ${limit} OFFSET ${offset}`;
 };
+
+/**
+ * True for an absence row aliased `un` that keeps its person off the shift or
+ * on-call period aliased `s`: that starts on one of its days and, when the
+ * absence takes only some hours of the day, overlaps them.
+ */
+export const UNAVAILABLE_FOR_SHIFT_SQL = `(
+  s.date BETWEEN un.start_date AND un.end_date
+  AND (un.start_time IS NULL
+    OR (s.start_time < un.end_time AND (s.end_time > un.start_time OR s.end_time <= s.start_time)))
+)`;
+
+/** True when an absence keeps the person aliased `u` off the row aliased `s`; what runs overnight counts on the day it starts. */
+export const ABSENT_SQL = `EXISTS (
+  SELECT 1 FROM user_unavailability un WHERE un.user_id = u.id AND ${UNAVAILABLE_FOR_SHIFT_SQL})`;
 
 /**
  * True for a shift row aliased `s` that overlaps another one. Parameters: that

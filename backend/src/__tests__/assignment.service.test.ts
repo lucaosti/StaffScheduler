@@ -7,6 +7,10 @@
  */
 
 import { AssignmentService } from '../services/AssignmentService';
+import { lockOpenShifts } from '../services/archivedSchedules';
+
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -75,14 +79,13 @@ describe('AssignmentService.confirmAssignment', () => {
     expect(conn.commit).toHaveBeenCalled();
   });
 
-  it('dispatches an assignment.confirmed webhook event when the actor resolves to an organization (#315)', async () => {
+  it('dispatches an assignment.confirmed webhook event (#315)', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
       .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockResolvedValueOnce([[{ id: 1, event_types: 'assignment.confirmed' }], null]) // dispatch: matching subscriptions
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // INSERT webhook_deliveries
 
@@ -103,7 +106,6 @@ describe('AssignmentService.confirmAssignment', () => {
       .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockRejectedValueOnce(new Error('subscriptions table unavailable')); // WebhookService.dispatch's own SELECT
 
     const result = await new AssignmentService(pool).confirmAssignment(1, 9);
@@ -142,7 +144,6 @@ describe('AssignmentService.deleteAssignment', () => {
     // deleteAssignment first fetches the snapshot via pool.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
     conn.execute
-      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
     const service = new AssignmentService(pool);
@@ -154,13 +155,13 @@ describe('AssignmentService.deleteAssignment', () => {
     // snapshot (pool.execute), then the DELETE uses conn.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
     conn.execute
-      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const service = new AssignmentService(pool);
     expect(await service.deleteAssignment(1)).toBe(true);
     // Locked first, or the checks would miss what was committed while waiting (#1260).
-    expect(conn.execute.mock.calls[0][0]).toMatch(/FROM shifts .* FOR UPDATE/);
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [10]);
+    expect((lockOpenShifts as jest.Mock).mock.invocationCallOrder.at(-1)).toBeLessThan(conn.execute.mock.invocationCallOrder[0]);
   });
 });
 
@@ -178,7 +179,7 @@ describe('AssignmentService.getAssignmentsByUser', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null]);
     const service = new AssignmentService(pool);
-    await service.getAssignmentsByUser(7, 'confirmed');
+    await service.getAssignmentsByUser(7, { status: 'confirmed' });
     const sql = execute.mock.calls[0][0] as string;
     expect(sql).toMatch(/sa\.user_id = \?/);
     expect(sql).toMatch(/sa\.status = \?/);

@@ -3,6 +3,13 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
+import { driverDate } from './helpers/driverDate';
+
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({
+  ...jest.requireActual('../services/archivedSchedules'),
+  lockOpenShifts: async () => undefined,
+}));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -28,6 +35,14 @@ const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
   updated_at: '2026-04-26',
   ...overrides,
 });
+
+/** The schedule row a shift is checked against. */
+const scheduleRow = {
+  department_id: 3,
+  status: 'draft',
+  start_date: driverDate('2026-05-01'),
+  end_date: driverDate('2026-05-31'),
+};
 
 const makePool = () => {
   const execute = jest.fn();
@@ -66,13 +81,13 @@ describe('ShiftService.createShift', () => {
   it('rolls back when the department does not exist', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 1 }], null])
+      .mockResolvedValueOnce([[scheduleRow], null])
       .mockResolvedValueOnce([[], null]);
     const service = new ShiftService(pool);
     await expect(
       service.createShift({
         scheduleId: 1,
-        departmentId: 99,
+        departmentId: 3,
         date: '2026-05-01',
         startTime: '08:00',
         endTime: '16:00',
@@ -82,10 +97,69 @@ describe('ShiftService.createShift', () => {
     ).rejects.toThrow(/Department not found/);
   });
 
+  const placements: Array<[string, object, { date?: string; departmentId?: number }, RegExp]> = [
+    ['a day before the schedule', {}, { date: '2026-04-30' }, /schedule's period/],
+    ['a day after the schedule', {}, { date: '2026-06-01' }, /schedule's period/],
+    ['an archived schedule', { status: 'archived' }, { date: '2026-05-01' }, /archived schedule/],
+  ];
+  const elsewhere: (typeof placements)[number] = ['another department', {}, { departmentId: 4 }, /schedule's department/];
+
+  it.each([...placements, elsewhere])('refuses %s', async (_case, schedule, data, message) => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[{ ...scheduleRow, ...schedule }], null]);
+    await expect(
+      new ShiftService(pool).createShift({
+        scheduleId: 1,
+        departmentId: 3,
+        date: '2026-05-01',
+        startTime: '08:00',
+        endTime: '16:00',
+        minStaff: 1,
+        maxStaff: 5,
+        ...data,
+      })
+    ).rejects.toThrow(message);
+    expect(conn.execute).toHaveBeenCalledTimes(1);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it.each(placements)('refuses an edit that leaves the shift on %s', async (_case, schedule, data, message) => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[{ ...scheduleRow, ...schedule }], null]);
+    await expect(new ShiftService(pool).updateShift(1, data)).rejects.toThrow(message);
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a missing or retired template', [], /Shift template not found/],
+    ["another department's template", [{ id: 5, department_id: 4 }], /must belong to the schedule's department/],
+  ])('refuses %s', async (_case, templates, message) => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[scheduleRow], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null])
+      .mockResolvedValueOnce([templates, null]);
+    await expect(
+      new ShiftService(pool).createShift({
+        scheduleId: 1,
+        departmentId: 3,
+        date: '2026-05-01',
+        startTime: '08:00',
+        endTime: '16:00',
+        minStaff: 1,
+        maxStaff: 5,
+        templateId: 5,
+      })
+    ).rejects.toThrow(message);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('inserts and links required skills', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 1 }], null]) // schedule
+      .mockResolvedValueOnce([[{ ...scheduleRow, end_date: driverDate('2026-05-01') }], null]) // a one-day schedule
       .mockResolvedValueOnce([[{ id: 3 }], null]) // department
       .mockResolvedValueOnce([{ insertId: 11 }, null]) // shift insert
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // skill link

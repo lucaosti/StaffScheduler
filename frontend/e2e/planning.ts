@@ -38,7 +38,6 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
   await planner.getByRole('button', { name: 'Add New Shift' }).click();
   const shift = planner.getByRole('dialog', { name: 'Add New Shift' });
   await shift.getByLabel('Schedule *').selectOption(name);
-  await shift.getByLabel('Department *').selectOption(name);
   await shift.getByLabel('Date *').fill(date);
   await shift.getByLabel('Start Time *').fill('08:30');
   await shift.getByLabel('End Time *').fill('16:30');

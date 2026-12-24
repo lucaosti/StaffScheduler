@@ -53,6 +53,7 @@ import { logger } from '../config/logger';
 import { config } from '../config';
 import { ConflictError, OptimizationFailedError } from '../errors';
 import { reopenCancelled } from './reopenCancelled';
+import { lockOpenShifts } from './archivedSchedules';
 import { ReplanProposalService } from './ReplanProposalService';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, fixedOnThisSchedule, type ScheduleInputs } from './autoScheduleProblem';
@@ -62,7 +63,7 @@ import {
   withholdUnplaceable,
   type WithheldAssignment,
 } from './generatedScheduleCompliance';
-import { lockPersons, lockShifts } from './placement';
+import { lockPersons } from './placement';
 
 /** Which engine ran, and whether that was the one asked for. */
 type SolveOutcome = Pick<
@@ -379,7 +380,7 @@ export class AutoScheduleService {
   ): Promise<{ kept: ScheduleAssignment[]; withheld: WithheldAssignment[] }> {
     if (assignments.length === 0) return { kept: [], withheld: [] };
     return withTransaction(this.pool, async (conn) => {
-      await lockShifts(conn, assignments.map((a) => Number(a.shiftId)));
+      await lockOpenShifts(conn, assignments.map((a) => Number(a.shiftId)));
       // A locking read, because a plain one would come before the people are locked.
       const [[current]] = await conn.execute<RowDataPacket[]>('SELECT status FROM schedules WHERE id = ? FOR SHARE', [
         inputs.schedule.id,

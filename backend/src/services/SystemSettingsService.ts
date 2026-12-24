@@ -1,6 +1,6 @@
 /**
- * Application-wide settings: a generic (category, key) → value store, plus
- * typed convenience wrappers (currency, time period) over it.
+ * Application-wide settings: a generic (category, key) → value store,
+ * whose rows are declared in `settingsRegistry`.
  *
  * Every row carries its own `default_value` and a `type` tag alongside the
  * current `value` — both stored as strings — so `resetSetting` can restore a
@@ -10,19 +10,18 @@
  * `ForbiddenError`: some rows describe fixed system behavior that must be
  * visible but must not be changed from this generic path.
  *
- * `getCurrency`/`setCurrency` and their time-period equivalents are thin
- * wrappers over `getSetting`/`updateSetting` for the two settings read
- * frequently enough elsewhere in the codebase to deserve a typed accessor,
- * rather than a special case in the generic path.
+ * `getCurrency`/`setCurrency` exist because everyone reads the currency, while
+ * the generic path is for administrators.
  *
  * @author Luca Ostinelli
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import { ForbiddenError, NotFoundError } from '../errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { SystemSetting } from '../types';
 import { logger } from '../config/logger';
+import { findSetting } from './settingsRegistry';
 
 /**
  * SystemSettingsService Class
@@ -138,6 +137,11 @@ export class SystemSettingsService {
    * @returns Promise resolving to the updated setting
    */
   async updateSetting(category: string, key: string, value: string): Promise<SystemSetting> {
+    const parsed = findSetting(category, key)?.schema.safeParse(value);
+    if (parsed?.error) {
+      throw new ValidationError(`Setting ${category}.${key}: ${parsed.error.issues[0].message}`);
+    }
+
     return usingConnection(this.pool, async (connection) => {
     
       try {
@@ -205,12 +209,16 @@ export class SystemSettingsService {
         await connection.beginTransaction();
 
         const [rows] = await connection.execute<RowDataPacket[]>(
-          'SELECT default_value AS defaultValue FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
+          'SELECT default_value AS defaultValue, is_editable AS isEditable FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
           [category, key]
         );
 
         if (rows.length === 0) {
           throw new NotFoundError(`Setting not found: ${category}.${key}`);
+        }
+
+        if (!rows[0].isEditable) {
+          throw new ForbiddenError(`Setting ${category}.${key} is not editable`);
         }
 
         const defaultValue = rows[0].defaultValue;
@@ -251,7 +259,7 @@ export class SystemSettingsService {
   }
 
   /**
-   * Gets the currency setting (EUR or USD)
+   * Gets the currency setting
    * 
    * @returns Promise resolving to currency code
    */
@@ -267,125 +275,15 @@ export class SystemSettingsService {
   /**
    * Sets the currency setting
    * 
-   * @param currency - Currency code (EUR or USD)
+   * @param currency - ISO 4217 code
    * @returns Promise resolving when complete
    */
-  async setCurrency(currency: 'EUR' | 'USD'): Promise<void> {
+  async setCurrency(currency: string): Promise<void> {
     try {
       await this.updateSetting('general', 'currency', currency);
     } catch (error) {
       logger.error('Error setting currency:', error);
       throw error;
     }
-  }
-
-  /**
-   * Gets the time period setting
-   * 
-   * @returns Promise resolving to time period (e.g., 'monthly', 'weekly')
-   */
-  async getTimePeriod(): Promise<string> {
-    try {
-      return await this.getSetting('general', 'time_period');
-    } catch (_error) {
-      logger.warn('Time period setting not found, returning default monthly');
-      return 'monthly';
-    }
-  }
-
-  /**
-   * Sets the time period setting
-   * 
-   * @param timePeriod - Time period value
-   * @returns Promise resolving when complete
-   */
-  async setTimePeriod(timePeriod: string): Promise<void> {
-    try {
-      await this.updateSetting('general', 'time_period', timePeriod);
-    } catch (error) {
-      logger.error('Error setting time period:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Initializes default system settings if they don't exist
-   * 
-   * This method is called during system initialization to ensure
-   * all required settings are present.
-   * 
-   * @returns Promise resolving when complete
-   */
-  async initializeDefaults(): Promise<void> {
-    return usingConnection(this.pool, async (connection) => {
-    
-      try {
-        await connection.beginTransaction();
-
-        const defaultSettings = [
-          {
-            category: 'general',
-            key: 'currency',
-            value: 'EUR',
-            type: 'string',
-            default_value: 'EUR',
-            description: 'Default currency for the application (EUR or USD)',
-            is_editable: true
-          },
-          {
-            category: 'general',
-            key: 'time_period',
-            value: 'monthly',
-            type: 'string',
-            default_value: 'monthly',
-            description: 'Default time period for scheduling (monthly, weekly, daily)',
-            is_editable: true
-          },
-          {
-            category: 'scheduling',
-            key: 'max_shifts_per_week',
-            value: '5',
-            type: 'number',
-            default_value: '5',
-            description: 'Maximum number of shifts an employee can work per week',
-            is_editable: true
-          },
-          {
-            category: 'scheduling',
-            key: 'min_hours_between_shifts',
-            value: '8',
-            type: 'number',
-            default_value: '8',
-            description: 'Minimum hours required between shifts for the same employee',
-            is_editable: true
-          }
-        ];
-
-        for (const setting of defaultSettings) {
-          await connection.execute(
-            `INSERT INTO system_settings 
-            (category, \`key\`, value, type, default_value, description, is_editable)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE category = category`,
-            [
-              setting.category,
-              setting.key,
-              setting.value,
-              setting.type,
-              setting.default_value,
-              setting.description,
-              setting.is_editable
-            ]
-          );
-        }
-
-        await connection.commit();
-        logger.info('Default system settings initialized');
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Error initializing default settings:', error);
-        throw error;
-      }
-    });
   }
 }

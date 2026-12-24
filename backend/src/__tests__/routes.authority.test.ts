@@ -23,7 +23,7 @@ jest.mock('../services/AuthorityService', () => ({
 
 let hasPermission = true;
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     (req as unknown as { user: unknown }).user = { id: 9, email: 'a@b.c', ...require('./helpers/permissions').orgWide(['org_unit.read']) };
     next();

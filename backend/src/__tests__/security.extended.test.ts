@@ -2,14 +2,13 @@
  * Extended security tests for IDOR and access-control fixes.
  *
  * Covers:
- *   - Unauthenticated requests to protected routes return 401
  *   - Authenticated but missing permission returns 403
  *   - IDOR: cross-user assignment access returns 403
  *   - IDOR: cross-user assignment status transitions return 403
  *   - IDOR: schedule access outside org-unit scope returns 403
  *   - IDOR: schedule /shifts sub-resource outside scope returns 403
  *   - IDOR: schedule by user (cross-user, no manage perm) returns 403
- *   - IDOR: directory vCard requires user.read permission
+ *   - IDOR: directory vCard of someone else requires user.read permission
  *   - Delegation cap: delegatee cannot exceed delegator's current permissions
  *
  * @author Luca Ostinelli
@@ -92,12 +91,8 @@ const assignmentsApp = (): express.Express =>
 const schedulesApp = (): express.Express =>
   mountRouter('/api/schedules', createSchedulesRouter(fakePool));
 
-const directoryApp = (): express.Express => {
-  const app = express();
-  app.use(express.json());
-  app.use('/api/directory', createDirectoryRouter(fakePool));
-  return app;
-};
+const directoryApp = (): express.Express =>
+  mountRouter('/api/directory', createDirectoryRouter(fakePool));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -113,25 +108,7 @@ beforeEach(() => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. Unauthenticated requests return 401
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('unauthenticated access', () => {
-  it('GET /api/assignments returns 401 without a token', async () => {
-    const rawApp = express();
-    rawApp.use(express.json());
-    rawApp.use('/api/assignments', (_req: any, res: any) => {
-      res.status(401).json({ success: false, error: { code: 'MISSING_TOKEN', message: 'Authorization token is required' } });
-    });
-    const res = await request(rawApp).get('/api/assignments');
-    expect(res.status).toBe(401);
-    expect(res.body.success).toBe(false);
-    expect(res.body.error.code).toBe('MISSING_TOKEN');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. Insufficient permission returns 403
+// 1. Insufficient permission returns 403
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('insufficient permission', () => {
@@ -165,6 +142,7 @@ describe('insufficient permission', () => {
 
   it('GET /api/directory/users/2/vcard for employee without user.read returns 403', async () => {
     resetUser({ role: 'employee' });
+    policy.row(2);
     const res = await request(directoryApp()).get('/api/directory/users/2/vcard');
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
@@ -172,7 +150,7 @@ describe('insufficient permission', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 3. IDOR: assignment GET/:id — employee cannot see another user's assignment
+// 2. IDOR: assignment GET/:id — employee cannot see another user's assignment
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: assignment GET /:id', () => {
@@ -212,7 +190,7 @@ describe('IDOR: assignment GET /:id', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4. IDOR: assignment confirm/decline — employee cannot act on another's assignment
+// 3. IDOR: assignment confirm/decline — employee cannot act on another's assignment
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: assignment confirm/decline', () => {
@@ -245,7 +223,7 @@ describe('IDOR: assignment confirm/decline', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. IDOR: assignment GET /user/:userId
+// 4. IDOR: assignment GET /user/:userId
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: assignments GET /user/:userId', () => {
@@ -274,7 +252,7 @@ describe('IDOR: assignments GET /user/:userId', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 6. IDOR: schedule GET/:id — org-unit scope enforcement
+// 5. IDOR: schedule GET/:id — org-unit scope enforcement
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: schedule GET /:id org-unit scope', () => {
@@ -313,7 +291,7 @@ describe('IDOR: schedule GET /:id org-unit scope', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 7. IDOR: schedule GET/:id/shifts — same scope rules
+// 6. IDOR: schedule GET/:id/shifts — same scope rules
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: schedule GET /:id/shifts org-unit scope', () => {
@@ -344,7 +322,7 @@ describe('IDOR: schedule GET /:id/shifts org-unit scope', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 8. IDOR: schedule GET /user/:userId
+// 7. IDOR: schedule GET /user/:userId
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: schedule GET /user/:userId', () => {
@@ -373,10 +351,20 @@ describe('IDOR: schedule GET /user/:userId', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 9. Directory vCard requires user.read
+// 8. Directory vCard: one's own, or user.read
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: directory GET /users/:id/vcard', () => {
+  it('employee downloads their own vCard without user.read', async () => {
+    resetUser({ id: 7, role: 'employee' });
+    policy.row(7);
+    (UserDirectoryService.prototype.getProfile as jest.Mock).mockResolvedValue({ id: 7, email: 'a@b.com' });
+    (UserDirectoryService.prototype.exportVcf as jest.Mock).mockResolvedValue('BEGIN:VCARD\nEND:VCARD');
+    const res = await request(directoryApp()).get('/api/directory/users/7/vcard');
+    expect(res.status).toBe(200);
+    expect(UserDirectoryService.prototype.exportVcf).toHaveBeenCalledWith([7]);
+  });
+
   it('manager with user.read can download any vCard returns 200', async () => {
     resetUser({ role: 'manager' });
     (UserDirectoryService.prototype.getProfile as jest.Mock).mockResolvedValue({ id: 7, email: 'a@b.com' });
@@ -387,6 +375,7 @@ describe('IDOR: directory GET /users/:id/vcard', () => {
 
   it('employee without user.read cannot download another users vCard returns 403', async () => {
     resetUser({ role: 'employee' });
+    policy.row(7);
     const res = await request(directoryApp()).get('/api/directory/users/7/vcard');
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');

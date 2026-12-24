@@ -5,18 +5,20 @@
  * the last two feed the create/edit form's dropdowns) and mutates shifts via a
  * shared create/update form plus delete. As with the Schedule page, one
  * composite query is the right unit because the three load as a single screen;
- * the create/update/delete mutations invalidate that one key so the table
- * refreshes itself instead of a hand-written `loadShifts()` after each action.
+ * the create/update/delete mutations refresh it together with every other view
+ * that shows shifts.
  *
  * @author Luca Ostinelli
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Shift, Schedule } from '../types';
+import type { DateRange } from '../components/DateRangeFields';
 import * as shiftService from '../services/shiftService';
 import { getSchedules } from '../services/scheduleService';
 import { getDepartments, type Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
+import { invalidateScheduleDependents } from './useSchedulePage';
 
 interface ShiftsPageData {
   shifts: Shift[];
@@ -57,13 +59,13 @@ export function useShiftsInRange(
   });
 }
 
-/** The Shifts page's three lists as one cached unit. */
-export function useShiftsPageData() {
+/** The Shifts page's three lists as one cached unit, with the shifts of one range of dates. */
+export function useShiftsPageData(range: DateRange) {
   return useQuery({
-    queryKey: shiftsPageKey,
+    queryKey: [...shiftsPageKey, range] as const,
     queryFn: async (): Promise<ShiftsPageData> => {
       const [shiftsResponse, schedulesResponse, departmentsResponse] = await Promise.all([
-        shiftService.getShifts({}),
+        shiftService.getShifts(range),
         getSchedules(),
         getDepartments(),
       ]);
@@ -82,12 +84,12 @@ export function useShiftsPageData() {
   });
 }
 
-/** The stored skills of the shift being edited; nothing is fetched for a new one. */
-export function useShiftRequiredSkills(shiftId?: string | number) {
+/** One shift with its required skills; nothing is fetched without an id. */
+export function useShift(shiftId?: string | number) {
   return useQuery({
-    queryKey: [...shiftsPageKey, 'required-skills', shiftId] as const,
+    queryKey: [...shiftsPageKey, 'shift', shiftId] as const,
     enabled: shiftId !== undefined,
-    queryFn: async () => (await shiftService.getShift(shiftId!)).data?.requiredSkills ?? [],
+    queryFn: async () => (await shiftService.getShift(shiftId!)).data!,
   });
 }
 
@@ -99,11 +101,11 @@ export function useDeleteShift() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string | number) => shiftService.deleteShift(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shiftsPageKey }),
+    onSuccess: () => invalidateScheduleDependents(queryClient),
   });
 }
 
-/** Create (no id) or update (with id) a shift; invalidates the page data on success. */
+/** Create (no id) or update (with id) a shift; refreshes every view that shows shifts. */
 export function useSaveShift() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -111,6 +113,6 @@ export function useSaveShift() {
       input.id !== undefined
         ? shiftService.updateShift(input.id, input.data)
         : shiftService.createShift(input.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shiftsPageKey }),
+    onSuccess: () => invalidateScheduleDependents(queryClient),
   });
 }

@@ -4,6 +4,7 @@
  * - POST   /api/attendance/clock-in            clock in (authenticated, self)
  * - POST   /api/attendance/:id/clock-out       clock out own open record
  * - GET    /api/attendance                     list (own for employees, all for approvers)
+ * - POST   /api/attendance                     add a record for a person, requires attendance.approve
  * - GET    /api/attendance/:id                 read one (own or approver)
  * - POST   /api/attendance/:id/approve         requires attendance.approve
  * - POST   /api/attendance/:id/reject          requires attendance.approve
@@ -23,10 +24,10 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModule, requireModuleForUser, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, userHasPermission } from '../middleware/auth';
 import { authenticateKiosk } from '../middleware/kioskAuth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, timesheetQuery, closeAttendancePeriodBody, exportQuery, kioskPunchBody } from '../schemas';
+import { clockInBody, correctAttendanceBody, createAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, timesheetQuery, closeAttendancePeriodBody, exportQuery, kioskPunchBody } from '../schemas';
 import { AttendanceService } from '../services/AttendanceService';
 import { TimesheetService } from '../services/TimesheetService';
 import { KioskService } from '../services/KioskService';
@@ -84,13 +85,14 @@ export const createAttendanceRouter = (pool: Pool): Router => {
    * download other people's clock-in times, and it must exist once.
    */
   const listFilters = (req: Request, query: z.infer<typeof attendanceListQuery>) => {
-    const { userId, status, startDate: rangeStart, endDate: rangeEnd } = query;
+    const { userId, status, open, startDate: rangeStart, endDate: rangeEnd } = query;
     const isApprover = userHasPermission(req.user, 'attendance.read') || userHasPermission(req.user, 'attendance.approve');
     return {
       // An approver sees the people inside their scope, not the organization.
       ...(isApprover ? { orgUnitIds: scopeFilter(req.user!, APPROVER_CODES) } : {}),
       userId: isApprover ? userId : req.user!.id,
       status: status as never,
+      open,
       rangeStart,
       rangeEnd,
     };
@@ -111,7 +113,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     res.json({ success: true, data: updated });
   });
 
-  router.get('/cost-estimate', requireModuleForUser('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
+  router.get('/cost-estimate', requireModule('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
     const { startDate, endDate, departmentId } = res.locals.query;
     const estimate = await service.getCostEstimate({
       startDate,
@@ -126,6 +128,11 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     const filters = listFilters(req, res.locals.query);
     const list = await service.list(filters);
     res.json({ success: true, data: list });
+  });
+
+  router.post('/', requirePermission('attendance.approve'), validateBody(createAttendanceBody), scope.reach('attendance.approve', 'user', 'body.userId'), async (req: Request, res: Response) => {
+    const { userId, ...times } = res.locals.body;
+    res.status(201).json({ success: true, data: await service.add(userId, req.user!.id, times) });
   });
 
   // Before `/:id`, so "export" is not read as a record id.

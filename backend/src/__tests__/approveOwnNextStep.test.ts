@@ -49,8 +49,8 @@ describe('approve() on a step followed by the requester\'s own', () => {
     const firstApproval = service.approve.bind(service);
     const nextApproval = jest.spyOn(service, 'approve').mockResolvedValue({ id: 42, status: 'approved' });
 
-    await expect(firstApproval(42, APPROVER, null, 'Acme')).resolves.toMatchObject({ status: 'approved' });
+    await expect(firstApproval(42, APPROVER, null)).resolves.toMatchObject({ status: 'approved' });
 
-    expect(nextApproval).toHaveBeenCalledWith(42, REQUESTER, expect.stringContaining('auto-approved'), 'Acme');
+    expect(nextApproval).toHaveBeenCalledWith(42, REQUESTER, expect.stringContaining('auto-approved'));
   });
 });

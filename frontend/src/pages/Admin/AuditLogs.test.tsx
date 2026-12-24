@@ -17,7 +17,7 @@ jest.mock('../../services/auditLogService', () => ({
 // Keep a typed reference to the mocked module functions.
 // jest.requireMock is safe here: the mock is registered above and the module
 // is NOT imported at the top of this file, so there is no TDZ issue.
-const { listAuditLogs: mockListAuditLogs } =
+const { listAuditLogs: mockListAuditLogs, buildExportUrl: mockBuildExportUrl } =
   jest.requireMock('../../services/auditLogService') as {
     listAuditLogs: jest.Mock;
     buildExportUrl: jest.Mock;
@@ -127,6 +127,19 @@ describe('<AuditLogs />', () => {
         expect.objectContaining({ action: 'module.toggle' })
       )
     );
+  });
+
+  it('filters the list and the exported file by request ID (#1013)', async () => {
+    render(<AuditLogs />);
+    await screen.findByText('module.toggle');
+
+    await userEvent.type(screen.getByLabelText('Request ID'), 'req-abc-123');
+    await userEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+
+    await waitFor(() =>
+      expect(mockListAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'req-abc-123' }))
+    );
+    expect(mockBuildExportUrl).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'req-abc-123' }), 'json');
   });
 
   it('resets filters and re-fetches when Reset is clicked', async () => {
