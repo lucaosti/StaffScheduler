@@ -884,7 +884,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /audit-logs | undocumented-status | 400': 903,
   'GET /audit-logs/{id} | undocumented-status | 400': 903,
   'GET /auth/sso/{id}/login | undocumented-status | 400': 903,
-  'GET /auth/sso/providers | undocumented-status | 400': 903,
   'GET /calendar/aggregate.ics | undocumented-status | 400': 903,
   'GET /calendar/department/{id}.ics | undocumented-status | 400': 903,
   'GET /calendar/feed.ics | undocumented-status | 400': 903,
