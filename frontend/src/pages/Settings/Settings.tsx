@@ -11,6 +11,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useEnabledModules } from '../../hooks/useModules';
+import AccountSection from '../Settings/AccountSection';
+import ChangePasswordSection from '../Settings/ChangePasswordSection';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
 import RetentionSection from '../Settings/RetentionSection';
@@ -158,13 +160,23 @@ const Settings: React.FC = () => {
         </div>
       </div>
 
-      {activeTab === 'personal' && <PreferencesSection />}
+      {activeTab === 'personal' && (
+        <>
+          {user && <AccountSection user={user} />}
+          <PreferencesSection />
+        </>
+      )}
 
       {activeTab === 'work' && <ProfileSection />}
 
       {activeTab === 'calendar' && <CalendarSection />}
 
-      {activeTab === 'security' && <TwoFactorSection />}
+      {activeTab === 'security' && (
+        <>
+          <ChangePasswordSection />
+          <TwoFactorSection />
+        </>
+      )}
 
       {activeTab === 'system' && isAdmin && (
         <>

@@ -361,9 +361,9 @@ export const kioskPunchBody = z.object({
   employeeId: z.string().min(1).max(50),
 });
 
-export const updateUserBody = z.object({
+/** Strict: a `password` is refused, because only its owner sets it. */
+export const updateUserBody = z.strictObject({
   email: z.string().email().max(255).optional(),
-  password: z.string().min(8).optional(),
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
   roleIds: idList.optional(),
@@ -1213,6 +1213,11 @@ export const passwordResetRequestBody = z.object({
 export const passwordResetConfirmBody = z.object({
   token: z.string().min(1, 'token is required'),
   password: newPassword,
+});
+
+export const passwordChangeBody = z.object({
+  currentPassword: z.string().min(1, 'currentPassword is required'),
+  newPassword,
 });
 
 /**

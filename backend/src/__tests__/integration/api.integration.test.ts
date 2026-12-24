@@ -3118,8 +3118,11 @@ describe('SSO sign-in against the real schema (#815)', () => {
     const { SsoAuthService } = require('../../services/SsoAuthService');
     const { SsoProviderService } = require('../../services/SsoProviderService');
     const provider = await new SsoProviderService(database.getPool()).getById(idp.insertId);
-    const signIn = (claimed: string, emailVerified = true) =>
-      new SsoAuthService(database.getPool()).findOrCreateUser(provider, { sub: `sub-${tag()}`, email: claimed, emailVerified });
+    const signIn = (claimed: string, emailVerified = true, jitProvisioningEnabled = false) =>
+      new SsoAuthService(database.getPool()).findOrCreateUser(
+        { ...provider, jitProvisioningEnabled },
+        { sub: `sub-${tag()}`, email: claimed, emailVerified }
+      );
     const links = async (): Promise<number> => {
       const [rows] = await admin.query<mysql.RowDataPacket[]>(
         `SELECT COUNT(*) AS links FROM sso_identities WHERE provider_id = ?`,
@@ -3129,6 +3132,13 @@ describe('SSO sign-in against the real schema (#815)', () => {
     };
     return { email, personId: person.insertId, signIn, links };
   };
+
+  it('creates an account without a local password (#1103)', async () => {
+    const { signIn } = await fixture();
+    const created = await signIn(`sso-new-${tag()}@example.com`, true, true);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT password_hash FROM users WHERE id = ?', [created.id]);
+    expect(rows).toEqual([{ password_hash: null }]);
+  });
 
   it('refuses an address the column would call equal but is not the same', async () => {
     const { email, signIn, links } = await fixture();
@@ -3326,7 +3336,9 @@ describe('user-management authority (#809, #810)', () => {
     const target = await makeUser('Administrator');
     const cookie = await loginCookie(manager.email, PASSWORD);
 
-    for (const body of [{ password: 'Takeover-Passw0rd!' }, { email: `taken-${tag()}@example.com` }, { isActive: false }, { roleIds: [] }]) {
+    // Without email the answer would carry the link, and with it the account.
+    expect((await request(app).post(`/api/v1/users/${target.id}/password-link`).set('Cookie', cookie)).status).toBe(403);
+    for (const body of [{ email: `taken-${tag()}@example.com` }, { isActive: false }, { roleIds: [] }]) {
       const viaUsers = await request(app).put(`/api/v1/users/${target.id}`).set('Cookie', cookie).send(body);
       expect({ body, status: viaUsers.status }).toEqual({ body, status: 403 });
       const viaEmployees = await request(app).put(`/api/v1/employees/${target.id}`).set('Cookie', cookie).send(body);
@@ -3396,7 +3408,8 @@ describe('user-management authority (#809, #810)', () => {
       // disclosed (AccessPolicy, #813).
       expect(refused.status).toBe(404);
       expect(refused.body.error.code).toBe('NOT_FOUND');
-      expect((await request(app).put(`/api/v1/users/${outside.id}`).set('Cookie', cookie).send({ password: 'Takeover-Passw0rd!' })).status).toBe(404);
+      expect((await request(app).post(`/api/v1/users/${outside.id}/password-link`).set('Cookie', cookie)).status).toBe(404);
+      expect((await request(app).post(`/api/v1/users/${inside.id}/password-link`).set('Cookie', cookie)).status).toBe(200);
       await loginCookie(outside.email, PASSWORD);
     });
 
@@ -3844,40 +3857,72 @@ describe('session lifecycle (#816, #818, #820)', () => {
     });
   });
 
-  describe('changing the password or deactivating ends every session', () => {
-    it('an administrator resetting the password via /users', async () => {
-      const user = await makeUser();
-      const { agent, refreshToken } = await browserLogin(user.email);
-      const res = await request(app)
-        .put(`/api/v1/users/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(res.status).toBe(200);
+  describe('changing one\'s own password (#1211)', () => {
+    const NEW_PASSWORD = 'a-brand-new-password';
+    const auditOf = async (userId: number): Promise<unknown[]> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT user_id, action FROM audit_logs WHERE entity_type = ? AND entity_id = ?',
+        ['user', userId]
+      );
+      return rows;
+    };
 
-      const verify = await agent.get('/api/v1/auth/verify');
-      expect(verify.status).toBe(401);
-      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
-      expect((await agent.post(REFRESH)).status).toBe(401);
-      expect((await refreshWith(refreshToken)).status).toBe(401);
-      expect(await liveTokens(user.id)).toBe(0);
+    it('ends every other session, keeps this one and is audited', async () => {
+      const user = await makeUser();
+      const mine = await browserLogin(user.email);
+      const other = await browserLogin(user.email);
+      // Puts the account in the auth cache, which must not keep the other session alive.
+      expect((await other.agent.get('/api/v1/auth/verify')).status).toBe(200);
+
+      const changed = await mine.agent.post('/api/v1/auth/password').send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+
+      expect(changed.status).toBe(200);
+      expect(changed.body.data).toBeNull();
+      expect((await mine.agent.get('/api/v1/auth/verify')).status).toBe(200);
+      expect((await mine.agent.post(REFRESH)).status).toBe(200);
+      expect((await other.agent.get('/api/v1/auth/verify')).body.error.code).toBe('TOKEN_REVOKED');
+      expect((await other.agent.post(REFRESH)).status).toBe(401);
+      expect((await refreshWith(mine.refreshToken)).status).toBe(401);
+      expect((await request(app).post('/api/v1/auth/login').send({ email: user.email, password: PASSWORD })).status).toBe(401);
+      await loginCookie(user.email, NEW_PASSWORD);
+      expect(await auditOf(user.id)).toEqual([{ user_id: user.id, action: 'auth.password_changed' }]);
     });
 
-    it('an administrator resetting the password via /employees', async () => {
+    it('hands a native client the tokens it goes on with', async () => {
+      const user = await makeUser();
+      const mobile = (path: string) => request(app).post(`/api/v1/auth/${path}`).set('X-Client-Type', 'mobile');
+      const { accessToken } = (await mobile('login').send({ email: user.email, password: PASSWORD })).body.data;
+
+      const changed = await mobile('password').set('Authorization', `Bearer ${accessToken}`)
+        .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+
+      expect(changed.status).toBe(200);
+      const verify = (token: string) => request(app).get('/api/v1/auth/verify').set('Authorization', `Bearer ${token}`);
+      expect((await verify(changed.body.data.accessToken)).status).toBe(200);
+      expect((await verify(accessToken)).status).toBe(401);
+      expect((await mobile('refresh').send({ refreshToken: changed.body.data.refreshToken })).status).toBe(200);
+    });
+
+    it('refuses a wrong current password and changes nothing', async () => {
       const user = await makeUser();
       const { agent } = await browserLogin(user.email);
-      const res = await request(app)
-        .put(`/api/v1/employees/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(res.status).toBe(200);
-
-      const verify = await agent.get('/api/v1/auth/verify');
-      expect(verify.status).toBe(401);
-      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
-      expect((await agent.post(REFRESH)).status).toBe(401);
-      expect(await liveTokens(user.id)).toBe(0);
+      const refused = await agent.post('/api/v1/auth/password').send({ currentPassword: 'not-this-one', newPassword: NEW_PASSWORD });
+      expect(refused.status).toBe(400);
+      expectErrorEnvelope(refused.body);
+      expect((await agent.get('/api/v1/auth/verify')).status).toBe(200);
+      await loginCookie(user.email, PASSWORD);
+      expect(await auditOf(user.id)).toEqual([]);
     });
 
+    it.each(['users', 'employees'])('cannot be done by an administrator through PUT /%s', async (surface) => {
+      const user = await makeUser();
+      const refused = await request(app).put(`/api/v1/${surface}/${user.id}`).set('Cookie', await authCookie()).send({ password: NEW_PASSWORD });
+      expect(refused.status).toBe(400);
+      await loginCookie(user.email, PASSWORD);
+    });
+  });
+
+  describe('deactivating ends every session', () => {
     it('deactivating the account, so reactivating it does not resurrect the old session', async () => {
       const user = await makeUser();
       const { agent, refreshToken } = await browserLogin(user.email);
@@ -3960,7 +4005,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
       expect(await rbac.getPermissionScopes(delegate.id)).not.toHaveProperty('schedule.manage');
     });
 
-    it('leaves sessions alone on an edit that changes neither', async () => {
+    it('leaves sessions alone on any other edit', async () => {
       const user = await makeUser();
       const { agent } = await browserLogin(user.email);
       const res = await request(app)
@@ -3972,17 +4017,6 @@ describe('session lifecycle (#816, #818, #820)', () => {
       expect((await agent.post(REFRESH)).status).toBe(200);
     });
 
-    it('lets the person sign in with the new password straight away (#911)', async () => {
-      const user = await makeUser();
-      const change = await request(app)
-        .put(`/api/v1/users/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(change.status).toBe(200);
-
-      const cookie = await loginCookie(user.email, 'a-brand-new-password');
-      expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookie)).status).toBe(200);
-    });
   });
 
   describe('concurrent rotation of one refresh token', () => {
@@ -4047,7 +4081,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
       const { token } = await tokens.issue(user.id);
       const other = await mysql.createConnection({ ...DB, database: ITEST_DB });
       try {
-        // What updateUser does: lock the users row, then revoke the tokens.
+        // What a password change does: lock the users row, then revoke the tokens.
         await other.beginTransaction();
         await other.query('UPDATE users SET first_name = ? WHERE id = ?', ['Locked', user.id]);
         const rotation = tokens.rotate(token);
@@ -5177,8 +5211,8 @@ describe('password links (#732)', () => {
     expect(res.status).toBe(201);
     return res.body.data;
   };
-  const reinvite = async (id: number) =>
-    request(app).post(`/api/v1/users/${id}/invitation`).set('Cookie', await authCookie());
+  const sendLink = async (id: number) =>
+    request(app).post(`/api/v1/users/${id}/password-link`).set('Cookie', await authCookie());
 
   const outbox = async (email: string): Promise<mysql.RowDataPacket[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM email_outbox WHERE recipient_email = ?', [email]);
@@ -5220,7 +5254,51 @@ describe('password links (#732)', () => {
     expectErrorEnvelope(again.body);
 
     expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
-    expect((await reinvite(user.id)).status).toBe(409);
+  });
+
+  it('resets without email: an administrator hands over the link, and using it ends every session (#1211)', async () => {
+    const user = await makeUser();
+    const session = await login(user.email, PASSWORD);
+    const cookies = (session.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+
+    const answer = await sendLink(user.id);
+    expect(answer.status).toBe(200);
+    expect(answer.body.data.passwordLink).toMatch(LINK);
+    expect((await login(user.email, PASSWORD)).status).toBe(200);
+
+    expect((await confirm(tokenIn(answer.body.data.passwordLink))).status).toBe(200);
+    expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookies)).status).toBe(401);
+    expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action, description FROM audit_logs WHERE entity_type = 'user' AND entity_id = ? ORDER BY id`,
+      [user.id]
+    );
+    expect(audit.map((row) => row.action)).toEqual(['user.password_link', 'auth.password_reset_completed']);
+    expect(JSON.stringify(audit)).not.toContain(tokenIn(answer.body.data.passwordLink));
+  });
+
+  it('gives an administrator no link for their own or for a deactivated account', async () => {
+    const [self] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [ADMIN_EMAIL]);
+    expect((await sendLink(self[0].id)).status).toBe(403);
+    expect((await sendLink((await makeUser(false)).id)).status).toBe(409);
+  });
+
+  it('gives no link to an account its identity provider created (#1103)', async () => {
+    const { database } = require('../../config/database');
+    const { UserService } = require('../../services/UserService') as typeof import('../../services/UserService');
+    const email = newEmail();
+    const { id } = await new UserService(database.getPool()).createUser({ email, firstName: 'Sso', lastName: 'Made', orgUnitId: null });
+
+    expect((await sendLink(id)).status).toBe(409);
+    enableEmail();
+    expect((await sendLink(id)).status).toBe(409);
+    expect((await requestReset(email)).status).toBe(200);
+    const linked = await makeUser();
+    await requestReset(linked.email);
+    // The second request is answered and queued after the first one.
+    expect(await untilQueued(linked.email)).toHaveLength(1);
+    expect(await outbox(email)).toEqual([]);
+    expect((await login(email, PASSWORD)).status).toBe(401);
   });
 
   it('invites by email, and the response never carries the link', async () => {
@@ -5286,10 +5364,8 @@ describe('password links (#732)', () => {
 
   it.each([
     ['is expired', (id: number) => admin.query('UPDATE password_tokens SET expires_at = NOW() - INTERVAL 1 DAY WHERE user_id = ?', [id])],
-    ['was replaced by a newer one', (id: number) => reinvite(id)],
+    ['was replaced by a newer one', (id: number) => sendLink(id)],
     ['belongs to a deactivated account', (id: number) => admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [id])],
-    ['predates a password set by an administrator', async (id: number) =>
-      request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ password: PASSWORD })],
     ['was sent to an address since changed', async (id: number) =>
       request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ email: newEmail() })],
   ])('refuses a link that %s', async (_why, change) => {
@@ -5303,7 +5379,17 @@ describe('password links (#732)', () => {
     expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: garbage.body.error.message });
   });
 
-  it('keeps a link working when an edit leaves the address and password alone', async () => {
+  it('refuses a link older than a change of the password by its owner', async () => {
+    const user = await makeUser();
+    const link = (await sendLink(user.id)).body.data.passwordLink;
+    const cookie = await loginCookie(user.email, PASSWORD);
+    const change = await request(app).post('/api/v1/auth/password').set('Cookie', cookie)
+      .send({ currentPassword: PASSWORD, newPassword: 'itest-link-3' });
+    expect(change.status).toBe(200);
+    expect((await confirm(tokenIn(link))).status).toBe(400);
+  });
+
+  it('keeps a link working when an edit leaves the address alone', async () => {
     const user = await invite();
     const edit = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', await authCookie())
       .send({ email: user.email, firstName: 'Renamed' });

@@ -3,7 +3,7 @@
  *   - createUser (deps + skills branches, refresh failure)
  *   - getUserByEmail (null + delegated lookup + error)
  *   - getAllUsers filters
- *   - updateUser (each branch incl. password hashing, duplicate email)
+ *   - updateUser (each branch incl. duplicate email)
  *   - deleteUser
  *   - updateUserSkills (transactional rollback)
  *   - verifyPassword + validatePassword paths (incl. inactive, mismatch, error)
@@ -177,7 +177,7 @@ describe('UserService.updateUser', () => {
     );
   });
 
-  it('persists every field including password', async () => {
+  it('persists every field', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([[], null]) // email lookup
@@ -189,7 +189,6 @@ describe('UserService.updateUser', () => {
     const svc = new UserService(pool);
     const out = await svc.updateUser(1, {
       email: 'x@y',
-      password: 'p',
       firstName: 'A',
       lastName: 'B',
       role: 'manager',
@@ -305,33 +304,29 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       .mockResolvedValueOnce([[], null] as Tuple);
 
   // The statement before the revocation ends the access tokens (#911).
-  it.each([
-    // The last statement drops an outstanding password link.
-    ['a password change', { password: 'new-password' }, ['sql', 'sql', 'revoke', 'sql', 'commit', 'invalidate']],
-    // The shifts come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
-    ['a deactivation', { isActive: false }, ['free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
-  ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, order) => {
+  it('revokes every refresh token inside the transaction on a deactivation, then drops the cached context', async () => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
     mockFetch(execute);
 
-    await new UserService(pool).updateUser(1, change as never);
+    await new UserService(pool).updateUser(1, { isActive: false });
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
-    expect(events).toEqual(order);
+    // The shifts come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
+    expect(events).toEqual(['free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
   });
 
   it.each([
     ['a profile edit', { firstName: 'X' }],
     ['a reactivation', { isActive: true }],
-  ])('leaves sessions alone on %s', async (_label, change) => {
+  ])('leaves sessions alone on %s, and drops the cached account', async (_label, change) => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
     mockFetch(execute);
 
     await new UserService(pool).updateUser(1, change as never);
 
-    expect(events).toEqual(['sql', 'commit']);
+    expect(events).toEqual(['sql', 'commit', 'invalidate']);
   });
 
   it('revokes every refresh token when the account is deleted', async () => {
@@ -344,12 +339,12 @@ describe('UserService ends sessions on a credential or activation change (#818)'
   });
 });
 
-describe('UserService invitations', () => {
-  const invite = jest.fn();
+describe('UserService password links', () => {
+  const sendLink = jest.fn();
   beforeEach(() => {
-    (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-    invite.mockResolvedValue('https://app.example/set-password#token=t');
-    jest.spyOn(PasswordTokenService.prototype, 'invite').mockImplementation(invite);
+    (bcrypt.hash as jest.Mock).mockReset().mockResolvedValue('hashed');
+    sendLink.mockReset().mockResolvedValue('https://app.example/set-password#token=t');
+    jest.spyOn(PasswordTokenService.prototype, 'sendLink').mockImplementation(sendLink);
   });
 
   const answerUser = (execute: jest.Mock, row: unknown) =>
@@ -366,26 +361,39 @@ describe('UserService invitations', () => {
     const created = await new UserService(pool).createUser({ email: 'a@b', sendInvitation: true, firstName: 'A', lastName: 'B', orgUnitId: 4 });
 
     expect((bcrypt.hash as jest.Mock).mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
-    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(sendLink).toHaveBeenCalledWith(1, 'invitation', conn);
     expect(created.invitationLink).toBe('https://app.example/set-password#token=t');
   });
 
-  it('invites again an account that has never signed in', async () => {
+  it('creates an account without a password for an identity provider', async () => {
     const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 1 }, null]);
     answerUser(execute, userRow);
-    expect(await new UserService(pool).inviteUser(1, 9)).toBe('https://app.example/set-password#token=t');
-    expect(invite).toHaveBeenCalledWith(1, conn);
+
+    await new UserService(pool).createUser({ email: 'a@b', firstName: 'A', lastName: 'B', orgUnitId: null });
+
+    expect(conn.execute.mock.calls[1][1][1]).toBeNull();
+    expect(bcrypt.hash).not.toHaveBeenCalled();
+    expect(sendLink).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['is missing', null, 'User not found'],
-    ['is deactivated', { ...userRow, is_active: 0 }, 'never signed in'],
-    ['has signed in', { ...userRow, last_login: '2026-01-01' }, 'never signed in'],
-  ])('refuses to invite an account that %s', async (_why, row, message) => {
-    const { pool, execute } = makePool();
+    ['an invitation until the person has signed in', userRow, 'invitation'],
+    ['a reset afterwards', { ...userRow, last_login: '2026-01-01' }, 'reset'],
+  ])('sends %s, and records who asked', async (_what, row, purpose) => {
+    const { pool, conn, execute } = makePool();
     answerUser(execute, row);
-    await expect(new UserService(pool).inviteUser(1, 9)).rejects.toThrow(message);
-    expect(invite).not.toHaveBeenCalled();
+    expect(await new UserService(pool).sendPasswordLink(1, 9)).toBe('https://app.example/set-password#token=t');
+    expect(sendLink).toHaveBeenCalledWith(1, purpose, conn);
+    const audit = execute.mock.calls.find(([sql]) => /INSERT INTO audit_logs/.test(sql))!;
+    expect(audit[1]).toEqual(expect.arrayContaining([9, 'user.password_link']));
+  });
+
+  it('refuses a link to a missing account', async () => {
+    const { pool, execute } = makePool();
+    answerUser(execute, null);
+    await expect(new UserService(pool).sendPasswordLink(1, 9)).rejects.toThrow('User not found');
+    expect(sendLink).not.toHaveBeenCalled();
   });
 });
 

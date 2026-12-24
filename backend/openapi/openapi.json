@@ -3780,6 +3780,56 @@
         }
       }
     },
+    "/auth/password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Change your own password",
+        "description": "Takes the current password. Ends every session of the account and drops an outstanding password link; the caller goes on with the new cookies set here. With `X-Client-Type: mobile`, `data` also carries `accessToken` and `refreshToken`.",
+        "responses": {
+          "200": {
+            "description": "Password changed."
+          },
+          "400": {
+            "description": "Invalid body, or the current password is not correct (`VALIDATION_ERROR`)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The account belongs to an identity provider and has no password (`CONFLICT`)."
+          },
+          "429": {
+            "description": "Throttled per client address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/password-reset/request": {
       "post": {
         "tags": [
@@ -5656,10 +5706,6 @@
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
-                  "password": {
-                    "type": "string",
-                    "minLength": 8
-                  },
                   "firstName": {
                     "type": "string",
                     "minLength": 1,
@@ -5738,7 +5784,8 @@
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -13864,7 +13911,7 @@
           "Users"
         ],
         "summary": "Update user",
-        "description": "Update email, name, role, or active status. Admins can update any user; regular users can update themselves (limited fields).",
+        "description": "Update email, name, role, or active status. A `password` is refused: only its owner sets it. Admins can update any user; regular users can update their own `firstName`, `lastName` and `phone`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -13882,10 +13929,6 @@
                     "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "password": {
-                    "type": "string",
-                    "minLength": 8
                   },
                   "firstName": {
                     "type": "string",
@@ -13965,7 +14008,8 @@
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -14012,13 +14056,13 @@
         }
       }
     },
-    "/users/{id}/invitation": {
+    "/users/{id}/password-link": {
       "post": {
         "tags": [
           "Users"
         ],
-        "summary": "Invite a user to choose a password",
-        "description": "Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.",
+        "summary": "Send a user a link to set a password",
+        "description": "Sends an active account a one-time link, as an invitation until its owner has signed in and as a reset afterwards; any earlier link stops working. `data.passwordLink` is `null` when it was emailed, otherwise the link to hand over. Requires `user.manage`; refused for the caller's own account.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -14026,7 +14070,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Invitation sent, or link returned."
+            "description": "Link sent, or returned."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -14041,7 +14085,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The account is deactivated or has already signed in (`CONFLICT`)."
+            "description": "The account is deactivated, or belongs to an identity provider and has no password (`CONFLICT`)."
           }
         }
       }

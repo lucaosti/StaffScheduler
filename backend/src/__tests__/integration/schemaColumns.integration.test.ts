@@ -91,7 +91,7 @@ const FREE_TEXT = new Set(['notes', 'note', 'reason', 'justification']);
 
 /** Text that is never stored as sent. */
 const NOT_STORED = new Set([
-  'password', 'defaultPassword', 'code', 'currentCode', 'refreshToken', 'csv', 'vcf',
+  'password', 'currentPassword', 'newPassword', 'defaultPassword', 'code', 'currentCode', 'refreshToken', 'csv', 'vcf',
   'loginBody.email', 'twoFactorLoginChallengeBody.email', 'passwordResetConfirmBody.token',
   'eraseUserBody.name',
 ]);

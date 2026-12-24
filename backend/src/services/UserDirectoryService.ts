@@ -237,7 +237,7 @@ export class UserDirectoryService {
           'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
           [userId, options.orgUnitId]
         );
-        const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
+        const link = options.sendInvitations ? await invitations.sendLink(userId, 'invitation', conn) : null;
         await conn.commit();
         inserted++;
         if (link) invitationLinks.push({ email: card.email, link });

@@ -189,14 +189,14 @@ describe('UserDirectoryService.importVcf', () => {
   });
 
   it('invites the people it creates when asked to, returning the link', async () => {
-    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue('https://app.example/l');
+    const sendLink = jest.spyOn(PasswordTokenService.prototype, 'sendLink').mockResolvedValue('https://app.example/l');
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
     const out = await new UserDirectoryService(pool).importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
       { orgUnitId: 4, defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
     );
-    expect(invite).toHaveBeenCalledWith(5, conn);
+    expect(sendLink).toHaveBeenCalledWith(5, 'invitation', conn);
     expect(out.invitationLinks).toEqual([{ email: 'bruno@example.local', link: 'https://app.example/l' }]);
   });
 });

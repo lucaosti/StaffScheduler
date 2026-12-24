@@ -210,9 +210,10 @@ POST /api/v1/auth/refresh        (cookie) → rotates cookie; body: { user }; 40
 POST /api/v1/auth/refresh/logout (cookie) → revokes the refresh-token family, blacklists the JTI if still valid, clears both cookies
 POST /api/v1/auth/password-reset/request { email } → always the same 200; emails a one-time link to an active account
 POST /api/v1/auth/password-reset/confirm { token, password } → sets the password of a reset or an invitation
-POST /api/v1/users/:id/invitation (user.manage) → { invitationLink }; invites again an account that has never signed in
 GET  /api/v1/users/:id/export (privacy.manage) → the data of a person as a JSON file (§10)
 POST /api/v1/users/:id/erase { name } (privacy.manage) → erases it for good (§10)
+POST /api/v1/auth/password       (cookie) { currentPassword, newPassword } → changes one's own password, ends every other session and sets new cookies
+POST /api/v1/users/:id/password-link (user.manage) → { passwordLink }; an invitation until the person has signed in, a reset afterwards
 ```
 
 With `X-Client-Type: mobile` (see "Mobile client: token-based variant" below),
@@ -500,6 +501,15 @@ The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and
 `backend/db/migrations/*_add_refresh_tokens.sql` for the schema rationale.
 
+### Changing a password
+
+Only its owner sets a password, except the initial one an account may be created
+with: `PUT /users/:id` and `PUT /employees/:id` refuse a `password` field with
+`400`. People change their own in **Settings, Security**. The change takes the
+current password, ends every other session and drops an outstanding link. A wrong
+current password is `400`, not `401`, which would read as an expired session.
+**Settings, Personal** edits one's own name and phone.
+
 ### Password reset and invitations
 
 Both are one mechanism, `PasswordTokenService`: a one-time link to
@@ -520,6 +530,15 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
   **Without it** the response carries the link once, for the administrator to
   hand over; self-service reset is then unavailable, which `GET /system/info`
   reports as `passwordResetAvailable: false`.
+- **`POST /users/:id/password-link`** gives a person who cannot sign in a new
+  link, handed over the same way. It follows the anti-escalation rules for
+  writing accounts, and refuses the caller's own account with `403`. The old
+  password and sessions keep working until the link is used: to lock out whoever
+  holds an account, deactivate it.
+- **An account created by an identity provider has no password** (`password_hash`
+  is `NULL`): it gets no reset email, and a link or a password change answers
+  `409`. One created before `password_hash` could be `NULL` has a random
+  password nobody knows, cannot be told apart, and still gets links.
 - **The token** is 256 random bits. `password_tokens` stores its SHA-256 hash,
   one row per person, so a new link replaces the earlier one. A reset link lasts
   `PASSWORD_RESET_TTL` (1 hour) and an invitation `INVITATION_TTL` (7 days). The
@@ -541,7 +560,8 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
   `/set-password` reads the token once and removes it from the address bar. Both
   account forms and the vCard import offer an invitation (the default) or an
   initial password, and show the link when it was not emailed. User accounts has
-  **Send invitation** for an active account that has never signed in.
+  **Send invitation** for an active account that has never signed in, and
+  **Password link** for one that has.
 
 On a phone with the native app the link opens in the browser: the app has no
 universal links. The person signs in to the app with the new password.
@@ -621,7 +641,7 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (per
 
 **The state/nonce cookies are `SameSite=Lax`, not `Strict`** — the one deliberate exception to this codebase's usual cookie policy. Every other cookie here is `Strict` (first-party XHR/fetch only), but this cookie must survive the trip TO the identity provider and back: a cross-SITE, top-level redirect FROM the IdP's own domain. `Strict` is never sent on a cross-site navigation, even a top-level GET, so a `Strict` state cookie would make every SSO login fail with a false "state mismatch" — indistinguishable from an actual CSRF attempt. `Lax` is sent on top-level cross-site GETs (exactly what an IdP redirect is) while still refusing it on a cross-site POST or embed.
 
-**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
+**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account has no password (it only ever authenticates through the IdP) and gets the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
 Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again. A provider that has an `organization_name` links only accounts of that organization.
 
@@ -723,7 +743,7 @@ Every mounted operation's permission, ownership and scope rule is declared in `b
 One rule, enforced by `UserAuthorityService` on every surface that writes accounts — `/users`, `/employees` (single and batch), `POST /import/employees`, `POST /directory/import-vcard` and the directory-field writes under `/directory/users/:id/fields`:
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
-- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all, such as one provisioned by SSO, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
+- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot get a password link for an Administrator or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all, such as one provisioned by SSO, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
 - **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
 - Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules — scope included, since `role.manage` already admits `/roles/users/:id`, which assigns any role organization-wide. Refusals are `403 FORBIDDEN`; an account outside the actor's scope is `404`, as for any out-of-scope row.
@@ -1843,7 +1863,7 @@ POST   /api/shift-swap/open/:id/cancel    withdraw the caller's own open offer (
 
 Every sensitive mutation writes an `audit_logs` row via `AuditLogService.write(input)`.
 
-Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `user.export`, `user.erase`, `retention.delete`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
+Audited actions: `user.create`, `user.update`, `user.password_link`, `user.delete`, `user.export`, `user.erase`, `retention.delete`, `auth.password_changed`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
 
 `before_snapshot` and `after_snapshot` (JSON) are captured for role grants and policy changes.
 

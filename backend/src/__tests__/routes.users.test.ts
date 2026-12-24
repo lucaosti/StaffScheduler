@@ -259,8 +259,16 @@ describe('users router PUT /:id', () => {
 
   it('returns 403 for employee touching restricted fields', async () => {
     currentUser = { id: 5, role: 'employee', email: 'e@x' };
-    const res = await request(mountApp()).put('/api/users/5').send({ role: 'admin' });
+    const res = await request(mountApp()).put('/api/users/5').send({ position: 'Director' });
     expect(res.status).toBe(403);
+  });
+
+  it('refuses a password: only its owner sets it', async () => {
+    const update = jest.fn();
+    (UserService.prototype.updateUser as jest.Mock) = update;
+    const res = await request(mountApp()).put('/api/users/9').send({ password: 'chosen-by-admin' });
+    expect(res.status).toBe(400);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('returns 403 when a manager tries to assign a privileged role', async () => {
@@ -381,32 +389,37 @@ describe('users router DELETE /:id', () => {
   });
 });
 
-describe('users router POST /:id/invitation', () => {
-  const invite = () => request(mountApp()).post('/api/users/9/invitation');
-  let inviteUser: jest.Mock;
+describe('users router POST /:id/password-link', () => {
+  const askLink = (id = 9) => request(mountApp()).post(`/api/users/${id}/password-link`);
+  let sendPasswordLink: jest.Mock;
   beforeEach(() => {
-    inviteUser = jest.fn().mockResolvedValue('https://app.example/set-password#token=t');
-    (UserService.prototype.inviteUser as jest.Mock) = inviteUser;
+    sendPasswordLink = jest.fn().mockResolvedValue('https://app.example/set-password#token=t');
+    (UserService.prototype.sendPasswordLink as jest.Mock) = sendPasswordLink;
   });
 
-  it('invites the account in the name of the caller and returns the link', async () => {
-    const res = await invite();
+  it('asks for the link in the name of the caller and returns it', async () => {
+    const res = await askLink();
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ invitationLink: 'https://app.example/set-password#token=t' });
-    expect(inviteUser).toHaveBeenCalledWith(9, 1);
+    expect(res.body.data).toEqual({ passwordLink: 'https://app.example/set-password#token=t' });
+    expect(sendPasswordLink).toHaveBeenCalledWith(9, 1);
+  });
+
+  it('refuses a link for oneself, which would skip the current password', async () => {
+    expect((await askLink(1)).status).toBe(403);
+    expect(sendPasswordLink).not.toHaveBeenCalled();
   });
 
   it('refuses a caller without user.manage', async () => {
     currentUser = { id: 5, role: 'employee', email: 'e@x' };
-    expect((await invite()).status).toBe(403);
-    expect(inviteUser).not.toHaveBeenCalled();
+    expect((await askLink()).status).toBe(403);
+    expect(sendPasswordLink).not.toHaveBeenCalled();
   });
 
   it('refuses a link to an account that holds more than the caller', async () => {
     currentUser = { id: 2, role: 'manager', email: 'm@x' };
     (RbacService.prototype.getEffectivePermissions as jest.Mock).mockResolvedValue(['role.manage']);
-    expect((await invite()).status).toBe(403);
-    expect(inviteUser).not.toHaveBeenCalled();
+    expect((await askLink()).status).toBe(403);
+    expect(sendPasswordLink).not.toHaveBeenCalled();
   });
 });
 

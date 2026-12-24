@@ -1497,6 +1497,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change your own password
+         * @description Takes the current password. Ends every session of the account and drops an outstanding password link; the caller goes on with the new cookies set here. With `X-Client-Type: mobile`, `data` also carries `accessToken` and `refreshToken`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        currentPassword: string;
+                        newPassword: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password changed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid body, or the current password is not correct (`VALIDATION_ERROR`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description The account belongs to an identity provider and has no password (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Throttled per client address. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/password-reset/request": {
         parameters: {
             query?: never;
@@ -3324,7 +3390,6 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email?: string;
-                        password?: string;
                         firstName?: string;
                         lastName?: string;
                         roleIds?: number[];
@@ -10349,7 +10414,7 @@ export interface paths {
         };
         /**
          * Update user
-         * @description Update email, name, role, or active status. Admins can update any user; regular users can update themselves (limited fields).
+         * @description Update email, name, role, or active status. A `password` is refused: only its owner sets it. Admins can update any user; regular users can update their own `firstName`, `lastName` and `phone`.
          */
         put: {
             parameters: {
@@ -10365,7 +10430,6 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email?: string;
-                        password?: string;
                         firstName?: string;
                         lastName?: string;
                         roleIds?: number[];
@@ -10425,7 +10489,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/users/{id}/invitation": {
+    "/users/{id}/password-link": {
         parameters: {
             query?: never;
             header?: never;
@@ -10435,8 +10499,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Invite a user to choose a password
-         * @description Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.
+         * Send a user a link to set a password
+         * @description Sends an active account a one-time link, as an invitation until its owner has signed in and as a reset afterwards; any earlier link stops working. `data.passwordLink` is `null` when it was emailed, otherwise the link to hand over. Requires `user.manage`; refused for the caller's own account.
          */
         post: {
             parameters: {
@@ -10449,7 +10513,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Invitation sent, or link returned. */
+                /** @description Link sent, or returned. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -10460,7 +10524,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The account is deactivated or has already signed in (`CONFLICT`). */
+                /** @description The account is deactivated, or belongs to an identity provider and has no password (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
