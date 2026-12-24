@@ -109,10 +109,8 @@ describe('composeEmail', () => {
 });
 
 describe('changePassword', () => {
-  const compare = jest.spyOn(bcrypt, 'compare');
-
   it('stores the new hash, ends every session and drops an outstanding link', async () => {
-    compare.mockResolvedValue(true as never);
+    const compare = jest.spyOn(bcrypt, 'compare').mockResolvedValue(true as never);
     const { service, conn, paramsOf } = makePool();
     await service.changePassword(7, 'current', 'new-password');
     expect(compare).toHaveBeenCalledWith('current', 'current-hash');
@@ -128,7 +126,7 @@ describe('changePassword', () => {
     ['the current password is wrong', {}, ValidationError],
     ['the account has no password', { 'SELECT password_hash': [{ password_hash: null }] }, ConflictError],
   ])('changes nothing when %s', async (_why, results, error) => {
-    compare.mockResolvedValue(false as never);
+    jest.spyOn(bcrypt, 'compare').mockResolvedValue(false as never);
     const { service, conn, paramsOf } = makePool(results);
     await expect(service.changePassword(7, 'wrong', 'new-password')).rejects.toBeInstanceOf(error);
     expect(conn.rollback).toHaveBeenCalled();

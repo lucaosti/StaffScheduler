@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { useFormatCurrency } from '../../hooks/useSystemSettings';
@@ -47,7 +47,27 @@ describe('<SystemSection />', () => {
     expect(screen.getByText(/system settings saved successfully/i)).toBeInTheDocument();
   });
 
+  it('keeps a choice that is not saved when the server value changes, and follows it once saved', async () => {
+    render(<><SystemSection /><Amount /></>);
+    const currency = await screen.findByLabelText('Currency');
+    const changeOnServer = (value: string) => {
+      stored = value;
+      fireEvent(window, new Event('visibilitychange'));
+    };
+
+    await userEvent.selectOptions(currency, 'GBP');
+    changeOnServer('EUR');
+    expect(await screen.findByText('€1,234.50')).toBeInTheDocument();
+    expect(currency).toHaveValue('GBP');
+
+    await userEvent.click(screen.getByRole('button', { name: /save system settings/i }));
+    expect(await screen.findByText('£1,234.50')).toBeInTheDocument();
+    changeOnServer('EUR');
+    await waitFor(() => expect(currency).toHaveValue('EUR'));
+  });
+
   it('shows no currency on an amount while it is unknown', () => {
+
     mockGetCurrency.mockReturnValue(new Promise(() => {}));
     render(<Amount />);
     expect(screen.getByText('1,234.50')).toBeInTheDocument();

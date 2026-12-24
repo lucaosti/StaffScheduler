@@ -32,6 +32,7 @@ const RetentionSection: React.FC = () => {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(retentionForm),
@@ -40,6 +41,7 @@ const RetentionSection: React.FC = () => {
       attendance_months: retention.data?.attendance_months ?? '0',
       time_off_months: retention.data?.time_off_months ?? '0',
     },
+    resetOptions: { keepDirtyValues: true },
   });
 
   return (
@@ -63,7 +65,14 @@ const RetentionSection: React.FC = () => {
               <form
                 noValidate
                 onSubmit={handleSubmit((periods) =>
-                  run(() => save.mutateAsync(periods), t('settings.retention.saved'), t('settings.retention.failed'))
+                  run(
+                    async () => {
+                      await save.mutateAsync(periods);
+                      reset(periods);
+                    },
+                    t('settings.retention.saved'),
+                    t('settings.retention.failed')
+                  )
                 )}
               >
                 {PERIODS.map((key) => (
