@@ -846,7 +846,6 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
  */
 const KNOWN_FAILURES: Record<string, number> = {
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
-  'DELETE /approval-workflows/{id} | undocumented-status | 400': 903,
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
   'DELETE /cost-plans/{id} | undocumented-status | 400': 903,
@@ -981,7 +980,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PATCH /assignments/{id}/decline | undocumented-status | 400': 903,
   'PATCH /assignments/{id}/decline | undocumented-status | 403': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 400': 903,
-  'PATCH /schedules/{id}/archive | undocumented-status | 409': 903,
   'PATCH /schedules/{id}/publish | undocumented-status | 409': 903,
   'POST /approval-workflows | undocumented-status | 400': 903,
   'POST /approval-workflows | undocumented-status | 409': 903,
@@ -1020,7 +1018,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/loans/{id}/cancel | undocumented-status | 403': 903,
   'POST /org/loans/{id}/reject | undocumented-status | 409': 903,
   'POST /org/units | undocumented-status | 400': 903,
-  'POST /org/units | undocumented-status | 404': 903,
   'POST /org/units/{id}/members | undocumented-status | 201': 903,
   'POST /policies | undocumented-status | 400': 903,
   'POST /policies/exceptions | undocumented-status | 400': 903,

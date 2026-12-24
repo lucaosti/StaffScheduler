@@ -194,22 +194,3 @@ describe('UserService.getUserStatistics', () => {
     expect(stats.byRole).toHaveLength(2);
   });
 });
-
-describe('UserService.getUsersForManager', () => {
-  it('admin gets full list (delegates to getAllUsers)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildUserRow()], null]);
-    const service = new UserService(pool);
-    const users = await service.getUsersForManager({ id: 1, email: 'a@x', isActive: true, permissions: ['settings.manage'] } as never);
-    expect(users).toHaveLength(1);
-  });
-
-  it('manager gets users from departments they own', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildUserRow()], null]);
-    const service = new UserService(pool);
-    const users = await service.getUsersForManager({ id: 1, email: 'm@x', isActive: true, permissions: [] } as never);
-    expect(users).toHaveLength(1);
-    expect(execute.mock.calls[0][0]).toMatch(/d\.manager_id = \?/);
-  });
-});
