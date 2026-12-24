@@ -244,8 +244,8 @@ export class DashboardService {
    * is invalid SQL.
    *
    * Pending-approval aging needs no separate scoping:
-   * `PendingApprovalService.listForUser` already answers "assigned to this
-   * person, or their structure", which is exactly the right set here.
+   * `PendingApprovalService.listForUser` already answers "what may this person
+   * decide", which is exactly the right set here.
    */
   async getAttentionItems(
     userId: number,

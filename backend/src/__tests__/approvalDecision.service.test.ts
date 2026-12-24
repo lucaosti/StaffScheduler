@@ -196,7 +196,8 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: null, assigned_to_org_unit_id: 3, open_to_structure: 1 })], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple) // membership check -> user IS a member
+      .mockResolvedValueOnce([[], null] as Tuple) // delegations -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple) // may decide
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup
       .mockResolvedValueOnce([[buildPaRow({ status: 'approved', decided_by_user_id: 55 })], null] as Tuple); // post-decision fetch
@@ -205,25 +206,15 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
     const result = await engine.decidePendingApproval(conn, 501, 55, 'approved', null, async () => ({ actorUserId: 55 }));
     expect(result.isFinalStep).toBe(true);
 
-    const updateCall = execute.mock.calls[2];
+    const updateCall = execute.mock.calls[3];
     expect(updateCall[1]).toContain(55); // decided_by_user_id passed to the guarded UPDATE
   });
 
-  it('refuses a non-member when the decision is not open to the structure', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7, open_to_structure: 0 })], null] as Tuple);
-
-    const engine = new ApprovalDecisionService(pool);
-    await expect(
-      engine.decidePendingApproval(conn, 501, 999, 'approved', null, async () => ({ actorUserId: 999 }))
-    ).rejects.toThrow(/Not authorized/);
-  });
-
-  it('refuses a non-member even when opened to the structure', async () => {
+  it('refuses anyone else', async () => {
     const { pool, conn, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: null, assigned_to_org_unit_id: 3, open_to_structure: 1 })], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple); // membership check -> not a member
+      .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7 })], null] as Tuple)
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
 
     const engine = new ApprovalDecisionService(pool);
     await expect(
@@ -398,7 +389,8 @@ describe('ApprovalDecisionService.getDecisionChain', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_org_unit_id: null, assigned_to_user_id: 7 })], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([[{ proposer_user_id: 55 }], null] as Tuple); // getProposerUserId -> shift_swap_requests, not the caller
+      .mockResolvedValueOnce([[{ proposer_user_id: 55 }], null] as Tuple) // getProposerUserId -> shift_swap_requests, not the caller
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
 
     const engine = new ApprovalDecisionService(pool);
     await expect(engine.getDecisionChain(501, 999)).rejects.toThrow(/Forbidden/);
@@ -618,7 +610,7 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
     workflow_id: 1,
     step_id: 1,
     step_order: 1,
-    // Deciding user IS the assignee — isAuthorizedToDecide's cheap path, no extra query.
+    // Deciding user IS the assignee: no extra query.
     assigned_to_user_id: 9,
     assigned_to_org_unit_id: null,
     open_to_structure: 0,

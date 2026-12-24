@@ -22,6 +22,7 @@ import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../
 import { logger } from '../config/logger';
 import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { WebhookService } from './WebhookService';
+import { DecisionAuthority } from './access/DecisionAuthority';
 
 /** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
 export interface PendingApprovalEntityRef {
@@ -66,10 +67,12 @@ const mapPendingApprovalRow = (r: any): PendingApproval => ({
 export class ApprovalDecisionService {
   private resolution: ApproverResolutionService;
   private webhooks: WebhookService;
+  private authority: DecisionAuthority;
 
   constructor(private pool: Pool) {
     this.resolution = new ApproverResolutionService(pool);
     this.webhooks = new WebhookService(pool);
+    this.authority = new DecisionAuthority(pool);
   }
 
   async getPendingApprovalById(id: number, db: Pool | PoolConnection = this.pool): Promise<PendingApproval | null> {
@@ -157,18 +160,6 @@ export class ApprovalDecisionService {
     }
   }
 
-  private async isAuthorizedToDecide(pa: PendingApproval, userId: number): Promise<boolean> {
-    if (pa.assignedToUserId === userId) return true;
-    if (pa.openToStructure && pa.assignedToOrgUnitId !== null) {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 1 FROM user_org_units WHERE user_id = ? AND org_unit_id = ? LIMIT 1`,
-        [userId, pa.assignedToOrgUnitId]
-      );
-      return rows.length > 0;
-    }
-    return false;
-  }
-
   /** The user who originally filed the entity this pending approval decides. */
   private async getProposerUserId(pa: PendingApproval): Promise<number | null> {
     const [table, column, id]: [string, string, number | null] =
@@ -189,11 +180,10 @@ export class ApprovalDecisionService {
 
   /**
    * Who may see a decision's chain of command: broader than who may decide
-   * it — the proposer, the current assignee, whoever already decided it, and
-   * (unlike isAuthorizedToDecide) every member of the assigned structure
-   * regardless of whether it has been opened to the whole team yet, since
-   * "who is this decision with" is exactly what an affected team member
-   * needs to see.
+   * it — the proposer, whoever may or did decide it, and every member of the
+   * assigned structure regardless of whether it has been opened to the whole
+   * team yet, since "who is this decision with" is exactly what an affected
+   * team member needs to see.
    */
   private async isAuthorizedToViewChain(pa: PendingApproval, userId: number): Promise<boolean> {
     if (pa.assignedToUserId === userId || pa.decidedByUserId === userId) return true;
@@ -204,7 +194,7 @@ export class ApprovalDecisionService {
       );
       if (rows.length > 0) return true;
     }
-    return (await this.getProposerUserId(pa)) === userId;
+    return (await this.getProposerUserId(pa)) === userId || this.authority.mayDecide(pa, userId);
   }
 
   private entityRefFromPendingApproval(pa: PendingApproval): PendingApprovalEntityRef {
@@ -216,10 +206,10 @@ export class ApprovalDecisionService {
   }
 
   /**
-   * Decides a pending_approvals row: authorizes the caller (either the
-   * current assignee, or any member of the structure when opened) and, on
-   * approval, opens the workflow's next step if one exists. Callers apply
-   * their own entity-specific side effects only when `isFinalStep` is true.
+   * Decides a pending_approvals row: authorizes the caller (DecisionAuthority)
+   * and, on approval, opens the workflow's next step if one exists. Callers
+   * apply their own entity-specific side effects only when `isFinalStep` is
+   * true.
    *
    * Runs in the caller's transaction, so a side effect or a next step that
    * cannot be applied takes the decision back with it. The row is locked: of
@@ -254,9 +244,10 @@ export class ApprovalDecisionService {
     if (locked.length === 0) throw new NotFoundError('Pending approval not found');
     const pa = mapPendingApprovalRow(locked[0]);
 
-    const authorized = await this.isAuthorizedToDecide(pa, userId);
-    if (!authorized) throw new ForbiddenError('Not authorized to act on this pending approval');
     if (pa.status !== 'pending') throw new ConflictError(`Pending approval is already ${pa.status}`);
+    if (!(await this.authority.mayDecide(pa, userId, conn))) {
+      throw new ForbiddenError('Not authorized to act on this pending approval');
+    }
 
     const targetStatus = nextState(pa.status, actionForDecision(decision));
     await conn.execute(

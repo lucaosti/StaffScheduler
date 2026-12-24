@@ -35,6 +35,7 @@ jest.mock('../middleware/auth', () => ({
 }));
 
 import { createDashboardRouter } from '../routes/dashboard';
+import { DecisionAuthority } from '../services/access/DecisionAuthority';
 import { errorHandler } from '../middleware/errorHandler';
 
 const execute = jest.fn();
@@ -165,6 +166,10 @@ describe('GET /api/dashboard/stats', () => {
 });
 
 describe('GET /api/dashboard/attention-items', () => {
+  beforeEach(() => {
+    jest.spyOn(DecisionAuthority.prototype, 'condition').mockResolvedValue({ sql: 'TRUE', params: [] });
+  });
+
   const pendingApprovalRow = (over: Record<string, unknown> = {}) => ({
     id: 1,
     time_off_request_id: 9,

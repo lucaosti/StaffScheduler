@@ -1,7 +1,7 @@
 /**
  * Approval workflows against a real MySQL server: what "approve the owner's own
- * request" does for every request type, and that a decision, its effect and the
- * next step happen together or not at all.
+ * request" does for every request type, who may decide in someone's place, and
+ * that a decision, its effect and the next step happen together or not at all.
  *
  * Run with: npm run test:integration
  *
@@ -24,12 +24,16 @@ let services: {
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
+  inbox: import('../../services/PendingApprovalService').PendingApprovalService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 };
 
 /** Manages both units and owns the policy, so every first step resolves to them. */
 let manager: number;
 let colleague: number;
+let employee: number;
+/** Belongs to no unit and approves only what is delegated to them. */
+let standIn: number;
 let unit: number;
 let otherUnit: number;
 let policy: number;
@@ -75,14 +79,14 @@ beforeAll(async () => {
 
   manager = await makeUser('manager');
   colleague = await makeUser('colleague');
+  employee = await makeUser('employee');
+  standIn = await makeUser('stand-in');
   unit = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Unit', ?, 1)`, [manager]);
   otherUnit = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Other', ?, 1)`, [manager]);
-  await admin.query(`INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1), (?, ?, 1)`, [
-    manager,
-    unit,
-    colleague,
-    unit,
-  ]);
+  for (const member of [manager, colleague, employee]) {
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [member, unit]);
+  }
+  await admin.query(`INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`, [manager]);
   policy = await insert(
     `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id, is_active)
      VALUES ('global', NULL, 'itest', '1', ?, 1)`,
@@ -102,6 +106,7 @@ beforeAll(async () => {
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
+  const { PendingApprovalService } = require('../../services/PendingApprovalService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const pool = database.getPool();
   services = {
@@ -110,6 +115,7 @@ beforeAll(async () => {
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
     decisions: new ApprovalDecisionService(pool),
+    inbox: new PendingApprovalService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   };
   closeAppPool = () => database.close();
@@ -123,8 +129,8 @@ afterAll(async () => {
   }
 }, 30_000);
 
-const fileTimeOff = (date = nextDate()) =>
-  services.timeOff.create({ userId: manager, startDate: date, endDate: date });
+const fileTimeOff = (date = nextDate(), userId = manager) =>
+  services.timeOff.create({ userId, startDate: date, endDate: date });
 
 /** Each request type, filed by the person its first step resolves to. */
 const requestTypes: Array<[string, () => Promise<{ status: string }>]> = [
@@ -198,6 +204,9 @@ const stepsOf = async (requestId: number) => {
   return rows;
 };
 
+const openToUnit = () =>
+  admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
+
 describe('auto_approve_for_owner', () => {
   it.each(requestTypes)('%s: on, the owner\'s own request is approved at once', async (changeType, file) => {
     await setAutoApprove(changeType, true);
@@ -244,8 +253,7 @@ describe('a decision', () => {
   it('reaches the requester\'s unit manager in a later step', async () => {
     await setApprovers(colleague, null);
     await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
-    const date = nextDate();
-    const request = await services.timeOff.create({ userId: colleague, startDate: date, endDate: date });
+    const request = await fileTimeOff(nextDate(), colleague);
     expect((await stepsOf(request.id)).map((step) => step.assignee)).toEqual([colleague, manager]);
   });
 
@@ -260,8 +268,8 @@ describe('a decision', () => {
 
   it('counts once when two people decide at the same time', async () => {
     await setApprovers(colleague);
-    const request = await fileTimeOff();
-    await admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
+    const request = await fileTimeOff(nextDate(), employee);
+    await openToUnit();
 
     const outcomes = await Promise.allSettled([
       services.timeOff.approve(request.id, colleague),
@@ -308,5 +316,63 @@ describe('escalation', () => {
     const request = await fileOverdue(manager);
     await expect(services.decisions.processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
+  });
+});
+
+describe('deciding in someone\'s place', () => {
+  const delegate = (to: number, scope: number | null = null, startsIn = -1, expiresIn = 1) =>
+    admin.query(
+      `INSERT INTO delegations (delegator_id, delegatee_id, permission_codes, scope_org_unit_id, starts_at, expires_at)
+       VALUES (?, ?, '["timeoff.approve"]', ?, NOW() + INTERVAL ? HOUR, NOW() + INTERVAL ? HOUR)`,
+      [manager, to, scope, startsIn, expiresIn]
+    );
+
+  /** The inbox, its count and the decision must agree on whether `userId` may decide. */
+  const expectMayDecide = async (userId: number, requestId: number, expected: boolean) => {
+    expect((await services.inbox.listForUser(userId, 'pending')).map((item) => item.timeOffRequestId)).toEqual(expected ? [requestId] : []);
+    expect(await services.inbox.countForUser(userId)).toBe(expected ? 1 : 0);
+    const decision = services.timeOff.approve(requestId, userId);
+    if (expected) expect((await decision).status).toBe('approved');
+    else await expect(decision).rejects.toThrow(/Not authorized/);
+  };
+
+  beforeEach(async () => {
+    await admin.query('DELETE FROM delegations');
+    await setApprovers(manager);
+  });
+
+  it.each([
+    ['during', -1, 1, true],
+    ['before', 1, 2, false],
+    ['after', -2, -1, false],
+  ])('%s the delegation of the approver', async (_when, startsIn, expiresIn, expected) => {
+    const request = await fileTimeOff(nextDate(), employee);
+    await delegate(standIn, null, startsIn, expiresIn);
+    await expectMayDecide(standIn, request.id, expected);
+  });
+
+  it('is limited to the unit the delegation names', async () => {
+    const request = await fileTimeOff(nextDate(), employee);
+    await delegate(standIn, otherUnit);
+    await expectMayDecide(standIn, request.id, false);
+    await delegate(standIn, unit);
+    await expectMayDecide(standIn, request.id, true);
+  });
+
+  it('ends when the approver no longer holds the permission', async () => {
+    const request = await fileTimeOff(nextDate(), employee);
+    await delegate(standIn);
+    await admin.query('UPDATE user_roles SET expires_at = NOW() - INTERVAL 1 HOUR WHERE user_id = ?', [manager]);
+    await expectMayDecide(standIn, request.id, false);
+    await admin.query('UPDATE user_roles SET expires_at = NULL WHERE user_id = ?', [manager]);
+  });
+
+  it('never covers one\'s own request, delegated or opened to the unit', async () => {
+    const request = await fileTimeOff(nextDate(), employee);
+    await delegate(employee);
+    await expectMayDecide(employee, request.id, false);
+    await openToUnit();
+    await expectMayDecide(employee, request.id, false);
+    await expectMayDecide(colleague, request.id, true);
   });
 });

@@ -967,7 +967,8 @@ describe('EmployeeLoanService extended', () => {
     execute
       .mockResolvedValueOnce([[loanRow({ id: 1 })], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple); // getPendingApprovalById
+      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
     const svc = new EmployeeLoanService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Not authorized/);
   });
@@ -1025,7 +1026,8 @@ describe('EmployeeLoanService extended', () => {
     execute
       .mockResolvedValueOnce([[loanRow({ id: 1 })], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple); // getPendingApprovalById
+      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
     await expect(svc.reject(1, 99)).rejects.toThrow(/Not authorized/);
 
     // Already decided — existing.status !== 'pending' short-circuits before

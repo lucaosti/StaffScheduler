@@ -154,8 +154,11 @@ describe('TimeOffService.approve', () => {
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
-    conn.execute.mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple);
+      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
+      .mockResolvedValueOnce([[], null] as Tuple); // no delegations
+    conn.execute
+      .mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValueOnce([[], null] as Tuple); // may not decide
 
     const service = new TimeOffService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Not authorized/);

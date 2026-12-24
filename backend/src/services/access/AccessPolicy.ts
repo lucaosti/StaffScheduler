@@ -382,6 +382,13 @@ export class AccessPolicy {
     list.forEach(check);
   }
 
+  /** The rows among `ids` that lie inside `scope`. */
+  async within(kind: ScopedKind, scope: Scope, ids: number[]): Promise<Set<number>> {
+    if (scope === null) return new Set(ids);
+    const rows = await this.resolve(kind, ids);
+    return new Set([...rows].filter(([, row]) => rowInScope(kind, scope, row)).map(([id]) => id));
+  }
+
   /**
    * Owner-or-permission for a row of `kind`: its owner passes; anyone else needs
    * one of `permissions` (403 otherwise) and the row inside that scope (404).
