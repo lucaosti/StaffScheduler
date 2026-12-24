@@ -27,7 +27,10 @@ import { OptimizationFailedError } from '../errors';
 import { registry } from '../observability/metrics';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
-jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+jest.mock('../services/archivedSchedules', () => ({
+  lockOpenShifts: async () => undefined,
+  lockOpenSchedule: async () => undefined,
+}));
 
 jest.mock('../optimization/ScheduleOptimizerORTools');
 // Only the #811 test below reaches a real optimize(); everywhere else the

@@ -9,7 +9,7 @@
  *   - IDOR: schedule access outside org-unit scope returns 403
  *   - IDOR: schedule /shifts sub-resource outside scope returns 403
  *   - IDOR: schedule by user (cross-user, no manage perm) returns 403
- *   - IDOR: directory vCard requires user.read permission
+ *   - IDOR: directory vCard of someone else requires user.read permission
  *   - Delegation cap: delegatee cannot exceed delegator's current permissions
  *
  * @author Luca Ostinelli
@@ -92,12 +92,8 @@ const assignmentsApp = (): express.Express =>
 const schedulesApp = (): express.Express =>
   mountRouter('/api/schedules', createSchedulesRouter(fakePool));
 
-const directoryApp = (): express.Express => {
-  const app = express();
-  app.use(express.json());
-  app.use('/api/directory', createDirectoryRouter(fakePool));
-  return app;
-};
+const directoryApp = (): express.Express =>
+  mountRouter('/api/directory', createDirectoryRouter(fakePool));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -165,6 +161,7 @@ describe('insufficient permission', () => {
 
   it('GET /api/directory/users/2/vcard for employee without user.read returns 403', async () => {
     resetUser({ role: 'employee' });
+    policy.row(2);
     const res = await request(directoryApp()).get('/api/directory/users/2/vcard');
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
@@ -379,6 +376,7 @@ describe('IDOR: schedule GET /user/:userId', () => {
 describe('IDOR: directory GET /users/:id/vcard', () => {
   it('employee downloads their own vCard without user.read', async () => {
     resetUser({ id: 7, role: 'employee' });
+    policy.row(7);
     (UserDirectoryService.prototype.getProfile as jest.Mock).mockResolvedValue({ id: 7, email: 'a@b.com' });
     (UserDirectoryService.prototype.exportVcf as jest.Mock).mockResolvedValue('BEGIN:VCARD\nEND:VCARD');
     const res = await request(directoryApp()).get('/api/directory/users/7/vcard');
@@ -396,6 +394,7 @@ describe('IDOR: directory GET /users/:id/vcard', () => {
 
   it('employee without user.read cannot download another users vCard returns 403', async () => {
     resetUser({ role: 'employee' });
+    policy.row(7);
     const res = await request(directoryApp()).get('/api/directory/users/7/vcard');
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
