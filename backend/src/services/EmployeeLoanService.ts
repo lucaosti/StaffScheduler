@@ -432,7 +432,7 @@ export class EmployeeLoanService {
     return refreshed;
   }
 
-  /** Notify both unit managers and (when needed) the approver. */
+  /** Tells both unit managers, except the approver: they were told when the step opened. */
   private async fanOutNotifications(loan: EmployeeLoan): Promise<void> {
     const [units] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, manager_user_id FROM org_units WHERE id IN (?, ?)`,
@@ -443,7 +443,7 @@ export class EmployeeLoanService {
       const mgr = u.manager_user_id as number | null;
       if (mgr) targets.add(mgr);
     }
-    if (loan.approverUserId && loan.status === 'pending') targets.add(loan.approverUserId);
+    if (loan.approverUserId && loan.status === 'pending') targets.delete(loan.approverUserId);
 
     for (const userId of targets) {
       this.notifications.notifyAsync({

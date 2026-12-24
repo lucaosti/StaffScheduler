@@ -10,6 +10,7 @@
 
 import type { PoolConnection } from 'mysql2/promise';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
+import { NotificationService } from '../services/NotificationService';
 import { ConflictError } from '../errors';
 
 type Tuple = [unknown, unknown];
@@ -30,6 +31,11 @@ const makePool = () => {
     conn: conn as unknown as PoolConnection,
   };
 };
+
+// Who is told is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
+beforeEach(() => {
+  jest.spyOn(NotificationService.prototype, 'notifyWithin').mockResolvedValue(1);
+});
 
 const buildPaRow = (overrides: Record<string, unknown> = {}) => ({
   id: 501,

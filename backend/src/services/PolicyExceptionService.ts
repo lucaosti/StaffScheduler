@@ -93,7 +93,7 @@ export class PolicyExceptionService {
     if (!policy) throw new NotFoundError('Policy not found');
 
     const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
-    const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
+    const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
     const [step] = workflow.steps;
 
     // Checked BEFORE inserting the request, as in EmployeeLoanService.create: a
@@ -141,19 +141,6 @@ export class PolicyExceptionService {
       // stranded, undecidable request behind.
       await this.pool.execute(`DELETE FROM policy_exception_requests WHERE id = ?`, [created.id]);
       throw new ConflictError('No approver could be resolved for this exception request — approver resolution changed during creation. Please retry.');
-    }
-
-    // notifyAsync is fire-and-forget and already logs its own failures (see
-    // NotificationService.notifyAsync) — it never throws synchronously, so a
-    // try/catch here could never fire. Removed rather than kept as
-    // reassuring-looking dead code.
-    if (!pa.autoApprove && approverUserId) {
-      this.notifications.notifyAsync({
-        userId: approverUserId,
-        type: 'policy.exception.requested',
-        title: 'Policy exception request',
-        body: `Exception requested for policy ${policy.policyKey} on ${input.targetType}#${input.targetId}.`,
-      });
     }
 
     return this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>

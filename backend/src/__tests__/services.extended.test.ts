@@ -351,27 +351,6 @@ describe('PolicyExceptionService extended', () => {
     ).rejects.toThrow('Failed to create exception request');
   });
 
-  it('notifies the resolved approver on a pending create without blocking on it', async () => {
-    // notifyAsync is fire-and-forget (see NotificationService.notifyAsync) —
-    // a failure there logs and never propagates, so create() itself must
-    // succeed regardless of what the notification insert does.
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
-      .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple) // INSERT
-      .mockResolvedValueOnce([[exceptionRow({ id: 9, status: 'pending' })], null] as Tuple) // getById
-      .mockRejectedValueOnce(new Error('notify-fail')) // notification insert fails
-      .mockResolvedValue([[], null] as Tuple); // createPendingApprovalForStep's own SQL
-    const svc = new PolicyExceptionService(pool);
-    const internals = spyPolicyExceptionCreation(svc);
-    jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
-
-    const result = await svc.create({
-      policyId: 1, targetType: 't', targetId: 1, requestedByUserId: 7,
-    });
-    expect(result.status).toBe('pending');
-  });
-
   it('refuses upfront when the first step cannot resolve an approver', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple); // policy
@@ -384,15 +363,13 @@ describe('PolicyExceptionService extended', () => {
     ).rejects.toThrow(/policy has no owner who can decide it/);
   });
 
-  it('create with non-actor approver yields pending, attaches the first step, and notifies', async () => {
+  it('create with non-actor approver yields pending and attaches the first step', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
       .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple) // SELECT created
-      // fanOutNotifications-equivalent notifyAsync insert + createPendingApprovalForStep
-      // fall through to a permissive default.
-      .mockResolvedValue([[], null] as Tuple);
+      .mockResolvedValue([[], null] as Tuple); // audit
     const svc = new PolicyExceptionService(pool);
     const internals = spyPolicyExceptionCreation(svc);
     const createPa = jest
@@ -414,7 +391,7 @@ describe('PolicyExceptionService extended', () => {
     );
   });
 
-  it('approves at once, without notifying, a request made by the policy owner', async () => {
+  it('approves at once a request made by the policy owner', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
@@ -430,7 +407,6 @@ describe('PolicyExceptionService extended', () => {
 
     expect(created.status).toBe('approved');
     expect(approve).toHaveBeenCalledWith(5, 8, expect.stringContaining('auto-approved'));
-    expect(execute.mock.calls.some((c) => String(c[0]).includes('INSERT INTO notifications'))).toBe(false);
   });
 
   it('deletes the stranded request when approver resolution changes mid-flight', async () => {

@@ -21,6 +21,7 @@ import { nextState, actionForDecision } from './ApprovalStateMachine';
 import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
+import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
 import { DecisionAuthority } from './access/DecisionAuthority';
 
@@ -42,6 +43,13 @@ export interface DecidePendingApprovalResult {
 }
 
 const AUTO_APPROVAL_NOTE = 'auto-approved (the requester is the approver)';
+
+const REQUEST_NAMES: Record<keyof PendingApprovalEntityRef, string> = {
+  timeOffRequestId: 'Time-off request',
+  employeeLoanId: 'Loan request',
+  shiftSwapRequestId: 'Shift swap request',
+  policyExceptionId: 'Policy exception request',
+};
 
 const mapPendingApprovalRow = (r: any): PendingApproval => ({
   id: r.id,
@@ -68,11 +76,13 @@ export class ApprovalDecisionService {
   private resolution: ApproverResolutionService;
   private webhooks: WebhookService;
   private authority: DecisionAuthority;
+  private notifications: NotificationService;
 
   constructor(private pool: Pool) {
     this.resolution = new ApproverResolutionService(pool);
     this.webhooks = new WebhookService(pool);
     this.authority = new DecisionAuthority(pool);
+    this.notifications = new NotificationService(pool);
   }
 
   async getPendingApprovalById(id: number, db: Pool | PoolConnection = this.pool): Promise<PendingApproval | null> {
@@ -93,6 +103,9 @@ export class ApprovalDecisionService {
    * Returns null when the step resolves to nobody: the caller must refuse or
    * undo, since a request without an open step can never be decided.
    *
+   * The step and the notice to its approver are saved together, in the
+   * caller's transaction when there is one.
+   *
    * `autoApprove` is the one evaluation of `autoApproveForOwner`, for every
    * step of every request type; the caller hands it to `approveOwnStep`.
    */
@@ -101,28 +114,45 @@ export class ApprovalDecisionService {
     step: ApprovalStep,
     entityRef: PendingApprovalEntityRef,
     ctx: ResolveContext,
-    db: Pool | PoolConnection = this.pool
+    conn?: PoolConnection
   ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
     const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx);
     if (assignedToUserId === null) return null;
+    const isRequester = assignedToUserId === ctx.actorUserId;
 
-    const id = await this.insertPendingApproval(db, entityRef, {
-      workflowId,
-      stepId: step.id,
-      stepOrder: step.stepOrder,
-      assignedToUserId,
-      assignedToOrgUnitId: step.approverScope === 'unit_structure' ? ctx.orgUnitId! : null,
+    const open = async (db: PoolConnection): Promise<PendingApproval | null> => {
+      const id = await this.insertPendingApproval(db, entityRef, {
+        workflowId,
+        stepId: step.id,
+        stepOrder: step.stepOrder,
+        assignedToUserId,
+        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? ctx.orgUnitId! : null,
+      });
+      if (!isRequester) await this.notifyApprover(db, assignedToUserId, entityRef);
+      return this.getPendingApprovalById(id, db);
+    };
+    const created = await (conn ? open(conn) : withTransaction(this.pool, open));
+    return created && { ...created, autoApprove: step.autoApproveForOwner && isRequester };
+  }
+
+  /** Tells `userId` that a step now waits for them. */
+  private async notifyApprover(conn: PoolConnection, userId: number, entityRef: PendingApprovalEntityRef): Promise<void> {
+    const [[kind, id]] = Object.entries(entityRef) as Array<[keyof PendingApprovalEntityRef, number]>;
+    await this.notifications.notifyWithin(conn, {
+      userId,
+      type: 'approval.requested',
+      title: 'Approval requested',
+      body: `${REQUEST_NAMES[kind]} #${id} is waiting for your decision.`,
+      link: '/approvals/pending',
     });
-    const created = await this.getPendingApprovalById(id, db);
-    return created && { ...created, autoApprove: step.autoApproveForOwner && assignedToUserId === ctx.actorUserId };
   }
 
   private async insertPendingApproval(
-    db: Pool | PoolConnection,
+    conn: PoolConnection,
     entityRef: PendingApprovalEntityRef,
     row: Pick<PendingApproval, 'workflowId' | 'stepId' | 'stepOrder' | 'assignedToUserId' | 'assignedToOrgUnitId'>
   ): Promise<number> {
-    const [result] = await db.execute<ResultSetHeader>(
+    const [result] = await conn.execute<ResultSetHeader>(
       `INSERT INTO pending_approvals
          (time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
           workflow_id, step_id, step_order, assigned_to_user_id, assigned_to_org_unit_id, status)
@@ -367,16 +397,19 @@ export class ApprovalDecisionService {
     );
     if (memberRows.length === 0) throw new ValidationError('targetUserId must be a member of the structure');
 
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE pending_approvals SET assigned_to_user_id = ?, open_to_structure = FALSE WHERE id = ? AND status = 'pending'`,
-      [targetUserId, pendingApprovalId]
-    );
-    if (result.affectedRows === 0) throw new ConflictError('Cannot reassign a decision that was decided concurrently');
-    await this.pool.execute(
-      `INSERT INTO decision_reassignments (pending_approval_id, action, actor_user_id, target_user_id)
-       VALUES (?, 'delegated_to_person', ?, ?)`,
-      [pendingApprovalId, headUserId, targetUserId]
-    );
+    await withTransaction(this.pool, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE pending_approvals SET assigned_to_user_id = ?, open_to_structure = FALSE WHERE id = ? AND status = 'pending'`,
+        [targetUserId, pendingApprovalId]
+      );
+      if (result.affectedRows === 0) throw new ConflictError('Cannot reassign a decision that was decided concurrently');
+      await conn.execute(
+        `INSERT INTO decision_reassignments (pending_approval_id, action, actor_user_id, target_user_id)
+         VALUES (?, 'delegated_to_person', ?, ?)`,
+        [pendingApprovalId, headUserId, targetUserId]
+      );
+      if (targetUserId !== headUserId) await this.notifyApprover(conn, targetUserId, this.entityRefFromPendingApproval(pa));
+    });
     return (await this.getPendingApprovalById(pendingApprovalId))!;
   }
 
@@ -521,6 +554,7 @@ export class ApprovalDecisionService {
           assignedToUserId: escalatedToUserId,
           assignedToOrgUnitId: null,
         });
+        await this.notifyApprover(conn, escalatedToUserId, entityRef);
         return true;
       });
       if (escalated) items.push({ pendingApprovalId: pa.id, entityRef, escalatedToUserId });

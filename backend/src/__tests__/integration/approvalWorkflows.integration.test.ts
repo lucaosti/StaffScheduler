@@ -1,7 +1,8 @@
 /**
  * Approval workflows against a real MySQL server: what "approve the owner's own
  * request" does for every request type, who may decide in someone's place, and
- * that a decision, its effect and the next step happen together or not at all.
+ * that a decision, its effect and the next step happen together or not at all, and
+ * who is told that a step waits for them.
  *
  * Run with: npm run test:integration
  *
@@ -374,5 +375,62 @@ describe('deciding in someone\'s place', () => {
     await openToUnit();
     await expectMayDecide(employee, request.id, false);
     await expectMayDecide(colleague, request.id, true);
+  });
+});
+
+describe('the notice to the approver', () => {
+  /** Who was told since the last test, in order. */
+  const told = async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, title, body, link FROM notifications WHERE type = 'approval.requested' ORDER BY id`
+    );
+    return rows;
+  };
+
+  beforeEach(() => admin.query('DELETE FROM notifications'));
+
+  it('goes once to the approver of each step', async () => {
+    await setApprovers(colleague, manager);
+    const request = await fileTimeOff(nextDate(), employee);
+    const notice = {
+      title: 'Approval requested',
+      body: `Time-off request #${request.id} is waiting for your decision.`,
+      link: '/approvals/pending',
+    };
+    expect(await told()).toEqual([{ user_id: colleague, ...notice }]);
+    await services.timeOff.approve(request.id, colleague);
+    expect(await told()).toEqual([{ user_id: colleague, ...notice }, { user_id: manager, ...notice }]);
+  });
+
+  it.each(requestTypes)('%s: never goes to the requester', async (changeType, file) => {
+    await setApprovers(manager);
+    await setAutoApprove(changeType, false);
+    await file();
+    expect(await told()).toEqual([]);
+  });
+
+  it('goes to the person an overdue step is handed to', async () => {
+    await setApprovers(colleague);
+    await admin.query('UPDATE approval_steps SET escalate_after_hours = 1');
+    await fileTimeOff(nextDate(), employee);
+    await admin.query('UPDATE pending_approvals SET created_at = NOW() - INTERVAL 2 DAY');
+    await services.decisions.processEscalations();
+    expect((await told()).map((notice) => notice.user_id)).toEqual([colleague, manager]);
+  });
+
+  it('goes to the person the head of a unit hands the decision to', async () => {
+    await setApprovers(manager);
+    const request = await fileTimeOff(nextDate(), employee);
+    await admin.query('UPDATE pending_approvals SET assigned_to_org_unit_id = ?', [unit]);
+    const [step] = await stepsOf(request.id);
+    await services.decisions.delegateToPerson(step.id, manager, colleague);
+    expect((await told()).map((notice) => notice.user_id)).toEqual([manager, colleague]);
+  });
+
+  it('is not sent when the decision that opens the next step fails', async () => {
+    await setApprovers(colleague, null);
+    const request = await fileTimeOff(nextDate(), employee);
+    await expect(services.timeOff.approve(request.id, colleague)).rejects.toThrow(/next step/);
+    expect(await told()).toHaveLength(1);
   });
 });
