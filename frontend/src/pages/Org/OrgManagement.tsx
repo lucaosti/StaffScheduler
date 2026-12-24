@@ -1,9 +1,11 @@
 /**
  * Org management page.
  *
- * Provides three tabs:
+ * Provides four tabs:
  *   - Tree: view the org tree; administrators create, edit and delete units.
  *     Fully self-contained in OrgTree.
+ *   - Departments: list, create, edit, staff and delete departments.
+ *     Fully self-contained in DepartmentsTab.
  *   - Members: list memberships of a selected unit and add / promote-to-primary / remove.
  *     Renders MemberList; its handlers live in useOrgMembersActions.
  *   - Loans: create a cross-department loan request, view the list, and act on pending ones.
@@ -28,12 +30,13 @@ import {
 } from '../../hooks/useOrg';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
+import DepartmentsTab from './DepartmentsTab';
 import LoansTab from './LoansTab';
 import { useOrgMembersActions } from './useOrgMembersActions';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 
-type Tab = 'tree' | 'members' | 'loans';
+type Tab = 'tree' | 'departments' | 'members' | 'loans';
 
 // Not a literal in the JSX-attribute sense — a state value used from inside
 // an event handler prop, kept as an identifier so the i18n literal-string
@@ -118,6 +121,14 @@ const OrgManagement: React.FC = () => {
         </li>
         <li className="nav-item">
           <button
+            className={`nav-link ${activeTab === 'departments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('departments')}
+          >
+            {t('orgManagement.tabs.departments')}
+          </button>
+        </li>
+        <li className="nav-item">
+          <button
             className={`nav-link ${activeTab === 'members' ? 'active' : ''}`}
             onClick={() => setActiveTab('members')}
           >
@@ -145,6 +156,8 @@ const OrgManagement: React.FC = () => {
           }}
         />
       )}
+
+      {activeTab === 'departments' && <DepartmentsTab units={units} />}
 
       {activeTab === 'members' && (
         <MemberList
