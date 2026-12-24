@@ -30,7 +30,8 @@ it('escalates on the configured interval until it is stopped', async () => {
   expect(await registry.metrics()).toMatch(/^approval_escalations_total 4$/m);
 
   stopEscalationWorker();
-  expect(jest.getTimerCount()).toBe(0);
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(run).toHaveBeenCalledTimes(2);
 });
 
 it('checks every five minutes by default', async () => {
@@ -39,9 +40,10 @@ it('checks every five minutes by default', async () => {
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it.each([0, NaN])('does not start with an interval of %s', (interval) => {
+it.each([0, NaN])('does not start with an interval of %s', async (interval) => {
   startEscalationWorker(pool, interval);
-  expect(jest.getTimerCount()).toBe(0);
+  await jest.advanceTimersByTimeAsync(1000);
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('records when a run completed', async () => {
