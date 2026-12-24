@@ -5,10 +5,9 @@
  * in, with which roles". This answers "who is this person" — the same human,
  * a different question, and in most organisations a different audience.
  *
- * WHY A FIELD'S VISIBILITY IS SHOWN NEXT TO IT. Custom fields carry
- * `isPublic`, and a field someone fills in without knowing who will read it is
- * how a private note becomes a published one. The flag is stated on every row
- * rather than hidden in an edit dialog nobody opens.
+ * WHY EVERY FIELD SAYS WHETHER IT IS IN THE vCARD. `isPublic` puts a custom
+ * field in the exported card, which leaves the application. Whoever can open
+ * the profile reads the others too, so the label must not promise more.
  *
  * WHY THE vCARD IS A LINK AND NOT A FETCH. The endpoint returns a file with a
  * content type. Pulling it through the typed client into a blob, only to hand
@@ -276,10 +275,7 @@ const Directory: React.FC = () => {
           {runImport.data?.data ? (
             <>
               <div className="alert alert-success">
-                {t('directory.bulkImport.createdMessage', {
-                  count: runImport.data.data.inserted,
-                  plural: runImport.data.data.inserted === 1 ? '' : 's',
-                })}
+                {t('directory.bulkImport.createdMessage', { count: runImport.data.data.inserted })}
                 {runImport.data.data.skipped.length > 0 && (
                   <>
                     {' '}
@@ -370,10 +366,7 @@ const Directory: React.FC = () => {
                           onClick={doImport}
                           disabled={runImport.isPending || !orgUnitId || ('password' in credential && credential.password.length < 8)}
                         >
-                          {t('directory.bulkImport.confirmImport', {
-                            count: willCreate,
-                            plural: willCreate === 1 ? '' : 's',
-                          })}
+                          {t('directory.bulkImport.confirmImport', { count: willCreate })}
                         </button>
                       </div>
                     </div>
