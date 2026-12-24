@@ -589,7 +589,7 @@ describe('AssignmentService.completeAssignment', () => {
 });
 
 describe('AssignmentService.declineAssignment', () => {
-  it('aliases cancel', async () => {
+  it('cancels the assignment', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute

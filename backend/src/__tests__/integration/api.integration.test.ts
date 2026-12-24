@@ -7305,14 +7305,14 @@ describe('status changes (#986)', () => {
     expect((await noticesOf(person)).map((n) => n.type)).toEqual(['schedule.published']);
   });
 
-  it('tells who plans a published shift when it is declined, pending or confirmed (#1207)', async () => {
+  it('tells who plans a published shift when it is declined (#1207)', async () => {
     const declinedOf = async (user: number) =>
       (await admin.query<mysql.RowDataPacket[]>(
         `SELECT body, link FROM notifications WHERE user_id = ? AND type = 'assignment.declined' ORDER BY id`,
         [user]
       ))[0];
-    const decline = async (schedule: string, assignment: string, planner = manager) => {
-      const { scheduleId, assignmentId } = await makeAssignment(schedule, assignment);
+    const decline = async (schedule: string, planner = manager) => {
+      const { scheduleId, assignmentId } = await makeAssignment(schedule, 'pending');
       if (planner !== manager) {
         await admin.query(
           `UPDATE schedules sc JOIN departments d ON d.id = sc.department_id
@@ -7325,14 +7325,20 @@ describe('status changes (#986)', () => {
       return { body: 'Status Person, 2046-01-01 09:00–17:00.', link: `/shifts?staff=${shift.id}` };
     };
 
-    const told = [await decline('published', 'pending'), await decline('published', 'confirmed')];
-    await decline('draft', 'pending');
-    expect(await declinedOf(manager)).toEqual(told);
+    const notice = await decline('published');
+    await decline('draft');
+    expect(await declinedOf(manager)).toEqual([notice]);
 
     // A department without a manager: the author of the schedule hears it.
     const author = await insertUser();
-    const notice = await decline('published', 'pending', author);
-    expect(await declinedOf(author)).toEqual([notice]);
+    const toAuthor = await decline('published', author);
+    expect(await declinedOf(author)).toEqual([toAuthor]);
+  });
+
+  it('refuses to decline a shift already confirmed (#1294)', async () => {
+    const { assignmentId } = await makeAssignment('published', 'confirmed');
+    expect((await send('patch', `/assignments/${assignmentId}/decline`)).status).toBe(409);
+    expect(await statusOf('shift_assignments', assignmentId)).toBe('confirmed');
   });
 
   describe('archiving (#1206)', () => {

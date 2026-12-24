@@ -112,8 +112,8 @@ describe('<Policies />', () => {
     mockListPresets.mockResolvedValue(
       ok([
         {
-          key: 'eu_working_time_directive',
-          name: 'EU Working Time Directive',
+          key: 'eu_basic_limits',
+          name: 'EU basic limits',
           description: 'Baseline rest and weekly-hours limits.',
           rules: [{ policyKey: 'min_rest_hours', policyValue: { hours: 11 }, description: 'x' }],
         },
@@ -256,13 +256,13 @@ describe('<Policies />', () => {
 
     await userEvent.selectOptions(
       screen.getByLabelText(/load compliance preset/i),
-      'eu_working_time_directive'
+      'eu_basic_limits'
     );
     await userEvent.click(screen.getByRole('button', { name: /^load$/i }));
 
     const confirmBtn = await screen.findByRole('button', { name: /^confirm$/i });
     await userEvent.click(confirmBtn);
 
-    expect(mockApplyPreset).toHaveBeenCalledWith('eu_working_time_directive');
+    expect(mockApplyPreset).toHaveBeenCalledWith('eu_basic_limits');
   });
 });

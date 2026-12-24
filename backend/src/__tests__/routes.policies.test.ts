@@ -336,7 +336,7 @@ describe('compliance presets', () => {
   it('GET /presets lists the available presets without touching the DB', async () => {
     const res = await request(mountApp()).get('/api/policies/presets');
     expect(res.status).toBe(200);
-    expect(res.body.data.some((p: { key: string }) => p.key === 'eu_working_time_directive')).toBe(true);
+    expect(res.body.data.some((p: { key: string }) => p.key === 'eu_basic_limits')).toBe(true);
     expect(PolicyService.prototype.list).not.toHaveBeenCalled();
   });
 
@@ -346,7 +346,7 @@ describe('compliance presets', () => {
       .fn()
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
 
-    const res = await request(mountApp()).post('/api/policies/presets/eu_working_time_directive/apply');
+    const res = await request(mountApp()).post('/api/policies/presets/eu_basic_limits/apply');
 
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(3);
@@ -368,7 +368,7 @@ describe('compliance presets', () => {
       .fn()
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
 
-    const res = await request(mountApp()).post('/api/policies/presets/eu_working_time_directive/apply');
+    const res = await request(mountApp()).post('/api/policies/presets/eu_basic_limits/apply');
 
     expect(res.status).toBe(200);
     expect(PolicyService.prototype.update).toHaveBeenCalledWith(
