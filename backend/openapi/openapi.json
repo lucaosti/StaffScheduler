@@ -8847,7 +8847,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Role granted."
           },
           "400": {

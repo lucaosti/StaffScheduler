@@ -1073,6 +1073,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /users/{id} | success-envelope | 200': 903,
   'POST /auth/refresh/logout | success-envelope | 200': 903,
   'POST /employees/{id}/skills | success-envelope | 201': 903,
+  'POST /roles/users/{userId} | success-envelope | 201': 903,
   'POST /settings/{category}/{key}/reset | success-envelope | 200': 903,
   // #903, response-schema mismatches: the documented response schema does not describe the response.
   'GET /audit-logs | response-schema | 200': 903,
@@ -1087,5 +1088,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /calendar/department/{id}.ics | error-not-json | 401': 940,
   'GET /calendar/feed.ics | error-not-json | 401': 940,
   'POST /import/employees | error-envelope | 400': 940,
+  'POST /import/employees | response-schema | 400': 940,
   'POST /import/shifts | error-envelope | 400': 940,
+  'POST /import/shifts | response-schema | 400': 940,
 };

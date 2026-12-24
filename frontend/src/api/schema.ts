@@ -6293,7 +6293,7 @@ export interface paths {
             };
             responses: {
                 /** @description Role granted. */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
