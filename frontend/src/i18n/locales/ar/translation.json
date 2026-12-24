@@ -570,7 +570,6 @@
   "employees.loading": "جارٍ تحميل الموظفين...",
   "employees.loadFailed": "تعذر تحميل الموظفين. يرجى التأكد من تشغيل الخادم الخلفي وتعبئة قاعدة البيانات.",
   "employees.deleteFailed": "تعذر حذف الموظف",
-  "employees.saveFailed": "تعذر حفظ الموظف",
   "employees.missingIdError": "تعذر تحديث الموظف: المعرف مفقود",
   "employees.searchPlaceholder": "البحث عن الموظفين...",
   "employees.searchAriaLabel": "البحث عن الموظفين",

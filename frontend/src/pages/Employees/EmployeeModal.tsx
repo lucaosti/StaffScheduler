@@ -6,6 +6,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import ErrorAlert from '../../components/ErrorAlert';
 import CredentialChoice from '../../components/CredentialChoice';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { Department, Employee, InitialCredential } from '../../types';
@@ -14,11 +15,13 @@ import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/empl
 interface Props {
   editingEmployee: Employee | null;
   departments: Department[];
+  /** Why the last save was refused. */
+  error: unknown;
   onClose: () => void;
   onSubmit: (data: CreateEmployeeData | UpdateEmployeeData) => void;
 }
 
-const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose, onSubmit }) => {
+const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, error, onClose, onSubmit }) => {
   const { t } = useTranslation();
   // The form edits the primary department; any others are sent back unchanged.
   const [primaryDepartmentId, ...otherDepartmentIds] = editingEmployee?.departmentIds ?? [];
@@ -39,6 +42,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, onClose,
             <button type="button" className="btn-close" onClick={onClose}></button>
           </div>
           <div className="modal-body">
+            {Boolean(error) && <ErrorAlert error={error} />}
             <form onSubmit={(e) => {
               e.preventDefault();
               const formData = new FormData(e.currentTarget);
