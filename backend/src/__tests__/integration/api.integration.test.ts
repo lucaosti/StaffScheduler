@@ -3648,6 +3648,11 @@ describe('notices about published shifts (#1031)', () => {
     );
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
-    expect(await newNotices()).toEqual(notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call'));
+    const assigned = notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call');
+    expect(await newNotices()).toEqual(assigned);
+
+    await admin.query(`UPDATE on_call_assignments SET status = 'cancelled' WHERE period_id = ?`, [period.insertId]);
+    await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
+    expect(await newNotices()).toEqual(assigned);
   });
 });

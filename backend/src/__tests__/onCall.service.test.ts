@@ -144,6 +144,7 @@ describe('OnCallService.assign', () => {
         [{ id: 1, max_staff: 4, assigned_count: 1, date: driverDate('2026-05-01'), start_time: '20:00:00', end_time: '08:00:00' }],
         null,
       ])
+      .mockResolvedValueOnce([[], null]) // not assigned yet
       .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null]) // INSERT assignment
       .mockResolvedValue([{ affectedRows: 1, insertId: 1 }, null]); // status promote, notification
     execute.mockResolvedValueOnce([

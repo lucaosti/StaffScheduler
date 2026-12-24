@@ -265,6 +265,13 @@ export class OnCallService {
           throw new ConflictError('On-call period is already at max capacity');
         }
 
+        // Read before the write: the upsert reports the same affectedRows for a new row and an unchanged one.
+        const [alreadyAssigned] = await conn.execute<RowDataPacket[]>(
+          `SELECT id FROM on_call_assignments
+            WHERE period_id = ? AND user_id = ? AND status IN ('pending', 'confirmed') FOR UPDATE`,
+          [periodId, userId]
+        );
+
         const [insRes] = await conn.execute<ResultSetHeader>(
           `INSERT INTO on_call_assignments (period_id, user_id, status, assigned_by, notes)
            VALUES (?, ?, 'pending', ?, ?)
@@ -286,8 +293,7 @@ export class OnCallService {
           [periodId]
         );
 
-        // A repeated assignment updates the row (affectedRows 2) and is no news.
-        if (insRes.affectedRows === 1 && userId !== assignedBy && period.schedule_status !== 'draft') {
+        if (alreadyAssigned.length === 0 && userId !== assignedBy && period.schedule_status !== 'draft') {
           const hours = `${String(period.start_time).slice(0, 5)}–${String(period.end_time).slice(0, 5)}`;
           await this.notifications.notifyWithin(conn, {
             userId,
