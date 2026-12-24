@@ -115,7 +115,7 @@ export class ScheduleService {
     selfId = 0
   ): Promise<void> {
     // Calendar days as `YYYY-MM-DD`, which compare correctly as strings.
-    if (period.startDate >= period.endDate) throw new ConflictError('End date must be after start date');
+    if (period.startDate > period.endDate) throw new ConflictError('End date must not be before start date');
 
     // FOR UPDATE acquires gap locks under InnoDB REPEATABLE READ, preventing
     // concurrent INSERTs in the same date window from racing past this check.

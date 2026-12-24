@@ -2,12 +2,7 @@
  * Signs each demo account in once per run and saves the session for its page
  * helper (`adminPage`, `managerPage`, `employeePage`).
  *
- * The backend allows ten logins per IP per 15 minutes outside NODE_ENV=test,
- * and the e2e suite runs against a development backend. With every spec
- * logging in for itself — and Playwright starting a fresh worker, so a fresh
- * login, after every failure and retry — the budget ran out and unrelated
- * specs failed with 429. One login here, made outside that budget (see
- * `apiLogin`), serves every spec that is not about logging in.
+ * One login here serves every spec that is not about logging in.
  *
  * @author Luca Ostinelli
  */

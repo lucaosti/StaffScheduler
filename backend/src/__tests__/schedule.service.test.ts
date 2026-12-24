@@ -52,8 +52,26 @@ describe('ScheduleService.createSchedule', () => {
         startDate: '2026-05-31',
         endDate: '2026-05-01',
       } as never)
-    ).rejects.toThrow(/End date must be after start date/);
+    ).rejects.toThrow(/End date must not be before start date/);
     expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('accepts a schedule of a single day', async () => {
+    const { pool, execute, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ id: 3 }], null]) // department exists
+      .mockResolvedValueOnce([[], null]) // no overlapping schedule
+      .mockResolvedValueOnce([{ insertId: 7 }, null]);
+    execute.mockResolvedValueOnce([[buildScheduleRow({ id: 7 })], null]);
+    const created = await new ScheduleService(pool).createSchedule({
+      createdBy: 1,
+      name: 'One day',
+      departmentId: 3,
+      startDate: '2026-05-01',
+      endDate: '2026-05-01',
+    } as never);
+    expect(created.id).toBe(7);
+    expect(conn.commit).toHaveBeenCalled();
   });
 
   it('refuses an invalid department', async () => {

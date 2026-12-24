@@ -52,6 +52,7 @@ import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
+import { reopenCancelled } from './reopenCancelled';
 import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
@@ -235,10 +236,10 @@ export class AssignmentService {
         // round-trip inside an open transaction buys nothing, and a schedule
         // published between the read and the write would produce an unpinned
         // commitment. `shifts.schedule_id` is NOT NULL, so the join always
-        // matches and the row is always inserted.
-        const [result] = await withShiftNotices(this.pool, connection, [assignmentData.shiftId], assignmentData.actorId, () =>
-          connection.execute<ResultSetHeader>(
-            `INSERT INTO shift_assignments (shift_id, user_id, status, notes, is_pinned)
+        // matches and only an existing row can keep this one out.
+        const written = await withShiftNotices(this.pool, connection, [assignmentData.shiftId], assignmentData.actorId, async () => {
+          const [created] = await connection.execute<ResultSetHeader>(
+            `INSERT IGNORE INTO shift_assignments (shift_id, user_id, status, notes, is_pinned)
              SELECT ?, ?, 'pending', ?, sc.status = 'published'
                FROM shifts s
                JOIN schedules sc ON sc.id = s.schedule_id
@@ -249,10 +250,14 @@ export class AssignmentService {
               assignmentData.notes || null,
               assignmentData.shiftId,
             ]
-          )
-        );
+          );
+          return created.affectedRows === 0
+            ? reopenCancelled(connection, [assignmentData], assignmentData.actorId ?? null, assignmentData.notes || null)
+            : created;
+        });
+        if (written.affectedRows === 0) throw new ConflictError('User has already completed this shift');
 
-        const assignmentId = result.insertId;
+        const assignmentId = written.insertId;
         await connection.commit();
         logger.info(`Assignment created successfully: ${assignmentId}`);
 
