@@ -119,6 +119,7 @@ export const shiftSchema = z.object({
   departmentId: z.number().int(),
   departmentName: z.string().optional(),
   templateId: z.number().int().optional(),
+  templateName: z.string().optional(),
   /** Calendar date, `YYYY-MM-DD`. */
   date: timestamp,
   /** `HH:MM` (24h). */
@@ -215,6 +216,10 @@ export const userSchema = z.object({
   permissions: z.array(z.string()).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
+  /** When the personal data was erased; such an account is anonymous and stays inactive. */
+  erasedAt: timestamp.optional(),
+  /** Shifts ahead that deactivating the account would leave without the person. Only on `GET /users/{id}`. */
+  futureShifts: z.number().int().min(0).optional(),
 });
 export type User = z.infer<typeof userSchema>;
 

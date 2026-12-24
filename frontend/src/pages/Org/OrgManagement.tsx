@@ -31,6 +31,7 @@ import {
 } from '../../hooks/useOrg';
 import { useEnabledModules } from '../../hooks/useModules';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import ErrorAlert from '../../components/ErrorAlert';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
 import DepartmentsTab from './DepartmentsTab';
@@ -75,7 +76,8 @@ const OrgManagement: React.FC = () => {
   const unitsQuery = useOrgUnitsQuery();
   const loansQuery = useOrgLoansQuery(loansOn);
   const membersQuery = useOrgUnitMembersQuery(selectedUnitId);
-  const people = usePeopleQuery().data ?? [];
+  const peopleQuery = usePeopleQuery();
+  const people = peopleQuery.data ?? [];
 
   const units = unitsQuery.data?.units ?? [];
   const tree = unitsQuery.data?.tree ?? [];
@@ -105,6 +107,7 @@ const OrgManagement: React.FC = () => {
           />
         </div>
       )}
+      {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
 
       <QueryState
         isLoading={unitsQuery.isLoading || loansQuery.isLoading}

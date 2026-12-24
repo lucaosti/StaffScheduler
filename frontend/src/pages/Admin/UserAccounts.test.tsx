@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
 import UserAccounts from './UserAccounts';
@@ -27,15 +27,19 @@ const getUserAccounts = jest.fn();
 const createUserAccount = jest.fn();
 const updateUserAccount = jest.fn();
 const deactivateUserAccount = jest.fn();
-const inviteUserAccount = jest.fn();
+const sendPasswordLink = jest.fn();
+const erasePersonalData = jest.fn();
+const getUserAccount = jest.fn();
 
 jest.mock('../../services/userAccountService', () => ({
   __esModule: true,
   getUserAccounts: (...a: unknown[]) => getUserAccounts(...a),
+  getUserAccount: (id: number) => getUserAccount(id),
   createUserAccount: (...a: unknown[]) => createUserAccount(...a),
   updateUserAccount: (...a: unknown[]) => updateUserAccount(...a),
   deactivateUserAccount: (...a: unknown[]) => deactivateUserAccount(...a),
-  inviteUserAccount: (id: number) => inviteUserAccount(id),
+  sendPasswordLink: (id: number) => sendPasswordLink(id),
+  erasePersonalData: (id: number, name: string) => erasePersonalData(id, name),
 }));
 
 jest.mock('../../hooks/useRbac', () => ({
@@ -63,6 +67,7 @@ const account = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   permissions = ['user.read', 'user.manage', 'role.manage'];
   getUserAccounts.mockReset().mockImplementation(() => okResponse([account()]));
+  getUserAccount.mockReset().mockImplementation((id: number) => okResponse(account({ id, futureShifts: 3 })));
   createUserAccount.mockReset().mockImplementation(() => okResponse(account({ id: 2 })));
   updateUserAccount.mockReset().mockImplementation(() => okResponse(account()));
   deactivateUserAccount.mockReset().mockImplementation(() => okResponse(undefined));
@@ -139,7 +144,7 @@ describe('creating', () => {
     );
     await fillGrace();
     await submit();
-    expect(await screen.findByText('An invitation is on its way to grace@example.com.')).toBeInTheDocument();
+    expect(await screen.findByText('A link to choose a password is on its way to grace@example.com.')).toBeInTheDocument();
   });
 
   it('sends an initial password instead when asked to', async () => {
@@ -159,7 +164,7 @@ describe('creating', () => {
       orgUnitId: 4,
       password: 'correct-horse',
     });
-    expect(screen.queryByText(/invitation is on its way/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is on its way/i)).not.toBeInTheDocument();
   });
 
   it('requires an org unit, and offers only the active ones', async () => {
@@ -191,23 +196,32 @@ describe('creating', () => {
   });
 });
 
-describe('inviting again', () => {
-  it('sends a new invitation to an account that has never signed in', async () => {
-    inviteUserAccount.mockImplementation(() => okResponse({ invitationLink: null }));
+describe('sending a link to set a password', () => {
+  it('is an invitation until the person has signed in', async () => {
+    sendPasswordLink.mockImplementation(() => okResponse({ passwordLink: null }));
     render(<UserAccounts />);
     await userEvent.click(await screen.findByRole('button', { name: 'Send invitation' }));
-    expect(await screen.findByText('An invitation is on its way to ada@example.com.')).toBeInTheDocument();
-    expect(inviteUserAccount).toHaveBeenCalledWith(1);
+    expect(await screen.findByText('A link to choose a password is on its way to ada@example.com.')).toBeInTheDocument();
+    expect(sendPasswordLink).toHaveBeenCalledWith(1);
+  });
+
+  it('is a reset afterwards, and shows the link when the system sends no email', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    getUserAccounts.mockImplementation(() => okResponse([account({ lastLogin: '2026-01-01T08:00:00.000Z' })]));
+    sendPasswordLink.mockImplementation(() => okResponse({ passwordLink: link }));
+    render(<UserAccounts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Password link' }));
+    expect(await screen.findByLabelText(/give ada@example\.com this one-time link/i)).toHaveValue(link);
   });
 
   it.each([
-    ['has signed in', { lastLogin: '2026-01-01T08:00:00.000Z' }],
-    ['is deactivated', { isActive: false }],
-  ])('is not offered for an account that %s', async (_why, over) => {
+    ['deactivated', { isActive: false }],
+    ['the administrator\'s own', { id: 5 }],
+  ])('is not offered for an account that is %s', async (_why, over) => {
     getUserAccounts.mockImplementation(() => okResponse([account(over)]));
     render(<UserAccounts />);
     await screen.findByRole('cell', { name: 'Ada Lovelace' });
-    expect(screen.queryByRole('button', { name: 'Send invitation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /invitation|password link/i })).not.toBeInTheDocument();
   });
 });
 
@@ -221,10 +235,34 @@ describe('deactivating', () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
-  it('deactivates an account', async () => {
+  const openDeactivate = async () => {
     render(<UserAccounts />);
     await userEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    return within(screen.getByRole('dialog', { name: 'Deactivate Ada Lovelace' }));
+  };
+
+  it('deactivates an account once the number of freed shifts was shown', async () => {
+    const dialog = await openDeactivate();
+    expect(await dialog.findByText(/Future shifts left without this person: 3\./)).toBeInTheDocument();
+    expect(getUserAccount).toHaveBeenCalledWith(1);
+    expect(deactivateUserAccount).not.toHaveBeenCalled();
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Deactivate' }));
     await waitFor(() => expect(deactivateUserAccount).toHaveBeenCalledWith(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('changes nothing when it is cancelled', async () => {
+    const dialog = await openDeactivate();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(deactivateUserAccount).not.toHaveBeenCalled();
+  });
+
+  it('still says that shifts are freed when their number cannot be read', async () => {
+    getUserAccount.mockImplementation(() => Promise.reject(new Error('Not found')));
+    const dialog = await openDeactivate();
+    expect(dialog.getByText(/future shifts of this person will be left without them/)).toBeInTheDocument();
   });
 
   it('offers reactivation on a deactivated account', async () => {
@@ -234,6 +272,76 @@ describe('deactivating', () => {
     await waitFor(() =>
       expect(updateUserAccount).toHaveBeenCalledWith(1, { isActive: true })
     );
+  });
+});
+
+describe('personal data', () => {
+  beforeEach(() => {
+    permissions = ['user.read', 'privacy.manage'];
+    erasePersonalData.mockReset().mockImplementation(() => okResponse(undefined));
+  });
+
+  const openErase = async () => {
+    render(<UserAccounts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Erase data' }));
+    return within(screen.getByRole('dialog'));
+  };
+
+  it('links to the export of the person', async () => {
+    render(<UserAccounts />);
+    expect(await screen.findByRole('link', { name: 'Export data' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/\/users\/1\/export$/)
+    );
+  });
+
+  it('erases only once the full name is typed', async () => {
+    const dialog = await openErase();
+    expect(await dialog.findByText('Future shifts left without this person: 3.')).toBeInTheDocument();
+    const name = dialog.getByLabelText('Type Ada Lovelace to confirm');
+    await userEvent.type(name, 'Ada');
+    await userEvent.click(dialog.getByRole('button', { name: 'Erase data' }));
+    expect(await dialog.findByText('The name does not match.')).toBeInTheDocument();
+    expect(erasePersonalData).not.toHaveBeenCalled();
+
+    await userEvent.type(name, ' Lovelace');
+    await userEvent.click(dialog.getByRole('button', { name: 'Erase data' }));
+    await waitFor(() => expect(erasePersonalData).toHaveBeenCalledWith(1, 'Ada Lovelace'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the dialog open with the reason when the server refuses', async () => {
+    erasePersonalData.mockImplementation(() => Promise.reject(new Error('The last administrator cannot be erased')));
+    const dialog = await openErase();
+    await userEvent.type(dialog.getByLabelText('Type Ada Lovelace to confirm'), 'Ada Lovelace');
+    await userEvent.click(dialog.getByRole('button', { name: 'Erase data' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('The last administrator cannot be erased');
+  });
+
+  it('does not offer to erase one\'s own account', async () => {
+    getUserAccounts.mockImplementation(() => okResponse([account({ id: 5 })]));
+    render(<UserAccounts />);
+    expect(await screen.findByRole('link', { name: 'Export data' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Erase data' })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing on an erased account', async () => {
+    permissions = ['user.read', 'user.manage', 'privacy.manage'];
+    getUserAccounts.mockImplementation(() =>
+      okResponse([account({ isActive: false, erasedAt: '2026-12-01T08:00:00.000Z' })])
+    );
+    render(<UserAccounts />);
+    expect(await screen.findByText('Erased')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Export data' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /erase data|reactivate/i })).not.toBeInTheDocument();
+  });
+
+  it('is hidden without privacy.manage', async () => {
+    permissions = ['user.read', 'user.manage'];
+    render(<UserAccounts />);
+    expect(await screen.findByRole('button', { name: 'Deactivate' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Export data' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Erase data' })).not.toBeInTheDocument();
   });
 });
 

@@ -193,9 +193,8 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/settings/category/general'), 'settings.category');
   ok(await c.get('/settings/general/currency'), 'settings.get');
   ok(await c.put('/settings/currency', { currency: 'EUR' }), 'settings.currency');
-  ok(await c.put('/settings/time-period', { timePeriod: 'monthly' }), 'settings.time_period');
-  ok(await c.put('/settings/scheduling/max_shifts_per_week', { value: '6' }), 'settings.put');
-  ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
+  ok(await c.put('/settings/attendance/late_clock_in_grace_minutes', { value: '15' }), 'settings.put');
+  ok(await c.post('/settings/attendance/late_clock_in_grace_minutes/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
 
   // Employee field policy, translations, integrations.
@@ -266,7 +265,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/employees/export', { format: 'csv' }), 'employee.export');
   ok(await c.put(`/employees/${someone.userId}`, { position: '[SIM] senior' }), 'employee.update');
   ok(await c.get(`/directory/users/${someone.userId}`), 'directory.get');
-  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42' }] }), 'directory.fields');
+  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42', isPublic: true }] }), 'directory.fields');
   state.disposable.push(['DELETE', `/directory/users/${someone.userId}/fields/sim_locker`]);
   ok(await c.get(`/directory/users/${someone.userId}/vcard`), 'directory.vcard');
   ok(await c.get('/directory/vcard.vcf', { ids: `${someone.userId},${dept.head.userId}` }), 'directory.vcards');

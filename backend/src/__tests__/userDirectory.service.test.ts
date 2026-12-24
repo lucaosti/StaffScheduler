@@ -71,7 +71,7 @@ describe('UserDirectoryService.setFields', () => {
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]).mockRejectedValueOnce(failure);
     const service = new UserDirectoryService(pool);
     await expect(
-      service.setFields(7, [{ key: 'badge', value: 'A1' }, { key: 'locker', value: '42' }])
+      service.setFields(7, [{ key: 'badge', value: 'A1', isPublic: true }, { key: 'locker', value: '42', isPublic: false }])
     ).rejects.toBe(failure);
     expect(conn.rollback).toHaveBeenCalledTimes(1);
     expect(conn.commit).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ describe('UserDirectoryService.setFields', () => {
     conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
     const service = new UserDirectoryService(pool);
     await service.setFields(7, [
-      { key: 'birthday', value: '1990-01-01' },
+      { key: 'birthday', value: '1990-01-01', isPublic: true },
       { key: 'badge', value: '#42', isPublic: false },
     ]);
     expect(conn.commit).toHaveBeenCalled();
@@ -165,6 +165,16 @@ describe('UserDirectoryService.importVcf', () => {
     expect(out.skipped).toEqual([]);
   });
 
+  it('stores the extra fields of a card as private', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
+    await new UserDirectoryService(pool).importVcf(
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nX-ALLERGIES:penicillin\r\nEND:VCARD\r\n',
+      { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
+    );
+    expect(conn.execute).toHaveBeenCalledWith(expect.stringContaining('VALUES (?, ?, ?, 0)'), [5, 'allergies', 'penicillin']);
+  });
+
   it('skips cards whose email already exists', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[{ id: 99 }], null]);
@@ -189,14 +199,14 @@ describe('UserDirectoryService.importVcf', () => {
   });
 
   it('invites the people it creates when asked to, returning the link', async () => {
-    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue('https://app.example/l');
+    const sendLink = jest.spyOn(PasswordTokenService.prototype, 'sendLink').mockResolvedValue('https://app.example/l');
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
     const out = await new UserDirectoryService(pool).importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
       { orgUnitId: 4, defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
     );
-    expect(invite).toHaveBeenCalledWith(5, conn);
+    expect(sendLink).toHaveBeenCalledWith(5, 'invitation', conn);
     expect(out.invitationLinks).toEqual([{ email: 'bruno@example.local', link: 'https://app.example/l' }]);
   });
 });

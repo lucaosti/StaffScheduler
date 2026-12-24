@@ -18,6 +18,8 @@
  * @author Luca Ostinelli
  */
 
+import { ValidationError } from '../errors';
+
 /**
  * Duration of a shift in hours, overnight-aware, for a `shifts` row aliased `s`.
  *
@@ -102,6 +104,27 @@ export const PAGE_SIZE_DEFAULT = 25;
 export const PAGE_SIZE_MAX = 200;
 
 /**
+ * Rows an unpaginated listing may return before it refuses: enough for any
+ * plausible department and period, far below what strains the memory.
+ */
+const MAX_UNPAGINATED_ROWS = 5000;
+
+/** One row more than allowed, so that `assertNotCut` can tell a full list from a longer one. */
+export const UNPAGINATED_LIMIT = `LIMIT ${MAX_UNPAGINATED_ROWS + 1}`;
+
+/**
+ * Refuses a list read with `UNPAGINATED_LIMIT` that has more rows than allowed:
+ * a list cut short looks complete, and hides what is missing from it.
+ */
+export const assertNotCut = (rows: unknown[], what: string): void => {
+  if (rows.length > MAX_UNPAGINATED_ROWS) {
+    throw new ValidationError(
+      `Too many ${what} match this query (more than ${MAX_UNPAGINATED_ROWS}). Narrow the filters.`
+    );
+  }
+};
+
+/**
  * A safe `LIMIT n OFFSET m` for a paginated SELECT.
  *
  * WHY NOT PLACEHOLDERS. `pool.execute()` uses MySQL's binary prepared-statement
@@ -164,3 +187,13 @@ export const SHIFT_OVERLAP_SQL = `(
   AND TIMESTAMP(s.date, s.start_time) < ?
   AND ${SHIFT_ABS_END_SQL} > ?
 )`;
+
+/**
+ * Which assignments count, for a `shift_assignments` row aliased `sa`.
+ *
+ * Active ones take a place on the shift and the person's time: a completed
+ * shift still counts toward rest, hours and capacity. Worked ones are hours to
+ * report and pay: a pending shift may still be declined.
+ */
+export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
+export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";

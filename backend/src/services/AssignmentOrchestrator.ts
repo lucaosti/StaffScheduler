@@ -26,8 +26,10 @@ import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
+import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -74,16 +76,19 @@ export class AssignmentOrchestrator {
 
   /**
    * Applies `action` to the assignment. `around` receives the write and may add
-   * work to its transaction.
+   * work to its transaction; it must lock the shift, as `withShiftNotices` does.
    */
   private async transition(
     id: number,
     action: AssignmentAction,
-    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = (
-      _conn,
-      _before,
+    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = async (
+      conn,
+      before,
       write
-    ) => write()
+    ) => {
+      await lockOpenShifts(conn, [before.shiftId]);
+      await write();
+    }
   ): Promise<ShiftAssignment> {
     const before = await this.fetchById(id);
     if (!before) throw new NotFoundError('Assignment not found');
@@ -120,7 +125,7 @@ export class AssignmentOrchestrator {
   declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
     return this.transition(id, 'cancel', async (conn, before, write) => {
       await withShiftNotices(this.pool, conn, [before.shiftId], actorId, write);
-      if (before.status === 'confirmed') await noticeDeclined(this.pool, conn, before, actorId);
+      await noticeDeclined(this.pool, conn, before, actorId);
     });
   }
 
@@ -216,7 +221,7 @@ export class AssignmentOrchestrator {
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0
@@ -233,19 +238,14 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM shift_assignments sa
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
           AND NOT EXISTS (
             SELECT 1 FROM user_unavailability un
             WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM shift_skills ss
-            WHERE ss.shift_id = ? AND NOT EXISTS (
-              SELECT 1 FROM user_skills us WHERE us.user_id = u.id AND us.skill_id = ss.skill_id
-            )
-          )
+          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
           [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
         );

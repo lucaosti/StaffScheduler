@@ -9,7 +9,7 @@
  * - Performance analytics data
  * - Employee and shift summaries
  * - Cost and hour tracking
- * - Coverage and satisfaction metrics
+ * - Coverage metrics
  * - Error handling with custom ApiError
  * 
  * @author Luca Ostinelli

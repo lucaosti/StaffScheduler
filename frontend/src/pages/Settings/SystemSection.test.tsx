@@ -4,138 +4,86 @@
  * @author Luca Ostinelli
  */
 
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
-
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import SystemSection from './SystemSection';
 
-const mockGetSystemSettings = jest.fn();
+let stored: string;
+const mockGetCurrency = jest.fn();
 const mockUpdateCurrency = jest.fn();
-const mockUpdateTimePeriod = jest.fn();
-
-// Only the three network calls are stubbed. `isCurrency`/`isTimePeriod` are
-// pure predicates over the contract enums with no I/O, so the real ones are
-// kept: replacing the whole module left them `undefined` and the component
-// threw on the first change event — a mock that silently drops an export the
-// component depends on fails for a reason unrelated to what is under test.
 jest.mock('../../services/settingsService', () => ({
-  ...jest.requireActual('../../services/settingsService'),
-  getSystemSettings: () => mockGetSystemSettings(),
+  getCurrency: () => mockGetCurrency(),
   updateCurrency: (currency: string) => mockUpdateCurrency(currency),
-  updateTimePeriod: (tp: string) => mockUpdateTimePeriod(tp),
 }));
+
+const Amount = () => <output>{useFormatCurrency()(1234.5)}</output>;
 
 describe('<SystemSection />', () => {
   beforeEach(() => {
-    mockGetSystemSettings.mockResolvedValue({
-      success: true,
-      data: [
-        { category: 'general', key: 'currency', value: 'USD' },
-        { category: 'schedule', key: 'default_time_period', value: 'weekly' },
-      ],
+    stored = 'USD';
+    mockGetCurrency.mockImplementation(async () => ({ success: true, data: { currency: stored } }));
+    mockUpdateCurrency.mockImplementation(async (currency: string) => {
+      stored = currency;
+      return { success: true, data: { currency } };
     });
-    mockUpdateCurrency.mockResolvedValue({ success: true, data: {} });
-    mockUpdateTimePeriod.mockResolvedValue({ success: true, data: {} });
   });
 
-  afterEach(() => jest.clearAllMocks());
-
-  it('shows a loading spinner initially', () => {
+  it('shows the stored currency', async () => {
     render(<SystemSection />);
-    expect(screen.getByRole('status', { hidden: true })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Currency')).toHaveValue('USD');
   });
 
-  it('loads and displays the current settings from the API', async () => {
-    render(<SystemSection />);
+  it('changes the currency of the amounts on screen', async () => {
+    render(<><SystemSection /><Amount /></>);
+    expect(await screen.findByText('$1,234.50')).toBeInTheDocument();
 
-    await screen.findByLabelText(/^currency$/i);
-
-    const currencySelect = screen.getByLabelText(/^currency$/i) as HTMLSelectElement;
-    expect(currencySelect.value).toBe('USD');
-
-    const timePeriodSelect = screen.getByLabelText(/default time period/i) as HTMLSelectElement;
-    expect(timePeriodSelect.value).toBe('weekly');
-  });
-
-  /**
-   * `system_settings` is a free-text key/value table, so a stored value is not
-   * guaranteed to still be one the endpoint accepts (an older release, a
-   * manual edit, a seed). Before the values were validated on load, the select
-   * was set to a value none of its options carried — so it rendered blank
-   * while claiming to show the current setting, and saving then sent it and
-   * earned a 400 the user could not act on.
-   */
-  it('falls back to the default when a stored value is no longer accepted', async () => {
-    mockGetSystemSettings.mockResolvedValue({
-      success: true,
-      data: [
-        { category: 'general', key: 'currency', value: 'GBP' },
-        { category: 'schedule', key: 'default_time_period', value: 'fortnightly' },
-      ],
-    });
-    render(<SystemSection />);
-
-    await screen.findByLabelText(/^currency$/i);
-
-    const currencySelect = screen.getByLabelText(/^currency$/i) as HTMLSelectElement;
-    const timePeriodSelect = screen.getByLabelText(/default time period/i) as HTMLSelectElement;
-    expect(currencySelect.value).toBe('EUR');
-    expect(timePeriodSelect.value).toBe('monthly');
-  });
-
-  it('uses defaults when getSystemSettings fails', async () => {
-    mockGetSystemSettings.mockRejectedValue(new Error('Network error'));
-    render(<SystemSection />);
-
-    await screen.findByLabelText(/^currency$/i);
-
-    const currencySelect = screen.getByLabelText(/^currency$/i) as HTMLSelectElement;
-    expect(currencySelect.value).toBe('EUR');
-  });
-
-  it('uses defaults when API returns no matching settings', async () => {
-    mockGetSystemSettings.mockResolvedValue({ success: true, data: [] });
-    render(<SystemSection />);
-
-    await screen.findByLabelText(/^currency$/i);
-
-    const currencySelect = screen.getByLabelText(/^currency$/i) as HTMLSelectElement;
-    expect(currencySelect.value).toBe('EUR');
-  });
-
-  it('updates currency selection and calls onSave', async () => {
-    render(<SystemSection />);
-
-    await screen.findByLabelText(/^currency$/i);
-
-    await userEvent.selectOptions(screen.getByLabelText(/^currency$/i), 'EUR');
+    await userEvent.selectOptions(await screen.findByLabelText('Currency'), 'GBP');
     await userEvent.click(screen.getByRole('button', { name: /save system settings/i }));
 
-    expect(mockUpdateCurrency).toHaveBeenCalledWith('EUR');
-    expect(mockUpdateTimePeriod).toHaveBeenCalled();
-    expect(await screen.findByText(/system settings saved successfully/i)).toBeInTheDocument();
+    expect(mockUpdateCurrency).toHaveBeenCalledWith('GBP');
+    expect(await screen.findByText('£1,234.50')).toBeInTheDocument();
+    expect(screen.getByText(/system settings saved successfully/i)).toBeInTheDocument();
   });
 
-  it('shows an error message when save fails', async () => {
+  it('keeps a choice that is not saved when the server value changes, and follows it once saved', async () => {
+    render(<><SystemSection /><Amount /></>);
+    const currency = await screen.findByLabelText('Currency');
+    const changeOnServer = (value: string) => {
+      stored = value;
+      fireEvent(window, new Event('visibilitychange'));
+    };
+
+    await userEvent.selectOptions(currency, 'GBP');
+    changeOnServer('EUR');
+    expect(await screen.findByText('€1,234.50')).toBeInTheDocument();
+    expect(currency).toHaveValue('GBP');
+
+    await userEvent.click(screen.getByRole('button', { name: /save system settings/i }));
+    expect(await screen.findByText('£1,234.50')).toBeInTheDocument();
+    changeOnServer('EUR');
+    await waitFor(() => expect(currency).toHaveValue('EUR'));
+  });
+
+  it('shows no currency on an amount while it is unknown', () => {
+
+    mockGetCurrency.mockReturnValue(new Promise(() => {}));
+    render(<Amount />);
+    expect(screen.getByText('1,234.50')).toBeInTheDocument();
+  });
+
+  it('shows the error when the setting cannot be read', async () => {
+    mockGetCurrency.mockRejectedValue(new Error('offline'));
+    render(<SystemSection />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Currency')).not.toBeInTheDocument();
+  });
+
+  it('shows the reason when the save fails', async () => {
     mockUpdateCurrency.mockRejectedValue(new Error('Permission denied'));
     render(<SystemSection />);
-
-    await screen.findByRole('button', { name: /save system settings/i });
-
-    await userEvent.click(screen.getByRole('button', { name: /save system settings/i }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(await screen.findByText(/permission denied/i)).toBeInTheDocument();
-  });
-
-  it('updates timePeriod selection', async () => {
-    render(<SystemSection />);
-
-    await screen.findByLabelText(/default time period/i);
-
-    await userEvent.selectOptions(screen.getByLabelText(/default time period/i), 'daily');
-    await userEvent.click(screen.getByRole('button', { name: /save system settings/i }));
-
-    expect(mockUpdateTimePeriod).toHaveBeenCalledWith('daily');
+    await userEvent.click(await screen.findByRole('button', { name: /save system settings/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Permission denied');
   });
 });

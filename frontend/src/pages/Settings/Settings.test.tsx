@@ -20,16 +20,16 @@ jest.mock('../../contexts/AuthContext', () => ({
 }));
 
 jest.mock('../../services/settingsService', () => ({
-  getSystemSettings: jest.fn().mockResolvedValue({ success: true, data: [] }),
+  getCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
   updateCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
-  updateTimePeriod: jest.fn().mockResolvedValue({ success: true, data: { timePeriod: 'monthly' } }),
+  getRetention: jest.fn().mockResolvedValue({ success: true, data: [] }),
 }));
 
-const mockGetPreferences = jest.fn();
+const mockGetLimits = jest.fn();
 const mockUpdatePreferences = jest.fn();
 
 jest.mock('../../services/preferencesService', () => ({
-  getMyPreferences: (...args: unknown[]) => mockGetPreferences(...args),
+  getMyWorkingTimeLimits: (...args: unknown[]) => mockGetLimits(...args),
   updateMyPreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
 }));
 
@@ -70,7 +70,7 @@ const renderSettings = () =>
 
 describe('<Settings />', () => {
   beforeEach(() => {
-    mockGetPreferences.mockResolvedValue({
+    mockGetLimits.mockResolvedValue({
       success: true,
       data: { maxHoursPerWeek: 40, maxConsecutiveDays: 5 },
     });
@@ -98,6 +98,7 @@ describe('<Settings />', () => {
     expect(await screen.findByLabelText(/max hours per week/i)).toBeInTheDocument();
 
     await userEvent.click(systemTab);
+    expect(await screen.findByText('Data retention')).toBeInTheDocument();
     await userEvent.click(personalTab);
 
     const themeSelect = screen.getByLabelText(/^theme$/i) as HTMLSelectElement;
@@ -152,11 +153,11 @@ describe('<Settings />', () => {
     expect(screen.queryByRole('button', { name: /^System$/ })).not.toBeInTheDocument();
   });
 
-  it('hydrates work settings when preferences load with data', async () => {
+  it('shows the working-time limits that apply', async () => {
     mockUseAuth.mockReturnValue({
       user: { id: 1, email: 'admin@x', permissions: [] },
     });
-    mockGetPreferences.mockResolvedValue({
+    mockGetLimits.mockResolvedValue({
       success: true,
       data: { maxHoursPerWeek: 35, maxConsecutiveDays: 4 },
     });

@@ -16,7 +16,7 @@
  * - POST   /api/org/loans                    create loan request (manager)
  * - POST   /api/org/loans/:id/approve        approve (approver)
  * - POST   /api/org/loans/:id/reject         reject (approver)
- * - POST   /api/org/loans/:id/cancel         cancel (requester)
+ * - POST   /api/org/loans/:id/cancel         cancel (requester) or end an approved one (receiving unit too)
  *
  * MEMBERSHIP AND LOAN WRITES ARE SCOPED (#813). Membership is what org-unit
  * scope is computed from, so an unscoped membership write was a way around
@@ -254,7 +254,7 @@ export const createOrgRouter = (pool: Pool): Router => {
     res.json({ success: true, data: updated });
   });
 
-  router.post('/loans/:id/cancel', validateParams(idParam), async (req: Request, res: Response) => {
+  router.post('/loans/:id/cancel', validateParams(idParam), scope.ownerOr('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
     const updated = await loans.cancel(res.locals.params.id, req.user!.id);
     res.json({ success: true, data: updated });
   });

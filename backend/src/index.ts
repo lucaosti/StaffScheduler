@@ -23,6 +23,7 @@ import { startPushWorker, stopPushWorker } from './services/PushWorker';
 import { startNativePushWorker, stopNativePushWorker } from './services/NativePushWorker';
 import { startWebhookWorker, stopWebhookWorker } from './services/WebhookWorker';
 import { startEscalationWorker, stopEscalationWorker } from './services/EscalationWorker';
+import { startRetentionWorker, stopRetentionWorker } from './services/RetentionWorker';
 import { initModuleCacheInvalidation } from './services/moduleCache';
 import { shutdownTracing } from './observability/tracing';
 import { buildApp } from './app';
@@ -93,6 +94,9 @@ export async function startServer(): Promise<void> {
     // Escalate overdue approval steps (no-op when ESCALATION_INTERVAL_MS is 0).
     startEscalationWorker(pool);
 
+    // Delete old records of the types an administrator set a period for.
+    startRetentionWorker(pool);
+
     const server = app.listen(port, () => {
       logger.info(`Staff Scheduler API server is running on port ${port}`);
       logger.info(`Health check: http://localhost:${port}/api/health`);
@@ -107,6 +111,7 @@ export async function startServer(): Promise<void> {
         try { stopNativePushWorker(); } catch { /* ignore */ }
         try { stopWebhookWorker(); } catch { /* ignore */ }
         try { stopEscalationWorker(); } catch { /* ignore */ }
+        try { stopRetentionWorker(); } catch { /* ignore */ }
         try { await closeOptimizationQueue(); } catch { /* ignore */ }
         try { await pool.end(); } catch { /* ignore */ }
         // Only end readPool when it's a distinct pool (a replica was

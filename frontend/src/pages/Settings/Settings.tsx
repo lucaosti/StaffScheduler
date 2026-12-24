@@ -12,8 +12,11 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useEnabledModules } from '../../hooks/useModules';
+import AccountSection from '../Settings/AccountSection';
+import ChangePasswordSection from '../Settings/ChangePasswordSection';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
+import RetentionSection from '../Settings/RetentionSection';
 import SystemSection from '../Settings/SystemSection';
 import ModulesSection from '../Settings/ModulesSection';
 import CalendarSection from '../Settings/CalendarSection';
@@ -183,15 +186,30 @@ const Settings: React.FC = () => {
         </div>
       </div>
 
-      {activeTab === 'personal' && <PreferencesSection />}
+      {activeTab === 'personal' && (
+        <>
+          {user && <AccountSection user={user} />}
+          <PreferencesSection />
+        </>
+      )}
 
       {activeTab === 'work' && <ProfileSection />}
 
       {activeTab === 'calendar' && <CalendarSection />}
 
-      {activeTab === 'security' && <TwoFactorSection />}
+      {activeTab === 'security' && (
+        <>
+          <ChangePasswordSection />
+          <TwoFactorSection />
+        </>
+      )}
 
-      {activeTab === 'system' && isAdmin && <SystemSection />}
+      {activeTab === 'system' && isAdmin && (
+        <>
+          <SystemSection />
+          <RetentionSection />
+        </>
+      )}
 
       {activeTab === 'modules' && isAdmin && <ModulesSection />}
 

@@ -22,7 +22,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
@@ -175,7 +175,7 @@ export class AutoScheduleInputLoader {
            FROM shift_assignments sa
            JOIN shifts s ON s.id = sa.shift_id
           WHERE s.schedule_id = ?
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND sa.user_id IN (${inClause(employeeIds)})`,
         [predecessorId]
       );
@@ -286,12 +286,8 @@ export class AutoScheduleInputLoader {
     const deptOrgUnitId = deptRows.length > 0 ? (deptRows[0].org_unit_id as number | null) : null;
     const startDate = DateUtils.toDateString(schedule.start_date);
     const endDate = DateUtils.toDateString(schedule.end_date);
-    const loanedInUserIds = deptOrgUnitId
-      ? await new EmployeeLoanService(this.pool).listLoanedInUserIds(
-          deptOrgUnitId,
-          startDate,
-          endDate
-        )
+    const loans = deptOrgUnitId
+      ? await new EmployeeLoanService(this.pool).listLoansInto(deptOrgUnitId, startDate, endDate)
       : [];
 
     // LEFT JOIN (rather than an INNER JOIN) so a loaned-in user with no
@@ -299,8 +295,8 @@ export class AutoScheduleInputLoader {
     // is what actually admits them. `inClause` throws on an empty list, so it
     // is only reached when there is something to include.
     const loanedInCondition =
-      loanedInUserIds.length > 0
-        ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loanedInUserIds)}))`
+      loans.length > 0
+        ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loans.map((loan) => loan.userId))}))`
         : `ud.department_id IS NOT NULL`;
     const empRows = await this.rows(
       `SELECT u.id,
@@ -310,7 +306,8 @@ export class AutoScheduleInputLoader {
                 ORDER BY sk.name
               ) AS skill_levels,
               COALESCE(up.min_hours_per_week, 0)  AS min_hours_per_week,
-              u.hourly_rate
+              u.hourly_rate,
+              MAX(ud.department_id) AS member_of
          FROM users u
          LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
          LEFT JOIN user_skills us ON u.id = us.user_id
@@ -341,7 +338,7 @@ export class AutoScheduleInputLoader {
     // a shift's "at least N at level L" requirement already covers it, and
     // the holder need not be a candidate any more to have been assigned.
     const heldRows = await this.rows(
-      `SELECT sa.user_id, sa.shift_id, sa.is_pinned,
+      `SELECT sa.user_id, sa.shift_id, sa.is_pinned, sa.status = 'completed' AS completed,
               (SELECT GROUP_CONCAT(CONCAT(sk.name, ':', COALESCE(us.proficiency_level, '')) ORDER BY sk.name)
                  FROM user_skills us JOIN skills sk ON sk.id = us.skill_id
                 WHERE us.user_id = sa.user_id) AS skill_levels
@@ -349,13 +346,14 @@ export class AutoScheduleInputLoader {
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
         WHERE s.schedule_id = ?
-          AND sa.status IN ('pending', 'confirmed')`,
+          AND ${ACTIVE_ASSIGNMENT}`,
       [scheduleId]
     );
     const held = heldRows.map((r) => ({
       employee_id: String(r.user_id),
       shift_id: String(r.shift_id),
       pinned: Boolean(r.is_pinned),
+      completed: Boolean(r.completed),
       skill_levels: (r.skill_levels as string | null) ?? null,
     }));
 
@@ -389,7 +387,7 @@ export class AutoScheduleInputLoader {
              JOIN schedules sc ON sc.id = s.schedule_id
             WHERE sc.status = 'published'
               AND sc.id != ?
-              AND sa.status IN ('pending', 'confirmed')
+              AND ${ACTIVE_ASSIGNMENT}
               AND sa.user_id IN (${ids})
               AND s.date >= DATE_SUB(?, INTERVAL ${EQUITY_HORIZON_DAYS} DAY)
               AND s.date < ?`,
@@ -423,6 +421,16 @@ export class AutoScheduleInputLoader {
       (ids) => `SELECT user_id, start_date, end_date FROM user_unavailability
             WHERE user_id IN (${ids})`
     );
+    const unavailableByUser = expandUnavailability(unavailRows);
+    // A borrowed person belongs to the pool only on the days of their loans
+    // (#1196): the other days are unavailable, which both engines respect.
+    const shiftDays = shifts.map((s) => DateUtils.toDateString(s.date));
+    for (const { id, member_of } of empRows) {
+      const lent = loans.filter((loan) => loan.userId === id);
+      if (member_of || lent.length === 0) continue;
+      const outside = shiftDays.filter((day) => !lent.some((l) => l.startDate <= day && day <= l.endDate));
+      unavailableByUser.set(id, [...(unavailableByUser.get(id) ?? []), ...outside]);
+    }
 
     // Assignments this employee already holds elsewhere, within reach of this
     // schedule's rolling-window checks (±14 days, matching
@@ -470,7 +478,7 @@ export class AutoScheduleInputLoader {
             WHERE s.schedule_id != ?
               AND NOT (sc.department_id = ? AND sc.id <> ?
                        AND ${UNPUBLISHED_SQL})
-              AND sa.status IN ('pending', 'confirmed')
+              AND ${ACTIVE_ASSIGNMENT}
               AND sa.user_id IN (${ids})
               AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
       [
@@ -491,9 +499,9 @@ export class AutoScheduleInputLoader {
       shifts,
       employees,
       pinned: held
-        .filter((h) => h.pinned)
+        .filter((h) => h.pinned && !h.completed)
         .map(({ employee_id, shift_id }) => ({ employee_id, shift_id })),
-      held: held.map(({ employee_id, shift_id, skill_levels }) => ({ employee_id, shift_id, skill_levels })),
+      held: held.map(({ pinned: _pinned, ...row }) => row),
       pairings: pairingRows.map((r) => ({
         employee_id: String(r.user_id),
         other_id: String(r.other_user_id),
@@ -501,7 +509,7 @@ export class AutoScheduleInputLoader {
       })),
       contracts,
       workingTimeLimits,
-      unavailableByUser: expandUnavailability(unavailRows),
+      unavailableByUser,
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({

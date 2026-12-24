@@ -14,6 +14,7 @@
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { z } from 'zod';
 import { NotFoundError, ValidationError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { logger } from '../config/logger';
 import { createPolicyBody, updatePolicyBody } from '../schemas';
 
@@ -86,8 +87,9 @@ export class PolicyService {
   async list(activeOnly = false): Promise<Policy[]> {
     const where = activeOnly ? ' WHERE p.is_active = 1' : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${SELECT_POLICY}${where} ORDER BY p.scope_type ASC, p.policy_key ASC LIMIT 500`
+      `${SELECT_POLICY}${where} ORDER BY p.scope_type ASC, p.policy_key ASC ${UNPAGINATED_LIMIT}`
     );
+    assertNotCut(rows, 'policies');
     return rows.map(mapRow);
   }
 

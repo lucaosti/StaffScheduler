@@ -38,6 +38,8 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import { todayIso } from '../../utils/format';
+import type { DateRange } from '../../components/DateRangeFields';
 import { useMyAssignmentsQuery } from '../../hooks/useAssignments';
 import { useSwapRequestsQuery, useSwapMutations } from '../../hooks/useShiftSwaps';
 import type { ShiftAssignment } from '../../types';
@@ -56,7 +58,8 @@ const ShiftSwaps: React.FC = () => {
   const [giving, setGiving] = useState<ShiftAssignment | null>(null);
 
   const mine = useMyAssignmentsQuery(myId);
-  const requests = useSwapRequestsQuery();
+  const [range, setRange] = useState<DateRange>({ startDate: todayIso() });
+  const requests = useSwapRequestsQuery(range);
   const { propose, respond, approve, decline, cancel } = useSwapMutations();
 
   const swappable = (mine.data ?? []).filter(
@@ -86,6 +89,8 @@ const ShiftSwaps: React.FC = () => {
 
       <SwapRequestsTable
         requestsQuery={requests}
+        range={range}
+        onRangeChange={setRange}
         myId={myId}
         canDecide={canDecide}
         respond={respond}

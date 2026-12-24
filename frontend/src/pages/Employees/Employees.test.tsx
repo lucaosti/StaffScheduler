@@ -12,6 +12,14 @@ const mockGetEmployeeSkills = jest.fn();
 const mockSaveEmployeeSkill = jest.fn();
 const mockRemoveEmployeeSkill = jest.fn();
 const mockGetSkills = jest.fn();
+const mockGetPersonLimits = jest.fn();
+const mockSavePersonLimits = jest.fn();
+
+jest.mock('../../services/preferencesService', () => ({
+  __esModule: true,
+  getPersonLimits: (...args: unknown[]) => mockGetPersonLimits(...args),
+  savePersonLimits: (...args: unknown[]) => mockSavePersonLimits(...args),
+}));
 
 jest.mock('../../services/employeeService', () => ({
   __esModule: true,
@@ -22,6 +30,11 @@ jest.mock('../../services/employeeService', () => ({
   getEmployeeSkills: (...args: unknown[]) => mockGetEmployeeSkills(...args),
   saveEmployeeSkill: (...args: unknown[]) => mockSaveEmployeeSkill(...args),
   removeEmployeeSkill: (...args: unknown[]) => mockRemoveEmployeeSkill(...args),
+}));
+
+jest.mock('../../services/userAccountService', () => ({
+  __esModule: true,
+  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2 } }),
 }));
 
 jest.mock('../../services/skillService', () => ({
@@ -207,7 +220,7 @@ describe('<Employees />', () => {
     await userEvent.click(delBtn);
     // ConfirmModal should now be visible
     const confirmModal = await screen.findByRole('dialog');
-    expect(confirmModal).toBeInTheDocument();
+    expect(await within(confirmModal).findByText(/Future shifts left without this person: 2\./)).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
   });
@@ -338,6 +351,67 @@ describe('<Employees />', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Skills of Ada Lovelace' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Remove Triage' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient permissions');
+  });
+
+  describe('the limits of a person', () => {
+    const limits = {
+      maxHoursPerWeek: { value: 36, source: 'policy' },
+      maxConsecutiveDays: { value: 6, source: 'default' },
+      minRestHoursBetweenShifts: { value: 11, source: 'contract' },
+    };
+    const openLimits = async () => {
+      mockPermissions = ['employee.read', 'preferences.manage'];
+      render(<Employees />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Limits of Ada Lovelace' }));
+      return within(await screen.findByRole('dialog', { name: 'Limits: Ada Lovelace' }));
+    };
+
+    beforeEach(() => {
+      mockGetPersonLimits.mockReset().mockResolvedValue(ok({ preferences: null, limits }));
+      mockSavePersonLimits.mockReset().mockResolvedValue(ok({}));
+    });
+
+    it('shows what applies today and where it comes from', async () => {
+      const dialog = await openLimits();
+      const rest = await dialog.findByRole('row', { name: /rest between shifts/i });
+      expect(rest).toHaveTextContent('11');
+      expect(rest).toHaveTextContent('Contract');
+      expect(dialog.getByRole('row', { name: /hours per week/i })).toHaveTextContent('Organization policy');
+      expect(mockGetPersonLimits).toHaveBeenCalledWith(1);
+    });
+
+    it('starts from what applies, saves the values and shows the answer again', async () => {
+      const dialog = await openLimits();
+      const hours = await dialog.findByLabelText('Hours per week, at most');
+      await waitFor(() => expect(hours).toHaveValue(36));
+      expect(dialog.getByLabelText('Consecutive days, at most')).toHaveValue(6);
+
+      await userEvent.clear(hours);
+      await userEvent.type(hours, '24');
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+      expect(await dialog.findByRole('status')).toHaveTextContent('Saved');
+      expect(mockSavePersonLimits).toHaveBeenCalledWith(1, { maxHoursPerWeek: 24, maxConsecutiveDays: 6 });
+      await waitFor(() => expect(mockGetPersonLimits).toHaveBeenCalledTimes(2));
+    });
+
+    it('refuses a value the API would refuse', async () => {
+      const dialog = await openLimits();
+      const days = await dialog.findByLabelText('Consecutive days, at most');
+      await waitFor(() => expect(days).toHaveValue(6));
+      await userEvent.clear(days);
+      await userEvent.type(days, '15');
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+      expect(await dialog.findByText('Enter a whole number from 1 to 14.')).toBeInTheDocument();
+      expect(mockSavePersonLimits).not.toHaveBeenCalled();
+    });
+
+    it('is not offered without preferences.manage', async () => {
+      render(<Employees />);
+      await screen.findByRole('button', { name: 'Skills of Ada Lovelace' });
+      expect(screen.queryByRole('button', { name: 'Limits of Ada Lovelace' })).not.toBeInTheDocument();
+    });
   });
 
   it('shows the empty-state CTA when no employees exist', async () => {

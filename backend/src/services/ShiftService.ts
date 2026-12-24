@@ -22,9 +22,9 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
@@ -32,6 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
+import { assertFitsSchedule } from './shiftPlacement';
 import {
   Shift,
   CreateShiftRequest,
@@ -78,14 +79,7 @@ export class ShiftService {
       try {
         await connection.beginTransaction();
 
-        const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM schedules WHERE id = ? LIMIT 1',
-          [shiftData.scheduleId]
-        );
-
-        if (scheduleRows.length === 0) {
-          throw new NotFoundError('Schedule not found');
-        }
+        await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
 
         const [deptRows] = await connection.execute<RowDataPacket[]>(
           'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
@@ -95,6 +89,8 @@ export class ShiftService {
         if (deptRows.length === 0) {
           throw new NotFoundError('Department not found');
         }
+
+        if (shiftData.templateId) await this.templateOf(connection, shiftData.templateId, shiftData.departmentId);
 
         const [result] = await connection.execute<ResultSetHeader>(
           `INSERT INTO shifts (
@@ -158,11 +154,13 @@ export class ShiftService {
           s.created_at, s.updated_at,
           sch.name as schedule_name,
           d.name as department_name,
+          st.name as template_name,
           COUNT(DISTINCT sa.id) as assigned_staff
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_templates st ON s.template_id = st.id
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id = ?
         GROUP BY s.id`,
         [id]
@@ -194,6 +192,7 @@ export class ShiftService {
         departmentId: row.department_id,
         departmentName: row.department_name,
         templateId: row.template_id,
+        templateName: row.template_name ?? undefined,
         date: row.date,
         startTime: row.start_time,
         endTime: row.end_time,
@@ -248,11 +247,13 @@ export class ShiftService {
           s.created_at, s.updated_at,
           sch.name as schedule_name,
           d.name as department_name,
+          st.name as template_name,
           COUNT(DISTINCT sa.id) as assigned_staff
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_templates st ON s.template_id = st.id
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const conditions: string[] = [];
@@ -295,13 +296,10 @@ export class ShiftService {
       // `s.id` breaks ties between shifts in the same slot, so a page boundary
       // never repeats or skips a shift.
       query += ' GROUP BY s.id ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 2000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'shifts');
 
       const shifts: Shift[] = rows.map((row: any) => ({
         id: row.id,
@@ -310,6 +308,7 @@ export class ShiftService {
         departmentId: row.department_id,
         departmentName: row.department_name,
         templateId: row.template_id,
+        templateName: row.template_name ?? undefined,
         date: row.date,
         startTime: row.start_time,
         endTime: row.end_time,
@@ -375,6 +374,10 @@ export class ShiftService {
     
       try {
         await connection.beginTransaction();
+
+        const [[shift]] = await connection.execute<RowDataPacket[]>('SELECT schedule_id FROM shifts WHERE id = ?', [id]);
+        if (!shift) throw new NotFoundError('Shift not found');
+        await assertFitsSchedule(connection, shift.schedule_id, { date: shiftData.date });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
@@ -491,6 +494,19 @@ export class ShiftService {
     });
   }
 
+  /** The active template a shift of this department may come from. */
+  private async templateOf(connection: PoolConnection, id: number, departmentId: number): Promise<RowDataPacket> {
+    const [rows] = await connection.execute<RowDataPacket[]>(
+      'SELECT * FROM shift_templates WHERE id = ? AND is_active = 1 LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) throw new NotFoundError('Shift template not found');
+    if (rows[0].department_id !== departmentId) {
+      throw new ValidationError("The template must belong to the schedule's department");
+    }
+    return rows[0];
+  }
+
   /**
    * Fills a schedule from a template: one shift on each chosen weekday of the
    * range, all of them or none.
@@ -525,15 +541,7 @@ export class ShiftService {
           throw new ValidationError("The dates must be within the schedule's period");
         }
 
-        const [templateRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT * FROM shift_templates WHERE id = ? AND is_active = 1 LIMIT 1`,
-          [templateId]
-        );
-        if (templateRows.length === 0) throw new NotFoundError('Shift template not found');
-        const template = templateRows[0];
-        if (template.department_id !== schedule.department_id) {
-          throw new ValidationError("The template must belong to the schedule's department");
-        }
+        const template = await this.templateOf(connection, templateId, schedule.department_id);
 
         const dates: string[] = [];
         for (let dayMs = dateToMs(startDate); dayMs <= dateToMs(endDate); dayMs += DAY_MS) {
@@ -612,7 +620,7 @@ export class ShiftService {
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const params: SqlParam[] = [];
@@ -703,7 +711,7 @@ export class ShiftService {
             s.id, s.min_staff, s.max_staff,
             COUNT(DISTINCT sa.id) as assigned_staff
           FROM shifts s
-          LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+          LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
           ${whereClause}
           GROUP BY s.id
         ) as shift_stats`,

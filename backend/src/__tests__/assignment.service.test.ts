@@ -9,6 +9,9 @@
 
 import { AssignmentService } from '../services/AssignmentService';
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
@@ -196,7 +199,7 @@ describe('AssignmentService.getAssignmentsByUser', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null]);
     const service = new AssignmentService(pool);
-    await service.getAssignmentsByUser(7, 'confirmed');
+    await service.getAssignmentsByUser(7, { status: 'confirmed' });
     const sql = execute.mock.calls[0][0] as string;
     expect(sql).toMatch(/sa\.user_id = \?/);
     expect(sql).toMatch(/sa\.status = \?/);

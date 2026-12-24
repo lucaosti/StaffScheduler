@@ -141,7 +141,7 @@ interface UserPreferences {
 
 export interface CreateUserRequest {
   email: string;
-  /** Absent when `sendInvitation` is set: the person chooses it. */
+  /** Absent when `sendInvitation` is set, for the person to choose it, or when an identity provider signs them in. */
   password?: string;
   sendInvitation?: boolean;
   firstName: string;
@@ -168,7 +168,6 @@ export interface CreatedUser extends User {
 
 export interface UpdateUserRequest {
   email?: string;
-  password?: string;
   firstName?: string;
   lastName?: string;
   /** When provided, replaces the user's unscoped role grants. */
@@ -243,7 +242,6 @@ export interface UpdateScheduleRequest {
   name?: string;
   startDate?: string;
   endDate?: string;
-  departmentId?: number;
   notes?: string;
   /** Schedule this one continues from; null restores the default. */
   previousScheduleId?: number | null;

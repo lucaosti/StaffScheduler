@@ -65,8 +65,8 @@ export function useEmployeesPage(filters: EmployeeFilters) {
 /**
  * Everyone the caller may see, or the members of one department. For pickers
  * and member lists, which the paged list above would cut off. shortcut: the
- * server stops at 1000 people, make the pickers search on the server when an
- * organization outgrows that.
+ * server refuses more than 5000 people, make the pickers search on the server
+ * when an organization outgrows that.
  *
  * @param enabled false when the caller has no use for the list yet — an
  * employee picker that is not on screen is a request for an answer nobody
@@ -94,12 +94,12 @@ export function useDepartmentsQuery() {
   });
 }
 
-/** Delete an employee, then refresh every employees list. */
+/** Delete an employee, then refresh everything: the freed shifts show on many pages. */
 export function useDeleteEmployee() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number | string) => employeeService.deleteEmployee(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: employeeKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 }
 

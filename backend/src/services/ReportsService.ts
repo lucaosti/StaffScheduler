@@ -2,7 +2,8 @@
  * Reports module (F08).
  *
  * Three primitives that the UI builds dashboards on top of:
- *   - hoursWorkedByUser: pending+confirmed hours per user in a window,
+ *   - hoursWorkedByUser: scheduled hours per user in a window (confirmed and
+ *     completed shifts, future ones included; punches are in the timesheet),
  *     optionally scoped to a department.
  *   - costByDepartment: hours × hourly_rate aggregated per department.
  *   - fairnessForSchedule: distribution metrics (min, max, mean, stddev)
@@ -16,7 +17,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
@@ -31,6 +32,8 @@ export interface CostByDepartmentRow {
   departmentName: string;
   hours: number;
   cost: number;
+  /** People whose hours add no cost: without a rate an account stores 0. */
+  withoutRate: number;
 }
 
 export interface FairnessReport {
@@ -68,7 +71,7 @@ export class ReportsService {
     orgUnitIds?: number[]
   ): Promise<HoursWorkedRow[]> {
     const conditions: string[] = [
-      'sa.status IN (\'pending\', \'confirmed\', \'completed\')',
+      WORKED_ASSIGNMENT,
       's.date BETWEEN ? AND ?',
     ];
     const params: Array<string | number> = [rangeStart, rangeEnd];
@@ -109,12 +112,14 @@ export class ReportsService {
     const [rows] = await this.readPool.execute<RowDataPacket[]>(
       `SELECT d.id AS department_id, d.name AS department_name,
               COALESCE(SUM(${HOURS_EXPR}), 0) AS hours,
-              COALESCE(SUM(${HOURS_EXPR} * COALESCE(u.hourly_rate, 0)), 0) AS cost
+              COALESCE(SUM(${HOURS_EXPR} * COALESCE(u.hourly_rate, 0)), 0) AS cost,
+              COUNT(DISTINCT IF(COALESCE(u.hourly_rate, 0) = 0, u.id, NULL)) AS without_rate
          FROM departments d
-         LEFT JOIN shifts s ON s.department_id = d.id AND s.date BETWEEN ? AND ?
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id
-              AND sa.status IN ('pending', 'confirmed', 'completed')
-         LEFT JOIN users u ON sa.user_id = u.id${scope ? `
+         -- Joined as one: a shift nobody worked would otherwise add its hours.
+         LEFT JOIN (shifts s
+              JOIN shift_assignments sa ON sa.shift_id = s.id AND ${WORKED_ASSIGNMENT}
+              JOIN users u ON sa.user_id = u.id)
+           ON s.department_id = d.id AND s.date BETWEEN ? AND ?${scope ? `
         WHERE ${scope.sql}` : ''}
         GROUP BY d.id, d.name
         ORDER BY cost DESC`,
@@ -125,6 +130,7 @@ export class ReportsService {
       departmentName: r.department_name,
       hours: Number(r.hours) || 0,
       cost: Number(r.cost) || 0,
+      withoutRate: Number(r.without_rate),
     }));
   }
 
@@ -137,7 +143,7 @@ export class ReportsService {
          JOIN shift_assignments sa ON sa.user_id = u.id
          JOIN shifts s ON sa.shift_id = s.id
         WHERE s.schedule_id = ?
-          AND sa.status IN ('pending', 'confirmed', 'completed')
+          AND ${ACTIVE_ASSIGNMENT}
         GROUP BY u.id, full_name
         ORDER BY hours DESC`,
       [scheduleId]

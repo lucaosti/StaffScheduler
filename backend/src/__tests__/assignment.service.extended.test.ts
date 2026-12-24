@@ -12,9 +12,13 @@
 
 import { AssignmentService } from '../services/AssignmentService';
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+  noticeDeclined: async () => undefined,
 }));
 
 jest.mock('../services/ComplianceEngine', () => ({
@@ -409,7 +413,7 @@ describe('AssignmentService read paths', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[assignmentRow()], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect((await svc.getAssignmentsByUser(7, 'pending')).length).toBe(1);
+    expect((await svc.getAssignmentsByUser(7, { status: 'pending' })).length).toBe(1);
     expect((await svc.getAssignmentsByShift(10, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1)).length).toBe(1);
@@ -505,14 +509,13 @@ describe('AssignmentService.updateAssignment', () => {
   });
 
   it('updates the notes and refreshes', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)          // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)        // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ notes: 'ok' })], null] as Tuple); // getAssignmentById refresh
     const svc = new AssignmentService(pool);
     const r = await svc.updateAssignment(1, { notes: 'ok' });
-    expect(execute.mock.calls[1]).toEqual([expect.stringContaining('SET notes = ?'), ['ok', 1]]);
+    expect(conn.execute).toHaveBeenCalledWith(expect.stringContaining('SET notes = ?'), ['ok', 1]);
     expect(r.notes).toBe('ok');
   });
 
@@ -520,7 +523,6 @@ describe('AssignmentService.updateAssignment', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)  // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE
       .mockResolvedValueOnce([[], null] as Tuple);                 // getAssignmentById refresh (null)
     const svc = new AssignmentService(pool);
     await expect(svc.updateAssignment(1, { notes: 'x' })).rejects.toThrow(/Failed to retrieve/);
@@ -623,7 +625,7 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
         [{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b' }],
         null,
       ]);
-    execute.mockResolvedValueOnce([[{ user_id: 42 }], null]); // EmployeeLoanService.listLoanedInUserIds
+    execute.mockResolvedValueOnce([[{ user_id: 42, start_date: '2026-05-01', end_date: '2026-05-31' }], null]); // EmployeeLoanService.listLoansInto
 
     const svc = new AssignmentService(pool);
     const r = await svc.getAvailableEmployeesForShift(1);

@@ -91,7 +91,7 @@ export class UserDirectoryService {
   /** Bulk upserts fields for a user. Replaces values for keys that match. */
   async setFields(
     userId: number,
-    fields: Array<{ key: string; value: string; isPublic?: boolean }>
+    fields: CustomField[]
   ): Promise<void> {
     if (fields.length === 0) return;
     return usingConnection(this.pool, async (conn) => {
@@ -104,7 +104,7 @@ export class UserDirectoryService {
              ON DUPLICATE KEY UPDATE
                field_value = VALUES(field_value),
                is_public = VALUES(is_public)`,
-            [userId, f.key, f.value, f.isPublic ?? true ? 1 : 0]
+            [userId, f.key, f.value, f.isPublic ? 1 : 0]
           );
         }
         await conn.commit();
@@ -158,7 +158,7 @@ export class UserDirectoryService {
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
    * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
-   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
+   * with X- are stored as private user_custom_fields rows. With `sendInvitations`,
    * `invitationLinks` holds the links that could not be emailed.
    */
   async importVcf(
@@ -229,7 +229,7 @@ export class UserDirectoryService {
           const cleanKey = k.replace(/^X-/, '').toLowerCase();
           await conn.execute(
             `INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public)
-             VALUES (?, ?, ?, 1)`,
+             VALUES (?, ?, ?, 0)`,
             [userId, cleanKey, v]
           );
         }
@@ -237,7 +237,7 @@ export class UserDirectoryService {
           'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
           [userId, options.orgUnitId]
         );
-        const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
+        const link = options.sendInvitations ? await invitations.sendLink(userId, 'invitation', conn) : null;
         await conn.commit();
         inserted++;
         if (link) invitationLinks.push({ email: card.email, link });

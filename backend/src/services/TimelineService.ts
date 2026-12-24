@@ -44,7 +44,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { shiftBoundsMs } from '../optimization/shiftTime';
-import { inClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface TimelineLane {
@@ -121,7 +121,7 @@ const SOURCES: TimelineSource[] = [
            JOIN shifts s ON s.id = sa.shift_id
            JOIN departments d ON d.id = s.department_id
            JOIN users u ON u.id = sa.user_id
-          WHERE sa.status IN ('pending', 'confirmed', 'completed')
+          WHERE ${ACTIVE_ASSIGNMENT}
             AND ${visibleSchedule(draftUnitIds)}
             AND s.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
           ORDER BY s.date, s.start_time`,

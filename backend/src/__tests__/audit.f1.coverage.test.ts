@@ -23,6 +23,9 @@ beforeEach(() => {
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
 });
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
@@ -398,7 +401,6 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute } = makeConnPool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ notes: 'Bring keys' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);

@@ -14,11 +14,6 @@
  * "zero hours" and from "unknown". Getting that wrong in a form is how someone
  * accidentally caps a colleague at no hours at all.
  *
- * WHY THE HISTORY IS THE POINT. Effective dating exists so that last month's
- * schedule can be judged against the limits that applied last month. A screen
- * showing only the current contract would answer the easy question and hide
- * the one the entity was built for.
- *
  * @author Luca Ostinelli
  */
 
@@ -27,11 +22,10 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
-import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
-import { usePeopleQuery } from '../../hooks/useEmployees';
+import { useContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import type { EmploymentContract } from '../../services/employmentContractService';
-import { todayIso } from '../../utils/format';
+import ContractAssignments from './ContractAssignments';
 
 type LimitKey =
   | 'maxHoursPerWeek'
@@ -64,15 +58,9 @@ const EmploymentContracts: React.FC = () => {
   const [name, setName] = useState('');
   const [limits, setLimits] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [personId, setPersonId] = useState('');
-  const [contractId, setContractId] = useState('');
-  const [effectiveFrom, setEffectiveFrom] = useState(todayIso());
-  const [effectiveTo, setEffectiveTo] = useState('');
 
   const contracts = useContractsQuery();
-  const employees = usePeopleQuery({ enabled: canManage });
-  const history = useUserContractsQuery(personId ? Number(personId) : null);
-  const { create, update, assign } = useContractMutations();
+  const { create, update } = useContractMutations();
 
   const fillForm = (contract?: EmploymentContract) => {
     setEditingId(contract?.id ?? null);
@@ -95,20 +83,6 @@ const EmploymentContracts: React.FC = () => {
       editingId === null ? create.mutateAsync(body) : update.mutateAsync({ id: editingId, ...body })
     );
     if (saved) fillForm();
-  };
-
-  const submitAssignment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await act(
-      assign.mutateAsync({
-        userId: Number(personId),
-        contractId: Number(contractId),
-        effectiveFrom,
-        // Empty means open-ended — in force until something replaces it — and
-        // that is a different statement from a period ending today.
-        effectiveTo: effectiveTo || null,
-      })
-    );
   };
 
   return (
@@ -216,104 +190,7 @@ const EmploymentContracts: React.FC = () => {
         </table>
       </QueryState>
 
-      {canManage && (
-        <>
-          <h2 className="h6">{t('admin.employmentContracts.assignment.title')}</h2>
-          <form className="row g-2 align-items-end mb-3" onSubmit={submitAssignment}>
-            <div className="col-md-3">
-              <label className="form-label" htmlFor="contract-person">{t('admin.employmentContracts.assignment.person')}</label>
-              <select
-                id="contract-person"
-                className="form-select"
-                value={personId}
-                onChange={(e) => setPersonId(e.target.value)}
-                required
-              >
-                <option value="">{t('admin.employmentContracts.assignment.choosePerson')}</option>
-                {(employees.data ?? []).map((e) => (
-                  <option key={String(e.id)} value={String(e.id)}>
-                    {[e.firstName, e.lastName].filter(Boolean).join(' ') || e.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="col-md-3">
-              <label className="form-label" htmlFor="contract-choice">{t('admin.employmentContracts.assignment.contract')}</label>
-              <select
-                id="contract-choice"
-                className="form-select"
-                value={contractId}
-                onChange={(e) => setContractId(e.target.value)}
-                required
-              >
-                <option value="">{t('admin.employmentContracts.assignment.chooseContract')}</option>
-                {(contracts.data ?? []).map((c) => (
-                  <option key={c.id} value={String(c.id)}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-auto">
-              <label className="form-label" htmlFor="contract-from">{t('admin.employmentContracts.assignment.inForceFrom')}</label>
-              <input
-                id="contract-from"
-                type="date"
-                className="form-control"
-                value={effectiveFrom}
-                onChange={(e) => setEffectiveFrom(e.target.value)}
-                required
-              />
-            </div>
-            <div className="col-auto">
-              <label className="form-label" htmlFor="contract-to">{t('admin.employmentContracts.assignment.until')}</label>
-              <input
-                id="contract-to"
-                type="date"
-                className="form-control"
-                value={effectiveTo}
-                onChange={(e) => setEffectiveTo(e.target.value)}
-              />
-            </div>
-            <div className="col-auto">
-              <button type="submit" className="btn btn-primary" disabled={assign.isPending}>
-                {t('admin.employmentContracts.assignment.assign')}
-              </button>
-            </div>
-          </form>
-
-          {personId && (
-            <QueryState
-              isLoading={history.isLoading}
-              isError={history.isError}
-              error={history.error}
-              onRetry={history.refetch}
-              isEmpty={(history.data?.length ?? 0) === 0}
-              loadingMessage={t('admin.employmentContracts.history.loading')}
-              empty={<p className="text-muted">{t('admin.employmentContracts.history.empty')}</p>}
-            >
-              <table className="table table-sm align-middle">
-                <thead>
-                  <tr>
-                    <th>{t('admin.employmentContracts.history.columns.contract')}</th>
-                    <th>{t('admin.employmentContracts.history.columns.from')}</th>
-                    <th>{t('admin.employmentContracts.history.columns.until')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(history.data ?? []).map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.contractName}</td>
-                      <td>{a.effectiveFrom}</td>
-                      {/* Open-ended is not "no end date is known": it is in
-                          force until something replaces it. */}
-                      <td>{a.effectiveTo ?? <span className="text-muted">{t('admin.employmentContracts.history.stillInForce')}</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </QueryState>
-          )}
-        </>
-      )}
+      {canManage && <ContractAssignments contracts={contracts.data ?? []} />}
     </div>
   );
 };

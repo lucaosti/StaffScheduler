@@ -73,6 +73,7 @@ const I18N_ENFORCED_FILES = [
   'src/pages/Admin/Skills.tsx',
   'src/pages/Admin/UserAccounts.tsx',
   'src/pages/Admin/EmploymentContracts.tsx',
+  'src/pages/Admin/ContractAssignments.tsx',
   'src/pages/Admin/RoleTimeline.tsx',
   'src/pages/Admin/AuditLogs.tsx',
   'src/pages/Admin/ApprovalWorkflows.tsx',

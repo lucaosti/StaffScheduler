@@ -36,8 +36,10 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
+import { icsMoment } from '../helpers/icsMoment';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
+import { SETTINGS } from '../../services/settingsRegistry';
 
 const DB = {
   host: process.env.DB_HOST || 'localhost',
@@ -59,6 +61,9 @@ let delegateeId: number;
 let shiftId: number;
 let departmentId: number;
 let scheduleId: number;
+
+/** A day inside the period of the schedule `scheduleId`, which starts today and lasts four weeks. */
+const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 let orgUnitId: number;
 
 const loginCookie = async (email: string, password: string): Promise<string> => {
@@ -222,6 +227,21 @@ describe('auth (real DB)', () => {
     const afterReuse = await request(app).post('/api/v1/auth/refresh').set('Cookie', secondRefresh!);
     expect(afterReuse.status).toBe(401);
   });
+
+  it('deletes expired refresh tokens and keeps spent ones that have not expired (#1228)', async () => {
+    const { database } = require('../../config/database') as typeof import('../../config/database');
+    const { deleteExpiredOnce } = require('../../services/RetentionWorker') as typeof import('../../services/RetentionWorker');
+    const family = '00000000-0000-4000-8000-000000001228';
+    await admin.query(
+      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, revoked_at) VALUES
+         (?, ?, 'expired', NOW() - INTERVAL 2 DAY, NULL),
+         (?, ?, 'spent', NOW() + INTERVAL 2 DAY, NOW() - INTERVAL 20 DAY)`,
+      [userId, family, userId, family]
+    );
+    await deleteExpiredOnce(database.getPool());
+    const [left] = await admin.query<mysql.RowDataPacket[]>('SELECT token_hash FROM refresh_tokens WHERE family_id = ?', [family]);
+    expect(left.map((row) => row.token_hash)).toEqual(['spent']);
+  });
 });
 
 describe('assignments (real DB) — regression for the users.role column drift', () => {
@@ -330,6 +350,99 @@ describe('directory and dashboard (real DB)', () => {
     expect(res.body.data.totalEmployees).toBeGreaterThanOrEqual(1);
     expect(res.body.data.monthlyCost).not.toBeUndefined();
   });
+
+  describe('figures of the current month for the units of a manager', () => {
+    let cookie: string;
+    let unitId: number;
+    let department: number;
+    let shiftId: number;
+
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const makeDepartment = (name: string): Promise<number> =>
+      insert('INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)', [name, unitId]);
+    const makeUser = async (name: string): Promise<number> =>
+      insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, hourly_rate, is_active)
+         VALUES (?, ?, 'Dashboard', ?, 10, 1)`,
+        [`dashboard-${name}@example.com`, await bcrypt.hash('itest-dashboard-1', 4), name]
+      );
+    const assign = async (name: string, status: string): Promise<void> => {
+      await insert('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shiftId, await makeUser(name), status]);
+    };
+    const stats = async () => (await request(app).get('/api/v1/dashboard/stats').set('Cookie', cookie)).body.data;
+
+    beforeAll(async () => {
+      unitId = await insert(`INSERT INTO org_units (name) VALUES ('Dashboard unit')`, []);
+      const manager = await makeUser('manager');
+      await insert(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, ? FROM roles WHERE name = 'Manager'`,
+        [manager, unitId]
+      );
+      department = await makeDepartment('Dashboard ward');
+      const schedule = await insert(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, published_at, created_by)
+         VALUES ('Dashboard month', DATE_FORMAT(CURDATE(), '%Y-%m-01'), LAST_DAY(CURDATE()), ?, 'published', NOW(), ?)`,
+        [department, manager]
+      );
+      const shift = (status: string): Promise<number> =>
+        insert(
+          `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+           VALUES (?, ?, CURDATE(), '09:00:00', '17:00:00', 3, 5, ?)`,
+          [schedule, department, status]
+        );
+      shiftId = await shift('open');
+      await shift('cancelled');
+      cookie = await loginCookie('dashboard-manager@example.com', 'itest-dashboard-1');
+    });
+
+    it('counts a shift as covered only with the staff it needs (#1212)', async () => {
+      await assign('one', 'completed');
+      await assign('two', 'confirmed');
+      await assign('gone', 'cancelled');
+      expect((await stats()).coverageRate).toBe(0);
+      await assign('three', 'pending');
+      expect((await stats()).coverageRate).toBe(100);
+    });
+
+    it('compares the cost of each department with the share of its plans in the month (#1197)', async () => {
+      const lab = await makeDepartment('Dashboard lab');
+      const [[year]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT YEAR(CURDATE()) AS y, DAYOFYEAR(CONCAT(YEAR(CURDATE()), '-12-31')) AS days, DAY(LAST_DAY(CURDATE())) AS month_days`
+      );
+      for (const id of [department, lab]) {
+        await insert(
+          `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
+           SELECT ?, ?, ?, ?, id FROM users WHERE email = 'dashboard-manager@example.com'`,
+          [id, `${year.y}-01-01`, `${year.y}-12-31`, 100 * year.days]
+        );
+      }
+      const target = 100 * year.month_days;
+      const { monthlyCost, monthlyCostByDepartment } = await stats();
+      // Eight hours at 10 for each of the two people who worked or are confirmed.
+      expect(monthlyCostByDepartment).toEqual([
+        { departmentId: lab, departmentName: 'Dashboard lab', cost: 0, target },
+        { departmentId: department, departmentName: 'Dashboard ward', cost: 160, target },
+      ]);
+      expect(monthlyCost).toBe(160);
+    });
+  });
+
+  it('keeps a private field out of the vCard when it is saved again (#1186)', async () => {
+    const cookie = await authCookie();
+    const profile = `/api/v1/directory/users/${userId}`;
+    const save = (field: object) =>
+      request(app).put(`${profile}/fields`).set('Cookie', cookie).send({ fields: [field] });
+
+    expect((await save({ key: 'locker', value: 'first-value', isPublic: false })).status).toBe(200);
+    expect((await save({ key: 'locker', value: 'second-value' })).status).toBe(400);
+    const saved = await save({ key: 'locker', value: 'second-value', isPublic: false });
+    expect(saved.body.data.fields).toContainEqual({ key: 'locker', value: 'second-value', isPublic: false });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).not.toContain('second-value');
+
+    await save({ key: 'locker', value: 'second-value', isPublic: true });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).toContain('X-LOCKER:second-value');
+  });
 });
 
 /**
@@ -383,6 +496,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/policies',
     '/policies/exceptions',
     '/preferences/me',
+    '/preferences/me/limits',
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
@@ -391,7 +505,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/schedules',
     '/settings',
     '/settings/currency',
-    '/settings/time-period',
     '/shift-swap',
     '/shifts',
     '/shifts/templates',
@@ -548,7 +661,7 @@ describe('mutations run against the real schema', () => {
       body: () => ({
         scheduleId,
         departmentId,
-        date: '2030-01-02',
+        date: inDays(20),
         startTime: '09:00',
         endTime: '17:00',
         minStaff: 1,
@@ -614,12 +727,6 @@ describe('mutations run against the real schema', () => {
     { name: 'PATCH /notifications/read-all', method: 'patch', path: '/notifications/read-all' },
     { name: 'PUT /preferences/me', method: 'put', path: '/preferences/me', body: () => ({ maxHoursPerWeek: 40 }) },
     { name: 'PUT /settings/currency', method: 'put', path: '/settings/currency', body: () => ({ currency: 'EUR' }) },
-    {
-      name: 'PUT /settings/time-period',
-      method: 'put',
-      path: '/settings/time-period',
-      body: () => ({ timePeriod: 'monthly' }),
-    },
   ];
 
   it.each(cases().map((c) => [c.name, c] as const))('%s does not fail on the SQL', async (_name, testCase) => {
@@ -866,7 +973,7 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/employees/${u}/skills/${sk}` };
     } },
     // Directory fields
-    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest' }] } }) },
+    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest', isPublic: false }] } }) },
     { name: 'DELETE /directory/users/:id/fields/:key', method: 'delete', setup: async () => {
       const u = await make.user();
       await admin.query(`INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public) VALUES (?, 'nickname', 'x', 1)`, [u]);
@@ -1181,6 +1288,23 @@ describe('shift-swap and import run against the real schema', () => {
     return body === undefined ? req : req.send(body);
   };
 
+  it('lists the requests for shifts in a range of dates (#1215)', async () => {
+    const id = await fileSwap();
+    const [[{ before, day, after }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CAST(CURDATE() + INTERVAL 1 DAY AS CHAR) AS 'before', CAST(CURDATE() + INTERVAL 2 DAY AS CHAR) AS day,
+              CAST(CURDATE() + INTERVAL 3 DAY AS CHAR) AS 'after'`
+    );
+    const lists = async (query: string): Promise<boolean> => {
+      const res = await request(app).get(`/api/v1/shift-swap?${query}`).set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.some((swap: { id: number }) => swap.id === id);
+    };
+    expect(await lists(`startDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${before}&endDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${after}`)).toBe(false);
+    expect(await lists(`endDate=${before}`)).toBe(false);
+  });
+
   interface SwapCase { name: string; run: () => Promise<request.Response>; }
 
   const cases: SwapCase[] = [
@@ -1200,7 +1324,7 @@ describe('shift-swap and import run against the real schema', () => {
       defaultPassword: 'Password1!',
     }) },
     { name: 'POST /import/shifts', run: async () => drive('post', '/import/shifts', {
-      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${scheduleId},${departmentId},2033-01-02,09:00,17:00,1,2`,
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${scheduleId},${departmentId},${inDays(21)},09:00,17:00,1,2`,
     }) },
     { name: 'POST /directory/import-vcard/preview', run: async () => drive('post', '/directory/import-vcard/preview', {
       vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:Imp Ort\nEMAIL:vc-preview-${tag()}@example.com\nEND:VCARD`,
@@ -1538,7 +1662,7 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
-    it('leaves out a person missing a skill the shift requires', async () => {
+    it('leaves out a person missing a skill the shift requires, or below its level', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
@@ -1549,13 +1673,84 @@ describe('overnight shifts run against the real schema', () => {
 
       await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
       expect(await isOffered(shift)).toBe(true);
+
+      // Held at the default level, 1.
+      await admin.query(`UPDATE shift_skills SET min_proficiency = 2 WHERE shift_id = ?`, [shift]);
+      expect(await isOffered(shift)).toBe(false);
     });
+  });
+});
+
+describe("a person's shifts within a range of dates (#1208)", () => {
+  it.each([
+    ['startDate=2046-07-02', ['2046-07-02', '2046-07-03']],
+    ['startDate=2046-07-01&endDate=2046-07-02', ['2046-07-01', '2046-07-02']],
+  ])('%s', async (query, days) => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const person = await insert(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Range', 'Person')`,
+      [`range-${days[0]}-${Date.now()}@example.com`]
+    );
+    for (const day of ['2046-07-01', '2046-07-02', '2046-07-03']) {
+      const shift = await insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         VALUES (?, ?, ?, '09:00', '17:00', 1, 2)`,
+        [scheduleId, departmentId, day]
+      );
+      await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, person]);
+    }
+    const res = await request(app).get(`/api/v1/assignments/user/${person}?${query}`).set('Cookie', await authCookie());
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((a: { shiftDate: string }) => a.shiftDate.slice(0, 10))).toEqual(days);
+  });
+});
+
+describe('a shift stays inside its schedule (#1209)', () => {
+  it('refuses another day, another department and an archived schedule, on creation, edit and import', async () => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const name = `placement-${Date.now()}`;
+    const dept = await insert(`INSERT INTO departments (name, is_active) VALUES (?, 1)`, [name]);
+    const schedule = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2046-05-01', '2046-05-31', ?, 'draft', ?)`,
+      [name, dept, userId]
+    );
+    const cookie = await authCookie();
+    const create = (over: object = {}) =>
+      request(app).post('/api/v1/shifts').set('Cookie', cookie).send({
+        scheduleId: schedule, departmentId: dept, date: '2046-05-31',
+        startTime: '09:00', endTime: '17:00', minStaff: 1, maxStaff: 2, ...over,
+      });
+
+    // The last day belongs to the schedule.
+    const created = await create();
+    expect(created.status).toBe(201);
+    expect((await create({ date: '2046-06-01' })).status).toBe(400);
+    expect((await create({ departmentId })).status).toBe(400);
+
+    const edit = (body: object) =>
+      request(app).put(`/api/v1/shifts/${created.body.data.id}`).set('Cookie', cookie).send(body);
+    expect((await edit({ date: '2046-04-30' })).status).toBe(400);
+    expect((await edit({ date: '2046-05-01' })).status).toBe(200);
+
+    const imported = await request(app).post('/api/v1/import/shifts').set('Cookie', cookie).send({
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${schedule},${dept},2046-05-02,09:00,17:00,1,2\n${schedule},${dept},2046-06-01,09:00,17:00,1,2`,
+    });
+    expect(imported.status).toBe(400);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM shifts WHERE schedule_id = ?`, [schedule]);
+    expect(rows).toEqual([{ id: created.body.data.id }]);
+
+    await admin.query(`UPDATE schedules SET status = 'archived' WHERE id = ?`, [schedule]);
+    expect((await create()).status).toBe(409);
+    expect((await edit({ notes: 'late' })).status).toBe(409);
   });
 });
 
 describe('skills required by a shift or a template (#1024)', () => {
   it.each([
-    ['shifts', () => ({ scheduleId, date: '2046-02-05' })],
+    ['shifts', () => ({ scheduleId, date: inDays(22) })],
     ['shifts/templates', () => ({ name: 'Required skills' })],
   ])('POST and PUT /%s keep the levels and the head count', async (path, own) => {
     const [skill] = await admin.query<mysql.ResultSetHeader>(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [
@@ -1604,6 +1799,48 @@ describe('skills required by a shift or a template (#1024)', () => {
   ])('refuses %s', async (_case, requiredSkills) => {
     const res = await request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send({ requiredSkills });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('system settings (#884)', () => {
+  it('seeds every setting the application reads, and no other', async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CONCAT(category, '.', \`key\`) AS name, default_value AS fallback
+         FROM system_settings WHERE category <> 'runtime'`
+    );
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.fallback]))).toEqual(
+      Object.fromEntries(Object.entries(SETTINGS).map(([name, setting]) => [name, setting.default]))
+    );
+  });
+
+  it('refuses a value the setting cannot have and stores a valid one', async () => {
+    const cookie = await authCookie();
+    const put = (value: string) =>
+      request(app).put('/api/v1/settings/general/currency').set('Cookie', cookie).send({ value });
+    expect((await put('QQQ')).status).toBe(400);
+    expect((await put('GBP')).status).toBe(200);
+    expect((await request(app).get('/api/v1/settings/currency').set('Cookie', cookie)).body.data).toEqual({ currency: 'GBP' });
+    expect((await put('EUR')).status).toBe(200);
+  });
+
+  it('tells a person the limits of the contract in force, not those of their preferences', async () => {
+    const email = `limits-${Date.now()}@example.com`;
+    const [user] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Part', 'Time', 1)`,
+      [email, await bcrypt.hash(ADMIN_PASSWORD, 4)]
+    );
+    await admin.query('INSERT INTO user_preferences (user_id, max_hours_per_week) VALUES (?, 40)', [user.insertId]);
+    const [contract] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES (?, 20)`,
+      [`limits-${Date.now()}`]
+    );
+    await admin.query(
+      `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2020-01-01')`,
+      [user.insertId, contract.insertId]
+    );
+    const res = await request(app).get('/api/v1/preferences/me/limits').set('Cookie', await loginCookie(email, ADMIN_PASSWORD));
+    expect(res.status).toBe(200);
+    expect(res.body.data.maxHoursPerWeek).toBe(20);
   });
 });
 
@@ -1667,6 +1904,18 @@ describe('creating shifts from a template (#752)', () => {
       [schedule]
     );
     expect(audit).toEqual([{ user_id: userId }, { user_id: userId }]);
+
+    // A single shift names the template it came from, and only one of its department.
+    const single = (departmentId: number) =>
+      request(app).post('/api/v1/shifts').set('Cookie', cookie).send({
+        scheduleId: schedule, departmentId, templateId: template, date: '2046-01-06',
+        startTime: '22:00', endTime: '06:00', minStaff: 1, maxStaff: 2,
+      });
+    expect((await single(departmentId)).status).toBe(400);
+    const created = await single(dept);
+    expect(created.status).toBe(201);
+    const listed = await request(app).get(`/api/v1/shifts?scheduleId=${schedule}&date=2046-01-06`).set('Cookie', cookie);
+    expect(listed.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, templateId: template, templateName: name })]);
   });
 });
 
@@ -1734,6 +1983,51 @@ describe('self-service preferences run against the real schema', () => {
     const after = await readLimits();
     expect(Number(after.max_hours_per_week)).toBe(36);
     expect(Number(after.max_consecutive_days)).toBe(5);
+  });
+
+  it('shows the manager the limits of today and refuses an assignment beyond them', async () => {
+    const cookie = await authCookie();
+    const tag = `limits-${Date.now()}`;
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Own', 'Limit', 1)`,
+      [`${tag}@example.com`]
+    );
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, description, is_active) VALUES (?, 'limits', 1)`,
+      [tag]
+    );
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person.insertId, dept.insertId]);
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, CURDATE() + INTERVAL 400 DAY, CURDATE() + INTERVAL 401 DAY, ?, 'draft', ?)`,
+      [tag, dept.insertId, userId]
+    );
+    const path = `/api/v1/preferences/${person.insertId}`;
+
+    const before = await request(app).get(path).set('Cookie', cookie);
+    expect(before.body.data.preferences).toBeNull();
+    expect(before.body.data.limits.maxHoursPerWeek.source).not.toBe('person');
+
+    await request(app).put(path).set('Cookie', cookie).send({ maxHoursPerWeek: 8 });
+    const saved = await request(app).get(path).set('Cookie', cookie);
+    expect(saved.body.data.limits.maxHoursPerWeek).toEqual({ value: 8, source: 'person' });
+
+    for (const day of [400, 401]) {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 1, 'open')`,
+        [schedule.insertId, dept.insertId, day]
+      );
+      await request(app)
+        .post('/api/v1/assignments')
+        .set('Cookie', cookie)
+        .send({ shiftId: shift.insertId, userId: person.insertId });
+    }
+    const [refused] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT code FROM compliance_violations WHERE user_id = ?',
+      [person.insertId]
+    );
+    expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
   });
 });
 
@@ -1988,6 +2282,11 @@ describe('schedule predecessors run against the real schema', () => {
     expect(byId[abandoned].isCurrent).toBe(true);
     // Showing a default alongside an actual choice would suggest two answers.
     expect(byId[published].isDefault).toBe(false);
+
+    // The form is filled from the list: without the choice, saving would clear it.
+    const list = await request(app).get('/api/v1/schedules?startDate=2041-04-01&endDate=2041-04-30').set('Cookie', cookie);
+    const listed = list.body.data.find((s: { id: number }) => s.id === current);
+    expect(listed.previousScheduleId).toBe(abandoned);
   });
 
   it('refuses a predecessor from another department', async () => {
@@ -2098,6 +2397,35 @@ describe('the period rules hold for every way to place a schedule', () => {
     expect(rows).toEqual([
       { created_by: userId, day: '2045-02-03', skill_id: skill, min_proficiency: 2, min_qualified_level: 4, min_qualified_staff: 1 },
     ]);
+  });
+
+  it('leaves out of a copy the shifts that do not fit, and refuses to move a schedule away from its shifts', async () => {
+    const source = await makeSchedule('2045-01-01', '2045-01-31');
+    for (const day of ['2045-01-28', '2045-01-29']) {
+      await insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, ?, '08:00:00', '16:00:00', 1, 3, 'open')`,
+        [source, dept, day]
+      );
+    }
+    const cookie = await authCookie();
+    const copy = await request(app)
+      .post(`/api/v1/schedules/${source}/duplicate`)
+      .set('Cookie', cookie)
+      .send({ name: 'copy', startDate: '2045-02-01', endDate: '2045-02-28' });
+    expect(copy.status).toBe(201);
+    expect(copy.body.data.skippedShifts).toBe(1);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(date, '%Y-%m-%d') AS day FROM shifts WHERE schedule_id = ?`,
+      [copy.body.data.id]
+    );
+    expect(rows).toEqual([{ day: '2045-02-28' }]);
+
+    const move = (dates: object) =>
+      request(app).put(`/api/v1/schedules/${source}`).set('Cookie', cookie).send(dates);
+    expect((await move({ endDate: '2045-01-28' })).status).toBe(409);
+    expect((await move({ startDate: '2045-01-29' })).status).toBe(409);
+    expect((await move({ startDate: '2045-01-28', endDate: '2045-01-29' })).status).toBe(200);
   });
 
   it('refuses to move a schedule onto another, and lets it overlap only itself', async () => {
@@ -2694,7 +3022,35 @@ describe('employment contracts run against the real schema', () => {
     expect(clash.status).toBe(400);
   });
 
-  it('treats an open-ended assignment as covering everything after it', async () => {
+  it('keeps a person on a contract made inactive, and puts nobody new on it', async () => {
+    const cookie = await authCookie();
+    const newContract = async (): Promise<number> => {
+      const created = await request(app).post('/api/v1/employment-contracts').set('Cookie', cookie)
+        .send({ name: `Inactive ${tag()}`, maxHoursPerWeek: 30 });
+      return created.body.data.id;
+    };
+    const [current, other] = [await newContract(), await newContract()];
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const period = { effectiveFrom: '2043-01-01', effectiveTo: '2043-12-31' };
+    const assigned = await request(app).post(path).set('Cookie', cookie).send({ contractId: current, ...period });
+    expect(assigned.status).toBe(201);
+    for (const id of [current, other]) {
+      const off = await request(app).put(`/api/v1/employment-contracts/${id}`).set('Cookie', cookie).send({ isActive: false });
+      expect(off.status).toBe(200);
+    }
+
+    const again = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: current, effectiveFrom: '2044-01-01', effectiveTo: '2044-06-30' });
+    expect(again.status).toBe(409);
+    const row = `${path}/${assigned.body.data.id}`;
+    const change = await request(app).put(row).set('Cookie', cookie).send({ contractId: other, ...period });
+    expect(change.status).toBe(409);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId: current, ...period, effectiveTo: '2043-06-30' });
+    expect(ended.status).toBe(200);
+  });
+
+  it('replaces an open contract on a date, then corrects and removes the new one', async () => {
     const cookie = await authCookie();
     const created = await request(app)
       .post('/api/v1/employment-contracts')
@@ -2708,13 +3064,51 @@ describe('employment contracts run against the real schema', () => {
       .send({ contractId, effectiveFrom: '2045-01-01' });
     expect(open.status).toBe(201);
 
-    // `effective_to IS NULL` means still in force, so a later period overlaps
-    // it. Getting this wrong in SQL would silently allow two live contracts.
-    const later = await request(app)
-      .post(`/api/v1/employment-contracts/users/${userId}`)
-      .set('Cookie', cookie)
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const periods = async () => {
+      const { body } = await request(app).get(path).set('Cookie', cookie);
+      return body.data
+        .filter((a: { contractId: number }) => a.contractId === contractId)
+        .map((a: { effectiveFrom: string; effectiveTo: string | null }) => [a.effectiveFrom, a.effectiveTo]);
+    };
+
+    // Nothing is ended when the new contract cannot be saved.
+    const unknown = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: 999999, effectiveFrom: '2046-01-01' });
+    expect(unknown.status).toBe(422);
+    expect(await periods()).toEqual([['2045-01-01', null]]);
+
+    const later = await request(app).post(path).set('Cookie', cookie)
       .send({ contractId, effectiveFrom: '2046-01-01' });
-    expect(later.status).toBe(400);
+    expect(later.status).toBe(201);
+    expect(await periods()).toEqual([['2046-01-01', null], ['2045-01-01', '2045-12-31']]);
+
+    const row = `${path}/${later.body.data.id}`;
+    const clash = await request(app).put(row).set('Cookie', cookie).send({ contractId, effectiveFrom: '2045-12-31' });
+    expect(clash.status).toBe(400);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId, effectiveFrom: '2046-02-01', effectiveTo: '2046-06-30' });
+    expect(ended.status).toBe(200);
+    expect(await periods()).toEqual([['2046-02-01', '2046-06-30'], ['2045-01-01', '2045-12-31']]);
+
+    // Under another person's path the assignment does not exist.
+    const elsewhere = `/api/v1/employment-contracts/users/${delegateeId}/${later.body.data.id}`;
+    expect((await request(app).delete(elsewhere).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app).delete(row).set('Cookie', cookie)).status).toBe(200);
+    expect(await periods()).toEqual([['2045-01-01', '2045-12-31']]);
+
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action FROM audit_logs
+        WHERE entity_type = 'user' AND entity_id = ? AND action LIKE 'contract_assignment.%'
+        ORDER BY id DESC LIMIT 4`,
+      [userId]
+    );
+    expect(audit.map((entry) => entry.action)).toEqual([
+      'contract_assignment.delete',
+      'contract_assignment.update',
+      'contract_assignment.create',
+      'contract_assignment.create',
+    ]);
   });
 });
 
@@ -2925,6 +3319,55 @@ describe('dates and moments of the calendar (#936, #900)', () => {
   });
 });
 
+describe('calendar feeds against the real schema (#1194, #1005)', () => {
+  const today = new Date();
+  /** The hour of a day after today, on the clock of the installation. */
+  const at = (days: number, hour: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour);
+  let schedule: number;
+  let token: string;
+  const feed = (name: string) =>
+    request(app).get(`/api/v1/calendar/${name}.ics`).query(name === 'aggregate' ? { token, futureDays: 365 } : { token });
+
+  beforeAll(async () => {
+    const [firstDay, lastDay] = [at(200, 0), at(201, 0)];
+    const [created] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Feeds', ?, ?, ?, 'published', ?)`,
+      [firstDay, lastDay, departmentId, userId]
+    );
+    schedule = created.insertId;
+    await admin.query(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, ?, '09:00', '17:00', 1, 1, 'open'), (?, ?, ?, '22:00', '06:00', 1, 1, 'open')`,
+      [schedule, departmentId, firstDay, schedule, departmentId, lastDay]
+    );
+    await admin.query(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) SELECT id, ?, 'confirmed' FROM shifts WHERE schedule_id = ?`,
+      [userId, schedule]
+    );
+    const issued = await request(app).post('/api/v1/calendar/tokens').set('Cookie', await authCookie()).send({ label: 'Phone' });
+    token = issued.body.data.token;
+  });
+  afterAll(() => admin.query('DELETE FROM schedules WHERE id = ?', [schedule]));
+
+  it.each(['feed', 'aggregate'])('%s.ics gives the hours of a day and a night shift', async (name) => {
+    const { status, text } = await feed(name);
+    expect(status).toBe(200);
+    expect(text).toContain(`DTSTART:${icsMoment(at(200, 9))}\r\nDTEND:${icsMoment(at(200, 17))}`);
+    expect(text).toContain(`DTSTART:${icsMoment(at(201, 22))}\r\nDTEND:${icsMoment(at(202, 6))}`);
+  });
+
+  it('sends the feed again when a shift passes to another person', async () => {
+    const { etag } = (await feed('aggregate')).headers;
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(304);
+    await admin.query(
+      'UPDATE shift_assignments SET user_id = ? WHERE shift_id IN (SELECT id FROM shifts WHERE schedule_id = ?)',
+      [delegateeId, schedule]
+    );
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(200);
+  });
+});
+
 describe('SSO sign-in against the real schema (#815)', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
 
@@ -2944,8 +3387,11 @@ describe('SSO sign-in against the real schema (#815)', () => {
     const { SsoAuthService } = require('../../services/SsoAuthService');
     const { SsoProviderService } = require('../../services/SsoProviderService');
     const provider = await new SsoProviderService(database.getPool()).getById(idp.insertId);
-    const signIn = (claimed: string, emailVerified = true) =>
-      new SsoAuthService(database.getPool()).findOrCreateUser(provider, { sub: `sub-${tag()}`, email: claimed, emailVerified });
+    const signIn = (claimed: string, emailVerified = true, jitProvisioningEnabled = false) =>
+      new SsoAuthService(database.getPool()).findOrCreateUser(
+        { ...provider, jitProvisioningEnabled },
+        { sub: `sub-${tag()}`, email: claimed, emailVerified }
+      );
     const links = async (): Promise<number> => {
       const [rows] = await admin.query<mysql.RowDataPacket[]>(
         `SELECT COUNT(*) AS links FROM sso_identities WHERE provider_id = ?`,
@@ -2955,6 +3401,13 @@ describe('SSO sign-in against the real schema (#815)', () => {
     };
     return { email, personId: person.insertId, signIn, links };
   };
+
+  it('creates an account without a local password (#1103)', async () => {
+    const { signIn } = await fixture();
+    const created = await signIn(`sso-new-${tag()}@example.com`, true, true);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT password_hash FROM users WHERE id = ?', [created.id]);
+    expect(rows).toEqual([{ password_hash: null }]);
+  });
 
   it('refuses an address the column would call equal but is not the same', async () => {
     const { email, signIn, links } = await fixture();
@@ -3152,7 +3605,9 @@ describe('user-management authority (#809, #810)', () => {
     const target = await makeUser('Administrator');
     const cookie = await loginCookie(manager.email, PASSWORD);
 
-    for (const body of [{ password: 'Takeover-Passw0rd!' }, { email: `taken-${tag()}@example.com` }, { isActive: false }, { roleIds: [] }]) {
+    // Without email the answer would carry the link, and with it the account.
+    expect((await request(app).post(`/api/v1/users/${target.id}/password-link`).set('Cookie', cookie)).status).toBe(403);
+    for (const body of [{ email: `taken-${tag()}@example.com` }, { isActive: false }, { roleIds: [] }]) {
       const viaUsers = await request(app).put(`/api/v1/users/${target.id}`).set('Cookie', cookie).send(body);
       expect({ body, status: viaUsers.status }).toEqual({ body, status: 403 });
       const viaEmployees = await request(app).put(`/api/v1/employees/${target.id}`).set('Cookie', cookie).send(body);
@@ -3173,7 +3628,7 @@ describe('user-management authority (#809, #810)', () => {
     const put = await request(app)
       .put(`/api/v1/directory/users/${target.id}/fields`)
       .set('Cookie', cookie)
-      .send({ fields: [{ key: 'badge', value: 'x' }] });
+      .send({ fields: [{ key: 'badge', value: 'x', isPublic: false }] });
     expect(put.status).toBe(403);
     const del = await request(app).delete(`/api/v1/directory/users/${target.id}/fields/badge`).set('Cookie', cookie);
     expect(del.status).toBe(403);
@@ -3222,7 +3677,8 @@ describe('user-management authority (#809, #810)', () => {
       // disclosed (AccessPolicy, #813).
       expect(refused.status).toBe(404);
       expect(refused.body.error.code).toBe('NOT_FOUND');
-      expect((await request(app).put(`/api/v1/users/${outside.id}`).set('Cookie', cookie).send({ password: 'Takeover-Passw0rd!' })).status).toBe(404);
+      expect((await request(app).post(`/api/v1/users/${outside.id}/password-link`).set('Cookie', cookie)).status).toBe(404);
+      expect((await request(app).post(`/api/v1/users/${inside.id}/password-link`).set('Cookie', cookie)).status).toBe(200);
       await loginCookie(outside.email, PASSWORD);
     });
 
@@ -3670,40 +4126,72 @@ describe('session lifecycle (#816, #818, #820)', () => {
     });
   });
 
-  describe('changing the password or deactivating ends every session', () => {
-    it('an administrator resetting the password via /users', async () => {
-      const user = await makeUser();
-      const { agent, refreshToken } = await browserLogin(user.email);
-      const res = await request(app)
-        .put(`/api/v1/users/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(res.status).toBe(200);
+  describe('changing one\'s own password (#1211)', () => {
+    const NEW_PASSWORD = 'a-brand-new-password';
+    const auditOf = async (userId: number): Promise<unknown[]> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT user_id, action FROM audit_logs WHERE entity_type = ? AND entity_id = ?',
+        ['user', userId]
+      );
+      return rows;
+    };
 
-      const verify = await agent.get('/api/v1/auth/verify');
-      expect(verify.status).toBe(401);
-      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
-      expect((await agent.post(REFRESH)).status).toBe(401);
-      expect((await refreshWith(refreshToken)).status).toBe(401);
-      expect(await liveTokens(user.id)).toBe(0);
+    it('ends every other session, keeps this one and is audited', async () => {
+      const user = await makeUser();
+      const mine = await browserLogin(user.email);
+      const other = await browserLogin(user.email);
+      // Puts the account in the auth cache, which must not keep the other session alive.
+      expect((await other.agent.get('/api/v1/auth/verify')).status).toBe(200);
+
+      const changed = await mine.agent.post('/api/v1/auth/password').send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+
+      expect(changed.status).toBe(200);
+      expect(changed.body.data).toBeNull();
+      expect((await mine.agent.get('/api/v1/auth/verify')).status).toBe(200);
+      expect((await mine.agent.post(REFRESH)).status).toBe(200);
+      expect((await other.agent.get('/api/v1/auth/verify')).body.error.code).toBe('TOKEN_REVOKED');
+      expect((await other.agent.post(REFRESH)).status).toBe(401);
+      expect((await refreshWith(mine.refreshToken)).status).toBe(401);
+      expect((await request(app).post('/api/v1/auth/login').send({ email: user.email, password: PASSWORD })).status).toBe(401);
+      await loginCookie(user.email, NEW_PASSWORD);
+      expect(await auditOf(user.id)).toEqual([{ user_id: user.id, action: 'auth.password_changed' }]);
     });
 
-    it('an administrator resetting the password via /employees', async () => {
+    it('hands a native client the tokens it goes on with', async () => {
+      const user = await makeUser();
+      const mobile = (path: string) => request(app).post(`/api/v1/auth/${path}`).set('X-Client-Type', 'mobile');
+      const { accessToken } = (await mobile('login').send({ email: user.email, password: PASSWORD })).body.data;
+
+      const changed = await mobile('password').set('Authorization', `Bearer ${accessToken}`)
+        .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+
+      expect(changed.status).toBe(200);
+      const verify = (token: string) => request(app).get('/api/v1/auth/verify').set('Authorization', `Bearer ${token}`);
+      expect((await verify(changed.body.data.accessToken)).status).toBe(200);
+      expect((await verify(accessToken)).status).toBe(401);
+      expect((await mobile('refresh').send({ refreshToken: changed.body.data.refreshToken })).status).toBe(200);
+    });
+
+    it('refuses a wrong current password and changes nothing', async () => {
       const user = await makeUser();
       const { agent } = await browserLogin(user.email);
-      const res = await request(app)
-        .put(`/api/v1/employees/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(res.status).toBe(200);
-
-      const verify = await agent.get('/api/v1/auth/verify');
-      expect(verify.status).toBe(401);
-      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
-      expect((await agent.post(REFRESH)).status).toBe(401);
-      expect(await liveTokens(user.id)).toBe(0);
+      const refused = await agent.post('/api/v1/auth/password').send({ currentPassword: 'not-this-one', newPassword: NEW_PASSWORD });
+      expect(refused.status).toBe(400);
+      expectErrorEnvelope(refused.body);
+      expect((await agent.get('/api/v1/auth/verify')).status).toBe(200);
+      await loginCookie(user.email, PASSWORD);
+      expect(await auditOf(user.id)).toEqual([]);
     });
 
+    it.each(['users', 'employees'])('cannot be done by an administrator through PUT /%s', async (surface) => {
+      const user = await makeUser();
+      const refused = await request(app).put(`/api/v1/${surface}/${user.id}`).set('Cookie', await authCookie()).send({ password: NEW_PASSWORD });
+      expect(refused.status).toBe(400);
+      await loginCookie(user.email, PASSWORD);
+    });
+  });
+
+  describe('deactivating ends every session', () => {
     it('deactivating the account, so reactivating it does not resurrect the old session', async () => {
       const user = await makeUser();
       const { agent, refreshToken } = await browserLogin(user.email);
@@ -3786,7 +4274,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
       expect(await rbac.getPermissionScopes(delegate.id)).not.toHaveProperty('schedule.manage');
     });
 
-    it('leaves sessions alone on an edit that changes neither', async () => {
+    it('leaves sessions alone on any other edit', async () => {
       const user = await makeUser();
       const { agent } = await browserLogin(user.email);
       const res = await request(app)
@@ -3798,17 +4286,6 @@ describe('session lifecycle (#816, #818, #820)', () => {
       expect((await agent.post(REFRESH)).status).toBe(200);
     });
 
-    it('lets the person sign in with the new password straight away (#911)', async () => {
-      const user = await makeUser();
-      const change = await request(app)
-        .put(`/api/v1/users/${user.id}`)
-        .set('Cookie', await authCookie())
-        .send({ password: 'a-brand-new-password' });
-      expect(change.status).toBe(200);
-
-      const cookie = await loginCookie(user.email, 'a-brand-new-password');
-      expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookie)).status).toBe(200);
-    });
   });
 
   describe('concurrent rotation of one refresh token', () => {
@@ -3873,7 +4350,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
       const { token } = await tokens.issue(user.id);
       const other = await mysql.createConnection({ ...DB, database: ITEST_DB });
       try {
-        // What updateUser does: lock the users row, then revoke the tokens.
+        // What a password change does: lock the users row, then revoke the tokens.
         await other.beginTransaction();
         await other.query('UPDATE users SET first_name = ? WHERE id = ?', ['Locked', user.id]);
         const rotation = tokens.rotate(token);
@@ -4012,11 +4489,53 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
   });
 
-  it('refuses it to someone whose contract requires 11 h of rest', async () => {
+  it.each([
+    ['', true],
+    [', also once made inactive (#1230)', false],
+  ])('refuses it to someone whose contract requires 11 h of rest%s', async (_when, isActive) => {
     const { scheduleId, personId } = await loneCandidateSchedule();
     await assignContract(personId, 11);
+    await admin.query(
+      `UPDATE employment_contracts SET is_active = ?
+        WHERE id = (SELECT contract_id FROM user_employment_contracts WHERE user_id = ?)`,
+      [isActive, personId]
+    );
 
     expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+
+    const [[left]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM shifts s WHERE schedule_id = ?
+          AND NOT EXISTS (SELECT 1 FROM shift_assignments sa WHERE sa.shift_id = s.id)`,
+      [scheduleId]
+    );
+    const { AssignmentService } = require('../../services/AssignmentService');
+    const { database } = require('../../config/database');
+    await expect(
+      new AssignmentService(database.getPool()).createAssignment({ shiftId: left.id, userId: personId })
+    ).rejects.toThrow('11h required');
+  });
+
+  it.each([
+    ['after', 90, 2],
+    ['before', 60, 1],
+  ])('uses the limits of the day when a change of contract comes %s the schedule', async (_when, days, created) => {
+    const { scheduleId, personId } = await loneCandidateSchedule();
+    await assignContract(personId, 8);
+    const [stricter] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, min_hours_between_shifts, is_active) VALUES (?, 11, 1)`,
+      [`changed ${tag()}`]
+    );
+    const [[{ day }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL ? DAY, '%Y-%m-%d') AS day`,
+      [days]
+    );
+    const changed = await request(app)
+      .post(`/api/v1/employment-contracts/users/${personId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: stricter.insertId, effectiveFrom: day });
+    expect(changed.status).toBe(201);
+
+    expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
   });
 
   it("refuses it under the organization's 11 h rest policy", async () => {
@@ -4224,6 +4743,33 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     return device.insertId;
   };
 
+  it('lists the records of a range of dates, and the open one whatever its date (#1215)', async () => {
+    const personId = await newPerson();
+    for (const [clockIn, clockOut] of [
+      ['2025-04-01 08:00:00', null],
+      ['2025-05-01 08:00:00', '2025-05-01 16:00:00'],
+      ['2025-06-01 08:00:00', '2025-06-01 16:00:00'],
+    ]) {
+      await admin.query(`INSERT INTO attendance_records (user_id, clock_in, clock_out) VALUES (?, ?, ?)`, [
+        personId,
+        clockIn,
+        clockOut,
+      ]);
+    }
+    const count = async (query: string): Promise<number> => {
+      const res = await request(app)
+        .get(`/api/v1/attendance?userId=${personId}&${query}`)
+        .set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.length;
+    };
+    expect(await count('startDate=2025-05-01')).toBe(2);
+    expect(await count('endDate=2025-05-01')).toBe(2);
+    expect(await count('startDate=2025-05-01&endDate=2025-05-01')).toBe(1);
+    expect(await count('open=true')).toBe(1);
+    expect(await count('open=true&startDate=2025-05-01')).toBe(0);
+  });
+
   it('leaves exactly one open record when eight clock-ins race for one user', async () => {
     // The open-record check and the INSERT are separate statements, so every
     // request can pass the check before any of them inserts. Only a unique
@@ -4374,9 +4920,52 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect.objectContaining({
         userId,
         justification: 'Forgot to clock out',
-        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, status: 'pending' },
+        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, shiftAssignmentId: null, status: 'pending' },
       }),
     ]);
+  });
+
+  it('links a corrected record to the shift of its day, so a move is not reported as late (#1278)', async () => {
+    const personId = await newPerson();
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, department_id, start_date, end_date, status, created_by)
+       VALUES (?, ?, '2025-09-01', '2025-09-07', 'published', ?)`,
+      [`corrected-${tag()}`, await fencedDepartment(), userId]
+    );
+    const assignmentOn = async (day: string, start: string, end: string): Promise<number> => {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         SELECT id, department_id, ?, ?, ?, 1, 1 FROM schedules WHERE id = ?`,
+        [day, start, end, schedule.insertId]
+      );
+      const [assignment] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+        [shift.insertId, personId]
+      );
+      return assignment.insertId;
+    };
+    const morning = await assignmentOn('2025-09-02', '06:00', '10:00');
+    await assignmentOn('2025-09-02', '18:00', '22:00');
+    const other = await assignmentOn('2025-09-03', '14:00', '18:00');
+    const [record] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out)
+       VALUES (?, ?, '2025-09-02 06:00:00', '2025-09-02 10:00:00')`,
+      [personId, morning]
+    );
+    /** The link after moving the record to these hours, and what the anomaly list says about it. */
+    const move = async (day: string, from: string, to: string) => {
+      const { shiftAssignmentId } = await attendanceService().correct(record.insertId, userId, {
+        clockIn: new Date(`${day}T${from}`),
+        clockOut: new Date(`${day}T${to}`),
+        reason: 'Wrong day',
+      });
+      const anomalies: Array<{ userId: number; type: string }> = await attendanceService().detectAnomalies('2025-09-01', '2025-09-07');
+      return [shiftAssignmentId, anomalies.filter((a) => a.userId === personId).map((a) => a.type)];
+    };
+
+    expect(await move('2025-09-02', '06:05:00', '10:00:00')).toEqual([morning, []]);
+    expect(await move('2025-09-03', '14:00:00', '18:00:00')).toEqual([other, []]);
+    expect(await move('2025-09-04', '14:00:00', '18:00:00')).toEqual([null, ['unmatched_punch']]);
   });
 
   it('lets only one of two overlapping corrections of one person through (#1027)', async () => {
@@ -4449,6 +5038,13 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(refused.body.error.message).toMatch(/1 pending/);
 
       await post(`${night}/approve`, {}).expect(200);
+      // The contract still sets the overtime once nobody new can be put on it (#1230).
+      for (const isActive of [true, false]) {
+        await admin.query('UPDATE employment_contracts SET is_active = ? WHERE id = ?', [isActive, contract.insertId]);
+        const open = await get(`timesheet?orgUnitId=${orgUnitId}&startDate=${period.startDate}&endDate=${period.endDate}`);
+        const line = open.body.data.lines.find((l: { userId: number }) => l.userId === personId);
+        expect({ isActive, overtime: line.overtimeHours }).toEqual({ isActive, overtime: 4 });
+      }
       const closed = await post('periods', period).expect(201);
       expect(closed.body.data).toMatchObject(period);
       const periodId = closed.body.data.id as number;
@@ -4481,6 +5077,49 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 
       const other = await timesheets().getTimesheet({ orgUnitId: second, ...days });
       expect(other.lines.map(hoursOf)).toEqual([[0, 0, 0, 0]]);
+    });
+
+    it('counts a day a reviewer adds once it is approved, and refuses one in a closed period (#1191)', async () => {
+      const cookie = await authCookie();
+      const personId = await newPerson();
+      const period = { orgUnitId: await newUnit(personId), startDate: '2025-08-04', endDate: '2025-08-10' };
+      const post = (path: string, body: object) =>
+        request(app).post(`/api/v1/attendance${path}`).set('Cookie', cookie).send(body);
+      const add = (day: string) =>
+        post('', { userId: personId, clockIn: `${day}T08:00:00Z`, clockOut: `${day}T16:00:00Z`, reason: 'Forgot to punch' });
+      const hours = async () => (await timesheets().getTimesheet(period)).lines.map(hoursOf);
+
+      const added = await add('2025-08-05').expect(201);
+      expect(added.body.data).toMatchObject({ userId: personId, status: 'pending', source: 'manual' });
+      expect(await hours()).toEqual([[0, 0, 0, 0]]);
+      await add('2025-08-05').expect(409);
+
+      await post(`/${added.body.data.id}/approve`, {}).expect(200);
+      expect(await hours()).toEqual([[8, 0, 0, 0]]);
+      const log = await request(app)
+        .get(`/api/v1/audit-logs?action=attendance.add&entityId=${added.body.data.id}`)
+        .set('Cookie', cookie);
+      expect(log.body.data.items).toEqual([expect.objectContaining({ userId, justification: 'Forgot to punch' })]);
+
+      await post('/periods', period).expect(201);
+      const refused = await add('2025-08-06').expect(409);
+      expect(refused.body.error.message).toMatch(/closed attendance period/);
+    });
+
+    it('never closes over a record added at the same time to a person who has none (#1191)', async () => {
+      for (let day = 1; day <= 5; day++) {
+        const date = `2025-09-0${day}`;
+        const personId = await newPerson();
+        const orgUnitId = await newUnit(personId);
+        const times = { clockIn: new Date(`${date}T08:00:00Z`), clockOut: new Date(`${date}T09:00:00Z`), reason: 'x' };
+
+        const outcomes = await Promise.allSettled([
+          timesheets().close({ orgUnitId, startDate: date, endDate: date }, userId),
+          attendanceService().add(personId, userId, times),
+        ]);
+
+        expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
     });
 
     it('never closes over a correction made at the same time', async () => {
@@ -4666,11 +5305,13 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   };
 
   /** A live, unpinned assignment — what a manual assignment or an earlier run leaves on a draft. */
-  const hold = (onShift: number, personId: number) =>
+  const hold = (onShift: number, personId: number, status = 'pending') =>
     admin.query(
-      `INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES (?, ?, 'pending', ?)`,
-      [onShift, personId, userId]
+      `INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES (?, ?, ?, ?)`,
+      [onShift, personId, status, userId]
     );
+  const publish = (id: number) =>
+    admin.query(`UPDATE schedules SET status = 'published', published_at = NOW() WHERE id = ?`, [id]);
 
   /** A per-person contract, so no global policy leaks into the rest of the suite. */
   const contract = async (
@@ -4869,6 +5510,44 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(result.assignmentsCreated).toBe(0);
   });
 
+  it('places a borrowed person only on the days of the loan, but a member on any day (#1196)', async () => {
+    const home = await department(true);
+    const borrower = await department(true);
+    const borrowed = await person(home.id);
+    const lend = (personId: number) =>
+      admin.query(
+        `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
+         VALUES (?, ?, ?, CURDATE() + INTERVAL 181 DAY, CURDATE() + INTERVAL 181 DAY, 'approved')`,
+        [personId, home.orgUnitId, borrower.orgUnitId]
+      );
+    await lend(borrowed);
+    const id = await draft(borrower.id, 180, 182);
+    for (const day of [180, 181, 182]) await shift(id, borrower.id, day, '09:00:00', '17:00:00');
+
+    const result = await generate(id);
+
+    expectOptimum(result);
+    const placed = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT sa.user_id AS userId, DATEDIFF(s.date, CURDATE()) AS day
+           FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+          WHERE s.schedule_id = ? ORDER BY s.date`,
+        [id]
+      );
+      return rows;
+    };
+    expect(await placed()).toEqual([{ userId: borrowed, day: 181 }]);
+
+    const member = await person(borrower.id);
+    await lend(member);
+    await generate(id);
+    expect(await placed()).toEqual([
+      { userId: member, day: 180 },
+      { userId: borrowed, day: 181 },
+      { userId: member, day: 182 },
+    ]);
+  });
+
   /**
    * Archiving accepts drafts, so an archived schedule of the same department
    * is a period that happened only if it was ever published. A discarded
@@ -4921,6 +5600,119 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
   });
+
+  it('keeps the pairing rules made through the API, and is free again without them', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    const b = await person(dept.id);
+    const cookie = await authCookie();
+    const addRule = async (kind: 'apart' | 'requires'): Promise<number> => {
+      const res = await request(app)
+        .post('/api/v1/employee-pairings')
+        .set('Cookie', cookie)
+        .send({ userId: a, otherUserId: b, kind });
+      expect(res.status).toBe(201);
+      return res.body.data.id;
+    };
+    const dropRule = async (id: number) =>
+      expect((await request(app).delete(`/api/v1/employee-pairings/${id}`).set('Cookie', cookie)).status).toBe(200);
+    /** Who a new one-shift schedule with this many places gives them to. */
+    const assigned = async (day: number, places: number): Promise<number[]> => {
+      const id = await draft(dept.id, day, day);
+      const onShift = await shift(id, dept.id, day, '09:00:00', '17:00:00');
+      await admin.query('UPDATE shifts SET min_staff = ?, max_staff = ? WHERE id = ?', [places, places, onShift]);
+      await generate(id);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT user_id FROM shift_assignments WHERE shift_id = ? AND status = 'pending' ORDER BY user_id`,
+        [onShift]
+      );
+      return rows.map((r) => r.user_id as number);
+    };
+
+    expect(await assigned(340, 2)).toEqual([a, b]);
+
+    const apart = await addRule('apart');
+    expect(await assigned(350, 2)).toHaveLength(1);
+    await dropRule(apart);
+
+    const requires = await addRule('requires');
+    expect(await assigned(360, 1)).toEqual([b]);
+    await dropRule(requires);
+
+    expect(await assigned(370, 2)).toEqual([a, b]);
+  });
+
+  describe('completed shifts still count (#1062)', () => {
+    it('toward the weekly limit of the next one, and for their seat', async () => {
+      const dept = await department();
+      const a = await person(dept.id);
+      await contract(a, { max_hours_per_week: 32 });
+      const id = await draft(dept.id, 320, 324);
+      const worked: number[] = [];
+      for (let day = 320; day < 324; day++) {
+        worked.push(await shift(id, dept.id, day, '09:00:00', '17:00:00'));
+        await hold(worked[worked.length - 1], a, 'completed');
+      }
+      const fifth = await shift(id, dept.id, 324, '09:00:00', '17:00:00');
+      const cookie = await authCookie();
+      const assign = (shiftId: number, person: number) =>
+        request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: person });
+
+      await assign(fifth, a);
+      const [refused] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT code FROM compliance_violations WHERE user_id = ?',
+        [a]
+      );
+      expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
+      expect((await generate(id)).assignmentsCreated).toBe(0);
+
+      const seatTaken = await assign(worked[0], await person(dept.id));
+      expect(seatTaken.status).toBe(409);
+      expect(seatTaken.body.error.message).toMatch(/maximum capacity/);
+    });
+
+    it('when a published schedule is planned again', async () => {
+      const dept = await department();
+      const a = await person(dept.id);
+      await contract(a, { min_hours_between_shifts: 11 });
+      const id = await draft(dept.id, 330, 331);
+      await hold(await shift(id, dept.id, 330, '15:00:00', '23:00:00'), a, 'completed');
+      await shift(id, dept.id, 331, '07:00:00', '15:00:00');
+      await publish(id);
+
+      expect(await generate(id)).toMatchObject({ status: 'PROPOSED', proposedAssignments: 0, brokenCommitments: [] });
+    });
+
+    it('and give one figure in the dashboard and both reports, without the pending ones', async () => {
+      const cookie = await authCookie();
+      const get = async (path: string) => {
+        const res = await request(app).get(`/api/v1${path}`).set('Cookie', cookie);
+        expect(res.status).toBe(200);
+        return res.body.data;
+      };
+      const before = (await get('/dashboard/stats')).monthlyHours;
+
+      const dept = await department();
+      const id = await draft(dept.id, 0, 0);
+      // Only the one confirmed has a rate; the pending one is not counted as missing it either.
+      for (const [status, rate] of [['pending', 0], ['confirmed', 10], ['completed', 0]] as const) {
+        const userId = await person(dept.id);
+        await admin.query('UPDATE users SET hourly_rate = ? WHERE id = ?', [rate, userId]);
+        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), userId, status);
+      }
+      await publish(id);
+
+      const [[{ today }]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today`
+      );
+      const range = `startDate=${today}&endDate=${today}`;
+      const people: Array<{ hours: number }> = await get(`/reports/hours-worked?${range}&departmentId=${dept.id}`);
+      const departments: Array<{ departmentId: number }> = await get(`/reports/cost-by-department?${range}`);
+      expect(people.map((p) => p.hours)).toEqual([8, 8]);
+      expect(departments.find((d) => d.departmentId === dept.id)).toMatchObject({ hours: 16, cost: 80, withoutRate: 1 });
+      expect((await get('/dashboard/stats')).monthlyHours - before).toBe(16);
+    });
+  });
 });
 
 describe('password links (#732)', () => {
@@ -4968,8 +5760,8 @@ describe('password links (#732)', () => {
     expect(res.status).toBe(201);
     return res.body.data;
   };
-  const reinvite = async (id: number) =>
-    request(app).post(`/api/v1/users/${id}/invitation`).set('Cookie', await authCookie());
+  const sendLink = async (id: number) =>
+    request(app).post(`/api/v1/users/${id}/password-link`).set('Cookie', await authCookie());
 
   const outbox = async (email: string): Promise<mysql.RowDataPacket[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM email_outbox WHERE recipient_email = ?', [email]);
@@ -5011,7 +5803,51 @@ describe('password links (#732)', () => {
     expectErrorEnvelope(again.body);
 
     expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
-    expect((await reinvite(user.id)).status).toBe(409);
+  });
+
+  it('resets without email: an administrator hands over the link, and using it ends every session (#1211)', async () => {
+    const user = await makeUser();
+    const session = await login(user.email, PASSWORD);
+    const cookies = (session.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+
+    const answer = await sendLink(user.id);
+    expect(answer.status).toBe(200);
+    expect(answer.body.data.passwordLink).toMatch(LINK);
+    expect((await login(user.email, PASSWORD)).status).toBe(200);
+
+    expect((await confirm(tokenIn(answer.body.data.passwordLink))).status).toBe(200);
+    expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookies)).status).toBe(401);
+    expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action, description FROM audit_logs WHERE entity_type = 'user' AND entity_id = ? ORDER BY id`,
+      [user.id]
+    );
+    expect(audit.map((row) => row.action)).toEqual(['user.password_link', 'auth.password_reset_completed']);
+    expect(JSON.stringify(audit)).not.toContain(tokenIn(answer.body.data.passwordLink));
+  });
+
+  it('gives an administrator no link for their own or for a deactivated account', async () => {
+    const [self] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [ADMIN_EMAIL]);
+    expect((await sendLink(self[0].id)).status).toBe(403);
+    expect((await sendLink((await makeUser(false)).id)).status).toBe(409);
+  });
+
+  it('gives no link to an account its identity provider created (#1103)', async () => {
+    const { database } = require('../../config/database');
+    const { UserService } = require('../../services/UserService') as typeof import('../../services/UserService');
+    const email = newEmail();
+    const { id } = await new UserService(database.getPool()).createUser({ email, firstName: 'Sso', lastName: 'Made', orgUnitId: null });
+
+    expect((await sendLink(id)).status).toBe(409);
+    enableEmail();
+    expect((await sendLink(id)).status).toBe(409);
+    expect((await requestReset(email)).status).toBe(200);
+    const linked = await makeUser();
+    await requestReset(linked.email);
+    // The second request is answered and queued after the first one.
+    expect(await untilQueued(linked.email)).toHaveLength(1);
+    expect(await outbox(email)).toEqual([]);
+    expect((await login(email, PASSWORD)).status).toBe(401);
   });
 
   it('invites by email, and the response never carries the link', async () => {
@@ -5077,10 +5913,8 @@ describe('password links (#732)', () => {
 
   it.each([
     ['is expired', (id: number) => admin.query('UPDATE password_tokens SET expires_at = NOW() - INTERVAL 1 DAY WHERE user_id = ?', [id])],
-    ['was replaced by a newer one', (id: number) => reinvite(id)],
+    ['was replaced by a newer one', (id: number) => sendLink(id)],
     ['belongs to a deactivated account', (id: number) => admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [id])],
-    ['predates a password set by an administrator', async (id: number) =>
-      request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ password: PASSWORD })],
     ['was sent to an address since changed', async (id: number) =>
       request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ email: newEmail() })],
   ])('refuses a link that %s', async (_why, change) => {
@@ -5094,7 +5928,17 @@ describe('password links (#732)', () => {
     expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: garbage.body.error.message });
   });
 
-  it('keeps a link working when an edit leaves the address and password alone', async () => {
+  it('refuses a link older than a change of the password by its owner', async () => {
+    const user = await makeUser();
+    const link = (await sendLink(user.id)).body.data.passwordLink;
+    const cookie = await loginCookie(user.email, PASSWORD);
+    const change = await request(app).post('/api/v1/auth/password').set('Cookie', cookie)
+      .send({ currentPassword: PASSWORD, newPassword: 'itest-link-3' });
+    expect(change.status).toBe(200);
+    expect((await confirm(tokenIn(link))).status).toBe(400);
+  });
+
+  it('keeps a link working when an edit leaves the address alone', async () => {
     const user = await invite();
     const edit = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', await authCookie())
       .send({ email: user.email, firstName: 'Renamed' });
@@ -5135,30 +5979,30 @@ describe('status changes (#986)', () => {
   };
 
   /** One person on one shift of a schedule in its own department. */
-  const makeAssignment = async (schedule: string, assignment: string) => {
+  const makeAssignment = async (schedule: string, assignment: string, date = '2046-01-01') => {
     const [dept] = await admin.query<mysql.ResultSetHeader>(
       'INSERT INTO departments (name, manager_id) VALUES (?, ?)',
       [`status-${Date.now()}-${Math.random()}`, manager]
     );
     const [sc] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
-       VALUES ('Status', '2046-01-01', '2046-01-01', ?, ?, ?)`,
-      [dept.insertId, schedule, userId]
+       VALUES ('Status', ?, ?, ?, ?, ?)`,
+      [date, date, dept.insertId, schedule, userId]
     );
     const [sh] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
-       VALUES (?, ?, '2046-01-01', '09:00:00', '17:00:00', 1, 3, 'open')`,
-      [sc.insertId, dept.insertId]
+       VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [sc.insertId, dept.insertId, date]
     );
     const person = await insertUser();
     const [sa] = await admin.query<mysql.ResultSetHeader>(
       'INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)',
       [sh.insertId, person, assignment]
     );
-    return { scheduleId: sc.insertId, assignmentId: sa.insertId, person };
+    return { departmentId: dept.insertId, scheduleId: sc.insertId, shiftId: sh.insertId, assignmentId: sa.insertId, person };
   };
 
-  const send = (method: 'put' | 'patch', path: string, body: object = {}) =>
+  const send = (method: 'post' | 'put' | 'patch' | 'delete', path: string, body: object = {}) =>
     request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
   const statusOf = async (table: 'schedules' | 'shift_assignments', id: number) =>
     (await admin.query<mysql.RowDataPacket[]>(`SELECT status FROM ${table} WHERE id = ?`, [id]))[0][0].status;
@@ -5209,16 +6053,94 @@ describe('status changes (#986)', () => {
     expect((await noticesOf(person)).map((n) => n.type)).toEqual(['schedule.published']);
   });
 
-  it('tells the manager when confirmed work is declined, not when an invitation is', async () => {
-    const invited = await makeAssignment('published', 'pending');
-    await send('patch', `/assignments/${invited.assignmentId}/decline`);
-    expect(await noticesOf(manager)).toEqual([]);
+  it('tells who plans a published shift when it is declined, pending or confirmed (#1207)', async () => {
+    const declinedOf = async (user: number) =>
+      (await admin.query<mysql.RowDataPacket[]>(
+        `SELECT body, link FROM notifications WHERE user_id = ? AND type = 'assignment.declined' ORDER BY id`,
+        [user]
+      ))[0];
+    const decline = async (schedule: string, assignment: string, planner = manager) => {
+      const { scheduleId, assignmentId } = await makeAssignment(schedule, assignment);
+      if (planner !== manager) {
+        await admin.query(
+          `UPDATE schedules sc JOIN departments d ON d.id = sc.department_id
+              SET sc.created_by = ?, d.manager_id = NULL WHERE sc.id = ?`,
+          [planner, scheduleId]
+        );
+      }
+      expect((await send('patch', `/assignments/${assignmentId}/decline`)).status).toBe(200);
+      const [[shift]] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM shifts WHERE schedule_id = ?', [scheduleId]);
+      return { body: 'Status Person, 2046-01-01 09:00–17:00.', link: `/shifts?staff=${shift.id}` };
+    };
 
-    const confirmed = await makeAssignment('published', 'confirmed');
-    await send('patch', `/assignments/${confirmed.assignmentId}/decline`);
-    expect(await noticesOf(manager)).toEqual([
-      { type: 'assignment.declined', body: 'Status Person, 2046-01-01 09:00–17:00.' },
-    ]);
+    const told = [await decline('published', 'pending'), await decline('published', 'confirmed')];
+    await decline('draft', 'pending');
+    expect(await declinedOf(manager)).toEqual(told);
+
+    // A department without a manager: the author of the schedule hears it.
+    const author = await insertUser();
+    const notice = await decline('published', 'pending', author);
+    expect(await declinedOf(author)).toEqual([notice]);
+  });
+
+  describe('archiving (#1206)', () => {
+    it('settles the assignments of a schedule that is over', async () => {
+      const { scheduleId, shiftId, assignmentId: confirmed } = await makeAssignment('published', 'confirmed', '2020-03-02');
+      const invite = async () => {
+        const invited = await insertUser();
+        const [r] = await admin.query<mysql.ResultSetHeader>(
+          `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`,
+          [shiftId, invited]
+        );
+        return { invited, id: r.insertId };
+      };
+      const unanswered = await invite();
+      const present = await invite();
+      await admin.query(
+        `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out)
+         VALUES (?, ?, '2020-03-02 09:00:00', '2020-03-02 17:00:00')`,
+        [present.invited, present.id]
+      );
+
+      expect((await send('patch', `/schedules/${scheduleId}/archive`)).status).toBe(200);
+      expect(await statusOf('schedules', scheduleId)).toBe('archived');
+      expect(await statusOf('shift_assignments', confirmed)).toBe('completed');
+      expect(await statusOf('shift_assignments', unanswered.id)).toBe('cancelled');
+      expect(await statusOf('shift_assignments', present.id)).toBe('completed');
+    });
+
+    it.each(['pending', 'confirmed'])('refuses while work is still %s and the last day has not passed', async (status) => {
+      const { scheduleId, assignmentId } = await makeAssignment('published', status);
+      expect((await send('patch', `/schedules/${scheduleId}/archive`)).status).toBe(409);
+      expect(await statusOf('schedules', scheduleId)).toBe('published');
+      expect(await statusOf('shift_assignments', assignmentId)).toBe(status);
+    });
+
+    it('refuses every write to an archived schedule', async () => {
+      const { departmentId: dept, scheduleId, shiftId, assignmentId } = await makeAssignment('archived', 'pending');
+      const confirmed = await makeAssignment('archived', 'confirmed');
+      const writes: Array<Parameters<typeof send>> = [
+        ['post', '/shifts', { scheduleId, departmentId: dept, date: '2046-01-01', startTime: '18:00', endTime: '20:00', minStaff: 1, maxStaff: 1 }],
+        ['put', `/shifts/${shiftId}`, { requiredSkills: [] }],
+        ['delete', `/shifts/${shiftId}`],
+        ['post', '/assignments', { shiftId, userId: await insertUser() }],
+        ['put', `/assignments/${assignmentId}`, { notes: 'late' }],
+        ['delete', `/assignments/${assignmentId}`],
+        ['patch', `/assignments/${assignmentId}/confirm`],
+        ['patch', `/assignments/${assignmentId}/decline`],
+        ['patch', `/assignments/${confirmed.assignmentId}/complete`],
+        ['put', `/schedules/${scheduleId}`, { name: 'Late' }],
+        ['post', `/schedules/${scheduleId}/generate`],
+      ];
+      for (const [method, path, body] of writes) {
+        const res = await send(method, path, body);
+        expect({ method, path, status: res.status, message: res.body.error?.message }).toEqual({
+          method, path, status: 409, message: expect.stringContaining('archived'),
+        });
+      }
+      expect(await statusOf('shift_assignments', assignmentId)).toBe('pending');
+      expect(await statusOf('shift_assignments', confirmed.assignmentId)).toBe('confirmed');
+    });
   });
 });
 
@@ -5531,5 +6453,253 @@ describe('a role is granted once per person and scope (#821)', () => {
     } finally {
       await admin.query(`DROP DATABASE \`${upgradeDb}\`; USE \`${ITEST_DB}\``);
     }
+  });
+});
+
+describe('the shifts of a person whose account ends (#1227)', () => {
+  let cookie: string;
+  const statuses = async (person: number): Promise<string[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT sa.status FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE sa.user_id = ? ORDER BY s.date, s.start_time',
+      [person]
+    );
+    return rows.map((row) => row.status as string);
+  };
+  /** A person on a shift of yesterday, two ahead, and one ahead in an archived schedule. */
+  const addPersonWithShifts = async (): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Grace', 'Hopper', 1)",
+      [`leaver-${Date.now()}-${Math.random()}@example.com`]
+    );
+    const [archived] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Archived', CURDATE(), CURDATE() + INTERVAL 27 DAY, ?, 'archived', ?)`,
+      [departmentId, userId]
+    );
+    for (const [schedule, days, status] of [
+      [scheduleId, -1, 'confirmed'],
+      [scheduleId, 5, 'pending'],
+      [scheduleId, 6, 'confirmed'],
+      [archived.insertId, 7, 'confirmed'],
+    ]) {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 3)`,
+        [schedule, departmentId, days]
+      );
+      await admin.query('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shift.insertId, person.insertId, status]);
+    }
+    return person.insertId;
+  };
+  const FREED = ['confirmed', 'cancelled', 'cancelled', 'confirmed'];
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+  });
+
+  it.each([
+    ['PUT /users/:id', (id: number) => request(app).put(`/api/v1/users/${id}`).send({ isActive: false })],
+    ['DELETE /users/:id', (id: number) => request(app).delete(`/api/v1/users/${id}`)],
+    ['DELETE /employees/:id', (id: number) => request(app).delete(`/api/v1/employees/${id}`)],
+    ['POST /users/:id/erase', (id: number) => request(app).post(`/api/v1/users/${id}/erase`).send({ name: 'Grace Hopper' })],
+  ])('%s frees the shifts ahead, as many as the account said', async (_route, end) => {
+    const person = await addPersonWithShifts();
+    const futureShifts = async () =>
+      (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data.futureShifts;
+    expect(await futureShifts()).toBe(2);
+    expect((await end(person).set('Cookie', cookie)).status).toBe(200);
+    expect(await statuses(person)).toEqual(FREED);
+    expect(await futureShifts()).toBe(0);
+  });
+
+  it('frees nothing when the change is refused or keeps the account', async () => {
+    const person = await addPersonWithShifts();
+    const before = await statuses(person);
+    const erase = await request(app).post(`/api/v1/users/${person}/erase`).set('Cookie', cookie).send({ name: 'Ada Lovelace' });
+    expect(erase.status).toBe(400);
+    const edit = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ lastName: 'Murray' });
+    expect(edit.status).toBe(200);
+    expect(await statuses(person)).toEqual(before);
+  });
+});
+
+describe('personal data requests (#1036)', () => {
+  const EMAIL = `personal-${Date.now()}@example.com`;
+  const PERSON_PASSWORD = 'personal-password-1';
+  let cookie: string;
+  let person: number;
+  let timeOff: number;
+
+  const count = async (table: string, where = `user_id = ${person}`): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`);
+    return Number(rows[0].n);
+  };
+  const erase = (id: number, name: string, as = cookie) =>
+    request(app).post(`/api/v1/users/${id}/erase`).set('Cookie', as).send({ name });
+  const addPerson = async (email: string, first: string, last: string): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, is_active)
+       VALUES (?, ?, ?, ?, ?, '555-0100', 1)`,
+      [email, await bcrypt.hash(PERSON_PASSWORD, 4), first, last, email.slice(0, 50)]
+    );
+    return res.insertId;
+  };
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    person = await addPerson(EMAIL, 'Ada', 'Lovelace');
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [person, orgUnitId]);
+    await admin.query("INSERT INTO shift_assignments (shift_id, user_id, status, notes) VALUES (?, ?, 'completed', 'Knee injury')", [shiftId, person]);
+    await admin.query(
+      `INSERT INTO attendance_records (user_id, clock_in, clock_out, status, notes)
+       VALUES (?, '2020-03-02 09:00:00', '2020-03-02 17:00:00', 'approved', 'Left for the doctor')`,
+      [person]
+    );
+    const [absence] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO user_unavailability (user_id, start_date, end_date, reason) VALUES (?, '2020-03-09', '2020-03-10', 'Surgery')",
+      [person]
+    );
+    const [request_] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO time_off_requests (user_id, start_date, end_date, type, reason, status, unavailability_id)
+       VALUES (?, '2020-03-09', '2020-03-10', 'sick', 'Surgery', 'approved', ?)`,
+      [person, absence.insertId]
+    );
+    timeOff = request_.insertId;
+    await admin.query("INSERT INTO user_custom_fields (user_id, field_key, field_value) VALUES (?, 'allergy', 'Nuts')", [person]);
+    await admin.query("INSERT INTO notifications (user_id, type, title, body) VALUES (?, 'info', 'Hello', 'Ada')", [person]);
+    await admin.query("INSERT INTO email_outbox (recipient_email, subject) VALUES (?, 'Hello')", [EMAIL]);
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Employee'", [person]);
+  });
+
+  it('is refused to a manager', async () => {
+    const email = `privacy-manager-${Date.now()}@example.com`;
+    const manager = await addPerson(email, 'Some', 'Manager');
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'", [manager]);
+    const as = await loginCookie(email, PERSON_PASSWORD);
+    expect((await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', as)).status).toBe(403);
+    expect((await erase(person, 'Ada Lovelace', as)).status).toBe(403);
+  });
+
+  // A new table about people is exported, or deleted by an erasure, or both.
+  it('knows every table with a user_id', async () => {
+    const { SECTIONS, DELETED_FROM } =
+      require('../../services/PersonalDataService') as typeof import('../../services/PersonalDataService');
+    const known = [...DELETED_FROM, ...Object.values(SECTIONS).map((sql) => /FROM (\w+)/.exec(sql)![1])];
+    const [tables] = await admin.query<mysql.RowDataPacket[]>(
+      "SELECT TABLE_NAME AS name FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'user_id'"
+    );
+    expect(tables.length).toBeGreaterThan(0);
+    expect(tables.map(({ name }) => name).filter((name) => !known.includes(name))).toEqual([]);
+  });
+
+  it('exports the records of the person, days as days and no secrets', async () => {
+    const res = await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`person-${person}.json`);
+    expect(res.body.data).toMatchObject({
+      account: { email: EMAIL, firstName: 'Ada', phone: '555-0100' },
+      history: { userId: person },
+      customFields: [{ key: 'allergy', value: 'Nuts' }],
+      assignments: [{ status: 'completed', notes: 'Knee injury' }],
+      attendance: [{ notes: 'Left for the doctor' }],
+      timeOff: [{ startDate: '2020-03-09', endDate: '2020-03-10', type: 'sick', reason: 'Surgery' }],
+      roles: [{ name: 'Employee' }],
+    });
+    expect(JSON.stringify(res.body)).not.toContain('$2b$');
+    expect(await count('audit_logs', `action = 'user.export' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+    expect((await request(app).get('/api/v1/users/99999999/export').set('Cookie', cookie)).status).toBe(404);
+  });
+
+  it('refuses the wrong name and one\'s own account', async () => {
+    expect((await erase(person, 'Ada Byron')).status).toBe(400);
+    expect((await erase(userId, 'Itest Admin')).status).toBe(400);
+    expect(await count('users', `id = ${person} AND erased_at IS NULL`)).toBe(1);
+  });
+
+  it('erases who the person was and keeps what they did', async () => {
+    const session = await loginCookie(EMAIL, PERSON_PASSWORD);
+    expect((await erase(person, 'Ada Lovelace')).status).toBe(200);
+
+    const [[account]] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM users WHERE id = ?', [person]);
+    expect(account).toMatchObject({
+      email: `erased-${person}@erased.invalid`, first_name: 'Erased', last_name: `person ${person}`,
+      employee_id: null, phone: null, is_active: 0,
+    });
+    for (const table of ['user_custom_fields', 'notifications', 'user_roles', 'refresh_tokens']) {
+      expect([table, await count(table)]).toEqual([table, 0]);
+    }
+    expect(await count('email_outbox', `recipient_email = '${EMAIL}'`)).toBe(0);
+    expect(await count('shift_assignments', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('attendance_records', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('time_off_requests', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('user_unavailability', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('audit_logs', `action = 'user.erase' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+
+    expect((await request(app).get('/api/v1/auth/verify').set('Cookie', session)).status).toBe(401);
+    expect((await erase(person, `Erased person ${person}`)).status).toBe(409);
+    const revive = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ isActive: true });
+    expect(revive.status).toBe(404);
+  });
+
+  it('deletes old records only once a period is set for their type', async () => {
+    const { database } = require('../../config/database') as typeof import('../../config/database');
+    const { deleteExpiredOnce } = require('../../services/RetentionWorker') as typeof import('../../services/RetentionWorker');
+    const setPeriod = (key: string, value: string) =>
+      request(app).put(`/api/v1/settings/privacy/${key}`).set('Cookie', cookie).send({ value });
+
+    expect(await deleteExpiredOnce(database.getPool())).toBe(0);
+    expect((await setPeriod('time_off_months', '-1')).status).toBe(400);
+
+    // The leave of this year is still counted, however short the period is.
+    await admin.query('UPDATE time_off_requests SET start_date = MAKEDATE(YEAR(CURRENT_DATE), 1), end_date = MAKEDATE(YEAR(CURRENT_DATE), 1) WHERE id = ?', [timeOff]);
+    expect((await setPeriod('time_off_months', '1')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(1);
+    await admin.query("UPDATE time_off_requests SET start_date = '2020-03-09', end_date = '2020-03-10' WHERE id = ?", [timeOff]);
+
+    expect((await setPeriod('time_off_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(0);
+    expect(await count('user_unavailability')).toBe(0);
+    expect(await count('attendance_records')).toBe(1);
+
+    expect((await setPeriod('attendance_months', '12')).status).toBe(200);
+    expect((await setPeriod('notifications_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    // Nobody has closed that day yet, so its hours exist nowhere else.
+    expect(await count('attendance_records')).toBe(1);
+    const [period] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO attendance_periods (org_unit_id, start_date, end_date) VALUES (?, '2020-03-01', '2020-03-31')",
+      [orgUnitId]
+    );
+    await admin.query('INSERT INTO attendance_period_lines VALUES (?, ?, 8, 0, 0, 0)', [period.insertId, person]);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('attendance_records')).toBe(0);
+    expect(await count('attendance_period_lines')).toBe(1);
+    const reopen = await request(app).delete(`/api/v1/attendance/periods/${period.insertId}`).set('Cookie', cookie);
+    expect(reopen.status).toBe(409);
+    expect(reopen.body.error.message).toMatch(/records were deleted/);
+    expect(await count('audit_logs', "action = 'retention.delete'")).toBeGreaterThanOrEqual(2);
+    for (const key of ['time_off_months', 'attendance_months', 'notifications_months']) await setPeriod(key, '0');
+  });
+
+  // Last: it leaves the suite with a single active administrator.
+  it('never erases the last administrator', async () => {
+    const email = `privacy-officer-${Date.now()}@example.com`;
+    const officer = await addPerson(email, 'Privacy', 'Officer');
+    const [role] = await admin.query<mysql.ResultSetHeader>("INSERT INTO roles (name) VALUES ('Privacy officer')");
+    await admin.query(
+      "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN ('privacy.manage', 'role.manage')",
+      [role.insertId]
+    );
+    await admin.query('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [officer, role.insertId]);
+    await admin.query(
+      `UPDATE users SET is_active = 0
+        WHERE id <> ? AND id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.is_system = 1)`,
+      [userId]
+    );
+    const refused = await erase(userId, 'Itest Admin', await loginCookie(email, PERSON_PASSWORD));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/last administrator/);
   });
 });

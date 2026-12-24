@@ -526,6 +526,21 @@ describe('held work on the schedule', () => {
     expect(problem.employees[0].existing_assignments).toEqual([]);
     expect(problem.pinned_assignments).toEqual(pinned);
   });
+
+  it('keeps a completed shift of a published schedule as fixed work (#1062)', () => {
+    const problem = buildOptimizationProblem(
+      inputs({
+        schedule: { ...SCHEDULE, status: 'published' },
+        shifts: [SHIFT, morning],
+        held: [{ ...held[0], completed: true }, { employee_id: '1', shift_id: '10', completed: false }],
+      })
+    );
+    expect(problem.shifts.map((s) => s.held_employee_ids)).toEqual([[], ['1']]);
+    expect(problem.shifts[1]).toMatchObject({ min_staff: 1, max_staff: 1 });
+    expect(problem.employees[0].existing_assignments).toEqual([
+      { date: '2026-05-02', start_time: '08:00', end_time: '16:00' },
+    ]);
+  });
 });
 
 /**

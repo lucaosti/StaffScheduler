@@ -21,15 +21,17 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
+import { useSchedulePageData, useScheduleShifts, type ScheduleShift } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
+import FillFromTemplateModal from '../Schedule/FillFromTemplateModal';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
 import ReplanReviewModal from '../Schedule/ReplanReviewModal';
 import WeekView from '../Schedule/WeekView';
 import MonthView from '../Schedule/MonthView';
+import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import StatsBadge from '../Schedule/StatsBadge';
 import { useScheduleActions } from '../Schedule/useScheduleActions';
 import QueryState from '../../components/QueryState';
@@ -51,6 +53,7 @@ const Schedule: React.FC = () => {
   const canManage = can(user, 'schedule.manage');
   const canGenerate = can(user, 'schedule.optimize');
   const canPublish = can(user, 'schedule.publish');
+  const canFill = can(user, 'shift.manage');
   const canAssign = can(user, 'assignment.manage');
   // The review lists the proposals (optimize) and the live assignments, and ends in a decision (publish).
   const canReviewReplan = canGenerate && canPublish && canAssign;
@@ -75,6 +78,7 @@ const Schedule: React.FC = () => {
 
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
+  const [staffingShift, setStaffingShift] = useState<ScheduleShift | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState('');
 
   const formatDate = (date: Date) =>
@@ -162,6 +166,7 @@ const Schedule: React.FC = () => {
   }, [monthShifts]);
 
   const todayKey = toLocalDateString(new Date());
+  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
 
   return (
     <div className="container-fluid py-4 schedule-page">
@@ -195,8 +200,8 @@ const Schedule: React.FC = () => {
                 <button
                   className="btn btn-success"
                   type="button"
-                  disabled={schedules.length === 0}
-                  onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
+                  disabled={openSchedules.length === 0}
+                  onClick={() => actions.openGenerateModal(openSchedules[0]?.id ?? null)}
                 >
                   <i className="bi bi-magic me-2" aria-hidden="true"></i>
                   {t('schedule.generate')}
@@ -232,6 +237,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('prev')}
+              aria-label={t(viewMode === 'week' ? 'schedule.previousWeek' : 'schedule.previousMonth')}
             >
               <i className="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
@@ -244,6 +250,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('next')}
+              aria-label={t(viewMode === 'week' ? 'schedule.nextWeek' : 'schedule.nextMonth')}
             >
               <i className="bi bi-chevron-right" aria-hidden="true"></i>
             </button>
@@ -288,7 +295,7 @@ const Schedule: React.FC = () => {
             isNarrow={isNarrow}
             weekDates={weekDates}
             weekShifts={weekShifts}
-            canAssign={canAssign}
+            onAssign={canAssign ? setStaffingShift : undefined}
             formatDate={formatDate}
           />
         </QueryState>
@@ -311,6 +318,7 @@ const Schedule: React.FC = () => {
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           <ScheduleList
             schedules={schedules}
+            onFillFromTemplate={canFill ? actions.openFillModal : undefined}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}
@@ -323,6 +331,14 @@ const Schedule: React.FC = () => {
         </div>
       </div>
 
+      {staffingShift && (
+        <ShiftStaffingModal
+          shift={staffingShift}
+          canManage={openSchedules.some((schedule) => schedule.id === staffingShift.scheduleId)}
+          onClose={() => setStaffingShift(null)}
+        />
+      )}
+
       <CreateScheduleModal
         show={actions.showCreateModal}
         source={actions.source}
@@ -333,9 +349,19 @@ const Schedule: React.FC = () => {
         onSubmit={actions.handleSaveSchedule}
       />
 
+      {actions.scheduleToFill && (
+        <FillFromTemplateModal
+          schedule={actions.scheduleToFill}
+          isFilling={actions.isFilling}
+          fillError={actions.fillError}
+          onClose={actions.closeFillModal}
+          onSubmit={actions.handleFillFromTemplate}
+        />
+      )}
+
       <GenerateScheduleModal
         show={actions.showGenerateModal}
-        schedules={schedules}
+        schedules={openSchedules}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
         generateError={actions.generateError}

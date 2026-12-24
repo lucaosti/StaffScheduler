@@ -66,7 +66,8 @@ describe('useUserAccountMutations', () => {
     result.current.deactivate.mutate(1);
     await waitFor(() => expect(result.current.deactivate.isSuccess).toBe(true));
 
-    expect(spy.mock.calls.every((c) => JSON.stringify(c[0]?.queryKey) === JSON.stringify(['user-accounts']))).toBe(true);
-    expect(spy.mock.calls.length).toBe(3);
+    const accounts = [{ queryKey: ['user-accounts'] }];
+    // A deactivation also frees shifts, so every page reads again.
+    expect(spy.mock.calls).toEqual([accounts, accounts, []]);
   });
 });
