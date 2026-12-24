@@ -39,7 +39,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
@@ -50,6 +50,7 @@ import { evaluateAssignmentCompliance, recordComplianceViolations } from './Comp
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
+import { lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
@@ -460,7 +461,11 @@ export class AssignmentService {
 
       if (updateData.notes === undefined) return existing;
 
-      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
+      const { notes } = updateData;
+      await withTransaction(this.pool, async (conn) => {
+        await lockOpenShifts(conn, [existing.shiftId]);
+        await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
+      });
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');

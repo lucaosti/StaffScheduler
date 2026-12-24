@@ -98,7 +98,7 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-calendar-plus me-1" aria-hidden="true"></i>{t('schedule.fill.open')}
                   </button>
                 )}
-                {onGenerate && (
+                {schedule.status !== 'archived' && onGenerate && (
                   <button
                     className="btn btn-sm btn-outline-success"
                     type="button"

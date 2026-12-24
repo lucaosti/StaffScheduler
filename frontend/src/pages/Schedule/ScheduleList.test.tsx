@@ -132,11 +132,11 @@ describe('<ScheduleList />', () => {
   });
 
   it.each([
-    ['draft', ['Edit', 'Duplicate', 'Delete']],
-    ['published', ['Edit', 'Duplicate']],
+    ['draft', ['Generate', 'Edit', 'Duplicate', 'Delete']],
+    ['published', ['Generate', 'Edit', 'Duplicate']],
     ['archived', ['Duplicate']],
   ] as const)('offers on a %s schedule only what the server allows', (status, expected) => {
-    const handlers = { onEdit: jest.fn(), onDuplicate: jest.fn(), onDelete: jest.fn() };
+    const handlers = { onGenerate: jest.fn(), onEdit: jest.fn(), onDuplicate: jest.fn(), onDelete: jest.fn() };
     render(<ScheduleList schedules={[makeSchedule({ status })]} {...handlers} />);
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(expected);
   });

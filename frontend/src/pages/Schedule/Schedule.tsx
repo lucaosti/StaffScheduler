@@ -164,6 +164,7 @@ const Schedule: React.FC = () => {
   }, [monthShifts]);
 
   const todayKey = toLocalDateString(new Date());
+  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
 
   return (
     <div className="container-fluid py-4 schedule-page">
@@ -197,8 +198,8 @@ const Schedule: React.FC = () => {
                 <button
                   className="btn btn-success"
                   type="button"
-                  disabled={schedules.length === 0}
-                  onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
+                  disabled={openSchedules.length === 0}
+                  onClick={() => actions.openGenerateModal(openSchedules[0]?.id ?? null)}
                 >
                   <i className="bi bi-magic me-2" aria-hidden="true"></i>
                   {t('schedule.generate')}
@@ -348,7 +349,7 @@ const Schedule: React.FC = () => {
 
       <GenerateScheduleModal
         show={actions.showGenerateModal}
-        schedules={schedules}
+        schedules={openSchedules}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
         generateError={actions.generateError}

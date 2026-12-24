@@ -15,6 +15,8 @@ interface Props {
   shifts: Shift[];
   departmentNameById: Map<number, string>;
   searchTerm: string;
+  /** Their shifts can only be looked at. */
+  archivedScheduleIds: Set<number>;
   onEdit: (shift: Shift) => void;
   /**
    * Optional so the table stays usable by a caller who cannot staff a shift.
@@ -35,6 +37,7 @@ const ShiftTable: React.FC<Props> = ({
   shifts,
   departmentNameById,
   searchTerm,
+  archivedScheduleIds,
   onEdit,
   onManageStaff,
   onDelete,
@@ -72,54 +75,63 @@ const ShiftTable: React.FC<Props> = ({
           (shift.departmentId ? departmentNameById.get(Number(shift.departmentId)) : '') ||
           t('shifts.table.unknownDepartment');
         const dateStr = toLocalDateString(shift.date);
+        const isArchived = archivedScheduleIds.has(Number(shift.scheduleId));
 
         return (
           <div key={shift.id} className="col-md-6 col-lg-4 mb-4">
             <div className="card h-100">
               <div className="card-header d-flex justify-content-between align-items-center">
                 <h6 className="mb-0">{`${deptName} ${dateStr}`}</h6>
-                <Dropdown
-                  toggleClassName="btn btn-sm btn-outline-secondary"
-                  toggleLabel={t('shifts.table.shiftActionsAriaLabel')}
-                  toggleContent={<i className="bi bi-three-dots" aria-hidden="true"></i>}
-                  alignEnd
-                >
-                  <li role="none">
-                    <button
-                      className="dropdown-item"
-                      role="menuitem"
-                      type="button"
-                      onClick={() => onEdit(shift)}
-                    >
-                      <i className="bi bi-pencil me-2" aria-hidden="true"></i>{t('common.edit')}
-                    </button>
-                  </li>
-                  {onManageStaff && (
-                    <li role="none">
-                      <button
-                        className="dropdown-item"
-                        role="menuitem"
-                        type="button"
-                        onClick={() => onManageStaff(shift)}
-                      >
-                        <i className="bi bi-people me-2" aria-hidden="true"></i>{t('shifts.table.staff')}
-                      </button>
-                    </li>
-                  )}
-                  <li role="separator">
-                    <hr className="dropdown-divider" />
-                  </li>
-                  <li role="none">
-                    <button
-                      className="dropdown-item text-danger"
-                      role="menuitem"
-                      type="button"
-                      onClick={() => onDelete(shift.id!)}
-                    >
-                      <i className="bi bi-trash me-2" aria-hidden="true"></i>{t('common.delete')}
-                    </button>
-                  </li>
-                </Dropdown>
+                {(!isArchived || onManageStaff) && (
+                  <Dropdown
+                    toggleClassName="btn btn-sm btn-outline-secondary"
+                    toggleLabel={t('shifts.table.shiftActionsAriaLabel')}
+                    toggleContent={<i className="bi bi-three-dots" aria-hidden="true"></i>}
+                    alignEnd
+                  >
+                    {!isArchived && (
+                      <li role="none">
+                        <button
+                          className="dropdown-item"
+                          role="menuitem"
+                          type="button"
+                          onClick={() => onEdit(shift)}
+                        >
+                          <i className="bi bi-pencil me-2" aria-hidden="true"></i>{t('common.edit')}
+                        </button>
+                      </li>
+                    )}
+                    {onManageStaff && (
+                      <li role="none">
+                        <button
+                          className="dropdown-item"
+                          role="menuitem"
+                          type="button"
+                          onClick={() => onManageStaff(shift)}
+                        >
+                          <i className="bi bi-people me-2" aria-hidden="true"></i>{t('shifts.table.staff')}
+                        </button>
+                      </li>
+                    )}
+                    {!isArchived && (
+                      <>
+                        <li role="separator">
+                          <hr className="dropdown-divider" />
+                        </li>
+                        <li role="none">
+                          <button
+                            className="dropdown-item text-danger"
+                            role="menuitem"
+                            type="button"
+                            onClick={() => onDelete(shift.id!)}
+                          >
+                            <i className="bi bi-trash me-2" aria-hidden="true"></i>{t('common.delete')}
+                          </button>
+                        </li>
+                      </>
+                    )}
+                  </Dropdown>
+                )}
               </div>
               <div className="card-body">
                 <div className="d-flex justify-content-between align-items-center mb-2">

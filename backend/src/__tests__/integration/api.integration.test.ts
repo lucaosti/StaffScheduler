@@ -2116,6 +2116,35 @@ describe('the period rules hold for every way to place a schedule', () => {
     ]);
   });
 
+  it('leaves out of a copy the shifts that do not fit, and refuses to move a schedule away from its shifts', async () => {
+    const source = await makeSchedule('2045-01-01', '2045-01-31');
+    for (const day of ['2045-01-28', '2045-01-29']) {
+      await insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, ?, '08:00:00', '16:00:00', 1, 3, 'open')`,
+        [source, dept, day]
+      );
+    }
+    const cookie = await authCookie();
+    const copy = await request(app)
+      .post(`/api/v1/schedules/${source}/duplicate`)
+      .set('Cookie', cookie)
+      .send({ name: 'copy', startDate: '2045-02-01', endDate: '2045-02-28' });
+    expect(copy.status).toBe(201);
+    expect(copy.body.data.skippedShifts).toBe(1);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(date, '%Y-%m-%d') AS day FROM shifts WHERE schedule_id = ?`,
+      [copy.body.data.id]
+    );
+    expect(rows).toEqual([{ day: '2045-02-28' }]);
+
+    const move = (dates: object) =>
+      request(app).put(`/api/v1/schedules/${source}`).set('Cookie', cookie).send(dates);
+    expect((await move({ endDate: '2045-01-28' })).status).toBe(409);
+    expect((await move({ startDate: '2045-01-29' })).status).toBe(409);
+    expect((await move({ startDate: '2045-01-28', endDate: '2045-01-29' })).status).toBe(200);
+  });
+
   it('refuses to move a schedule onto another, and lets it overlap only itself', async () => {
     await makeSchedule('2045-01-01', '2045-01-31');
     const moved = await makeSchedule('2045-02-01', '2045-02-28');
@@ -5109,30 +5138,30 @@ describe('status changes (#986)', () => {
   };
 
   /** One person on one shift of a schedule in its own department. */
-  const makeAssignment = async (schedule: string, assignment: string) => {
+  const makeAssignment = async (schedule: string, assignment: string, date = '2046-01-01') => {
     const [dept] = await admin.query<mysql.ResultSetHeader>(
       'INSERT INTO departments (name, manager_id) VALUES (?, ?)',
       [`status-${Date.now()}-${Math.random()}`, manager]
     );
     const [sc] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
-       VALUES ('Status', '2046-01-01', '2046-01-01', ?, ?, ?)`,
-      [dept.insertId, schedule, userId]
+       VALUES ('Status', ?, ?, ?, ?, ?)`,
+      [date, date, dept.insertId, schedule, userId]
     );
     const [sh] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
-       VALUES (?, ?, '2046-01-01', '09:00:00', '17:00:00', 1, 3, 'open')`,
-      [sc.insertId, dept.insertId]
+       VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [sc.insertId, dept.insertId, date]
     );
     const person = await insertUser();
     const [sa] = await admin.query<mysql.ResultSetHeader>(
       'INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)',
       [sh.insertId, person, assignment]
     );
-    return { scheduleId: sc.insertId, assignmentId: sa.insertId, person };
+    return { departmentId: dept.insertId, scheduleId: sc.insertId, shiftId: sh.insertId, assignmentId: sa.insertId, person };
   };
 
-  const send = (method: 'put' | 'patch', path: string, body: object = {}) =>
+  const send = (method: 'post' | 'put' | 'patch' | 'delete', path: string, body: object = {}) =>
     request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
   const statusOf = async (table: 'schedules' | 'shift_assignments', id: number) =>
     (await admin.query<mysql.RowDataPacket[]>(`SELECT status FROM ${table} WHERE id = ?`, [id]))[0][0].status;
@@ -5193,6 +5222,66 @@ describe('status changes (#986)', () => {
     expect(await noticesOf(manager)).toEqual([
       { type: 'assignment.declined', body: 'Status Person, 2046-01-01 09:00–17:00.' },
     ]);
+  });
+
+  describe('archiving (#1206)', () => {
+    it('settles the assignments of a schedule that is over', async () => {
+      const { scheduleId, shiftId, assignmentId: confirmed } = await makeAssignment('published', 'confirmed', '2020-03-02');
+      const invite = async () => {
+        const invited = await insertUser();
+        const [r] = await admin.query<mysql.ResultSetHeader>(
+          `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`,
+          [shiftId, invited]
+        );
+        return { invited, id: r.insertId };
+      };
+      const unanswered = await invite();
+      const present = await invite();
+      await admin.query(
+        `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out)
+         VALUES (?, ?, '2020-03-02 09:00:00', '2020-03-02 17:00:00')`,
+        [present.invited, present.id]
+      );
+
+      expect((await send('patch', `/schedules/${scheduleId}/archive`)).status).toBe(200);
+      expect(await statusOf('schedules', scheduleId)).toBe('archived');
+      expect(await statusOf('shift_assignments', confirmed)).toBe('completed');
+      expect(await statusOf('shift_assignments', unanswered.id)).toBe('cancelled');
+      expect(await statusOf('shift_assignments', present.id)).toBe('completed');
+    });
+
+    it.each(['pending', 'confirmed'])('refuses while work is still %s and the last day has not passed', async (status) => {
+      const { scheduleId, assignmentId } = await makeAssignment('published', status);
+      expect((await send('patch', `/schedules/${scheduleId}/archive`)).status).toBe(409);
+      expect(await statusOf('schedules', scheduleId)).toBe('published');
+      expect(await statusOf('shift_assignments', assignmentId)).toBe(status);
+    });
+
+    it('refuses every write to an archived schedule', async () => {
+      const { departmentId: dept, scheduleId, shiftId, assignmentId } = await makeAssignment('archived', 'pending');
+      const confirmed = await makeAssignment('archived', 'confirmed');
+      const writes: Array<Parameters<typeof send>> = [
+        ['post', '/shifts', { scheduleId, departmentId: dept, date: '2046-01-01', startTime: '18:00', endTime: '20:00', minStaff: 1, maxStaff: 1 }],
+        ['put', `/shifts/${shiftId}`, { requiredSkills: [] }],
+        ['delete', `/shifts/${shiftId}`],
+        ['post', '/assignments', { shiftId, userId: await insertUser() }],
+        ['put', `/assignments/${assignmentId}`, { notes: 'late' }],
+        ['delete', `/assignments/${assignmentId}`],
+        ['patch', `/assignments/${assignmentId}/confirm`],
+        ['patch', `/assignments/${assignmentId}/decline`],
+        ['patch', `/assignments/${confirmed.assignmentId}/complete`],
+        ['put', `/schedules/${scheduleId}`, { name: 'Late' }],
+        ['post', `/schedules/${scheduleId}/generate`],
+      ];
+      for (const [method, path, body] of writes) {
+        const res = await send(method, path, body);
+        expect({ method, path, status: res.status, message: res.body.error?.message }).toEqual({
+          method, path, status: 409, message: expect.stringContaining('archived'),
+        });
+      }
+      expect(await statusOf('shift_assignments', assignmentId)).toBe('pending');
+      expect(await statusOf('shift_assignments', confirmed.assignmentId)).toBe('confirmed');
+    });
   });
 });
 
