@@ -1,14 +1,12 @@
 /**
  * Policies management page.
  *
- * Three tabs:
+ * Two tabs:
  *   - Policies: create / list / deactivate policies (managers + admins).
  *     Renders PolicyList; its handlers and form state live in usePolicyActions.
  *   - Exceptions: filterable inbox of derogations; managers can approve/reject,
  *     requesters can cancel pending ones. Renders ExceptionList; its handlers
  *     live in useExceptionActions.
- *   - Approval matrix (admin-only): tweak which scope approves which change type
- *     and toggle the auto-approve-for-owner shortcut. Renders ApprovalMatrixTab.
  *
  * The error banner and confirm modal are shared across tabs and stay here.
  *
@@ -22,14 +20,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { policiesKey, usePoliciesPageData } from '../../hooks/usePolicies';
 import PolicyList from '../Policies/PolicyList';
 import ExceptionList from '../Policies/ExceptionList';
-import ApprovalMatrixTab from './ApprovalMatrixTab';
 import { usePolicyActions } from './usePolicyActions';
 import { useExceptionActions } from './useExceptionActions';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 
-type Tab = 'policies' | 'exceptions' | 'matrix';
+type Tab = 'policies' | 'exceptions';
 
 interface ConfirmState {
   show: boolean;
@@ -54,17 +51,15 @@ const Policies: React.FC = () => {
   const queryClient = useQueryClient();
 
   // Server state via one composite query; the action hooks below keep calling
-  // refresh(), which invalidates the cached page data so all four lists
-  // reload together as before.
-  const pageQuery = usePoliciesPageData(!!isAdmin);
+  // refresh(), which invalidates the cached page data so all three
+  // lists reload together.
+  const pageQuery = usePoliciesPageData();
   const policies = pageQuery.data?.policies ?? [];
   const exceptions = pageQuery.data?.exceptions ?? [];
-  const matrix = pageQuery.data?.matrix ?? [];
-  const roles = pageQuery.data?.roles ?? [];
   const presets = pageQuery.data?.presets ?? [];
   const refresh = () => queryClient.invalidateQueries({ queryKey: policiesKey });
 
-  const policyActions = usePolicyActions(!!isManager, !!isAdmin, presets, refresh, setError, setConfirm);
+  const policyActions = usePolicyActions(!!isManager, presets, refresh, setError, setConfirm);
   const exceptionActions = useExceptionActions(refresh, setError);
 
   return (
@@ -97,16 +92,6 @@ const Policies: React.FC = () => {
             {t('policies.tabs.exceptions')}
           </button>
         </li>
-        {isAdmin && (
-          <li className="nav-item">
-            <button
-              className={`nav-link ${activeTab === 'matrix' ? 'active' : ''}`}
-              onClick={() => setActiveTab('matrix')}
-            >
-              {t('policies.tabs.matrix')}
-            </button>
-          </li>
-        )}
       </ul>
 
       {activeTab === 'policies' && isAdmin && presets.length > 0 && (
@@ -172,15 +157,6 @@ const Policies: React.FC = () => {
           onApprove={exceptionActions.handleApproveException}
           onReject={exceptionActions.handleRejectException}
           onCancel={exceptionActions.handleCancelException}
-        />
-      )}
-
-      {activeTab === 'matrix' && isAdmin && (
-        <ApprovalMatrixTab
-          matrix={matrix}
-          roles={roles}
-          busy={policyActions.busy}
-          onChange={policyActions.handleMatrixChange}
         />
       )}
       </QueryState>

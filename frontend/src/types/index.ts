@@ -33,6 +33,10 @@ import type {
   TimeOffRequest,
   ShiftSwapRequest,
   ShiftAssignment,
+<<<<<<< HEAD
+=======
+  EmployeeSkill,
+>>>>>>> origin/main
   ScheduleWithShifts,
   Geofence,
   GeoPoint,
@@ -52,6 +56,10 @@ export type {
   TimeOffRequest,
   ShiftSwapRequest,
   ShiftAssignment,
+<<<<<<< HEAD
+=======
+  EmployeeSkill,
+>>>>>>> origin/main
   ScheduleWithShifts,
   Geofence,
   GeoPoint,

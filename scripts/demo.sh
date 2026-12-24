@@ -10,7 +10,7 @@
 # Needs only Docker and a root .env (start from .env.example).
 #
 # Runs as the separate compose project "staffscheduler-demo": nothing here
-# touches the deployment started by start.sh or `docker compose up`.
+# touches the deployment started by `docker compose up`.
 #
 # Author: Luca Ostinelli
 

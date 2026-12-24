@@ -34,8 +34,6 @@ export interface Ledger {
   onCall: Map<number, Set<number>>;
   /** policy exception id → final status the actors drove it to. */
   policyExceptions: Map<number, 'approved' | 'rejected' | 'cancelled' | 'pending'>;
-  /** change request id → final status the actors drove it to. */
-  changeRequests: Map<number, 'applied' | 'rejected' | 'cancelled' | 'approved' | 'pending'>;
   /** delegation id → whether it should still be active. */
   delegations: Map<number, boolean>;
   /** pairing id → [userId, otherUserId, kind], or null when deleted. */
@@ -61,7 +59,6 @@ export const newLedger = (): Ledger => ({
   attendanceOwners: new Map(),
   onCall: new Map(),
   policyExceptions: new Map(),
-  changeRequests: new Map(),
   delegations: new Map(),
   pairings: new Map(),
   costPlans: new Map(),
