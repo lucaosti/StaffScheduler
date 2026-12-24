@@ -9,6 +9,7 @@ const SEED_DB = process.env.SEED_DB_NAME || 'staff_scheduler_seed';
 process.env.DB_NAME = SEED_DB;
 
 import mysql from 'mysql2/promise';
+import { findUnplaceable, type Placement } from '../../services/placement';
 import { migrationUpSql } from '../helpers/schema';
 
 let admin: mysql.Connection;
@@ -63,3 +64,30 @@ describe('demo seed organization (#948)', () => {
     ).toEqual(['admin@demo.staffscheduler.local']);
   });
 });
+
+it('staffs its schedules within every limit the demo sets (#1240)', async () => {
+  const [assignments] = await admin.query<mysql.RowDataPacket[]>(
+    'SELECT id, shift_id AS shiftId, user_id AS userId FROM shift_assignments'
+  );
+  // As if everyone moved to the shift they have: each is judged against the others.
+  const moving = assignments.map((a) => a.id as number);
+  expect(await findUnplaceable(admin as mysql.PoolConnection, assignments as Placement[], { moving })).toEqual([]);
+
+  // A move takes no new seat, so the check above says nothing about the size of a shift.
+  const [overfull] = await admin.query<mysql.RowDataPacket[]>(
+    `SELECT s.id FROM shifts s JOIN shift_assignments sa ON sa.shift_id = s.id
+      GROUP BY s.id, s.max_staff HAVING COUNT(*) > s.max_staff`
+  );
+  expect(overfull).toEqual([]);
+
+  const [emptyDays] = await admin.query<mysql.RowDataPacket[]>(
+    `SELECT sc.name, s.date
+       FROM schedules sc
+       JOIN shifts s ON s.schedule_id = sc.id
+       LEFT JOIN shift_assignments sa ON sa.shift_id = s.id
+      WHERE sc.status <> 'draft'
+      GROUP BY sc.id, sc.name, s.date
+     HAVING COUNT(sa.id) = 0`
+  );
+  expect(emptyDays).toEqual([]);
+}, 30_000);

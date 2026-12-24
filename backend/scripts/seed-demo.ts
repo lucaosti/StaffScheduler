@@ -41,6 +41,8 @@ import * as crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 import { logger } from '../src/config/logger';
+import { DAY_MS, dateToMs } from '../src/optimization/shiftTime';
+import { findUnplaceable, type Placement } from '../src/services/placement';
 
 dotenv.config();
 
@@ -454,13 +456,24 @@ const insertShiftTemplates = async (
 
 // ── Schedules + shifts + assignments ─────────────────────────────────────────
 
+interface PlannedAssignment extends Placement {
+  status: 'confirmed' | 'pending';
+}
+
+/** Days in a row each person works; the rest of the week is off. */
+const ROTA_WORKDAYS = 4;
+
 /**
  * Builds all schedules defined in the fixture. Each schedule entry specifies:
  *   - department, status, day offsets, which templates to use
  *
  * For archived and published schedules, shifts are created and assignments
- * are added round-robin. Draft schedules get shifts but no assignments,
- * simulating a schedule still being built.
+ * are planned: everyone works the same four days of each week, moving from the
+ * first template to the last. That leaves room under every limit of the demo,
+ * so a change to a schedule is not refused for hours. Draft schedules get
+ * shifts but nobody on them, simulating a schedule still being built.
+ *
+ * Returns who is planned where, for `insertAssignments`.
  */
 const insertAllSchedules = async (
   conn: mysql.Connection,
@@ -469,7 +482,7 @@ const insertAllSchedules = async (
   templateIds: Map<string, number>,
   userIds: Map<string, number>,
   adminEmail: string
-): Promise<void> => {
+): Promise<PlannedAssignment[]> => {
   const adminId = userIds.get(adminEmail)!;
 
   const allUsersRes = await conn.execute<mysql.RowDataPacket[]>(
@@ -477,7 +490,8 @@ const insertAllSchedules = async (
      FROM users u
      LEFT JOIN user_departments ud ON u.id = ud.user_id
      LEFT JOIN departments d ON ud.department_id = d.id
-     GROUP BY u.id`
+     GROUP BY u.id
+     ORDER BY u.id`
   );
   const usersByDept = new Map<string, number[]>();
   for (const row of allUsersRes[0] as Array<{ id: number; dept_names: string | null }>) {
@@ -490,7 +504,7 @@ const insertAllSchedules = async (
 
   let totalSchedules = 0;
   let totalShifts = 0;
-  let totalAssignments = 0;
+  const planned: PlannedAssignment[] = [];
 
   for (const sched of fixture.schedules) {
     const deptId = deptIds.get(sched.department);
@@ -512,12 +526,12 @@ const insertAllSchedules = async (
     totalSchedules++;
 
     const days = sched.endDayOffset - sched.startDayOffset + 1;
-    let shiftCounter = 0;
 
     for (let dayIdx = 0; dayIdx < days; dayIdx++) {
       const day = dateOffset(sched.startDayOffset + dayIdx);
+      const dayNumber = dateToMs(day) / DAY_MS;
 
-      for (const tplName of sched.templates) {
+      for (const [tplIndex, tplName] of sched.templates.entries()) {
         const tpl = fixture.shiftTemplates.find((t) => t.name === tplName);
         if (!tpl) continue;
         const tplId = templateIds.get(tplName);
@@ -533,35 +547,44 @@ const insertAllSchedules = async (
         );
         const shiftId = shiftRes.insertId;
         totalShifts++;
-        shiftCounter++;
 
         // Draft schedules get no assignments — they're still being planned.
         if (sched.status === 'draft') continue;
 
         const candidates = usersByDept.get(tpl.department) || [];
-        if (candidates.length === 0) continue;
-        const targetCount = Math.min(tpl.minStaff + 1, tpl.maxStaff, candidates.length);
-
-        for (let i = 0; i < targetCount; i++) {
-          const userId = candidates[(shiftCounter + i) % candidates.length];
-          const status = sched.status === 'archived'
-            ? 'confirmed'
-            : (i % 2 === 0 ? 'confirmed' : 'pending');
-          await conn.execute(
-            `INSERT IGNORE INTO shift_assignments
-               (shift_id, user_id, status, assigned_by)
-             VALUES (?, ?, ?, ?)`,
-            [shiftId, userId, status, adminId]
-          );
-          totalAssignments++;
-        }
+        candidates.forEach((userId, i) => {
+          const dayOfRota = (dayNumber + i) % 7;
+          if (Math.floor((dayOfRota * sched.templates.length) / ROTA_WORKDAYS) !== tplIndex) return;
+          const status = sched.status === 'archived' || planned.length % 2 === 0 ? 'confirmed' : 'pending';
+          planned.push({ shiftId, userId, status });
+        });
       }
     }
   }
 
   logger.info(
-    `Demo seed: ${totalSchedules} schedules, ${totalShifts} shifts, ~${totalAssignments} assignments.`
+    `Demo seed: ${totalSchedules} schedules, ${totalShifts} shifts inserted.`
   );
+  return planned;
+};
+
+/**
+ * Books the planned people, except where the app itself would refuse them: a
+ * person of two departments, or one who is absent. Runs once the skills,
+ * absences, preferences and policies it is judged by are in place.
+ */
+const insertAssignments = async (
+  conn: mysql.Connection,
+  planned: PlannedAssignment[],
+  adminId: number
+): Promise<void> => {
+  const refusals = await findUnplaceable(conn as mysql.PoolConnection, planned);
+  const refused = new Set(refusals.map((r) => `${r.shiftId}:${r.userId}`));
+  const booked = planned.filter((p) => !refused.has(`${p.shiftId}:${p.userId}`));
+  await conn.query('INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES ?', [
+    booked.map((p) => [p.shiftId, p.userId, p.status, adminId]),
+  ]);
+  logger.info(`Demo seed: ${booked.length} assignments inserted.`);
 };
 
 // ── Unavailability + preferences ──────────────────────────────────────────────
@@ -1032,10 +1055,11 @@ export async function seedDemo(): Promise<void> {
     const userIds     = await insertUsers(conn, fixture, deptIds, skillIds, roleIds);
     await insertBulkOperationsDepartment(conn, deptIds, skillIds, userIds, roleIds);
     const templateIds = await insertShiftTemplates(conn, fixture, deptIds, skillIds);
-    await insertAllSchedules(conn, fixture, deptIds, templateIds, userIds, 'admin@demo.staffscheduler.local');
+    const planned     = await insertAllSchedules(conn, fixture, deptIds, templateIds, userIds, 'admin@demo.staffscheduler.local');
     await insertUnavailability(conn, fixture, userIds);
     await insertPreferences(conn, fixture, userIds);
     await insertOrgTreeAndPolicies(conn, deptIds, userIds);
+    await insertAssignments(conn, planned, userIds.get('admin@demo.staffscheduler.local')!);
     await insertCustomFields(conn, fixture, userIds);
     await insertDelegations(conn, fixture, userIds);
     await insertNotifications(conn, userIds);

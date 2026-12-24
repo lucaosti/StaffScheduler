@@ -111,10 +111,10 @@
     }
   ],
   "shiftTemplates": [
-    { "name": "Emergency Morning",    "department": "Emergency",  "startTime": "07:00", "endTime": "15:00", "minStaff": 3, "maxStaff": 6, "skillsByName": ["Triage"] },
-    { "name": "Emergency Afternoon",  "department": "Emergency",  "startTime": "15:00", "endTime": "23:00", "minStaff": 3, "maxStaff": 6, "skillsByName": ["Triage", "CPR Certified"] },
-    { "name": "Emergency Night",      "department": "Emergency",  "startTime": "23:00", "endTime": "07:00", "minStaff": 2, "maxStaff": 4, "skillsByName": ["Triage", "CPR Certified"] },
-    { "name": "Surgery Morning",      "department": "Surgery",    "startTime": "07:00", "endTime": "15:00", "minStaff": 3, "maxStaff": 5, "skillsByName": ["Surgery Assist"] },
+    { "name": "Emergency Morning",    "department": "Emergency",  "startTime": "07:00", "endTime": "15:00", "minStaff": 2, "maxStaff": 6, "skillsByName": ["Triage"] },
+    { "name": "Emergency Afternoon",  "department": "Emergency",  "startTime": "15:00", "endTime": "23:00", "minStaff": 1, "maxStaff": 6, "skillsByName": ["Triage", "CPR Certified"] },
+    { "name": "Emergency Night",      "department": "Emergency",  "startTime": "23:00", "endTime": "07:00", "minStaff": 1, "maxStaff": 4, "skillsByName": ["Triage", "CPR Certified"] },
+    { "name": "Surgery Morning",      "department": "Surgery",    "startTime": "07:00", "endTime": "15:00", "minStaff": 2, "maxStaff": 5, "skillsByName": ["Surgery Assist"] },
     { "name": "Surgery Afternoon",    "department": "Surgery",    "startTime": "15:00", "endTime": "23:00", "minStaff": 2, "maxStaff": 4, "skillsByName": ["Surgery Assist"] },
     { "name": "Pediatrics Day",       "department": "Pediatrics", "startTime": "08:00", "endTime": "20:00", "minStaff": 2, "maxStaff": 4, "skillsByName": ["Pediatric Care"] },
     { "name": "Pediatrics Night",     "department": "Pediatrics", "startTime": "20:00", "endTime": "08:00", "minStaff": 1, "maxStaff": 3, "skillsByName": ["Pediatric Care", "Mental Health Support"] },
