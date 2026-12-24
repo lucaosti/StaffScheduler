@@ -17,6 +17,11 @@ import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
 import * as Compliance from '../services/ComplianceEngine';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 jest.mock('../services/ComplianceEngine', () => ({
   ...jest.requireActual('../services/ComplianceEngine'),
   evaluateAssignmentCompliance: jest.fn(),
@@ -386,7 +391,6 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute } = makeConnPool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);

@@ -24,6 +24,11 @@ import { EmployeeService } from '../services/EmployeeService';
 import { mapEmployeeRows, mapShiftRows } from '../services/BulkImportService';
 import { AssignmentOrchestrator } from '../services/AssignmentOrchestrator';
 
+// The orchestrator's own rules are the subject here, not who is told about a change.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const makePool = () => {
@@ -240,7 +245,9 @@ describe('AssignmentOrchestrator — null fetch after confirm/cancel', () => {
   it('throws Assignment not found after cancellation when fetchById returns null', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE cancel
-    execute.mockResolvedValueOnce([[], null] as Tuple);              // fetchById → null
+    execute
+      .mockResolvedValueOnce([[{ id: 1, shift_id: 10 }], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple); // fetchById after the update → null
     const svc = new AssignmentOrchestrator(pool);
     await expect(svc.cancelAssignment(1)).rejects.toThrow('Assignment not found after cancellation');
     expect(conn.rollback).toHaveBeenCalled();
