@@ -1317,6 +1317,40 @@ describe('overnight shifts run against the real schema', () => {
   });
 });
 
+describe('skills required by a shift or a template (#1024)', () => {
+  it.each([
+    ['shifts', () => ({ scheduleId, date: '2046-02-05' })],
+    ['shifts/templates', () => ({ name: 'Required skills' })],
+  ])('POST and PUT /%s keep the levels and the head count', async (path, own) => {
+    const [skill] = await admin.query<mysql.ResultSetHeader>(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [
+      `required-${path}-${Date.now()}`,
+    ]);
+    const requiredSkills = [{ skillId: skill.insertId, minProficiency: 2, minQualifiedLevel: 4, minQualifiedStaff: 1 }];
+    const cookie = await authCookie();
+    const created = await request(app).post(`/api/v1/${path}`).set('Cookie', cookie).send({
+      departmentId, startTime: '09:00', endTime: '17:00', minStaff: 1, maxStaff: 2, requiredSkills, ...own(),
+    });
+    expect(created.status).toBe(201);
+
+    // An edit that does not name the skills must not erase them.
+    const url = `/api/v1/${path}/${created.body.data.id}`;
+    expect((await request(app).put(url).set('Cookie', cookie).send({ maxStaff: 3 })).status).toBe(200);
+    const read = await request(app).get(url).set('Cookie', cookie);
+    expect(read.body.data).toMatchObject({ maxStaff: 3, requiredSkills });
+
+    await request(app).put(url).set('Cookie', cookie).send({ requiredSkills: [] });
+    expect((await request(app).get(url).set('Cookie', cookie)).body.data.requiredSkills).toEqual([]);
+  });
+
+  it.each([
+    ['a level without a head count', [{ skillId: 1, minQualifiedLevel: 4 }]],
+    ['the same skill twice', [{ skillId: 1 }, { skillId: 1 }]],
+  ])('refuses %s', async (_case, requiredSkills) => {
+    const res = await request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send({ requiredSkills });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('creating shifts from a template (#752)', () => {
   it('fills the weekdays of a four-week draft once, however often it is asked', async () => {
     const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
@@ -1334,7 +1368,11 @@ describe('creating shifts from a template (#752)', () => {
       [name, dept]
     );
     const skill = await insert(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [name]);
-    await insert(`INSERT INTO shift_template_skills (template_id, skill_id) VALUES (?, ?)`, [template, skill]);
+    await insert(
+      `INSERT INTO shift_template_skills (template_id, skill_id, min_qualified_level, min_qualified_staff)
+       VALUES (?, ?, 4, 1)`,
+      [template, skill]
+    );
 
     const cookie = await authCookie();
     const fill = () =>
@@ -1355,7 +1393,8 @@ describe('creating shifts from a template (#752)', () => {
 
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT DATE_FORMAT(s.date, '%Y-%m-%d') AS day, s.start_time, s.end_time, s.min_staff, s.max_staff,
-              s.department_id, s.template_id, ss.skill_id
+              s.department_id, s.template_id, ss.skill_id,
+              ss.min_qualified_level, ss.min_qualified_staff
          FROM shifts s JOIN shift_skills ss ON ss.shift_id = s.id
         WHERE s.schedule_id = ? ORDER BY s.date`,
       [schedule]
@@ -1364,6 +1403,7 @@ describe('creating shifts from a template (#752)', () => {
       weekdays.map((day) => ({
         day, start_time: '22:00:00', end_time: '06:00:00', min_staff: 2, max_staff: 4,
         department_id: dept, template_id: template, skill_id: skill,
+        min_qualified_level: 4, min_qualified_staff: 1,
       }))
     );
     const [audit] = await admin.query<mysql.RowDataPacket[]>(

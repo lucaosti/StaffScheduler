@@ -55,8 +55,7 @@ describe('ShiftService.createShift post-insert empty', () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ id: 1 }], null])     // dept check
-      .mockResolvedValueOnce([{ insertId: 10 }, null]) // INSERT shift
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT skills (none — requiredSkillIds empty)
+      .mockResolvedValueOnce([{ insertId: 10 }, null]); // INSERT shift
     // getShiftById calls pool.execute (not conn.execute)
     execute
       .mockResolvedValueOnce([[], null] as Tuple); // getShiftById returns empty

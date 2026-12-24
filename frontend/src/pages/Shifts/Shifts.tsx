@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { RequiredSkill } from '@staff-scheduler/shared';
 import { Shift } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import ShiftTable from '../Shifts/ShiftTable';
@@ -116,7 +117,7 @@ const Shifts: React.FC = () => {
     return matchesSearch && matchesDepartment;
   }), [shifts, debouncedSearch, selectedDepartment]);
 
-  const handleSubmitShift = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitShift = async (event: React.FormEvent<HTMLFormElement>, requiredSkills?: RequiredSkill[]) => {
     event.preventDefault();
     setFormError(null);
     const formData = new FormData(event.currentTarget);
@@ -144,6 +145,7 @@ const Shifts: React.FC = () => {
       endTime,
       minStaff: Number(minStaffRaw),
       maxStaff: maxStaffRaw ? Number(maxStaffRaw) : Number(minStaffRaw),
+      requiredSkills,
     };
 
     if (editingShift && !editingShift.id) {

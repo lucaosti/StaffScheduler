@@ -8539,7 +8539,12 @@ export interface paths {
                         minStaff: number;
                         maxStaff: number;
                         templateId?: number;
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string;
                     };
                 };
@@ -8696,6 +8701,12 @@ export interface paths {
                         endTime: string;
                         minStaff: number;
                         maxStaff: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8766,6 +8777,12 @@ export interface paths {
                         endTime?: string;
                         minStaff?: number;
                         maxStaff?: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8863,7 +8880,12 @@ export interface paths {
                         maxStaff?: number;
                         /** @enum {string} */
                         status?: "open" | "assigned" | "confirmed" | "cancelled";
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string | null;
                     };
                 };
