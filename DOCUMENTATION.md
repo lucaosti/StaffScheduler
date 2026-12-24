@@ -2240,7 +2240,9 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
    mutations that invalidate the relevant key) rather than hand-written loading/error
    state in the component. Service modules call the generated typed client
    (`src/api/client`) where the endpoint exists in the OpenAPI spec.
-3. Add the route in `frontend/src/App.tsx`.
+3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it. The
+   router and the sidebar both read that table. Gate each control on the code its
+   endpoint requires with `can(user, 'code')` from `src/utils/permissions.ts`.
 4. Reuse the contract types: import request/response shapes from
    `@staff-scheduler/shared` or the generated `src/api/schema.ts`. Do not hand-copy
    backend types — the shared package exists precisely so they cannot drift.
