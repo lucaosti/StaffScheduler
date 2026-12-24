@@ -1,16 +1,12 @@
 /**
  * Policy exception requests (deroghe).
  *
- * A user requests a per-target derogation to a specific policy. Creation
- * decides auto-approval (actor is already the resolved policy owner) via
- * `ApproverResolutionService.resolveFirstStepAutoApprove` — resolved from the
- * same `Policy.Exception` workflow the request is about to be attached to,
- * not a second, parallel `approval_matrix` lookup, the same fast path
- * `EmployeeLoanService` uses. Otherwise the request is routed through the
- * modern `approval_workflows`/`pending_approvals` engine, exactly like
- * time-off, loans, and shift-swap decisions, with the same ordered
+ * A user requests a per-target derogation to a specific policy. The request
+ * is routed through the modern `approval_workflows`/`pending_approvals`
+ * engine, exactly like time-off, loans, and shift-swap decisions, with the same ordered
  * multi-step routing, structure delegation, and responsibility rules those
- * request types get.
+ * request types get, including the immediate approval of a policy owner's own
+ * request when the workflow allows it.
  *
  * Scheduling code uses `hasApproved()` to know whether a policy violation
  * has been waived for the target.
@@ -93,57 +89,38 @@ export class PolicyExceptionService {
     this.audit = new AuditLogService(pool);
   }
 
-  /**
-   * Creates an exception request. If the actor is the resolved policy owner
-   * and the workflow's first step allows auto-approval, the request is
-   * created already approved. Otherwise it is attached to that first step.
-   */
+  /** Creates an exception request and opens the first step of its workflow. */
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
     if (!policy) throw new NotFoundError('Policy not found');
 
     const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
-    const resolved = await this.resolution.resolveFirstStepAutoApprove('Policy.Exception', workflowCtx);
-    const status: ExceptionStatus = resolved.autoApprove ? 'approved' : 'pending';
-    const reviewerId = resolved.autoApprove ? resolved.approverUserId : null;
+    const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
+    const [step] = workflow.steps;
 
-    // Resolve the approval gate BEFORE inserting the request — same
-    // reasoning as EmployeeLoanService.create: a pending request whose
-    // configured workflow cannot attach an approver (e.g. the policy has no
-    // owner who can decide it) would otherwise be inserted with no
-    // pending_approvals row, permanently undecidable by anyone.
-    // `resolved.workflow` is reused rather than re-fetched.
-    const workflow = resolved.autoApprove ? null : resolved.workflow;
-    if (workflow && workflow.steps.length > 0) {
-      if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-        throw new ConflictError(
-          'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
-        );
-      }
+    // Checked BEFORE inserting the request, as in EmployeeLoanService.create: a
+    // request whose workflow cannot attach an approver would be undecidable.
+    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
+      throw new ConflictError(
+        'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
+      );
     }
 
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policy_exception_requests
-         (policy_id, target_type, target_id, reason, status,
-          requested_by_user_id, reviewer_user_id, reviewed_at, review_notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (policy_id, target_type, target_id, reason, status, requested_by_user_id)
+       VALUES (?, ?, ?, ?, 'pending', ?)`,
       [
         input.policyId,
         input.targetType,
         input.targetId,
         input.reason ?? null,
-        status,
         input.requestedByUserId,
-        reviewerId,
-        resolved.autoApprove ? new Date() : null,
-        resolved.autoApprove ? 'auto-approved (actor is policy owner)' : null,
       ]
     );
     const created = await this.getById(res.insertId);
     if (!created) throw new Error('Failed to create exception request');
-    logger.info(
-      `Policy exception created: id=${created.id} policy=${input.policyId} status=${status}`
-    );
+    logger.info(`Policy exception created: id=${created.id} policy=${input.policyId}`);
     await this.audit.write({
       actorId: input.requestedByUserId,
       action: 'policy_exception.create',
@@ -151,38 +128,39 @@ export class PolicyExceptionService {
       entityId: created.id,
       description: `Policy exception requested for policy ${input.policyId} on ${input.targetType}#${input.targetId}`,
       justification: input.reason ?? null,
-      after: { id: created.id, status, policyId: input.policyId },
+      after: { id: created.id, status: created.status, policyId: input.policyId },
     });
+
+    const pa = await this.decisions.createPendingApprovalForStep(
+      workflow.id,
+      step,
+      { policyExceptionId: created.id },
+      workflowCtx
+    );
+    if (!pa) {
+      // The pre-insert check passed but resolution changed underneath us
+      // (e.g. the policy's owner was concurrently changed). Never leave a
+      // stranded, undecidable request behind.
+      await this.pool.execute(`DELETE FROM policy_exception_requests WHERE id = ?`, [created.id]);
+      throw new ConflictError('No approver could be resolved for this exception request — approver resolution changed during creation. Please retry.');
+    }
+
     // notifyAsync is fire-and-forget and already logs its own failures (see
     // NotificationService.notifyAsync) — it never throws synchronously, so a
     // try/catch here could never fire. Removed rather than kept as
     // reassuring-looking dead code.
-    if (status === 'pending' && resolved.approverUserId) {
+    if (!pa.autoApprove && approverUserId) {
       this.notifications.notifyAsync({
-        userId: resolved.approverUserId,
+        userId: approverUserId,
         type: 'policy.exception.requested',
         title: 'Policy exception request',
         body: `Exception requested for policy ${policy.policyKey} on ${input.targetType}#${input.targetId}.`,
       });
     }
 
-    if (workflow && workflow.steps.length > 0) {
-      const pa = await this.decisions.createPendingApprovalForStep(
-        workflow.id,
-        workflow.steps[0],
-        { policyExceptionId: created.id },
-        workflowCtx
-      );
-      if (!pa) {
-        // The pre-insert check passed but resolution changed underneath us
-        // (e.g. the policy's owner was concurrently changed). Never leave a
-        // stranded, undecidable request behind.
-        await this.pool.execute(`DELETE FROM policy_exception_requests WHERE id = ?`, [created.id]);
-        throw new ConflictError('No approver could be resolved for this exception request — approver resolution changed during creation. Please retry.');
-      }
-    }
-
-    return created;
+    return this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+      this.approve(created.id, input.requestedByUserId, note)
+    );
   }
 
   async getById(id: number): Promise<PolicyExceptionRequest | null> {
@@ -273,13 +251,15 @@ export class PolicyExceptionService {
       reviewerId,
       'approved',
       notes,
-      async () => ({ actorUserId: reviewerId, policyOwnerId: policy.imposedByUserId }),
+      async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
       organizationName
     );
     if (!decision.isFinalStep) {
       const refreshed = await this.getById(id);
       if (!refreshed) throw new Error('Failed to refresh exception');
-      return refreshed;
+      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
+        this.approve(id, existing.requestedByUserId, note, organizationName)
+      );
     }
     const [res] = await this.pool.execute<ResultSetHeader>(
       `UPDATE policy_exception_requests
@@ -330,7 +310,7 @@ export class PolicyExceptionService {
       reviewerId,
       'rejected',
       notes,
-      async () => ({ actorUserId: reviewerId, policyOwnerId: policy.imposedByUserId }),
+      async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
       organizationName
     );
     const [res] = await this.pool.execute<ResultSetHeader>(

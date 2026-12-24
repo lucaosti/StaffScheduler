@@ -1,5 +1,5 @@
 /**
- * ResponsibilityMatrixTab — configure who is responsible for what over which
+ * ResponsibilityMatrix — configure who is responsible for what over which
  * subject group. Visible to users with `responsibility.read`; editable by
  * users with `responsibility.manage`. See Governance.tsx.
  *
@@ -31,7 +31,7 @@ interface Props {
   canManage: boolean;
 }
 
-const ResponsibilityMatrixTab: React.FC<Props> = ({ canManage }) => {
+const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
   const { t } = useTranslation();
   const { message, setMessage, run: act } = useActionFeedback();
 
@@ -42,9 +42,7 @@ const ResponsibilityMatrixTab: React.FC<Props> = ({ canManage }) => {
     responsibleOrgUnitId: 0,
   });
 
-  // Rules load as soon as this tab mounts (Governance.tsx only mounts it while
-  // the matrix tab is open and the user can read it); the mutations below
-  // invalidate the cached query on success, so the list refreshes itself.
+  // The mutations below invalidate the cached query on success, so the list refreshes itself.
   const rulesQuery = useResponsibilityRulesQuery(true);
   const rules = rulesQuery.data ?? [];
   const { create: createRule, update: updateRule, remove: removeRule } = useResponsibilityRuleMutations();
@@ -228,4 +226,4 @@ const ResponsibilityMatrixTab: React.FC<Props> = ({ canManage }) => {
   );
 };
 
-export default ResponsibilityMatrixTab;
+export default ResponsibilityMatrix;

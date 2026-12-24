@@ -71,7 +71,7 @@ interface Fixtures {
   empA: number; empB: number; unassigned: number;
   toA: number; toB: number;
   attB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
-  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number; changeB: number;
+  onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
   unassigned2: number;
   /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
   deptA1: number;
@@ -318,9 +318,6 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
-    'POST /change-requests/{id}/approve': [{ params: { id: f.changeB }, body: {} }],
-    'POST /change-requests/{id}/reject': [{ params: { id: f.changeB }, body: { rejectionReason: 'no' } }],
-    'POST /change-requests/{id}/apply': [{ params: { id: f.changeB }, body: {} }],
   };
 };
 
@@ -643,11 +640,6 @@ beforeAll(async () => {
   const exceptionB = await exception(shiftB);
   // Requested by a person of B, for a shift of A: the shift decides.
   const exceptionA = await exception(shiftA);
-  const changeB = await insert(
-    `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, target_entity_id, proposed_payload, status)
-     VALUES ('authz', ?, 'user', ?, '{}', 'approved')`,
-    [empB, empB]
-  );
   const swap = (requester: number, offered: number, target: number, wanted: number) => insert(
     `INSERT INTO shift_swap_requests (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
      VALUES (?, ?, ?, ?, 'pending')`,
@@ -661,7 +653,7 @@ beforeAll(async () => {
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
-    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, changeB, unassigned2, loose, users,
+    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
   };
 
@@ -732,12 +724,10 @@ describe('the matrix covers every mounted operation', () => {
     expect(unreached).toEqual([]);
   });
 
-  it('gives every org-wide, shared and gap entry a reason, and every gap the follow-up issue', () => {
-    const wrong = Object.entries({ ...AUTHORIZATION_MATRIX, ...EXTRA_OPERATIONS }).flatMap(([op, rule]) => {
-      if (['org', 'shared', 'gap'].includes(rule.scope) && !rule.note?.trim()) return [`${op}: ${rule.scope} without a reason`];
-      if (rule.scope === 'gap' && !rule.note!.includes('#926')) return [`${op}: gap not referencing #926`];
-      return [];
-    });
+  it('gives every org-wide and shared entry a reason', () => {
+    const wrong = Object.entries({ ...AUTHORIZATION_MATRIX, ...EXTRA_OPERATIONS })
+      .filter(([, rule]) => ['org', 'shared'].includes(rule.scope) && !rule.note?.trim())
+      .map(([op]) => op);
     expect(wrong).toEqual([]);
   });
 
@@ -791,10 +781,10 @@ describe('each operation carries exactly its declared gate', () => {
   /**
    * Which codes a unit scope can bound, derived from this table rather than
    * kept by hand: a code is bounded when it admits unit-scoped or filtered
-   * operations and admits nothing organization-wide — no `org`, `shared` or
-   * `gap` operation, counting the codes the route chain enforces, the codes
-   * its scope guards name and the codes its handler checks. A gap is unscoped
-   * data, and a shared read is organization-wide data, so either would let a
+   * operations and admits nothing organization-wide — no `org` or
+   * `shared` operation, counting the codes the route chain enforces, the codes
+   * its scope guards name and the codes its handler checks. A shared read is
+   * organization-wide data, so it would let a
    * delegation "for ward A" reach beyond ward A. DelegationService refuses a
    * scoped delegation of any other code (#814 review), so the production list
    * must be exactly this: classifying an operation can only remove a code.
@@ -839,7 +829,7 @@ describe('each operation carries exactly its declared gate', () => {
         ...chainOf(op).flatMap((h) => ((h.accessRule as { permissions?: string[] } | undefined)?.permissions ?? [])),
       ];
       if (rule.scope === 'unit' || rule.scope === 'filtered') codes.forEach((c) => bounded.add(c));
-      if (rule.scope === 'org' || rule.scope === 'shared' || rule.scope === 'gap') codes.forEach((c) => orgWide.add(c));
+      if (rule.scope === 'org' || rule.scope === 'shared') codes.forEach((c) => orgWide.add(c));
     }
     const derived = [...bounded].filter((c) => !orgWide.has(c)).sort();
     expect([...(UNIT_SCOPED_PERMISSIONS ?? [])].sort()).toEqual(derived);

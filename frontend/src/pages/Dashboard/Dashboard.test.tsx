@@ -282,7 +282,7 @@ describe('<Dashboard />', () => {
               overDay: 1,
               overTwoDays: 0,
               overWeek: 0,
-              items: [{ id: 9, changeType: 'Policy.Update', createdAt: '2026-04-30T00:00:00.000Z', ageHours: 30 }],
+              items: [{ id: 9, changeType: 'TimeOff.Request', createdAt: '2026-04-30T00:00:00.000Z', ageHours: 30 }],
             },
           },
         })
@@ -296,7 +296,7 @@ describe('<Dashboard />', () => {
     expect(screen.getByText('1/3 staffed')).toBeInTheDocument();
 
     expect(screen.getByText('Pending approvals — aging')).toBeInTheDocument();
-    expect(screen.getByText('Policy.Update')).toBeInTheDocument();
+    expect(screen.getByText('TimeOff.Request')).toBeInTheDocument();
     expect(screen.getByText('1d waiting')).toBeInTheDocument();
   });
 });

@@ -30,9 +30,7 @@
  *     grant, so it does not make its code organization-wide.
  *   - `org`: organization-wide authority a unit cannot bound (roles, settings,
  *     audit). Its codes cannot be delegated for a unit (DelegationService).
- *   - `gap`: unit-owned data whose scope is not enforced yet, referencing the
- *     follow-up issue #926.
- * `note` — required for `org`, `shared` and `gap`: the reason, asserted
+ * `note` — required for `org` and `shared`: the reason, asserted
  *   non-empty, so classifying an operation out of scope is a stated decision.
  * `handler` — permission codes the handler (not the route chain) checks. It
  *   must be declared, `[]` included, for every signed-in operation that is
@@ -44,7 +42,7 @@
  * @author Luca Ostinelli
  */
 
-export type ScopeRule = 'unit' | 'filtered' | 'self' | 'shared' | 'org' | 'gap';
+export type ScopeRule = 'unit' | 'filtered' | 'self' | 'shared' | 'org';
 
 export interface AuthzRule {
   requires: 'public' | string[];
@@ -62,7 +60,6 @@ const self = (owner: string): AuthzRule => ({ requires: [], scope: 'self', owner
 const unit = (...requires: string[]): AuthzRule => ({ requires, scope: 'unit' });
 const owned = (owner: string, ...requires: string[]): AuthzRule => ({ requires, owner, scope: 'unit' });
 const filtered = (...requires: string[]): AuthzRule => ({ requires, scope: 'filtered' });
-const gap = (requires: string[], note: string): AuthzRule => ({ requires, scope: 'gap', note: `${note} (#926)` });
 /** The same rule, declaring the codes its handler checks. */
 const h = (rule: AuthzRule, ...handler: string[]): AuthzRule => ({ ...rule, handler });
 
@@ -137,14 +134,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /calendar/tokens': self('the caller\'s own feed tokens'),
   'POST /calendar/tokens': self('the caller\'s own feed tokens'),
   'DELETE /calendar/tokens/{id}': self('the caller\'s own feed tokens'),
-
-  'GET /change-requests': gap(['change_request.review'], 'reviewers see every unit'),
-  'POST /change-requests': gap(['change_request.create'], 'target ids are not scope-checked'),
-  'GET /change-requests/{id}': h(gap([], 'proposer or reviewer, any unit'), 'change_request.review'),
-  'POST /change-requests/{id}/apply': unit('change_request.review'),
-  'POST /change-requests/{id}/approve': unit('change_request.review'),
-  'POST /change-requests/{id}/cancel': self('proposer only'),
-  'POST /change-requests/{id}/reject': unit('change_request.review'),
 
   'GET /cost-plans': filtered('report.read'),
   'POST /cost-plans': unit('report.manage'),
@@ -304,8 +293,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /policies/{id}': org(POLICY, 'policy.read'),
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
-  'GET /policies/approval-matrix': h(org(APPROVAL_CONFIG)),
-  'PUT /policies/approval-matrix/{changeType}': org(APPROVAL_CONFIG, 'approval.manage'),
   'GET /policies/exceptions': h({ requires: [], owner: 'own requests; policy.approve sees its scope', scope: 'filtered' }, 'policy.approve'),
   'POST /policies/exceptions': self('the caller\'s own request; it changes nothing until decided, and deciding is scoped to its target'),
   'POST /policies/exceptions/{id}/approve': unit('policy.approve'),

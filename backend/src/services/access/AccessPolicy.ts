@@ -83,7 +83,6 @@ export type ScopedKind =
   | 'onCallPeriod'
   | 'shiftTemplate'
   | 'pairing'
-  | 'changeRequest'
   | 'policyException'
   | 'placeableUser';
 
@@ -183,16 +182,15 @@ export const visibleSchedule = (
 /**
  * The codes a unit scope can bound: every operation they admit touches a
  * unit-owned row or lists by scope — none reads or writes organization-wide
- * data, and none is a known unscoped gap. A delegation
+ * data. A delegation
  * scoped to a unit may carry only these (DelegationService) — a scoped
  * `role.manage` would still assign any role to anyone, because nothing about
  * role administration belongs to a unit.
  *
  * Not maintained by hand in isolation: the authorization matrix suite derives
  * this set from the declared table (codes of `unit`/`filtered` operations,
- * minus any code that also admits an `org`, `shared` or `gap` one, handler
- * checks included) and fails when it differs. Closing a gap is therefore what
- * can make a code delegable for one unit again.
+ * minus any code that also admits an `org` or `shared` one, handler checks
+ * included) and fails when it differs.
  */
 export const UNIT_SCOPED_PERMISSIONS: ReadonlySet<string> = new Set([
   'assignment.manage',
@@ -323,13 +321,6 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
           UNION ALL
           SELECT p.id, uou.org_unit_id AS unit, NULL AS owner, p.other_user_id AS party FROM employee_pairings p
             LEFT JOIN user_org_units uou ON uou.user_id = p.other_user_id WHERE p.id IN (${ids})`,
-  },
-  // A change request is about its proposer's own situation — the same subject
-  // the approval routing resolves (resolveSubjectContext).
-  changeRequest: {
-    label: 'Change request',
-    sql: (ids) => `SELECT c.id, uou.org_unit_id AS unit, NULL AS owner, NULL AS party FROM change_requests c
-            LEFT JOIN user_org_units uou ON uou.user_id = c.proposer_user_id WHERE c.id IN (${ids})`,
   },
   // An exception to a policy for a shift lives in that shift's unit; any other
   // target is judged by the requester's units.
