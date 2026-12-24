@@ -960,7 +960,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /shifts/department/{departmentId} | undocumented-status | 400': 903,
   'GET /shifts/schedule/{scheduleId} | undocumented-status | 400': 903,
   'GET /shifts/templates/{id} | undocumented-status | 400': 903,
-  'GET /skill-gap | undocumented-status | 403': 903,
   'GET /skills/{id} | undocumented-status | 400': 903,
   'GET /sso/providers/{id} | undocumented-status | 400': 903,
   'GET /time-off | undocumented-status | 400': 903,
