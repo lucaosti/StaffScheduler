@@ -24,7 +24,7 @@ import {
   type ScheduleInputs,
   type ShiftInputRow,
 } from '../services/autoScheduleProblem';
-import type { ContractLimits } from '../services/EmploymentContractService';
+import type { DatedLimits } from '../services/EmploymentContractService';
 import type { WorkingTimeLimits } from '../services/WorkingTimeLimitsService';
 
 const SHIFT: ShiftInputRow = {
@@ -64,7 +64,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   pinned: [],
   held: [],
   pairings: [],
-  contractLimits: new Map(),
+  contracts: new Map(),
   // Resolved for every id the tests use; the loader resolves the whole pool.
   workingTimeLimits: new Map([1, 2, 7].map((id) => [id, DEFAULT_LIMITS])),
   unavailableByUser: new Map(),
@@ -75,7 +75,9 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
 });
 
 /** A contract stating every limit, so a test can pick the one it is about. */
-const FULL_CONTRACT: ContractLimits = {
+const FULL_CONTRACT: DatedLimits = {
+  from: '2026-01-01',
+  to: '2026-05-15',
   maxHoursPerWeek: 20,
   minHoursPerWeek: 8,
   maxHoursPerDay: 6,
@@ -244,20 +246,38 @@ describe('buildOptimizationProblem', () => {
       });
     });
 
-    it('takes the contract-only limits from the contract', () => {
+    it('takes the contract-only limits from each contract, with its dates (#934)', () => {
       // These have no policy or setting layer to resolve through.
+      const next: DatedLimits = {
+        from: '2026-05-16',
+        to: '9999-12-31',
+        maxHoursPerWeek: null,
+        minHoursPerWeek: null,
+        maxHoursPerDay: null,
+        maxConsecutiveDays: null,
+        minHoursBetweenShifts: null,
+        minConsecutiveDaysOff: null,
+        minDaysOffPerPeriod: null,
+      };
       const problem = buildOptimizationProblem(
-        inputs({ contractLimits: new Map([[1, FULL_CONTRACT]]) })
+        inputs({ contracts: new Map([[1, [FULL_CONTRACT, next]]]) })
       );
-      expect(problem.employees[0]).toMatchObject({
-        min_hours_per_week: 8,
-        max_hours_per_day: 6,
-        min_consecutive_days_off: 2,
-        min_days_off_per_period: 8,
-      });
+      // A limit the contract leaves unset is absent: the engines would read a
+      // zero as a real cap and make every day unworkable.
+      expect(problem.employees[0].contract_terms).toEqual([
+        {
+          from: '2026-01-01',
+          to: '2026-05-15',
+          min_hours_per_week: 8,
+          max_hours_per_day: 6,
+          min_consecutive_days_off: 2,
+          min_days_off_per_period: 8,
+        },
+        { from: '2026-05-16', to: '9999-12-31' },
+      ]);
     });
 
-    it('keeps the preference row minimum for an employee with no contract', () => {
+    it('keeps the preference row minimum hours', () => {
       const problem = buildOptimizationProblem(inputs({ employees: [{ ...EMPLOYEE, min_hours_per_week: 12 }] }));
       expect(problem.employees[0].min_hours_per_week).toBe(12);
     });
@@ -281,13 +301,8 @@ describe('buildOptimizationProblem', () => {
       );
     });
 
-    it('omits the contract-only limits rather than sending zero when unset', () => {
-      // The engines fall back to their historical derived formula on absence.
-      // A zero would be read as a real cap and make every day unworkable.
-      const problem = buildOptimizationProblem(inputs());
-      expect(problem.employees[0].max_hours_per_day).toBeUndefined();
-      expect(problem.employees[0].min_consecutive_days_off).toBeUndefined();
-      expect(problem.employees[0].min_days_off_per_period).toBeUndefined();
+    it('sends no contract terms for an employee with no contract', () => {
+      expect(buildOptimizationProblem(inputs()).employees[0].contract_terms).toBeUndefined();
     });
   });
 

@@ -1,17 +1,19 @@
 /**
  * Org management page.
  *
- * Provides three tabs:
- *   - Tree: admin views and edits the org tree (create / rename / set parent / set manager).
- *     Renders OrgTree; its create/delete handlers live in useOrgTreeActions.
+ * Provides four tabs:
+ *   - Tree: view the org tree; administrators create, edit and delete units.
+ *     Fully self-contained in OrgTree.
+ *   - Departments: list, create, edit, staff and delete departments.
+ *     Fully self-contained in DepartmentsTab.
  *   - Members: list memberships of a selected unit and add / promote-to-primary / remove.
  *     Renders MemberList; its handlers live in useOrgMembersActions.
  *   - Loans: create a cross-department loan request, view the list, and act on pending ones.
  *     Fully self-contained in LoansTab.
  *
- * The error banner and the delete/remove confirm modal are shared across
- * tabs and stay here; auto-approval is enforced server-side via
- * `approval_matrix` — the UI just shows whatever `status` the backend returns.
+ * The error banner and the remove confirm modal of the members tab stay here.
+ * Auto-approval is enforced server-side via `approval_matrix` — the UI just
+ * shows whatever `status` the backend returns.
  *
  * @author Luca Ostinelli
  */
@@ -28,13 +30,13 @@ import {
 } from '../../hooks/useOrg';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
+import DepartmentsTab from './DepartmentsTab';
 import LoansTab from './LoansTab';
-import { useOrgTreeActions } from './useOrgTreeActions';
 import { useOrgMembersActions } from './useOrgMembersActions';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 
-type Tab = 'tree' | 'members' | 'loans';
+type Tab = 'tree' | 'departments' | 'members' | 'loans';
 
 // Not a literal in the JSX-attribute sense — a state value used from inside
 // an event handler prop, kept as an identifier so the i18n literal-string
@@ -63,10 +65,10 @@ const OrgManagement: React.FC = () => {
   const [confirm, setConfirm] = useState<ConfirmState>(EMPTY_CONFIRM);
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
 
-  // Server state via TanStack Query. The action hooks below keep calling
-  // refreshUnits/refreshMembers/refreshLoans, but those now invalidate the
-  // relevant cache key (so a single edit refreshes exactly the affected data)
-  // rather than re-fetching into local state by hand.
+  // Server state via TanStack Query. The members and loans tabs keep calling
+  // refreshMembers/refreshLoans, but those now invalidate the relevant cache
+  // key (so a single edit refreshes exactly the affected data) rather than
+  // re-fetching into local state by hand.
   const queryClient = useQueryClient();
   const unitsQuery = useOrgUnitsQuery();
   const loansQuery = useOrgLoansQuery();
@@ -77,22 +79,12 @@ const OrgManagement: React.FC = () => {
   const loans = loansQuery.data ?? [];
   const members = membersQuery.data ?? [];
 
-  // Invalidates both cache entries for the unit hierarchy: this page's own
-  // orgKeys.units (units + tree, fetched together) and orgKeys.tree, the
-  // separate cache OrgChart reads through useOrgTreeQuery. The two overlap in
-  // what they hold but are cached independently, so a create/move/delete here
-  // left OrgChart showing the pre-edit hierarchy until its own staleTime lapsed.
-  const refreshUnits = () => {
-    queryClient.invalidateQueries({ queryKey: orgKeys.units });
-    queryClient.invalidateQueries({ queryKey: orgKeys.tree });
-  };
   const refreshLoans = () => queryClient.invalidateQueries({ queryKey: orgKeys.loans });
   // The members query is keyed by the currently-selected unit, so invalidating
   // the whole family refreshes whichever unit is in view.
   const refreshMembers = () =>
     queryClient.invalidateQueries({ queryKey: ['org', 'unit-members'] });
 
-  const treeActions = useOrgTreeActions(!!isAdmin, refreshUnits, setError, setConfirm);
   const memberActions = useOrgMembersActions(!!isManager, selectedUnitId, refreshMembers, setError, setConfirm);
 
   return (
@@ -129,6 +121,14 @@ const OrgManagement: React.FC = () => {
         </li>
         <li className="nav-item">
           <button
+            className={`nav-link ${activeTab === 'departments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('departments')}
+          >
+            {t('orgManagement.tabs.departments')}
+          </button>
+        </li>
+        <li className="nav-item">
+          <button
             className={`nav-link ${activeTab === 'members' ? 'active' : ''}`}
             onClick={() => setActiveTab('members')}
           >
@@ -149,18 +149,15 @@ const OrgManagement: React.FC = () => {
         <OrgTree
           units={units}
           tree={tree}
-          busy={treeActions.busy}
           canAdmin={!!isAdmin}
-          newUnit={treeActions.newUnit}
-          onNewUnitChange={treeActions.setNewUnit}
-          onCreateUnit={treeActions.handleCreateUnit}
-          onDeleteUnit={treeActions.handleDeleteUnit}
           onViewMembers={(id) => {
             setSelectedUnitId(id);
             setActiveTab(MEMBERS_TAB);
           }}
         />
       )}
+
+      {activeTab === 'departments' && <DepartmentsTab units={units} />}
 
       {activeTab === 'members' && (
         <MemberList

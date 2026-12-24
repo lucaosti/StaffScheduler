@@ -47,8 +47,8 @@ interface AttendanceRecord {
   shiftAssignmentId: number | null;
   clockIn: string;
   clockOut: string | null;
-  latitude: number | null;
-  longitude: number | null;
+  /** The fence that contained the punch; null when no fence was checked (#1051). */
+  geofenceId: number | null;
   source: 'self' | 'kiosk';
   kioskDeviceId: number | null;
   status: AttendanceStatus;
@@ -133,8 +133,7 @@ const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   shiftAssignmentId: (row.shift_assignment_id as number | null) ?? null,
   clockIn: row.clock_in as string,
   clockOut: (row.clock_out as string | null) ?? null,
-  latitude: row.latitude != null ? Number(row.latitude) : null,
-  longitude: row.longitude != null ? Number(row.longitude) : null,
+  geofenceId: (row.geofence_id as number | null) ?? null,
   source: row.source as 'self' | 'kiosk',
   kioskDeviceId: (row.kiosk_device_id as number | null) ?? null,
   status: row.status as AttendanceStatus,
@@ -195,6 +194,7 @@ export class AttendanceService {
     // unless at least one of the caller's departments has an active fence —
     // see GeofenceService.isCallerWithinAllowedGeofence. A kiosk stands in its
     // department and sends no coordinates, so it is exempt (#978).
+    let geofenceId: number | null = null;
     if (kioskDeviceId === null) {
       const geoCheck = await this.geofence.isCallerWithinAllowedGeofence(userId, location);
       if (geoCheck.required && !geoCheck.allowed) {
@@ -207,10 +207,10 @@ export class AttendanceService {
           description: location
             ? 'Clock-in rejected: outside every geofence configured for this user\'s departments'
             : 'Clock-in rejected: a geofence is configured but no location was provided',
-          after: location ? { latitude: location.lat, longitude: location.lng } : {},
         });
         throw new ValidationError('Clock-in location is outside the allowed area for your department.');
       }
+      geofenceId = geoCheck.geofenceId;
     }
 
     const origin = punchOrigin(kioskDeviceId);
@@ -219,9 +219,9 @@ export class AttendanceService {
     try {
       [result] = await this.pool.execute<ResultSetHeader>(
         `INSERT INTO attendance_records
-           (user_id, shift_assignment_id, clock_in, latitude, longitude, notes, status, source, kiosk_device_id)
-         VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, ?, 'pending', ?, ?)`,
-        [userId, shiftAssignmentId, location?.lat ?? null, location?.lng ?? null, notes, origin.source, kioskDeviceId]
+           (user_id, shift_assignment_id, clock_in, geofence_id, notes, status, source, kiosk_device_id)
+         VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, 'pending', ?, ?)`,
+        [userId, shiftAssignmentId, geofenceId, notes, origin.source, kioskDeviceId]
       );
     } catch (error) {
       // The one-open-record key is the only unique key this INSERT can violate.
@@ -243,6 +243,7 @@ export class AttendanceService {
         id: created.id,
         clockIn: created.clockIn,
         shiftAssignmentId: created.shiftAssignmentId,
+        geofenceId,
         ...origin,
       },
     });
