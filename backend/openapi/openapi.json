@@ -299,6 +299,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "erasedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -1994,7 +1998,7 @@
     },
     {
       "name": "Settings",
-      "description": "System-wide settings (currency, time-period, arbitrary key/value)."
+      "description": "System-wide settings (currency, working-time and attendance fallbacks)."
     },
     {
       "name": "Skill Gap",
@@ -4312,7 +4316,7 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`."
+        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`. `monthlyCostByDepartment` lists the cost of each department and its target, the share of its cost plans that falls in the month (null without a plan); it is null in the same case as `monthlyCost`. `coverageRate` is the share of the shifts of the month, cancelled ones aside, that have at least their minimum staff."
       }
     },
     "/delegations": {
@@ -8372,6 +8376,23 @@
         }
       }
     },
+    "/preferences/me/limits": {
+      "get": {
+        "tags": [
+          "Preferences"
+        ],
+        "summary": "Get the working-time limits that apply to the caller today",
+        "description": "Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.",
+        "responses": {
+          "200": {
+            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/preferences/{userId}": {
       "get": {
         "tags": [
@@ -10498,7 +10519,7 @@
             "$ref": "#/components/responses/Forbidden"
           }
         },
-        "description": "Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency and /settings/time-period instead."
+        "description": "Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency instead."
       }
     },
     "/settings/category/{category}": {
@@ -10556,10 +10577,7 @@
                 "properties": {
                   "currency": {
                     "type": "string",
-                    "enum": [
-                      "EUR",
-                      "USD"
-                    ]
+                    "pattern": "^[A-Z]{3}$"
                   }
                 },
                 "required": [
@@ -10572,64 +10590,6 @@
         "responses": {
           "200": {
             "description": "Updated."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/settings/time-period": {
-      "get": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Get the time-period display setting",
-        "responses": {
-          "200": {
-            "description": "OK."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Update the time-period display setting",
-        "description": "Requires `settings.manage`.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "timePeriod": {
-                    "type": "string",
-                    "enum": [
-                      "daily",
-                      "weekly",
-                      "monthly",
-                      "yearly"
-                    ]
-                  }
-                },
-                "required": [
-                  "timePeriod"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Setting updated."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -14074,6 +14034,91 @@
           },
           "409": {
             "description": "The account is deactivated or has already signed in (`CONFLICT`)."
+          }
+        }
+      }
+    },
+    "/users/{id}/export": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Export a person's data",
+        "description": "Downloads, as a JSON file, what is stored about a person: account, roles, contracts, assignments, attendance, time off, requests, notifications and the actions they took. Secrets are left out, and so is what names other people. Each export is audited. Requires `privacy.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The data."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/users/{id}/erase": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Erase a person's data",
+        "description": "Erases the personal data of someone else, for good. The account becomes anonymous and inactive, its sessions, roles, sign-in methods, notifications and free texts are removed, and its assignments, attendance and approvals stay. `name` must be the full name of the person. The audit trail is not changed. Requires `privacy.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Erased."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The data was already erased, or this is the last administrator (`CONFLICT`)."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 201
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
           }
         }
       }

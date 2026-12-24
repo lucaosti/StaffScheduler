@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createUserAccount,
   deactivateUserAccount,
+  erasePersonalData,
   getUserAccounts,
   inviteUserAccount,
   UserAccount,
@@ -49,6 +50,10 @@ export function useUserAccountMutations() {
     invite: useMutation({ mutationFn: inviteUserAccount }),
     deactivate: useMutation({
       mutationFn: (id: number) => deactivateUserAccount(id),
+      onSuccess: invalidate,
+    }),
+    erase: useMutation({
+      mutationFn: ({ id, name }: { id: number; name: string }) => erasePersonalData(id, name),
       onSuccess: invalidate,
     }),
   };

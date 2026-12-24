@@ -38,6 +38,7 @@ import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
+import { SETTINGS } from '../../services/settingsRegistry';
 
 const DB = {
   host: process.env.DB_HOST || 'localhost',
@@ -333,6 +334,83 @@ describe('directory and dashboard (real DB)', () => {
     expect(res.body.data.totalEmployees).toBeGreaterThanOrEqual(1);
     expect(res.body.data.monthlyCost).not.toBeUndefined();
   });
+
+  describe('figures of the current month for the units of a manager', () => {
+    let cookie: string;
+    let unitId: number;
+    let department: number;
+    let shiftId: number;
+
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const makeDepartment = (name: string): Promise<number> =>
+      insert('INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)', [name, unitId]);
+    const makeUser = async (name: string): Promise<number> =>
+      insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, hourly_rate, is_active)
+         VALUES (?, ?, 'Dashboard', ?, 10, 1)`,
+        [`dashboard-${name}@example.com`, await bcrypt.hash('itest-dashboard-1', 4), name]
+      );
+    const assign = async (name: string, status: string): Promise<void> => {
+      await insert('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shiftId, await makeUser(name), status]);
+    };
+    const stats = async () => (await request(app).get('/api/v1/dashboard/stats').set('Cookie', cookie)).body.data;
+
+    beforeAll(async () => {
+      unitId = await insert(`INSERT INTO org_units (name) VALUES ('Dashboard unit')`, []);
+      const manager = await makeUser('manager');
+      await insert(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, ? FROM roles WHERE name = 'Manager'`,
+        [manager, unitId]
+      );
+      department = await makeDepartment('Dashboard ward');
+      const schedule = await insert(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, published_at, created_by)
+         VALUES ('Dashboard month', DATE_FORMAT(CURDATE(), '%Y-%m-01'), LAST_DAY(CURDATE()), ?, 'published', NOW(), ?)`,
+        [department, manager]
+      );
+      const shift = (status: string): Promise<number> =>
+        insert(
+          `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+           VALUES (?, ?, CURDATE(), '09:00:00', '17:00:00', 3, 5, ?)`,
+          [schedule, department, status]
+        );
+      shiftId = await shift('open');
+      await shift('cancelled');
+      cookie = await loginCookie('dashboard-manager@example.com', 'itest-dashboard-1');
+    });
+
+    it('counts a shift as covered only with the staff it needs (#1212)', async () => {
+      await assign('one', 'completed');
+      await assign('two', 'confirmed');
+      await assign('gone', 'cancelled');
+      expect((await stats()).coverageRate).toBe(0);
+      await assign('three', 'pending');
+      expect((await stats()).coverageRate).toBe(100);
+    });
+
+    it('compares the cost of each department with the share of its plans in the month (#1197)', async () => {
+      const lab = await makeDepartment('Dashboard lab');
+      const [[year]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT YEAR(CURDATE()) AS y, DAYOFYEAR(CONCAT(YEAR(CURDATE()), '-12-31')) AS days, DAY(LAST_DAY(CURDATE())) AS month_days`
+      );
+      for (const id of [department, lab]) {
+        await insert(
+          `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
+           SELECT ?, ?, ?, ?, id FROM users WHERE email = 'dashboard-manager@example.com'`,
+          [id, `${year.y}-01-01`, `${year.y}-12-31`, 100 * year.days]
+        );
+      }
+      const target = 100 * year.month_days;
+      const { monthlyCost, monthlyCostByDepartment } = await stats();
+      // Eight hours at 10 for each of the two people who worked or are confirmed.
+      expect(monthlyCostByDepartment).toEqual([
+        { departmentId: lab, departmentName: 'Dashboard lab', cost: 0, target },
+        { departmentId: department, departmentName: 'Dashboard ward', cost: 160, target },
+      ]);
+      expect(monthlyCost).toBe(160);
+    });
+  });
 });
 
 /**
@@ -386,6 +464,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/policies',
     '/policies/exceptions',
     '/preferences/me',
+    '/preferences/me/limits',
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
@@ -393,7 +472,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/schedules',
     '/settings',
     '/settings/currency',
-    '/settings/time-period',
     '/shift-swap',
     '/shifts',
     '/shifts/templates',
@@ -615,12 +693,6 @@ describe('mutations run against the real schema', () => {
     { name: 'PATCH /notifications/read-all', method: 'patch', path: '/notifications/read-all' },
     { name: 'PUT /preferences/me', method: 'put', path: '/preferences/me', body: () => ({ maxHoursPerWeek: 40 }) },
     { name: 'PUT /settings/currency', method: 'put', path: '/settings/currency', body: () => ({ currency: 'EUR' }) },
-    {
-      name: 'PUT /settings/time-period',
-      method: 'put',
-      path: '/settings/time-period',
-      body: () => ({ timePeriod: 'monthly' }),
-    },
   ];
 
   it.each(cases().map((c) => [c.name, c] as const))('%s does not fail on the SQL', async (_name, testCase) => {
@@ -1609,6 +1681,48 @@ describe('skills required by a shift or a template (#1024)', () => {
   ])('refuses %s', async (_case, requiredSkills) => {
     const res = await request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send({ requiredSkills });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('system settings (#884)', () => {
+  it('seeds every setting the application reads, and no other', async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CONCAT(category, '.', \`key\`) AS name, default_value AS fallback
+         FROM system_settings WHERE category <> 'runtime'`
+    );
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.fallback]))).toEqual(
+      Object.fromEntries(Object.entries(SETTINGS).map(([name, setting]) => [name, setting.default]))
+    );
+  });
+
+  it('refuses a value the setting cannot have and stores a valid one', async () => {
+    const cookie = await authCookie();
+    const put = (value: string) =>
+      request(app).put('/api/v1/settings/general/currency').set('Cookie', cookie).send({ value });
+    expect((await put('QQQ')).status).toBe(400);
+    expect((await put('GBP')).status).toBe(200);
+    expect((await request(app).get('/api/v1/settings/currency').set('Cookie', cookie)).body.data).toEqual({ currency: 'GBP' });
+    expect((await put('EUR')).status).toBe(200);
+  });
+
+  it('tells a person the limits of the contract in force, not those of their preferences', async () => {
+    const email = `limits-${Date.now()}@example.com`;
+    const [user] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Part', 'Time', 1)`,
+      [email, await bcrypt.hash(ADMIN_PASSWORD, 4)]
+    );
+    await admin.query('INSERT INTO user_preferences (user_id, max_hours_per_week) VALUES (?, 40)', [user.insertId]);
+    const [contract] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES (?, 20)`,
+      [`limits-${Date.now()}`]
+    );
+    await admin.query(
+      `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2020-01-01')`,
+      [user.insertId, contract.insertId]
+    );
+    const res = await request(app).get('/api/v1/preferences/me/limits').set('Cookie', await loginCookie(email, ADMIN_PASSWORD));
+    expect(res.status).toBe(200);
+    expect(res.body.data.maxHoursPerWeek).toBe(20);
   });
 });
 
@@ -5474,5 +5588,176 @@ describe('a role is granted once per person and scope (#821)', () => {
     } finally {
       await admin.query(`DROP DATABASE \`${upgradeDb}\`; USE \`${ITEST_DB}\``);
     }
+  });
+});
+
+describe('personal data requests (#1036)', () => {
+  const EMAIL = `personal-${Date.now()}@example.com`;
+  const PERSON_PASSWORD = 'personal-password-1';
+  let cookie: string;
+  let person: number;
+  let timeOff: number;
+
+  const count = async (table: string, where = `user_id = ${person}`): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`);
+    return Number(rows[0].n);
+  };
+  const erase = (id: number, name: string, as = cookie) =>
+    request(app).post(`/api/v1/users/${id}/erase`).set('Cookie', as).send({ name });
+  const addPerson = async (email: string, first: string, last: string): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, is_active)
+       VALUES (?, ?, ?, ?, ?, '555-0100', 1)`,
+      [email, await bcrypt.hash(PERSON_PASSWORD, 4), first, last, email.slice(0, 50)]
+    );
+    return res.insertId;
+  };
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    person = await addPerson(EMAIL, 'Ada', 'Lovelace');
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [person, orgUnitId]);
+    await admin.query("INSERT INTO shift_assignments (shift_id, user_id, status, notes) VALUES (?, ?, 'completed', 'Knee injury')", [shiftId, person]);
+    await admin.query(
+      `INSERT INTO attendance_records (user_id, clock_in, clock_out, status, notes)
+       VALUES (?, '2020-03-02 09:00:00', '2020-03-02 17:00:00', 'approved', 'Left for the doctor')`,
+      [person]
+    );
+    const [absence] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO user_unavailability (user_id, start_date, end_date, reason) VALUES (?, '2020-03-09', '2020-03-10', 'Surgery')",
+      [person]
+    );
+    const [request_] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO time_off_requests (user_id, start_date, end_date, type, reason, status, unavailability_id)
+       VALUES (?, '2020-03-09', '2020-03-10', 'sick', 'Surgery', 'approved', ?)`,
+      [person, absence.insertId]
+    );
+    timeOff = request_.insertId;
+    await admin.query("INSERT INTO user_custom_fields (user_id, field_key, field_value) VALUES (?, 'allergy', 'Nuts')", [person]);
+    await admin.query("INSERT INTO notifications (user_id, type, title, body) VALUES (?, 'info', 'Hello', 'Ada')", [person]);
+    await admin.query("INSERT INTO email_outbox (recipient_email, subject) VALUES (?, 'Hello')", [EMAIL]);
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Employee'", [person]);
+  });
+
+  it('is refused to a manager', async () => {
+    const email = `privacy-manager-${Date.now()}@example.com`;
+    const manager = await addPerson(email, 'Some', 'Manager');
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'", [manager]);
+    const as = await loginCookie(email, PERSON_PASSWORD);
+    expect((await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', as)).status).toBe(403);
+    expect((await erase(person, 'Ada Lovelace', as)).status).toBe(403);
+  });
+
+  // A new table about people is exported, or deleted by an erasure, or both.
+  it('knows every table with a user_id', async () => {
+    const { SECTIONS, DELETED_FROM } =
+      require('../../services/PersonalDataService') as typeof import('../../services/PersonalDataService');
+    const known = [...DELETED_FROM, ...Object.values(SECTIONS).map((sql) => /FROM (\w+)/.exec(sql)![1])];
+    const [tables] = await admin.query<mysql.RowDataPacket[]>(
+      "SELECT TABLE_NAME AS name FROM information_schema.columns WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'user_id'"
+    );
+    expect(tables.length).toBeGreaterThan(0);
+    expect(tables.map(({ name }) => name).filter((name) => !known.includes(name))).toEqual([]);
+  });
+
+  it('exports the records of the person, days as days and no secrets', async () => {
+    const res = await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`person-${person}.json`);
+    expect(res.body.data).toMatchObject({
+      account: { email: EMAIL, firstName: 'Ada', phone: '555-0100' },
+      history: { userId: person },
+      customFields: [{ key: 'allergy', value: 'Nuts' }],
+      assignments: [{ status: 'completed', notes: 'Knee injury' }],
+      attendance: [{ notes: 'Left for the doctor' }],
+      timeOff: [{ startDate: '2020-03-09', endDate: '2020-03-10', type: 'sick', reason: 'Surgery' }],
+      roles: [{ name: 'Employee' }],
+    });
+    expect(JSON.stringify(res.body)).not.toContain('$2b$');
+    expect(await count('audit_logs', `action = 'user.export' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+    expect((await request(app).get('/api/v1/users/99999999/export').set('Cookie', cookie)).status).toBe(404);
+  });
+
+  it('refuses the wrong name and one\'s own account', async () => {
+    expect((await erase(person, 'Ada Byron')).status).toBe(400);
+    expect((await erase(userId, 'Itest Admin')).status).toBe(400);
+    expect(await count('users', `id = ${person} AND erased_at IS NULL`)).toBe(1);
+  });
+
+  it('erases who the person was and keeps what they did', async () => {
+    const session = await loginCookie(EMAIL, PERSON_PASSWORD);
+    expect((await erase(person, 'Ada Lovelace')).status).toBe(200);
+
+    const [[account]] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM users WHERE id = ?', [person]);
+    expect(account).toMatchObject({
+      email: `erased-${person}@erased.invalid`, first_name: 'Erased', last_name: `person ${person}`,
+      employee_id: null, phone: null, is_active: 0,
+    });
+    for (const table of ['user_custom_fields', 'notifications', 'user_roles', 'refresh_tokens']) {
+      expect([table, await count(table)]).toEqual([table, 0]);
+    }
+    expect(await count('email_outbox', `recipient_email = '${EMAIL}'`)).toBe(0);
+    expect(await count('shift_assignments', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('attendance_records', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('time_off_requests', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('user_unavailability', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('audit_logs', `action = 'user.erase' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+
+    expect((await request(app).get('/api/v1/auth/verify').set('Cookie', session)).status).toBe(401);
+    expect((await erase(person, `Erased person ${person}`)).status).toBe(409);
+    const revive = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ isActive: true });
+    expect(revive.status).toBe(404);
+  });
+
+  it('deletes old records only once a period is set for their type', async () => {
+    const { database } = require('../../config/database') as typeof import('../../config/database');
+    const { deleteExpiredOnce } = require('../../services/RetentionWorker') as typeof import('../../services/RetentionWorker');
+    const setPeriod = (key: string, value: string) =>
+      request(app).put(`/api/v1/settings/privacy/${key}`).set('Cookie', cookie).send({ value });
+
+    expect(await deleteExpiredOnce(database.getPool())).toBe(0);
+    expect((await setPeriod('time_off_months', '-1')).status).toBe(400);
+
+    expect((await setPeriod('time_off_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(0);
+    expect(await count('user_unavailability')).toBe(0);
+    expect(await count('attendance_records')).toBe(1);
+
+    expect((await setPeriod('attendance_months', '12')).status).toBe(200);
+    expect((await setPeriod('notifications_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    // Nobody has closed that day yet, so its hours exist nowhere else.
+    expect(await count('attendance_records')).toBe(1);
+    const [period] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO attendance_periods (org_unit_id, start_date, end_date) VALUES (?, '2020-03-01', '2020-03-31')",
+      [orgUnitId]
+    );
+    await admin.query('INSERT INTO attendance_period_lines VALUES (?, ?, 8, 0, 0, 0)', [period.insertId, person]);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('attendance_records')).toBe(0);
+    expect(await count('attendance_period_lines')).toBe(1);
+    expect(await count('audit_logs', "action = 'retention.delete'")).toBeGreaterThanOrEqual(2);
+    for (const key of ['time_off_months', 'attendance_months', 'notifications_months']) await setPeriod(key, '0');
+  });
+
+  // Last: it leaves the suite with a single active administrator.
+  it('never erases the last administrator', async () => {
+    const email = `privacy-officer-${Date.now()}@example.com`;
+    const officer = await addPerson(email, 'Privacy', 'Officer');
+    const [role] = await admin.query<mysql.ResultSetHeader>("INSERT INTO roles (name) VALUES ('Privacy officer')");
+    await admin.query(
+      "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN ('privacy.manage', 'role.manage')",
+      [role.insertId]
+    );
+    await admin.query('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [officer, role.insertId]);
+    await admin.query(
+      `UPDATE users SET is_active = 0
+        WHERE id <> ? AND id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.is_system = 1)`,
+      [userId]
+    );
+    const refused = await erase(userId, 'Itest Admin', await loginCookie(email, PERSON_PASSWORD));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/last administrator/);
   });
 });

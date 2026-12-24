@@ -144,7 +144,7 @@ export class UserService {
   async getUserById(id: number): Promise<User | null> {
     try {
       const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at, token_version,
+        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at, erased_at, token_version,
                 EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
            FROM users WHERE id = ?`,
         [id]
@@ -178,7 +178,8 @@ export class UserService {
         departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
         skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        erasedAt: row.erased_at ?? undefined
       };
     } catch (error) {
       logger.error('Failed to get user by ID:', error);
@@ -212,7 +213,7 @@ export class UserService {
   }, pagination?: { limit: number; offset: number }): Promise<User[]> {
     try {
       let query = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name, u.employee_id, u.phone,
-        u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at,
+        u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at, u.erased_at,
         (SELECT d.name FROM departments d
          JOIN user_departments ud2 ON d.id = ud2.department_id
          WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
@@ -281,7 +282,8 @@ export class UserService {
         department: row.department_name ?? undefined,
         departmentIds: row.department_ids?.split(',').map(Number) ?? [],
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        erasedAt: row.erased_at ?? undefined
       }));
     } catch (error) {
       logger.error('Failed to get all users:', error);
@@ -400,7 +402,12 @@ export class UserService {
         }
         if (updates.length > 0) {
           values.push(id);
-          await connection.execute(`UPDATE users SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
+          // An erased account must not get a new name, address or password.
+          const [updated] = await connection.execute<ResultSetHeader>(
+            `UPDATE users SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND erased_at IS NULL`,
+            values
+          );
+          if (updated.affectedRows === 0) throw new NotFoundError('User not found, or its data was erased');
         }
         // Replace unscoped role grants when roleIds is provided.
         if (userData.roleIds !== undefined) {

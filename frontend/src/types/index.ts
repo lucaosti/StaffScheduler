@@ -227,6 +227,14 @@ export interface LoginRequest {
   rememberMe?: boolean;
 }
 
+interface DepartmentCost {
+  departmentId: number;
+  departmentName: string;
+  cost: number;
+  /** The share of the cost plans that falls in the month; null without a plan. */
+  target: number | null;
+}
+
 export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
@@ -234,13 +242,9 @@ export interface DashboardStats {
   monthlyHours: number;
   /** Labor cost for the month; null when the caller lacks `report.read`. */
   monthlyCost: number | null;
-  /**
-   * Admin-set cost plan target for the month, summed across departments;
-   * null under the same `report.read` gate as `monthlyCost`.
-   */
-  monthlyCostPlan: number | null;
+  /** Departments with a cost or a plan this month; null under the same gate. */
+  monthlyCostByDepartment: DepartmentCost[] | null;
   coverageRate: number;
-  employeeSatisfaction: number;
 }
 
 interface AttentionUnderstaffedShift {

@@ -30,7 +30,7 @@ export const ALL_PERMISSIONS: string[] = [
   'preferences.manage',
   'report.read', 'report.manage', 'audit.read',
   'user.read', 'user.read_all', 'user.manage',
-  'settings.manage', 'role.manage',
+  'settings.manage', 'role.manage', 'privacy.manage',
   'responsibility.read', 'responsibility.manage',
   'attendance.read', 'attendance.approve',
 ];

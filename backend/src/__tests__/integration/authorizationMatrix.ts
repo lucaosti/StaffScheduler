@@ -75,6 +75,7 @@ const AUDIT = 'the audit trail spans the organization';
 const PAYROLL = 'payroll export covers the organization';
 const RESPONSIBILITY = 'responsibility rules are organization-wide routing configuration';
 const POLICY = 'policies are organization-wide configuration';
+const PRIVACY = 'a person\'s data lies in every unit they ever worked in';
 const PUBLIC = 'outside authenticate: answers before any session exists';
 const MANAGES = 'settings.manage or department.manage over its unit; an organization-wide department.manage only as its head';
 const SEES = 'whoever manages its unit, heads it or belongs to it';
@@ -317,6 +318,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /policies/validate/assignment': unit('assignment.manage'),
 
   'GET /preferences/me': self('the caller\'s own preferences'),
+  'GET /preferences/me/limits': self('the caller\'s own limits'),
   'PUT /preferences/me': self('the caller\'s own preferences'),
   'GET /preferences/{userId}': unit('preferences.manage'),
   'PUT /preferences/{userId}': unit('preferences.manage'),
@@ -380,8 +382,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /settings/category/{category}': org(CONFIG, 'settings.manage'),
   'GET /settings/currency': h(org(CONFIG)),
   'PUT /settings/currency': h(org(CONFIG), 'settings.manage'),
-  'GET /settings/time-period': h(org(CONFIG)),
-  'PUT /settings/time-period': h(org(CONFIG), 'settings.manage'),
 
   'GET /shift-swap': h({ requires: [], owner: 'own swaps; shiftswap.approve sees swaps inside their scope', scope: 'filtered' }, 'shiftswap.approve'),
   'POST /shift-swap': self('the caller must own the offered assignment'),
@@ -442,6 +442,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /users/{id}': h(unit(), 'user.manage'),
   'DELETE /users/{id}': h(unit(), 'user.manage'),
   'POST /users/{id}/invitation': unit('user.manage'),
+  'GET /users/{id}/export': org(PRIVACY, 'privacy.manage'),
+  'POST /users/{id}/erase': org(PRIVACY, 'privacy.manage'),
 
   'GET /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),
   'POST /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),

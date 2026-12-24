@@ -297,8 +297,8 @@ export class SsoAuthService {
 
   private async linkIdentity(userId: number, providerId: number, profile: OidcProfile): Promise<void> {
     await this.pool.execute(
-      `INSERT INTO sso_identities (user_id, provider_id, subject_id, raw_profile) VALUES (?, ?, ?, ?)`,
-      [userId, providerId, profile.sub, JSON.stringify(profile)]
+      `INSERT INTO sso_identities (user_id, provider_id, subject_id) VALUES (?, ?, ?)`,
+      [userId, providerId, profile.sub]
     );
   }
 }

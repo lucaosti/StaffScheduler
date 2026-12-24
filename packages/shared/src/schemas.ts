@@ -376,6 +376,11 @@ export const updateUserBody = z.object({
   organizationName: z.string().max(120).nullable().optional(),
 });
 
+/** The full name of the person, typed again: erasing cannot be undone. */
+export const eraseUserBody = z.object({
+  name: z.string().trim().min(1, 'The name is required').max(201),
+});
+
 /** Strict: a `status` is refused, because only publish and archive change it. */
 export const updateScheduleBody = z.strictObject({
   name: name.optional(),
@@ -1166,13 +1171,25 @@ export const validateAssignmentBody = z.object({
   shiftId: id,
 });
 
+/** The ISO 4217 codes the platform can format. */
+export const CURRENCY_CODES = Intl.supportedValuesOf('currency');
+
+const currencyRule = 'Use an ISO 4217 currency code';
+export const currencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, currencyRule)
+  .refine((code) => CURRENCY_CODES.includes(code), currencyRule);
+
 export const updateCurrencyBody = z.object({
-  currency: z.enum(['EUR', 'USD']),
+  currency: currencyCode,
 });
 
-export const updateTimePeriodBody = z.object({
-  timePeriod: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
-});
+/** A retention period, stored as text like every setting; 0 keeps the records. */
+export const retentionMonths = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}$/, 'A whole number of months is required')
+  .refine((months) => Number(months) <= 240, 'At most 240 months');
 
 export const updateSettingValueBody = z.object({
   value: z.string().max(2000),

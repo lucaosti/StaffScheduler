@@ -100,6 +100,12 @@ jest.mock('../services/EscalationWorker', () => ({
   startEscalationWorker: (...args: unknown[]) => mockStartEscalationWorker(...args),
   stopEscalationWorker: (...args: unknown[]) => mockStopEscalationWorker(...args),
 }));
+const mockStartRetentionWorker = jest.fn();
+const mockStopRetentionWorker = jest.fn();
+jest.mock('../services/RetentionWorker', () => ({
+  startRetentionWorker: (...args: unknown[]) => mockStartRetentionWorker(...args),
+  stopRetentionWorker: (...args: unknown[]) => mockStopRetentionWorker(...args),
+}));
 
 // Same #394 pattern as PayrollExportWorker above, for the worker added
 // alongside native push: left unmocked, the happy path would call the REAL
@@ -138,6 +144,8 @@ describe('startServer()', () => {
     mockStopNativePushWorker.mockReset();
     mockStartEscalationWorker.mockReset();
     mockStopEscalationWorker.mockReset();
+    mockStartRetentionWorker.mockReset();
+    mockStopRetentionWorker.mockReset();
 
     // Prevent process.exit from terminating the test runner.
     exitSpy = jest
@@ -225,6 +233,7 @@ describe('startServer()', () => {
       expect(mockStartPayrollExportWorker).not.toHaveBeenCalled();
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
       expect(mockStartEscalationWorker).not.toHaveBeenCalled();
+      expect(mockStartRetentionWorker).not.toHaveBeenCalled();
       expect(mockListen).not.toHaveBeenCalled();
     });
   });
@@ -252,6 +261,7 @@ describe('startServer()', () => {
       expect(mockStartPayrollExportWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartNativePushWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
+      expect(mockStartRetentionWorker).toHaveBeenCalledWith(mockPool);
     });
   });
 });

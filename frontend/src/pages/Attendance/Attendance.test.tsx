@@ -42,6 +42,10 @@ jest.mock('../../services/moduleService', () => ({
 }));
 
 // Has its own test file.
+jest.mock('../../services/settingsService', () => ({
+  getCurrency: () => Promise.resolve({ success: true, data: { currency: 'EUR' } }),
+}));
+
 jest.mock('./Timesheets', () => ({ __esModule: true, default: () => null }));
 
 const record = (over: Record<string, unknown> = {}) => ({
@@ -252,7 +256,7 @@ describe('<Attendance />', () => {
       render(<Attendance />);
 
       expect(await screen.findByText(/labor cost/i)).toBeInTheDocument();
-      expect(screen.getByText('€800.00')).toBeInTheDocument();
+      expect(await screen.findByText('€800.00')).toBeInTheDocument();
       expect(screen.getByText('€760.00')).toBeInTheDocument();
     });
 

@@ -1038,7 +1038,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /org/units/{id} | undocumented-status | 400': 903,
   'PUT /policies/{id} | undocumented-status | 400': 903,
   'PUT /preferences/me | undocumented-status | 400': 903,
-  'PUT /settings/currency | undocumented-status | 400': 903,
   'PUT /users/{id} | undocumented-status | 400': 903,
   // #903, 2xx without `data`: success responses that carry no `data` field.
   'DELETE /approval-workflows/{id} | success-envelope | 200': 903,

@@ -459,7 +459,6 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'PUT /settings/{category}/{key}': { ...setting, body: { value: 'EUR' } },
     'POST /settings/{category}/{key}/reset': setting,
     'PUT /settings/currency': { body: { currency: 'EUR' } },
-    'PUT /settings/time-period': { body: { timePeriod: 'monthly' } },
     'GET /shift-swap/{id}': { params: { id: f.swapA } },
     'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 404 },
     'POST /time-off': { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
@@ -600,8 +599,8 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     ],
     // Each department has a cost plan of 100 for the current month.
     'GET /dashboard/stats': [
-      { leaks: (r) => r.body.data.monthlyCostPlan > 100, has: (r) => r.body.data.monthlyCostPlan === 100 },
-      { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostPlan !== null },
+      { leaks: textLeaks, has: (r) => r.body.data.monthlyCostByDepartment.some((d: { departmentId: number; target: number }) => d.departmentId === f.deptA && d.target === 100) },
+      { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostByDepartment !== null },
     ],
     'GET /dashboard/attention-items': [
       { leaks: textLeaks, has: (r) => r.text.includes('Dept A') },

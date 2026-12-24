@@ -218,6 +218,8 @@ export const userSchema = z.object({
   organizationName: z.string().nullable().optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
+  /** When the personal data was erased; such an account is anonymous and stays inactive. */
+  erasedAt: timestamp.optional(),
 });
 export type User = z.infer<typeof userSchema>;
 

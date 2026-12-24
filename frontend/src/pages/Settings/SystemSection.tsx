@@ -1,85 +1,29 @@
 /**
- * SystemSection — System-wide configuration tab (admin only).
- *
- * Persists currency and time-period settings via the settings API.
+ * SystemSection — System-wide configuration tab (admin only): the currency
+ * every amount in the app is shown in.
  *
  * @author Luca Ostinelli
  */
 
-import React, { useEffect, useState } from 'react';
-import {
-  isCurrency,
-  isTimePeriod,
-  type Currency,
-  type TimePeriod,
-} from '../../services/settingsService';
-import { useSystemSettingsQuery, useSaveSystemSettings } from '../../hooks/useSystemSettings';
+import React from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { CURRENCY_CODES, updateCurrencyBody } from '@staff-scheduler/shared';
+import ButtonSpinner from '../../components/ButtonSpinner';
+import QueryState from '../../components/QueryState';
+import { useCurrencyQuery, useSaveCurrency } from '../../hooks/useSystemSettings';
 import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
 
-/**
- * Option lists typed against the contract enums.
- *
- * Declaring them this way rather than as literal `<option value="…">` markup
- * means an option whose value the endpoint does not accept is a compile error.
- * The two lists previously matched the schema by coincidence; a fifth time
- * period added to the UI would have looked like a working setting and been
- * rejected on save. Labels stay here because they are presentation.
- */
-const CURRENCY_OPTIONS: ReadonlyArray<{ value: Currency; label: string }> = [
-  { value: 'EUR', label: 'EUR — Euro' },
-  { value: 'USD', label: 'USD — US Dollar' },
-];
-
-const TIME_PERIOD_OPTIONS: ReadonlyArray<{ value: TimePeriod; label: string }> = [
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'yearly', label: 'Yearly' },
-];
+const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 
 const SystemSection: React.FC = () => {
-  // Narrowed to the values the endpoints accept, rather than `string`. The
-  // select offers exactly these, so nothing the user can pick changes; what it
-  // stops is the load path below feeding an unexpected stored value straight
-  // back to a PUT that rejects it.
-  const [currency, setCurrency] = useState<Currency>('EUR');
-  const [timePeriod, setTimePeriod] = useState<TimePeriod>('monthly');
-  const { success, error: actionError, saving, run } = useSettingsSectionSave();
-
-  const settingsQuery = useSystemSettingsQuery();
-  const loading = settingsQuery.isLoading;
-  const error = settingsQuery.isError
-    ? null // Non-critical: the form defaults are still usable, matching the prior fetch-error tolerance.
-    : actionError;
-  const save = useSaveSystemSettings();
-
-  useEffect(() => {
-    const data = settingsQuery.data;
-    if (!data) return;
-    const currencySetting = data.find((s) => s.category === 'general' && s.key === 'currency');
-    const periodSetting = data.find((s) => s.category === 'schedule' && s.key === 'default_time_period');
-    // `system_settings` is a free-text key/value table, so a stored value is
-    // not guaranteed to be one the endpoint still accepts (an older release,
-    // a manual edit, a seed). Feeding it back unchecked left the select with
-    // no matching option — silently showing the wrong setting — and then
-    // submitted it, earning a 400 the user could not act on. An unrecognised
-    // value keeps the default instead.
-    if (currencySetting && isCurrency(currencySetting.value)) {
-      setCurrency(currencySetting.value);
-    }
-    if (periodSetting && isTimePeriod(periodSetting.value)) {
-      setTimePeriod(periodSetting.value);
-    }
-  }, [settingsQuery.data]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await run(
-      () => save.mutateAsync({ currency, timePeriod }),
-      'System settings saved successfully.',
-      'Failed to save system settings.'
-    );
-  };
+  const currencyQuery = useCurrencyQuery();
+  const save = useSaveCurrency();
+  const { success, error, saving, run } = useSettingsSectionSave();
+  const { register, handleSubmit } = useForm({
+    resolver: zodResolver(updateCurrencyBody),
+    values: { currency: currencyQuery.data ?? '' },
+  });
 
   return (
     <div className="row">
@@ -106,76 +50,47 @@ const SystemSection: React.FC = () => {
               System-wide settings that affect all users.
             </div>
 
-            {loading ? (
-              <div className="text-center py-3">
-                <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                <span className="ms-2">Loading settings…</span>
-              </div>
-            ) : (
-              <form onSubmit={handleSave}>
-                <h6 className="mb-3">Financial Settings</h6>
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <label htmlFor="currency" className="form-label">Currency</label>
-                    <select
-                      className="form-select"
-                      id="currency"
-                      value={currency}
-                      onChange={(e) => {
-                        if (isCurrency(e.target.value)) setCurrency(e.target.value);
-                      }}
-                    >
-                      {CURRENCY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-md-6 mb-3">
-                    <label htmlFor="timePeriod" className="form-label">Default Time Period</label>
-                    <select
-                      className="form-select"
-                      id="timePeriod"
-                      value={timePeriod}
-                      onChange={(e) => {
-                        if (isTimePeriod(e.target.value)) setTimePeriod(e.target.value);
-                      }}
-                    >
-                      {TIME_PERIOD_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
+            <QueryState
+              isLoading={currencyQuery.isLoading}
+              isError={currencyQuery.isError}
+              error={currencyQuery.error}
+              onRetry={() => currencyQuery.refetch()}
+              loadingMessage="Loading settings…"
+            >
+              <form
+                onSubmit={handleSubmit(({ currency }) =>
+                  run(
+                    () => save.mutateAsync(currency),
+                    'System settings saved successfully.',
+                    'Failed to save system settings.'
+                  )
+                )}
+              >
+                <div className="col-md-6 mb-3">
+                  <label htmlFor="currency" className="form-label">Currency</label>
+                  <select
+                    className="form-select"
+                    id="currency"
+                    aria-describedby="currencyHelp"
+                    {...register('currency')}
+                  >
+                    {CURRENCY_CODES.map((code) => (
+                      <option key={code} value={code}>
+                        {code} — {currencyNames.of(code)}
+                      </option>
+                    ))}
+                  </select>
+                  <div id="currencyHelp" className="form-text">
+                    Every amount is shown in this currency. Amounts already entered are not converted.
                   </div>
                 </div>
 
-                <div className="mt-4">
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={saving}
-                  >
-                    {saving ? (
-                      <>
-                        <span
-                          className="spinner-border spinner-border-sm me-2"
-                          role="status"
-                          aria-hidden="true"
-                        ></span>
-                        Saving…
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-check me-2"></i>
-                        Save System Settings
-                      </>
-                    )}
-                  </button>
-                </div>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving && <ButtonSpinner />}
+                  Save System Settings
+                </button>
               </form>
-            )}
+            </QueryState>
           </div>
         </div>
       </div>

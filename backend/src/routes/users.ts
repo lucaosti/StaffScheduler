@@ -25,6 +25,7 @@
 
 import { Router } from 'express';
 import { Pool } from 'mysql2/promise';
+import { PersonalDataService } from '../services/PersonalDataService';
 import { UserService } from '../services/UserService';
 import { scopeFilter } from '../services/access/AccessPolicy';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
@@ -32,7 +33,7 @@ import { authenticate, requirePermission, userHasPermission, invalidateAuthConte
 import { accessScope } from '../middleware/accessScope';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
-import { idParam, createUserBody, updateUserBody, userListQuery } from '../schemas';
+import { idParam, createUserBody, updateUserBody, userListQuery, eraseUserBody } from '../schemas';
 import { UpdateUserRequest, User } from '../types';
 
 export const createUsersRouter = (pool: Pool) => {
@@ -42,6 +43,8 @@ export const createUsersRouter = (pool: Pool) => {
   // for every surface that writes accounts — see UserAuthorityService.
   const authority = new UserAuthorityService(pool, 'user.manage');
   const scope = accessScope(pool);
+  const personalData = new PersonalDataService(pool);
+  const privacyAuthority = new UserAuthorityService(pool, 'privacy.manage');
 
   // Get all users (scoped by the caller's permissions)
   router.get('/', authenticate, validateQuery(userListQuery), async (req, res) => {
@@ -161,6 +164,24 @@ export const createUsersRouter = (pool: Pool) => {
     const userId = res.locals.params.id;
     await authority.assertCanManageUser(user, userId);
     res.json({ success: true, data: { invitationLink: await userService.inviteUser(userId, user.id) } });
+  });
+
+  // Download everything held about a person.
+  router.get('/:id/export', authenticate, requirePermission('privacy.manage'), validateParams(idParam), async (req, res) => {
+    const user = req.user as User;
+    const userId = res.locals.params.id;
+    await privacyAuthority.assertCanManageUser(user, userId);
+    const data = await personalData.export(userId, user.id);
+    res.set('Content-Disposition', `attachment; filename="person-${userId}.json"`).json({ success: true, data });
+  });
+
+  // Erase the personal data of someone else, for good.
+  router.post('/:id/erase', authenticate, requirePermission('privacy.manage'), validateParams(idParam), validateBody(eraseUserBody), async (req, res) => {
+    const user = req.user as User;
+    const userId = res.locals.params.id;
+    await privacyAuthority.assertCanManageUser(user, userId, { deactivate: true });
+    await personalData.erase(userId, res.locals.body.name, user.id);
+    res.json({ success: true, message: 'Personal data erased' });
   });
 
   // Delete user
