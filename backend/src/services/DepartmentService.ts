@@ -30,6 +30,7 @@ import {
   CreateDepartmentRequest, 
   UpdateDepartmentRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
+import { visibleSchedule } from './access/AccessPolicy';
 
 /**
  * DepartmentService Class
@@ -629,7 +630,7 @@ export class DepartmentService {
    * Gets statistics for a specific department
    *
    * @param departmentId - The department to get stats for
-   * @returns Per-department employee count, shift count, and active schedule count
+   * @returns Per-department employee count, published shift count, and active schedule count
    */
   async getDepartmentStatsByDepartment(departmentId: number): Promise<{
     departmentId: number;
@@ -644,7 +645,7 @@ export class DepartmentService {
       );
 
       const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) as count FROM shifts WHERE department_id = ?',
+        `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${visibleSchedule([])}`,
         [departmentId]
       );
 

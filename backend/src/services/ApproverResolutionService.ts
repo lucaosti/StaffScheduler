@@ -20,16 +20,11 @@ import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 export interface ResolveContext {
   orgUnitId?: number;
   policyOwnerId?: number;
+  /** The person who made the request: a step resolving to them is their own (`autoApproveForOwner`). */
   actorUserId: number;
   /** Subject context for responsibility_rule scope. */
   subjectDepartmentIds?: number[];
   subjectRoleIds?: number[];
-}
-
-export interface ResolvedStep {
-  step: ApprovalStep;
-  approverUserId: number | null;
-  autoApprove: boolean;
 }
 
 const MAX_ORG_DEPTH = 20;
@@ -62,92 +57,19 @@ export class ApproverResolutionService {
   }
 
   /**
-   * Resolves the approver for a single step identified by its DB id.
-   * Used by ChangeRequestService to advance multi-step pending_approval chains.
+   * The workflow a request of this type is about to be attached to, and who
+   * its first step resolves to — for a caller that records the approver on its
+   * own row.
    */
-  async resolveApproverForStep(
-    stepId: number,
-    ctx: {
-      actorUserId: number;
-      orgUnitId?: number;
-      policyOwnerId?: number;
-      subjectDepartmentIds?: number[];
-      subjectRoleIds?: number[];
-    }
-  ): Promise<number | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, workflow_id, step_order, approver_scope, approver_role_id,
-              approver_user_id, approver_permission_code, auto_approve_for_owner, escalate_after_hours
-         FROM approval_steps WHERE id = ? LIMIT 1`,
-      [stepId]
-    );
-    if (rows.length === 0) return null;
-    const r = rows[0] as any;
-    const step: ApprovalStep = {
-      id: r.id,
-      workflowId: r.workflow_id,
-      stepOrder: r.step_order,
-      approverScope: r.approver_scope as ApproverScope,
-      approverRoleId: r.approver_role_id ?? null,
-      approverUserId: r.approver_user_id ?? null,
-      approverPermissionCode: r.approver_permission_code ?? null,
-      autoApproveForOwner: Boolean(r.auto_approve_for_owner),
-      escalateAfterHours: r.escalate_after_hours ?? null,
-    };
-    return this.resolveStepApprover(step, ctx);
-  }
-
-  /**
-   * Resolves ALL steps for the given change type in order. Returns the first
-   * non-auto-approved step as the active approver, or null when every step
-   * can auto-approve.
-   */
-  async resolveApprover(changeType: string, ctx: ResolveContext): Promise<ResolvedStep | null> {
-    const workflow = await this.workflows.getWorkflowByChangeType(changeType);
-    if (!workflow) {
-      throw new ConflictError(`No approval workflow configured for change type '${changeType}'`);
-    }
-
-    for (const step of workflow.steps) {
-      const approverUserId = await this.resolveStepApprover(step, ctx);
-      const autoApprove =
-        step.autoApproveForOwner &&
-        approverUserId !== null &&
-        approverUserId === ctx.actorUserId;
-      if (!autoApprove) {
-        return { step, approverUserId, autoApprove: false };
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Resolves whether `changeType`'s FIRST step would auto-approve for this
-   * actor, and who the resolved approver is either way — the same question
-   * `ApprovalMatrixService.resolve()` answers, sourced from the workflow the
-   * request is about to be attached to instead of a second, parallel
-   * configuration table. Unlike `resolveApprover` (which walks past
-   * every auto-approving step and returns `null` once everything auto-approves,
-   * discarding who each step resolved to along the way), this is specifically
-   * for a caller that is about to INSERT its entity and needs to know, for
-   * the one step it will actually attach, both facts at once: does this
-   * auto-approve, and who is `approver_user_id`/`reviewer_user_id` either way.
-   * Returns the workflow too, so a caller that needs it next (to attach the
-   * pending-approval step when this does NOT auto-approve) does not re-fetch it.
-   */
-  async resolveFirstStepAutoApprove(
+  async resolveFirstStep(
     changeType: string,
     ctx: ResolveContext
-  ): Promise<{ workflow: ApprovalWorkflow; approverUserId: number | null; autoApprove: boolean }> {
+  ): Promise<{ workflow: ApprovalWorkflow; approverUserId: number | null }> {
     const workflow = await this.workflows.getWorkflowByChangeType(changeType);
     if (!workflow || workflow.steps.length === 0) {
       throw new ConflictError(`No approval workflow configured for change type '${changeType}'`);
     }
-    const step = workflow.steps[0];
-    const approverUserId = await this.resolveStepApprover(step, ctx);
-    const autoApprove =
-      step.autoApproveForOwner && approverUserId !== null && approverUserId === ctx.actorUserId;
-    return { workflow, approverUserId, autoApprove };
+    return { workflow, approverUserId: await this.resolveStepApprover(workflow.steps[0], ctx) };
   }
 
   /**

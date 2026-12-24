@@ -12,8 +12,8 @@
  *     Fully self-contained in LoansTab.
  *
  * The error banner and the remove confirm modal of the members tab stay here.
- * Auto-approval is enforced server-side via `approval_matrix` — the UI just
- * shows whatever `status` the backend returns.
+ * Auto-approval is decided server-side by the `Loan.Request` workflow — the UI
+ * just shows whatever `status` the backend returns.
  *
  * @author Luca Ostinelli
  */

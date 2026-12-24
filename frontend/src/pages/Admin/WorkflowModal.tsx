@@ -28,7 +28,6 @@ const EMPTY_STEP: ApprovalStep = {
 };
 
 export interface WorkflowUpdatePayload {
-  requireAll: boolean;
   description?: string;
   steps: ApprovalStep[];
 }
@@ -46,7 +45,6 @@ interface Props {
 const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, onCreate, onUpdate }) => {
   const { t } = useTranslation();
   const [changeType, setChangeType] = useState('');
-  const [requireAll, setRequireAll] = useState(false);
   const [description, setDescription] = useState('');
   const [steps, setSteps] = useState<ApprovalStep[]>([{ ...EMPTY_STEP }]);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -59,12 +57,10 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
     setSaveError(null);
     if (mode === 'edit' && editing) {
       setChangeType(editing.changeType);
-      setRequireAll(editing.requireAll);
       setDescription(editing.description ?? '');
       setSteps(editing.steps.length > 0 ? editing.steps.map((s) => ({ ...s })) : [{ ...EMPTY_STEP }]);
     } else {
       setChangeType('');
-      setRequireAll(false);
       setDescription('');
       setSteps([{ ...EMPTY_STEP }]);
     }
@@ -99,13 +95,11 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
       if (mode === 'create') {
         await onCreate({
           changeType: changeType.trim(),
-          requireAll,
           description: description.trim() || undefined,
           steps: stepsPayload,
         });
       } else if (editing) {
         await onUpdate(editing.id, {
-          requireAll,
           description: description.trim() || undefined,
           steps: stepsPayload,
         });
@@ -155,18 +149,6 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
-            </div>
-            <div className="mb-3 form-check">
-              <input
-                type="checkbox"
-                className="form-check-input"
-                id="wfRequireAll"
-                checked={requireAll}
-                onChange={(e) => setRequireAll(e.target.checked)}
-              />
-              <label className="form-check-label" htmlFor="wfRequireAll">
-                {t('admin.approvalWorkflows.modal.requireAllLabel')}
-              </label>
             </div>
 
             <div className="d-flex align-items-center justify-content-between mb-2">

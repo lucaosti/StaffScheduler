@@ -59,7 +59,7 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { inClause } from '../utils/sql';
+import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { logger } from '../config/logger';
 import { OptimizationFailedError } from '../errors';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
@@ -132,7 +132,7 @@ const loadWork = async (
         AND s.date BETWEEN DATE_SUB(?, INTERVAL ${WINDOW_DAYS} DAY) AND DATE_ADD(?, INTERVAL ${WINDOW_DAYS} DAY)
         AND s.schedule_id <> ?
         AND NOT (sc.department_id = ? AND sc.id NOT IN (?, ?)
-                 AND (sc.status = 'draft' OR (sc.status = 'archived' AND sc.published_at IS NULL)))`,
+                 AND ${UNPUBLISHED_SQL})`,
     [
       schedule.start_date,
       schedule.end_date,
