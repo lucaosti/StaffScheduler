@@ -4031,7 +4031,7 @@ export interface paths {
             parameters: {
                 query?: {
                     departmentId?: number;
-                    status?: string;
+                    status?: "open" | "assigned";
                     start?: string;
                     end?: string;
                 };
@@ -4147,8 +4147,6 @@ export interface paths {
                         minStaff?: number;
                         maxStaff?: number;
                         notes?: string | null;
-                        /** @enum {string} */
-                        status?: "open" | "assigned" | "cancelled";
                     };
                 };
             };

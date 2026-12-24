@@ -19,8 +19,8 @@ import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 import { NotificationService } from './NotificationService';
 
-type OnCallStatus = 'open' | 'assigned' | 'cancelled';
-type OnCallAssignmentStatus = 'pending' | 'confirmed' | 'cancelled';
+/** `assigned` once `minStaff` people are on the period. */
+type OnCallStatus = 'open' | 'assigned';
 
 interface OnCallPeriod {
   id: number;
@@ -57,14 +57,12 @@ interface UpdateOnCallPeriodInput {
   minStaff?: number;
   maxStaff?: number;
   notes?: string | null;
-  status?: OnCallStatus;
 }
 
 interface OnCallAssignment {
   id: number;
   periodId: number;
   userId: number;
-  status: OnCallAssignmentStatus;
   assignedAt: string;
   assignedBy: number | null;
   notes: string | null;
@@ -82,8 +80,8 @@ const mapPeriod = (row: RowDataPacket): OnCallPeriod => ({
   minStaff: row.min_staff as number,
   maxStaff: row.max_staff as number,
   notes: (row.notes as string | null) ?? null,
-  status: row.status as OnCallStatus,
-  assignedCount: (row.assigned_count as number | null) ?? 0,
+  status: row.assigned_count >= row.min_staff ? 'assigned' : 'open',
+  assignedCount: row.assigned_count as number,
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
 });
@@ -92,11 +90,17 @@ const mapAssignment = (row: RowDataPacket): OnCallAssignment => ({
   id: row.id as number,
   periodId: row.period_id as number,
   userId: row.user_id as number,
-  status: row.status as OnCallAssignmentStatus,
   assignedAt: row.assigned_at as string,
   assignedBy: (row.assigned_by as number | null) ?? null,
   notes: (row.notes as string | null) ?? null,
 });
+
+/** Periods with their department and head count. The caller adds its conditions and `GROUP BY p.id`. */
+const PERIOD_SELECT_SQL = `
+  SELECT p.*, d.name AS department_name, COUNT(a.id) AS assigned_count
+    FROM on_call_periods p
+    LEFT JOIN departments d ON p.department_id = d.id
+    LEFT JOIN on_call_assignments a ON a.period_id = p.id`;
 
 export class OnCallService {
   private notifications: NotificationService;
@@ -122,8 +126,8 @@ export class OnCallService {
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO on_call_periods
             (schedule_id, department_id, date, start_time, end_time,
-             min_staff, max_staff, notes, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+             min_staff, max_staff, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.scheduleId ?? null,
         input.departmentId,
@@ -143,14 +147,7 @@ export class OnCallService {
 
   async getPeriodById(id: number): Promise<OnCallPeriod | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT p.*, d.name AS department_name,
-              COUNT(DISTINCT a.id) AS assigned_count
-         FROM on_call_periods p
-         LEFT JOIN departments d ON p.department_id = d.id
-         LEFT JOIN on_call_assignments a ON a.period_id = p.id
-              AND a.status IN ('pending', 'confirmed')
-        WHERE p.id = ?
-        GROUP BY p.id`,
+      `${PERIOD_SELECT_SQL} WHERE p.id = ? GROUP BY p.id`,
       [id]
     );
     return rows.length === 0 ? null : mapPeriod(rows[0]);
@@ -170,10 +167,6 @@ export class OnCallService {
       conditions.push('p.department_id = ?');
       params.push(filters.departmentId);
     }
-    if (filters.status) {
-      conditions.push('p.status = ?');
-      params.push(filters.status);
-    }
     if (filters.rangeStart) {
       conditions.push('p.date >= ?');
       params.push(filters.rangeStart);
@@ -188,15 +181,12 @@ export class OnCallService {
       params.push(...scope.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const having = filters.status
+      ? `HAVING assigned_count ${filters.status === 'assigned' ? '>=' : '<'} p.min_staff`
+      : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT p.*, d.name AS department_name,
-              COUNT(DISTINCT a.id) AS assigned_count
-         FROM on_call_periods p
-         LEFT JOIN departments d ON p.department_id = d.id
-         LEFT JOIN on_call_assignments a ON a.period_id = p.id
-              AND a.status IN ('pending', 'confirmed')
-         ${where}
-        GROUP BY p.id
+      `${PERIOD_SELECT_SQL}${where}
+        GROUP BY p.id ${having}
         ORDER BY p.date ASC, p.start_time ASC
         LIMIT 500`,
       params
@@ -213,7 +203,6 @@ export class OnCallService {
     if (input.minStaff !== undefined) { updates.push('min_staff = ?'); values.push(input.minStaff); }
     if (input.maxStaff !== undefined) { updates.push('max_staff = ?'); values.push(input.maxStaff); }
     if (input.notes !== undefined) { updates.push('notes = ?'); values.push(input.notes); }
-    if (input.status !== undefined) { updates.push('status = ?'); values.push(input.status); }
 
     if (updates.length === 0) {
       const existing = await this.getPeriodById(id);
@@ -254,8 +243,7 @@ export class OnCallService {
           `SELECT id, max_staff, date, start_time, end_time,
                   (SELECT status FROM schedules WHERE id = on_call_periods.schedule_id) AS schedule_status,
                   (SELECT COUNT(*) FROM on_call_assignments
-                    WHERE period_id = on_call_periods.id
-                      AND status IN ('pending', 'confirmed')) AS assigned_count
+                    WHERE period_id = on_call_periods.id) AS assigned_count
              FROM on_call_periods WHERE id = ? FOR UPDATE`,
           [periodId]
         );
@@ -267,30 +255,15 @@ export class OnCallService {
 
         // Read before the write: the upsert reports the same affectedRows for a new row and an unchanged one.
         const [alreadyAssigned] = await conn.execute<RowDataPacket[]>(
-          `SELECT id FROM on_call_assignments
-            WHERE period_id = ? AND user_id = ? AND status IN ('pending', 'confirmed') FOR UPDATE`,
+          `SELECT id FROM on_call_assignments WHERE period_id = ? AND user_id = ? FOR UPDATE`,
           [periodId, userId]
         );
 
         const [insRes] = await conn.execute<ResultSetHeader>(
-          `INSERT INTO on_call_assignments (period_id, user_id, status, assigned_by, notes)
-           VALUES (?, ?, 'pending', ?, ?)
-           ON DUPLICATE KEY UPDATE status = VALUES(status), notes = VALUES(notes)`,
+          `INSERT INTO on_call_assignments (period_id, user_id, assigned_by, notes)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE notes = VALUES(notes)`,
           [periodId, userId, assignedBy, notes]
-        );
-
-        // Promote period status to 'assigned' once we hit min_staff confirmed
-        await conn.execute(
-          `UPDATE on_call_periods
-              SET status = CASE
-                WHEN (SELECT COUNT(*) FROM on_call_assignments
-                       WHERE period_id = on_call_periods.id
-                         AND status IN ('pending','confirmed')) >= min_staff
-                THEN 'assigned'
-                ELSE status
-              END
-            WHERE id = ?`,
-          [periodId]
         );
 
         if (alreadyAssigned.length === 0 && userId !== assignedBy && period.schedule_status !== 'draft') {
@@ -339,8 +312,8 @@ export class OnCallService {
   async listForUser(
     userId: number,
     options: { rangeStart?: string; rangeEnd?: string } = {}
-  ): Promise<Array<OnCallPeriod & { assignmentStatus: OnCallAssignmentStatus }>> {
-    const conditions = ['a.user_id = ?'];
+  ): Promise<OnCallPeriod[]> {
+    const conditions = ['p.id IN (SELECT period_id FROM on_call_assignments WHERE user_id = ?)'];
     const params: Array<string | number> = [userId];
     if (options.rangeStart) {
       conditions.push('p.date >= ?');
@@ -351,29 +324,12 @@ export class OnCallService {
       params.push(options.rangeEnd);
     }
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      // `a.status` must be grouped, not merely selected: under MySQL 8's default
-      // only_full_group_by it is neither aggregated nor functionally dependent on
-      // p.id, so this failed with ER_WRONG_FIELD_WITH_GROUP and GET /api/on-call/me
-      // returned 500 on every call. Grouping by it rather than wrapping it in
-      // ANY_VALUE keeps the query honest — and cannot multiply rows, because
-      // on_call_assignments is UNIQUE (period_id, user_id) and the WHERE pins
-      // a.user_id, so there is exactly one assignment row per period.
-      `SELECT p.*, d.name AS department_name, a.status AS a_status,
-              COUNT(DISTINCT a2.id) AS assigned_count
-         FROM on_call_assignments a
-         JOIN on_call_periods p ON a.period_id = p.id
-         LEFT JOIN departments d ON p.department_id = d.id
-         LEFT JOIN on_call_assignments a2 ON a2.period_id = p.id
-              AND a2.status IN ('pending', 'confirmed')
-        WHERE ${conditions.join(' AND ')}
-        GROUP BY p.id, a.status
+      `${PERIOD_SELECT_SQL} WHERE ${conditions.join(' AND ')}
+        GROUP BY p.id
         ORDER BY p.date ASC, p.start_time ASC
         LIMIT 500`,
       params
     );
-    return rows.map((r) => ({
-      ...mapPeriod(r),
-      assignmentStatus: r.a_status as OnCallAssignmentStatus,
-    }));
+    return rows.map(mapPeriod);
   }
 }

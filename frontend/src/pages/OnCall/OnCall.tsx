@@ -213,10 +213,7 @@ const OnCall: React.FC = () => {
                     key={a.id}
                     className="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
                   >
-                    <span>
-                      {a.userName ?? t('onCall.userFallback', { id: a.userId })}{' '}
-                      <span className="badge bg-light text-dark">{a.status}</span>
-                    </span>
+                    <span>{a.userName ?? t('onCall.userFallback', { id: a.userId })}</span>
                     {canManage && (
                       <button
                         type="button"

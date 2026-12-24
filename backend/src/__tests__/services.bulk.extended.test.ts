@@ -194,7 +194,6 @@ describe('OnCallService', () => {
     min_staff: 1,
     max_staff: 2,
     notes: null,
-    status: 'open',
     assigned_count: 0,
     created_at: 't',
     updated_at: 't',
@@ -281,7 +280,6 @@ describe('OnCallService', () => {
           minStaff: 1,
           maxStaff: 2,
           notes: 'n',
-          status: 'open',
         })
       ).id
     ).toBe(1);
@@ -313,15 +311,13 @@ describe('OnCallService', () => {
     conn.execute
       .mockResolvedValueOnce([[{ id: 1, max_staff: 5, assigned_count: 0 }], null])
       .mockResolvedValueOnce([[{ id: 9 }], null]) // already assigned
-      .mockResolvedValueOnce([{ insertId: 9 }, null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+      .mockResolvedValueOnce([{ insertId: 9 }, null]);
     execute.mockResolvedValueOnce([
       [
         {
           id: 9,
           period_id: 1,
           user_id: 2,
-          status: 'pending',
           assigned_at: 't',
           assigned_by: 3,
           notes: null,
@@ -352,7 +348,6 @@ describe('OnCallService', () => {
             id: 1,
             period_id: 1,
             user_id: 2,
-            status: 'pending',
             assigned_at: 't',
             assigned_by: 3,
             notes: null,
@@ -360,7 +355,7 @@ describe('OnCallService', () => {
         ],
         null,
       ] as Tuple)
-      .mockResolvedValueOnce([[{ ...periodRow, a_status: 'pending' }], null] as Tuple);
+      .mockResolvedValueOnce([[periodRow], null] as Tuple);
     const svc = new OnCallService(pool);
     expect((await svc.listAssignments(1)).length).toBe(1);
     expect(
@@ -369,8 +364,8 @@ describe('OnCallService', () => {
           rangeStart: '2026-05-01',
           rangeEnd: '2026-05-31',
         })
-      )[0].assignmentStatus
-    ).toBe('pending');
+      )[0].id
+    ).toBe(1);
   });
 });
 

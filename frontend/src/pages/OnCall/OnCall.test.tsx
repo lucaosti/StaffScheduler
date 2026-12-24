@@ -69,7 +69,7 @@ beforeEach(() => {
   getPeriodAssignments
     .mockReset()
     .mockImplementation(() =>
-      okResponse([{ id: 7, periodId: 1, userId: 9, userName: 'Grace Hopper', status: 'confirmed', notes: null }])
+      okResponse([{ id: 7, periodId: 1, userId: 9, userName: 'Grace Hopper', notes: null }])
     );
   getEmployees
     .mockReset()

@@ -51,7 +51,7 @@ export const createOnCallRouter = (pool: Pool): Router => {
     const data = await service.listPeriods({
       orgUnitIds: scopeFilter(req.user!, 'schedule.read'),
       departmentId,
-      status: status as never,
+      status,
       rangeStart,
       rangeEnd,
     });

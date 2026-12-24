@@ -16,7 +16,6 @@ const buildPeriodRow = (overrides: Record<string, unknown> = {}) => ({
   min_staff: 2,
   max_staff: 4,
   notes: null,
-  status: 'open',
   assigned_count: 0,
   created_at: '2026-04-26',
   updated_at: '2026-04-26',
@@ -122,9 +121,21 @@ describe('OnCallService.listPeriods', () => {
     });
     const sql = execute.mock.calls[0][0] as string;
     expect(sql).toMatch(/p\.department_id = \?/);
-    expect(sql).toMatch(/p\.status = \?/);
+    expect(sql).toMatch(/HAVING assigned_count < p\.min_staff/);
     expect(sql).toMatch(/p\.date >= \?/);
     expect(sql).toMatch(/p\.date <= \?/);
+  });
+});
+
+describe('OnCallService.getPeriodById', () => {
+  it.each([
+    [0, 'open'],
+    [1, 'open'],
+    [2, 'assigned'],
+  ])('reads the status off the %i people on a period that needs two', async (assigned_count, status) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[buildPeriodRow({ assigned_count })], null]);
+    expect(await new OnCallService(pool).getPeriodById(1)).toMatchObject({ assignedCount: assigned_count, status });
   });
 });
 
@@ -137,7 +148,7 @@ describe('OnCallService.assign', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
-  it('inserts an assignment and promotes period status when min_staff is reached', async () => {
+  it('inserts an assignment and tells the person', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([
@@ -146,14 +157,13 @@ describe('OnCallService.assign', () => {
       ])
       .mockResolvedValueOnce([[], null]) // not assigned yet
       .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null]) // INSERT assignment
-      .mockResolvedValue([{ affectedRows: 1, insertId: 1 }, null]); // status promote, notification
+      .mockResolvedValue([{ affectedRows: 1, insertId: 1 }, null]); // notification
     execute.mockResolvedValueOnce([
       [
         {
           id: 5,
           period_id: 1,
           user_id: 7,
-          status: 'pending',
           assigned_at: '2026-04-26',
           assigned_by: 99,
           notes: null,
@@ -173,22 +183,14 @@ describe('OnCallService.assign', () => {
 describe('OnCallService.listForUser', () => {
   it('joins on assignments and filters by date range', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          ...buildPeriodRow(),
-          a_status: 'confirmed',
-        },
-      ],
-      null,
-    ]);
+    execute.mockResolvedValueOnce([[buildPeriodRow()], null]);
     const service = new OnCallService(pool);
     const out = await service.listForUser(7, {
       rangeStart: '2026-05-01',
       rangeEnd: '2026-05-31',
     });
     expect(out).toHaveLength(1);
-    expect(out[0].assignmentStatus).toBe('confirmed');
+    expect(execute.mock.calls[0][1]).toEqual([7, '2026-05-01', '2026-05-31']);
   });
 });
 

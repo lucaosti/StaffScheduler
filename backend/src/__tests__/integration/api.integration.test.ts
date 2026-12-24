@@ -727,8 +727,8 @@ describe('path-parameter mutations run against the real schema', () => {
     },
     async onCallPeriod(): Promise<number> {
       const [r] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO on_call_periods (department_id, date, start_time, end_time, status)
-         VALUES (?, CURDATE() + INTERVAL 3 DAY, '18:00:00', '23:00:00', 'open')`,
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time)
+         VALUES (?, CURDATE() + INTERVAL 3 DAY, '18:00:00', '23:00:00')`,
         [departmentId]
       );
       return r.insertId;
@@ -836,7 +836,7 @@ describe('path-parameter mutations run against the real schema', () => {
     { name: 'PATCH /assignments/:id/complete', method: 'patch', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}/complete` }; } },
     { name: 'DELETE /assignments/:id', method: 'delete', setup: async () => { const s = await make.schedule(); const sh = await make.shift(s); return { path: `/assignments/${await make.assignment(sh, delegateeId)}` }; } },
     // On-call
-    { name: 'PUT /on-call/periods/:id', method: 'put', setup: async () => ({ path: `/on-call/periods/${await make.onCallPeriod()}`, body: { status: 'cancelled' } }) },
+    { name: 'PUT /on-call/periods/:id', method: 'put', setup: async () => ({ path: `/on-call/periods/${await make.onCallPeriod()}`, body: { notes: 'x' } }) },
     { name: 'DELETE /on-call/periods/:id', method: 'delete', setup: async () => ({ path: `/on-call/periods/${await make.onCallPeriod()}` }) },
     // Policies
     { name: 'PUT /policies/:id', method: 'put', setup: async () => ({ path: `/policies/${await make.policy()}`, body: { isActive: false } }) },
@@ -880,7 +880,7 @@ describe('path-parameter mutations run against the real schema', () => {
     { name: 'POST /on-call/periods/:id/assign', method: 'post' as const, setup: async () => ({ path: `/on-call/periods/${await make.onCallPeriod()}/assign`, body: { userId: delegateeId } }) },
     { name: 'DELETE /on-call/periods/:id/assign/:userId', method: 'delete', setup: async () => {
       const per = await make.onCallPeriod();
-      await admin.query(`INSERT INTO on_call_assignments (period_id, user_id, status) VALUES (?, ?, 'pending')`, [per, delegateeId]);
+      await admin.query(`INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)`, [per, delegateeId]);
       return { path: `/on-call/periods/${per}/assign/${delegateeId}` };
     } },
     // Schedule duplicate / optimization clear
@@ -1286,7 +1286,7 @@ describe('an org unit in use cannot be deleted (#832)', () => {
     ['a loan', (unitId) =>
       admin.query(
         `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
-         VALUES (?, ?, ?, '2026-01-01', '2026-01-31', 'ended')`,
+         VALUES (?, ?, ?, '2026-01-01', '2026-01-31', 'approved')`,
         [delegateeId, orgUnitId, unitId]
       )],
     ['a responsibility rule', (unitId) =>
@@ -5159,8 +5159,8 @@ describe('notices about published shifts (#1031)', () => {
 
   it('tells the person once when they are put on call', async () => {
     const [period] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO on_call_periods (department_id, date, start_time, end_time, min_staff, max_staff, status)
-       VALUES (?, '2045-01-02', '20:00:00', '23:00:00', 1, 3, 'open')`,
+      `INSERT INTO on_call_periods (department_id, date, start_time, end_time, min_staff, max_staff)
+       VALUES (?, '2045-01-02', '20:00:00', '23:00:00', 1, 3)`,
       [departmentId]
     );
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
@@ -5168,9 +5168,62 @@ describe('notices about published shifts (#1031)', () => {
     const assigned = notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call');
     expect(await newNotices()).toEqual(assigned);
 
-    await admin.query(`UPDATE on_call_assignments SET status = 'cancelled' WHERE period_id = ?`, [period.insertId]);
+    await send('delete', `/on-call/periods/${period.insertId}/assign/${person}`);
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
     expect(await newNotices()).toEqual(assigned);
+  });
+});
+
+describe('on-call periods of a unit, run by its manager (#1012)', () => {
+  let cookie: string;
+  let department: number;
+  let person: number;
+
+  const insert = async (sql: string, values: unknown[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, values))[0].insertId;
+
+  beforeAll(async () => {
+    const PASSWORD = 'on-call-password-1';
+    const hash = await bcrypt.hash(PASSWORD, 4);
+    const unit = await insert(`INSERT INTO org_units (name, is_active) VALUES ('On-call unit', 1)`, []);
+    department = await insert(`INSERT INTO departments (name, is_active, org_unit_id) VALUES ('On-call dept', 1, ?)`, [unit]);
+    const member = async (email: string, lastName: string, role: string, scope: number | null) => {
+      const id = await insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Oncall', ?, 1)`,
+        [email, hash, lastName]
+      );
+      await insert('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [id, unit]);
+      await insert(
+        'INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, ? FROM roles WHERE name = ?',
+        [id, scope, role]
+      );
+      return id;
+    };
+    await member('oncall-manager@example.com', 'Manager', 'Manager', unit);
+    person = await member('oncall-person@example.com', 'Person', 'Employee', null);
+    cookie = await loginCookie('oncall-manager@example.com', PASSWORD);
+  });
+
+  const send = (method: 'get' | 'post' | 'put' | 'delete', path: string, body?: object) =>
+    request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
+
+  const makePeriod = async (date: string, startTime: string, endTime: string): Promise<string> => {
+    const res = await send('post', '/on-call/periods', { departmentId: department, date, startTime, endTime });
+    expect(res.status).toBe(201);
+    return `/on-call/periods/${res.body.data.id}`;
+  };
+
+  it('a period is assigned while enough people are on it, and open again without them', async () => {
+    const period = await makePeriod('2046-03-05', '20:00', '08:00');
+    const status = async () => (await send('get', period)).body.data.status;
+    const listed = async (wanted: string) =>
+      (await send('get', `/on-call/periods?departmentId=${department}&status=${wanted}`)).body.data.length;
+
+    expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['open', 1, 0]);
+    expect((await send('post', `${period}/assign`, { userId: person })).status).toBe(201);
+    expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['assigned', 0, 1]);
+    expect((await send('delete', `${period}/assign/${person}`)).status).toBe(200);
+    expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['open', 1, 0]);
   });
 });
 

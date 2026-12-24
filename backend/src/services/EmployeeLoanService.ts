@@ -30,7 +30,7 @@ import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 
-type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'ended';
+type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
 interface EmployeeLoan {
   id: number;

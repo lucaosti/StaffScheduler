@@ -25,7 +25,7 @@ export interface OnCallPeriod {
   minStaff: number;
   maxStaff: number;
   notes: string | null;
-  status: 'open' | 'assigned' | 'cancelled';
+  status: 'open' | 'assigned';
   /** How many people are on it — the reason a period can look understaffed. */
   assignedCount: number;
 }
@@ -35,7 +35,6 @@ export interface OnCallAssignment {
   periodId: number;
   userId: number;
   userName?: string;
-  status: 'pending' | 'confirmed' | 'cancelled';
   notes: string | null;
 }
 

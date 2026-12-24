@@ -607,7 +607,7 @@ export const onCallMineQuery = z.object({
 
 export const onCallPeriodListQuery = z.object({
   departmentId: positiveInt.optional(),
-  status: shortString.optional(),
+  status: z.enum(['open', 'assigned']).optional(),
   start: dateString.optional(),
   end: dateString.optional(),
 });
@@ -957,7 +957,7 @@ export const createOnCallPeriodBody = z.object({
   startTime: timeString,
   endTime: timeString,
   scheduleId: id.nullable().optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
@@ -966,10 +966,9 @@ export const updateOnCallPeriodBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.nullable().optional(),
-  status: z.enum(['open', 'assigned', 'cancelled']).optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const onCallAssignBody = z.object({
