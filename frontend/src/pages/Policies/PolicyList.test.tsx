@@ -116,6 +116,12 @@ describe('<PolicyList />', () => {
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
   });
 
+  it('hides action buttons from the owner who may no longer manage policies', () => {
+    const policy = makePolicy({ id: 1, imposedByUserId: 1 });
+    render(<PolicyList {...defaultProps} policies={[policy]} canManage={false} />);
+    expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  });
+
   it('shows action buttons when user is the policy owner', () => {
     const policy = makePolicy({ id: 1, imposedByUserId: 5 });
     render(

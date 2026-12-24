@@ -17,6 +17,7 @@ import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { policiesKey, usePoliciesPageData } from '../../hooks/usePolicies';
 import PolicyList from '../Policies/PolicyList';
 import ExceptionList from '../Policies/ExceptionList';
@@ -40,10 +41,9 @@ const EMPTY_CONFIRM: ConfirmState = { show: false, title: '', message: '', onCon
 const Policies: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isAdmin = user?.permissions?.includes('policy.manage');
-  const isManager =
-    user?.permissions?.includes('policy.manage') ||
-    user?.permissions?.includes('policy.read');
+  const canManage = can(user, 'policy.manage');
+  const canDecide = can(user, 'policy.approve');
+  const isAdmin = can(user, 'settings.manage');
 
   const [activeTab, setActiveTab] = useState<Tab>('policies');
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +59,7 @@ const Policies: React.FC = () => {
   const presets = pageQuery.data?.presets ?? [];
   const refresh = () => queryClient.invalidateQueries({ queryKey: policiesKey });
 
-  const policyActions = usePolicyActions(!!isManager, presets, refresh, setError, setConfirm);
+  const policyActions = usePolicyActions(presets, refresh, setError, setConfirm);
   const exceptionActions = useExceptionActions(refresh, setError);
 
   return (
@@ -94,7 +94,7 @@ const Policies: React.FC = () => {
         </li>
       </ul>
 
-      {activeTab === 'policies' && isAdmin && presets.length > 0 && (
+      {activeTab === 'policies' && canManage && presets.length > 0 && (
         <div className="card mb-3">
           <div className="card-body d-flex align-items-center gap-2">
             <label className="form-label mb-0 me-2" htmlFor="compliance-preset-select">
@@ -133,9 +133,9 @@ const Policies: React.FC = () => {
         <PolicyList
           policies={policies}
           busy={policyActions.busy}
-          canManage={!!isManager}
+          canManage={canManage}
           currentUserId={user?.id}
-          isAdmin={!!isAdmin}
+          isAdmin={isAdmin}
           policyForm={policyActions.policyForm}
           onFormChange={policyActions.setPolicyForm}
           onCreatePolicy={policyActions.handleCreatePolicy}
@@ -149,7 +149,7 @@ const Policies: React.FC = () => {
           exceptions={exceptions}
           policies={policies}
           busy={exceptionActions.busy}
-          isManager={!!isManager}
+          canDecide={canDecide}
           currentUserId={user?.id}
           exceptionForm={exceptionActions.exceptionForm}
           onFormChange={exceptionActions.setExceptionForm}
