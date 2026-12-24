@@ -116,9 +116,8 @@ lock its hours, and the records and the hours of a closed period can be exported
 - Configurable roles and permission codes, resolved from the database and
   scoped to org units, and temporary delegations that expire.
 - An audit log of privileged actions, which can be filtered and exported.
-- A rate limit counted once for the whole deployment. Each request counts
-  against one budget: the caller's organization, or else the user, or else the
-  IP address.
+- A rate limit per signed-in person, or per IP address before the sign-in,
+  counted once for the whole deployment.
 
 ### Notifications and calendar
 
@@ -433,8 +432,7 @@ Defaults worth knowing:
 | `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
 | `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
-| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
-| `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | request budget of a signed-in person, or of an address without a sign-in |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
 | `SSO_SECRET_KEY` | unset | 64 hexadecimal digits (`openssl rand -hex 32`) that encrypt the client secrets of the identity providers; single sign-on needs it |

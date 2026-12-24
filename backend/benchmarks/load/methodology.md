@@ -35,11 +35,9 @@ N-replica run. The backend trusts two proxy hops and k6 sends one
 `X-Forwarded-For` address per session: N sessions are N clients, as N users
 would be, instead of one address sharing the IP-keyed login limiter.
 
-The per-caller and per-organization rate limits are raised (`LOAD_RATE_LIMIT_*`)
-so the handlers are measured rather than the limiter. At its defaults the
-organization budget (2000 requests/min) caps the whole demo tenant at about
-33 requests/s; set `LOAD_RATE_LIMIT_ORG_MAX=2000` to measure that ceiling
-instead — 429s are reported in their own column (`throttled`).
+The request limit is raised (`LOAD_RATE_LIMIT_MAX`) so the handlers are measured.
+Set `LOAD_RATE_LIMIT_MAX=200`, the default of the application, to measure the
+limiter: 429s are reported in their own column (`throttled`).
 
 ## Sessions and workload (`k6/load.js`)
 

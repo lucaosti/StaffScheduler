@@ -175,10 +175,7 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
   app.use(cookieParser());
 
   if (!options.silent) {
-    // Keyed by organization where the caller is identifiable, and counted in
-    // the shared store rather than per process — see middleware/rateLimit for
-    // why both halves of the default configuration were wrong here.
-    app.use(createRateLimiter(pool));
+    app.use(createRateLimiter());
 
     // Credential-bearing query parameters must never reach the access log:
     // calendar feeds authenticate via ?token=... (calendar clients cannot set

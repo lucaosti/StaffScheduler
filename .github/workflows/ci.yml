@@ -461,7 +461,6 @@ jobs:
           # one runner sends the requests of every person in them.
           TRUST_PROXY_HOPS: 2
           RATE_LIMIT_MAX_REQUESTS: 5000
-          RATE_LIMIT_ORG_MAX_REQUESTS: 5000
           SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: ./scripts/demo.sh up
 
