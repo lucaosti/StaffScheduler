@@ -447,14 +447,21 @@ describe('approval workflows', () => {
     expect(comparable(await list())).toEqual(comparable(before));
   });
 
-  it('keep the permission a responsibility rule is looked up by', async () => {
-    const step = { stepOrder: 1, approverScope: 'responsibility_rule', approverPermissionCode: 'timeoff.approve' };
-    const res = await request(app)
-      .post('/api/v1/approval-workflows')
-      .set('Cookie', await authCookie())
-      .send({ changeType: 'Itest.ResponsibilityRule', steps: [step] });
-    expect(res.status).toBe(201);
-    expect(res.body.data.steps).toEqual([expect.objectContaining(step)]);
+  it('can be deleted and created again, keeping the permission a responsibility rule is looked up by', async () => {
+    const cookie = await authCookie();
+    const { body } = await request(app).get('/api/v1/approval-workflows/Policy.Exception').set('Cookie', cookie).expect(200);
+    const { id, changeType, steps } = body.data;
+    const recreate = async (previousId: number, newSteps: unknown[]) => {
+      await request(app).delete(`/api/v1/approval-workflows/${previousId}`).set('Cookie', cookie).expect(200);
+      const res = await request(app).post('/api/v1/approval-workflows').set('Cookie', cookie).send({ changeType, steps: newSteps });
+      expect(res.status).toBe(201);
+      return res.body.data;
+    };
+
+    const step = { stepOrder: 1, approverScope: 'responsibility_rule', approverPermissionCode: 'policy.approve' };
+    const created = await recreate(id, [step]);
+    expect(created.steps).toEqual([expect.objectContaining(step)]);
+    await recreate(created.id, steps);
   });
 });
 
@@ -590,15 +597,6 @@ describe('mutations run against the real schema', () => {
         subjectType: 'department',
         permissionCode: 'schedule.read',
         responsibleOrgUnitId: orgUnitId,
-      }),
-    },
-    {
-      name: 'POST /approval-workflows',
-      method: 'post',
-      path: '/approval-workflows',
-      body: () => ({
-        changeType: unique('change_type').slice(0, 40),
-        steps: [{ stepOrder: 1, approverScope: 'unit_manager' }],
       }),
     },
     {

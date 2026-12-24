@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { approvalChangeType } from '@staff-scheduler/shared';
 import {
   ApprovalWorkflow,
   ApprovalStep,
@@ -45,7 +46,7 @@ interface Props {
 
 const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, onCreate, onUpdate }) => {
   const { t } = useTranslation();
-  const [changeType, setChangeType] = useState('');
+  const [changeType, setChangeType] = useState<ApprovalWorkflow['changeType'] | ''>('');
   const [description, setDescription] = useState('');
   const [steps, setSteps] = useState<ApprovalStep[]>([{ ...EMPTY_STEP }]);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -75,7 +76,7 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
     setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
 
   const handleSave = async () => {
-    if (!changeType.trim()) {
+    if (!changeType) {
       setSaveError(t('admin.approvalWorkflows.errors.changeTypeRequired'));
       return;
     }
@@ -96,7 +97,7 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
     try {
       if (mode === 'create') {
         await onCreate({
-          changeType: changeType.trim(),
+          changeType,
           description: description.trim() || undefined,
           steps: stepsPayload,
         });
@@ -130,15 +131,18 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
             )}
             <div className="mb-3">
               <label htmlFor="wfChangeType" className="form-label">{t('admin.approvalWorkflows.modal.changeTypeLabel')} <span className="text-danger">*</span></label>
-              <input
+              <select
                 id="wfChangeType"
-                type="text"
-                className="form-control"
-                placeholder={t('admin.approvalWorkflows.modal.changeTypePlaceholder')}
+                className="form-select"
                 value={changeType}
-                onChange={(e) => setChangeType(e.target.value)}
+                onChange={(e) => setChangeType(e.target.value as typeof changeType)}
                 disabled={mode === 'edit'}
-              />
+              >
+                <option value="">{t('admin.approvalWorkflows.modal.changeTypePlaceholder')}</option>
+                {approvalChangeType.options.map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
               <div className="form-text">{t('admin.approvalWorkflows.modal.changeTypeHelp')}</div>
             </div>
             <div className="mb-3">

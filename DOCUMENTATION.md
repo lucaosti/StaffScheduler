@@ -1637,7 +1637,7 @@ Steps are decided in order: a request is approved once every step is. `auto_appr
 
 Whoever a step is assigned to gets one `approval.requested` notification linking to `/approvals/pending`, written with the step in one transaction: when a request is filed, when an earlier step is approved, when a step escalates and when the head of a unit hands it to a member. A requester who is their own approver is not told. Opening a step to a whole unit tells nobody.
 
-Change types: `TimeOff.Request`, `Loan.Request`, `ShiftSwap.Request` and `Policy.Exception`, each used by the feature of that name.
+Change types: `TimeOff.Request`, `Loan.Request`, `ShiftSwap.Request` and `Policy.Exception`, each used by the feature of that name. Each has one workflow, and any other type answers `400`.
 
 Valid `approverScope` values for `approval_steps`:
 - `policy_owner` — the user who owns the policy being acted on

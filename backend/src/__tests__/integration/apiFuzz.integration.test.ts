@@ -365,7 +365,7 @@ const pathValue = (o: Operation, p: Param, fx: Fixtures, rng: Rng, chosen: Recor
   if (o.path.startsWith('/policies/presets')) return fromStrings('preset') ?? 'eu-wtd';
   if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'scheduling';
   if (p.name === 'org') return fromStrings('organization') ?? 'Demo Org';
-  if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'shift_swap';
+  if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'ShiftSwap.Request';
   if (o.path.startsWith('/directory') && p.name === 'key') return fromStrings('fieldKey') ?? 'badge';
   const s = deref(p.schema);
   if (Array.isArray(s.enum)) return String(rng.pick(s.enum));

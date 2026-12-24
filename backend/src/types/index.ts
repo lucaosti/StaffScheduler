@@ -13,6 +13,7 @@
 // there takes one. Import it from @staff-scheduler/shared directly if a
 // backend module ever needs it.
 import type {
+  ApprovalChangeType,
   ApproverScope,
   Permission,
   Role,
@@ -23,7 +24,7 @@ import type {
   Department as SharedDepartment,
   ShiftAssignment as SharedShiftAssignment,
 } from '@staff-scheduler/shared';
-export type { ApproverScope, Permission, Role, UserRoleAssignment };
+export type { ApprovalChangeType, ApproverScope, Permission, Role, UserRoleAssignment };
 
 
 // ============================================================================
@@ -116,7 +117,7 @@ export interface ApprovalWorkflow {
 }
 
 export interface CreateApprovalWorkflowRequest {
-  changeType: string;
+  changeType: ApprovalChangeType;
   description?: string;
   steps: Array<{
     stepOrder: number;

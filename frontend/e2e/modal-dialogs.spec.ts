@@ -10,12 +10,12 @@
  * real browser clicking where a person would: fill a field, then press the
  * dialog's primary button and see the action complete.
  *
- * The steps form one serial chain because the delete confirm needs the workflow
- * the first step creates. Both roles reuse the sessions global-setup.ts
- * signs in once per run: the login limiter allows ten attempts per address
- * per fifteen minutes, and the suite runs one chain per browser project from
- * one address, so per-spec logins exhausted it on the WebKit pass. A per-run
- * stamp keeps the change type unique across repeated runs and projects.
+ * The steps form one serial chain because a type has one workflow, so it can
+ * be created only after the delete confirm removed the seeded one. Both roles
+ * reuse the sessions global-setup.ts signs in once per run: the login limiter
+ * allows ten attempts per address per fifteen minutes, and the suite runs one
+ * chain per browser project from one address, so per-spec logins exhausted it
+ * on the WebKit pass.
  *
  * @author Luca Ostinelli
  */
@@ -24,8 +24,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { adminPage, managerPage } from './helpers';
 
-const stamp = Date.now().toString(36);
-const WORKFLOW_TYPE = `E2E.Workflow.${stamp}`;
+const WORKFLOW_TYPE = 'Policy.Exception';
 // The demo seed's manager account (emergency.manager@…) has user id 2.
 const MANAGER_USER_ID = '2';
 
@@ -42,10 +41,20 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await admin.context().close();
   });
 
+  test('delete confirm removes a workflow', async () => {
+    await admin.goto('/admin/approval-workflows');
+
+    await admin.getByRole('button', { name: `Delete workflow ${WORKFLOW_TYPE}` }).click();
+    await dialog(admin).getByRole('button', { name: `Confirm delete workflow ${WORKFLOW_TYPE}` }).click();
+
+    await expect(dialog(admin)).toBeHidden();
+    await expect(admin.getByText(WORKFLOW_TYPE)).toBeHidden();
+  });
+
   test('approval workflow modal creates a workflow', async () => {
     await admin.goto('/admin/approval-workflows');
     await admin.getByRole('button', { name: /new workflow/i }).click();
-    await dialog(admin).locator('#wfChangeType').fill(WORKFLOW_TYPE);
+    await dialog(admin).locator('#wfChangeType').selectOption(WORKFLOW_TYPE);
     await dialog(admin).locator('#stepScope-0').selectOption('company_user');
     await dialog(admin).locator('#stepUserId-0').fill(MANAGER_USER_ID);
     await dialog(admin).getByRole('button', { name: 'Create workflow' }).click();
@@ -85,16 +94,6 @@ test.describe.serial('modal dialogs accept clicks', () => {
     await expect(dialog(page)).toBeHidden();
     await expect(row).toBeHidden();
     await page.context().close();
-  });
-
-  test('delete confirm removes a workflow', async () => {
-    await admin.goto('/admin/approval-workflows');
-
-    await admin.getByRole('button', { name: `Delete workflow ${WORKFLOW_TYPE}` }).click();
-    await dialog(admin).getByRole('button', { name: `Confirm delete workflow ${WORKFLOW_TYPE}` }).click();
-
-    await expect(dialog(admin)).toBeHidden();
-    await expect(admin.getByText(WORKFLOW_TYPE)).toBeHidden();
   });
 
   test('delegation modals create and revoke a delegation', async () => {

@@ -46,7 +46,8 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        changeType: string;
+                        /** @enum {string} */
+                        changeType: "TimeOff.Request" | "Loan.Request" | "ShiftSwap.Request" | "Policy.Exception";
                         description?: string;
                         steps: {
                             stepOrder: number;

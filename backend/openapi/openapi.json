@@ -1797,7 +1797,12 @@
                 "properties": {
                   "changeType": {
                     "type": "string",
-                    "minLength": 1
+                    "enum": [
+                      "TimeOff.Request",
+                      "Loan.Request",
+                      "ShiftSwap.Request",
+                      "Policy.Exception"
+                    ]
                   },
                   "description": {
                     "type": "string"

@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import ApprovalWorkflows from './ApprovalWorkflows';
@@ -59,7 +59,7 @@ const WF_2 = {
 
 beforeEach(() => {
   mockListWorkflows.mockResolvedValue({ success: true, data: [WF_1, WF_2] });
-  mockCreateWorkflow.mockResolvedValue({ success: true, data: { ...WF_1, id: 3, changeType: 'New.Type' } });
+  mockCreateWorkflow.mockResolvedValue({ success: true, data: { ...WF_1, id: 3, changeType: 'Loan.Request' } });
   mockUpdateWorkflow.mockResolvedValue({ success: true, data: WF_1 });
   mockDeleteWorkflow.mockResolvedValue({ success: true });
 });
@@ -121,11 +121,15 @@ describe('<ApprovalWorkflows />', () => {
     render(<ApprovalWorkflows />);
     await userEvent.click(screen.getByRole('button', { name: /new workflow/i }));
 
-    await userEvent.type(screen.getByLabelText(/change type/i), 'New.Type');
+    const types = screen.getByLabelText(/change type/i);
+    expect(within(types).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Choose a type', 'TimeOff.Request', 'Loan.Request', 'ShiftSwap.Request', 'Policy.Exception',
+    ]);
+    await userEvent.selectOptions(types, 'Loan.Request');
     await userEvent.click(screen.getByRole('button', { name: /create workflow/i }));
 
     await waitFor(() => expect(mockCreateWorkflow).toHaveBeenCalledWith(
-      expect.objectContaining({ changeType: 'New.Type' })
+      expect.objectContaining({ changeType: 'Loan.Request' })
     ));
     await waitFor(() => expect(mockListWorkflows).toHaveBeenCalledTimes(2));
   });
@@ -139,9 +143,9 @@ describe('<ApprovalWorkflows />', () => {
     const descInput = screen.getByLabelText(/description/i) as HTMLInputElement;
     expect(descInput.value).toBe('Time off approval chain');
 
-    // Change Type field should be disabled in edit mode
-    const ctInput = screen.getByLabelText(/change type/i) as HTMLInputElement;
-    expect(ctInput.disabled).toBe(true);
+    const types = screen.getByLabelText(/change type/i);
+    expect(types).toBeDisabled();
+    expect(types).toHaveValue('TimeOff.Request');
   });
 
   it('calls updateWorkflow on save in edit mode', async () => {

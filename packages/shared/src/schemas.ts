@@ -791,8 +791,12 @@ const approvalStepBody = z.object({
   escalateAfterHours: z.number().int().positive().nullable().optional(),
 });
 
+/** The request types that go through a workflow, one workflow each. */
+export const approvalChangeType = z.enum(['TimeOff.Request', 'Loan.Request', 'ShiftSwap.Request', 'Policy.Exception']);
+export type ApprovalChangeType = z.infer<typeof approvalChangeType>;
+
 export const createApprovalWorkflowBody = z.object({
-  changeType: z.string().min(1, 'changeType is required'),
+  changeType: approvalChangeType,
   description: z.string().optional(),
   steps: z.array(approvalStepBody).min(1, 'At least one step is required'),
 });
