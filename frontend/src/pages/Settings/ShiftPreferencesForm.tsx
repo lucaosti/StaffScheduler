@@ -36,7 +36,7 @@ const ShiftPreferencesForm: React.FC = () => {
   const query = useMyShiftPreferencesQuery();
   const save = useSaveMyShiftPreferences();
   const { success, error, saving, run } = useSettingsSectionSave();
-  const { handleSubmit, reset, setValue, watch } = useForm<ShiftPreferences>({
+  const { handleSubmit, resetDefaultValues, setValue, watch } = useForm<ShiftPreferences>({
     resolver: zodResolver(shiftPreferencesBody),
     values: query.data,
     resetOptions: { keepDirtyValues: true },
@@ -56,7 +56,7 @@ const ShiftPreferencesForm: React.FC = () => {
     run(
       async () => {
         await save.mutateAsync(body);
-        reset(body);
+        resetDefaultValues(body);
       },
       t('settings.work.shifts.saved'),
       t('settings.work.shifts.saveFailed')
