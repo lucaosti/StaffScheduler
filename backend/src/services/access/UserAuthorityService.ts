@@ -43,8 +43,14 @@
  * written. Every other write about a person refuses such a target. Grants made here are always organization-wide
  * (`scope_org_unit_id NULL`), so a scoped actor granting any role would hand
  * out authority wider than their own — e.g. create an org-wide Manager with a
- * password they chose and log in as it. Scoped actors therefore create
- * accounts without roles and leave role assignment to role administration.
+ * password they chose and log in as it. Scoped actors therefore name no role
+ * and leave role assignment to role administration.
+ *
+ * WHY THE DEFAULT ROLE PASSES THE SCOPE RULE AND NOT THE SUBSET RULE. An
+ * account created without `roleIds` gets the default role (#1180). An
+ * administrator chose it for everyone, so a scoped actor may create such an
+ * account. The actor may also choose its password, so a default role with a
+ * permission they do not hold is still refused.
  *
  * NOT DECIDED HERE: whether a target's own scope is wider than the actor's. A
  * per-permission comparison is the only sound form of that rule, and under the
@@ -80,13 +86,21 @@ export class UserAuthorityService {
   /**
    * Refuses granting a role whose permissions the actor does not hold, and any
    * change to the actor's own roles. `targetUserId` is omitted when creating.
-   * Absent `roleIds` means "roles unchanged"; an empty list is a change.
+   * Absent `roleIds` means "roles unchanged", or the default role when
+   * creating; an empty list is a change.
    */
   async assertCanAssignRoles(actor: User, roleIds: number[] | undefined, targetUserId?: number): Promise<void> {
-    if (roleIds === undefined) return;
+    if (roleIds === undefined && targetUserId !== undefined) return;
     if (targetUserId === actor.id) throw new ForbiddenError('You cannot change your own roles');
     const held = new Set(actor.permissions ?? []);
     if (held.has('role.manage')) return;
+    if (roleIds === undefined) {
+      const role = await this.rbac.getDefaultRole();
+      if ((role?.permissions ?? []).some((code) => !held.has(code))) {
+        throw new ForbiddenError('New accounts get a default role with permissions you do not hold');
+      }
+      return;
+    }
     if (roleIds.length > 0 && scopeFor(actor, this.permission) !== null) {
       throw new ForbiddenError('An account scoped to part of the organization cannot grant organization-wide roles');
     }

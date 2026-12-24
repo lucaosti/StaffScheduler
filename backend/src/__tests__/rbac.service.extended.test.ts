@@ -33,6 +33,7 @@ const roleRow = (overrides: Record<string, unknown> = {}) => ({
   name: 'Manager',
   description: 'A manager role',
   is_system: 0,
+  is_default: null,
   created_at: new Date('2026-01-01'),
   updated_at: new Date('2026-01-01'),
   perm_codes: 'schedule.read,employee.read',
@@ -486,6 +487,25 @@ describe('RbacService.updateRole', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
+  it('takes the default from the role that had it, and keeps it there when the new role is missing', async () => {
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValueOnce([[roleRow({ id: 2, is_default: 1 })], null]);
+    const svc = new RbacService(pool);
+
+    expect((await svc.updateRole(2, { isDefault: true })).isDefault).toBe(true);
+    expect(conn.execute.mock.calls.map(([sql]) => sql)).toEqual([
+      expect.stringContaining('is_default = NULL'),
+      expect.stringContaining('is_default = TRUE'),
+    ]);
+
+    conn.commit.mockClear();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]).mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(svc.updateRole(999, { isDefault: true })).rejects.toThrow('Role not found');
+    expect(conn.commit).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('rolls back on DB error', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockRejectedValueOnce(new Error('update failed'));
@@ -521,6 +541,14 @@ describe('RbacService.deleteRole', () => {
 
     const svc = new RbacService(pool);
     await expect(svc.deleteRole(999)).rejects.toThrow('Role not found');
+  });
+
+  it('refuses to delete the default role', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[roleRow({ id: 5, is_default: 1 })], null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(new RbacService(pool).deleteRole(5)).rejects.toThrow('default role for new accounts cannot be deleted');
   });
 
   it('throws when attempting to delete a system role', async () => {

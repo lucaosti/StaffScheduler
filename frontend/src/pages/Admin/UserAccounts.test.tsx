@@ -115,7 +115,8 @@ describe('creating', () => {
     await fillGrace();
     await submit();
 
-    // No roleIds either: an empty array would say "explicitly no roles".
+    // No roleIds: the server gives the default role. An empty array would mean no role.
+    expect(screen.getByRole('option', { name: 'Default role' })).toBeInTheDocument();
     expect(await sentBody()).toEqual({
       email: 'grace@example.com',
       firstName: 'Grace',

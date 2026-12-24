@@ -79,6 +79,23 @@ describe('UserService.createUser with roleIds', () => {
     const callArgs = conn.execute.mock.calls[2][0] as string;
     expect(callArgs).toMatch(/INSERT IGNORE INTO user_roles/);
   });
+
+  it.each([
+    ['gives the default role to an account created without roleIds', undefined, 1],
+    ['gives no role when roleIds is empty', [], 0],
+  ])('%s', async (_label, roleIds, grants) => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
+    execute
+      .mockResolvedValueOnce([[userRow], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple);
+
+    await new UserService(pool).createUser({ email: 'a@b', firstName: 'A', lastName: 'B', roleIds } as never);
+    const defaults = conn.execute.mock.calls.filter(([sql]) => String(sql).includes('FROM roles WHERE is_default'));
+    expect(defaults).toHaveLength(grants);
+  });
 });
 
 // ─── getAllUsers — departmentName + orgUnitIds filters and pagination ─────────

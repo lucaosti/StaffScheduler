@@ -52,8 +52,8 @@ const PERMISSIONS = [
 ];
 
 const ROLES = [
-  { id: 1, name: 'Admin', description: 'Full access', isSystem: true, permissions: ['employee.read', 'schedule.manage'] },
-  { id: 2, name: 'Viewer', description: 'Read only', isSystem: false, permissions: ['employee.read'] },
+  { id: 1, name: 'Admin', description: 'Full access', isSystem: true, isDefault: false, permissions: ['employee.read', 'schedule.manage'] },
+  { id: 2, name: 'Viewer', description: 'Read only', isSystem: false, isDefault: false, permissions: ['employee.read'] },
 ];
 
 const ORG_UNITS = [
@@ -118,6 +118,18 @@ describe('<RbacManagement />', () => {
 
     const viewerRow = rows[2];
     expect(within(viewerRow).getByRole('button', { name: /delete role viewer/i })).not.toBeDisabled();
+  });
+
+  it('chooses the default role, which cannot be deleted', async () => {
+    mockListRoles.mockResolvedValue({ success: true, data: [{ ...ROLES[1], isDefault: true }, { ...ROLES[1], id: 3, name: 'Clerk' }] });
+    render(<RbacManagement />);
+    const viewer = (await screen.findByText('Viewer')).closest('tr') as HTMLElement;
+    expect(within(viewer).getByText('Default')).toBeInTheDocument();
+    expect(within(viewer).getByRole('button', { name: /delete role viewer/i })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Make Clerk the default role for new accounts' }));
+    expect(mockUpdateRole).toHaveBeenCalledWith(3, { isDefault: true });
+    expect(await screen.findByText('Role "Clerk" updated.')).toBeInTheDocument();
   });
 
   it('opens create modal and calls createRole', async () => {

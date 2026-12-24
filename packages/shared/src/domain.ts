@@ -78,6 +78,8 @@ export const roleSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   isSystem: z.boolean(),
+  /** The role an account gets when it is created without one; at most one role has it. */
+  isDefault: z.boolean(),
   permissions: z.array(z.string()).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),

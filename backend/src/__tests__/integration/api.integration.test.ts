@@ -3155,6 +3155,33 @@ describe('user-management authority (#809, #810)', () => {
       }
     });
 
+    it.each([
+      ['scoped to one unit', true],
+      ['of the whole organization', false],
+    ])('a manager %s adds a person who signs in and sees the published schedule (#1180)', async (_label, scoped) => {
+      const unit = await makeUnit();
+      const manager = scoped ? await scopedManager(unit) : await makeUser('Manager');
+      const departmentId = await makeDepartment(unit);
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES (?, '2031-03-01', '2031-03-31', ?, 'published', ?)`,
+        [`Published ${tag()}`, departmentId, manager.id]
+      );
+      const email = `authority-default-${tag()}@example.com`;
+      const created = await request(app)
+        .post('/api/v1/employees')
+        .set('Cookie', await loginCookie(manager.email, PASSWORD))
+        .send({ email, password: PASSWORD, firstName: 'New', lastName: 'Person', departmentIds: [departmentId] });
+      expect(created.status).toBe(201);
+      expect(await roleNamesOf(created.body.data.id)).toEqual(['Employee']);
+
+      const own = await loginCookie(email, PASSWORD);
+      for (const path of [`/schedules/${schedule.insertId}`, '/org/units', '/policies']) {
+        const { status } = await request(app).get(`/api/v1${path}`).set('Cookie', own);
+        expect({ path, status }).toEqual({ path, status: 200 });
+      }
+    });
+
     it('cannot mint an organization-wide account by granting an unscoped role', async () => {
       const manager = await scopedManager(await makeUnit());
       const cookie = await loginCookie(manager.email, PASSWORD);
@@ -3173,6 +3200,53 @@ describe('user-management authority (#809, #810)', () => {
         .send({ csv: `email,firstName,lastName,role\n${csvEmail},W,C,Manager`, defaultPassword: 'Password1!' });
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
+    });
+  });
+
+  describe('the default role (#1180)', () => {
+    const editRole = async (id: number, body: object) =>
+      request(app).put(`/api/v1/roles/${id}`).set('Cookie', await authCookie()).send(body);
+    const defaults = async (): Promise<string[]> => {
+      const res = await request(app).get('/api/v1/roles').set('Cookie', await authCookie());
+      return res.body.data.filter((r: { isDefault: boolean }) => r.isDefault).map((r: { name: string }) => r.name);
+    };
+    const createEmployee = async (cookie: string) =>
+      request(app).post('/api/v1/employees').set('Cookie', cookie)
+        .send({ email: `default-${tag()}@example.com`, password: PASSWORD, firstName: 'New', lastName: 'Person' });
+
+    afterEach(async () => {
+      await editRole(await roleId('Employee'), { isDefault: true });
+    });
+
+    it('is chosen by an administrator, given to new accounts, and not deletable meanwhile', async () => {
+      expect(await defaults()).toEqual(['Employee']);
+      const name = `Starter ${tag()}`;
+      const role = (await request(app).post('/api/v1/roles').set('Cookie', await authCookie()).send({ name })).body.data;
+      const remove = async () => request(app).delete(`/api/v1/roles/${role.id}`).set('Cookie', await authCookie());
+
+      expect((await editRole(role.id, { isDefault: true })).status).toBe(200);
+      expect(await defaults()).toEqual([name]);
+      const created = await createEmployee(await authCookie());
+      expect(await roleNamesOf(created.body.data.id)).toEqual([name]);
+      expect((await remove()).status).toBe(409);
+
+      expect((await editRole(2147483647, { isDefault: true })).status).toBe(404);
+      expect((await editRole(role.id, { isDefault: false })).status).toBe(400);
+      expect(await defaults()).toEqual([name]);
+
+      await editRole(await roleId('Employee'), { isDefault: true });
+      expect((await remove()).status).toBe(200);
+    });
+
+    it('does not let a manager create an account with more permissions than their own', async () => {
+      await editRole(await roleId('Administrator'), { isDefault: true });
+      const manager = await makeUser('Manager');
+      expect((await createEmployee(await loginCookie(manager.email, PASSWORD))).status).toBe(403);
+    });
+
+    it('is one at most, whatever writes the table', async () => {
+      await expect(admin.query(`UPDATE roles SET is_default = TRUE WHERE name = 'Manager'`)).rejects.toThrow(/Duplicate/);
+      await expect(admin.query(`UPDATE roles SET is_default = FALSE WHERE name = 'Manager'`)).rejects.toThrow(/default_role_is_true_or_null/);
     });
   });
 

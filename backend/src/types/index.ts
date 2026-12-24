@@ -68,6 +68,7 @@ export interface UpdateRoleRequest {
   name?: string;
   description?: string;
   permissionCodes?: string[];
+  isDefault?: true;
 }
 
 export interface Delegation {

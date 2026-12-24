@@ -6621,7 +6621,10 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
             };
         };
-        /** Update role */
+        /**
+         * Update role
+         * @description `isDefault: true` makes this the role an account gets when it is created without `roleIds`; the previous default loses it.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -6637,6 +6640,8 @@ export interface paths {
                         name?: string;
                         description?: string;
                         permissionCodes?: string[];
+                        /** @constant */
+                        isDefault?: true;
                     };
                 };
             };
@@ -6656,7 +6661,7 @@ export interface paths {
         post?: never;
         /**
          * Delete role
-         * @description Cannot delete built-in roles.
+         * @description Cannot delete a built-in role or the default role for new accounts.
          */
         delete: {
             parameters: {
@@ -6676,15 +6681,16 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Cannot delete a built-in role. */
-                400: {
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description The role is built in, or is the default for new accounts. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
             };
         };
         options?: never;
@@ -13578,6 +13584,7 @@ export interface components {
             name: string;
             description?: string;
             isSystem: boolean;
+            isDefault: boolean;
             permissions?: string[];
             /** Format: date-time */
             createdAt?: string;

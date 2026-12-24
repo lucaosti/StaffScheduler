@@ -66,7 +66,12 @@ export class UserService {
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
         );
         const userId = result.insertId;
-        if (userData.roleIds && userData.roleIds.length > 0) {
+        if (userData.roleIds === undefined) {
+          await connection.execute(
+            'INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, NULL FROM roles WHERE is_default',
+            [userId]
+          );
+        } else if (userData.roleIds.length > 0) {
           const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
           await connection.execute(
             `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
