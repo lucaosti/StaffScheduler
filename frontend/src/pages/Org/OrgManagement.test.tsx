@@ -110,7 +110,7 @@ describe('<OrgManagement />', () => {
     mockModules = [];
     mockListLoans.mockClear();
     render(<OrgManagement />);
-    expect(await screen.findByRole('button', { name: /members/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Departments' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /loans/i })).not.toBeInTheDocument();
     expect(mockListLoans).not.toHaveBeenCalled();
   });
