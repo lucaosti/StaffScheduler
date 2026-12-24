@@ -188,7 +188,7 @@ Every endpoint returns:
 
 The `code` field is always present in error responses. `message` is safe for display in production.
 
-An internal fault (anything that is not a typed `AppError`) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
+An internal fault (anything that is not a typed `AppError` or a database constraint violation, which `toAppError` turns into one) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
 
 ### Authoritative contract
 
@@ -218,7 +218,7 @@ fallback when the cookie is absent. Neither behavior is present without that hea
 
 JWT payload: `{ userId, jti }` — no role. Permissions are resolved from the DB on every request. The `jti` field enables server-side revocation on logout via a blacklist with TTL-based expiry, held in the shared cache store (Redis when reachable, in-process otherwise). The cookie lifetime tracks `JWT_EXPIRES_IN` so cookie and token always expire together.
 
-**Two-factor authentication**: when an account has ANY method enabled (`POST /api/auth/2fa/setup` + `/enable`, with an optional `methodType` — see the method registry below), login additionally requires `code` (and, when the enrolled method isn't TOTP, `methodType`) — that method's code/assertion, or an unused recovery code. A password-valid login without `code` answers 401 `TWO_FACTOR_REQUIRED`, whose response carries `data.methods` (the account's enabled method types, so the client knows what to offer); a wrong code answers 401 `TWO_FACTOR_INVALID`. Disabling one method (`POST /api/auth/2fa/disable`) likewise requires a valid code for that method, or a recovery code. `POST /api/auth/2fa/setup` on a method that is already enabled answers 409 and changes nothing (#817) — setup used to reset the method to disabled, which let a session turn 2FA off without the code `/disable` demands; to re-enrol, disable with a code first. A setup that loses a race with a concurrent enable also answers 409 rather than returning setup data that could never be confirmed. `POST /api/auth/2fa/enable` refusals keep their own status under `TWO_FACTOR_ENABLE_FAILED` (400 wrong code, 409 no pending setup or already enabled, 404 no such user); an unexpected fault is a generic 500. Accepted codes are single-use: TOTP's matched time-step counter and email/WebAuthn's challenge are cleared via a compare-and-set update on verification, so an intercepted code/challenge cannot be replayed; recovery-code consumption uses the same compare-and-set pattern.
+**Two-factor authentication**: when an account has ANY method enabled (`POST /api/auth/2fa/setup` + `/enable`, with an optional `methodType` — see the method registry below), login additionally requires `code` (and, when the enrolled method isn't TOTP, `methodType`) — that method's code/assertion, or an unused recovery code. A password-valid login without `code` answers 401 `TWO_FACTOR_REQUIRED`, whose response carries `data.methods` (the account's enabled method types, so the client knows what to offer); a wrong code answers 401 `TWO_FACTOR_INVALID`. Disabling one method (`POST /api/auth/2fa/disable`) likewise requires a valid code for that method, or a recovery code. So does adding a method to an account that already has one: `/setup` takes `currentCode` (and `currentMethodType`) and answers 403 without a valid code from an enabled method, so a stolen session cannot enrol a factor of its own. `POST /api/auth/2fa/setup` on a method that is already enabled answers 409 and changes nothing (#817) — setup used to reset the method to disabled, which let a session turn 2FA off without the code `/disable` demands; to re-enrol, disable with a code first. A setup that loses a race with a concurrent enable also answers 409 rather than returning setup data that could never be confirmed. `POST /api/auth/2fa/enable` refusals keep their own status under `TWO_FACTOR_ENABLE_FAILED` (400 wrong code, 409 no pending setup or already enabled, 404 no such user); an unexpected fault is a generic 500. Accepted codes are single-use: TOTP's matched time-step counter and email/WebAuthn's challenge are cleared via a compare-and-set update on verification, so an intercepted code/challenge cannot be replayed; recovery-code consumption uses the same compare-and-set pattern.
 
 **Method registry**: `TwoFactorService` is a dispatcher over `TwoFactorMethodProvider` implementations keyed by `TwoFactorMethodType` (`'totp' | 'webauthn' | 'email'`) — TOTP (`TotpProvider`), email one-time codes (`EmailCodeProvider`), and WebAuthn/passkeys (`WebAuthnProvider`) are all registered, each slotting into the same provider map with no change to the dispatcher, the routes, or the request schema. Enrollment data is per-user-per-method in `two_factor_methods` (`secret_data` is a provider-specific JSON blob — a TOTP secret and a WebAuthn credential have nothing in common, so dedicated `users` columns per method would force a migration per provider and leave most columns NULL for most rows; the table's `UNIQUE(user_id, method_type)` also means one passkey per user, not a full passkey manager — sufficient for a second factor). Recovery codes stay OFF that table, on `users.two_factor_recovery_codes`: they authenticate "you own this account," not "you have this specific method," so there is one set per user regardless of how many methods are enrolled — generated the first time ANY method is enabled, reused (not regenerated) when a second method is added, and cleared only once the last enabled method is removed. Every public `TwoFactorService` method defaults its `methodType` parameter to `'totp'`, so a caller that only ever used TOTP (every caller before #591) is unaffected.
 
@@ -405,7 +405,10 @@ or request a page.
 | `FORBIDDEN` | 403 | Permission not held |
 | `NOT_FOUND` | 404 | Resource missing or module disabled |
 | `CONFLICT` | 409 | Duplicate resource |
+| `IN_USE` | 409 | The record is still referenced by others |
+| `REFERENCE_NOT_FOUND` | 422 | A record named in the request does not exist |
 | `VALIDATION_ERROR` | 400 | Invalid request body |
+| `CONSTRAINT_VIOLATION` | 400 | The values contradict each other or the stored record |
 | `TOO_MANY_REQUESTS` | 429 | Login rate limit exceeded |
 
 ---
@@ -575,7 +578,8 @@ The authorization model is **permission-based**. Application code checks permiss
 permissions  — fixed catalog of capability codes (cannot be added at runtime)
 roles        — configurable named bundles (Administrator, Manager, Employee + any custom)
 role_permissions — M:N, which permissions a role grants
-user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound
+user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound;
+               one per user, role and scope, so granting again replaces the expiry
 ```
 
 `RbacService` owns all queries against these tables and is the only place where permission resolution logic lives.
@@ -971,6 +975,7 @@ Bridge: `ScheduleOptimizer.optimize()` serializes the problem as JSON, spawns `p
 | `python3` not found (ENOENT) | `spawn` emits `error` → `optimize()` logs a warning and falls back to greedy |
 | Exit code 2 (the script's `ERROR` JSON, e.g. an objective that would overflow) | Rejected promise → `optimize()` logs a warning and falls back to greedy |
 | Exit code 1 with status `INFEASIBLE`, `UNKNOWN` (time limit, no solution) or `MODEL_INVALID` | No schedule in the result → `optimize()` logs a warning and falls back to greedy; the reason names the status |
+| Status `FEASIBLE` (time limit, best schedule found so far) that leaves more required places unfilled than the greedy schedule | `optimize()` returns the greedy schedule; the reason gives both counts. Seats and qualified staff count alike, as in the solver's objective, and on a tie the solver's schedule is kept |
 | Any other non-zero exit code | Rejected promise → `optimize()` logs a warning and falls back to greedy |
 | Timeout (`OPTIMIZATION_TIMEOUT` ms, default 300 000 ms) | SIGTERM → SIGKILL after 5 s if the process has not exited → `optimize()` falls back to greedy |
 | The child exits before reading the problem (e.g. `python3` without ortools), so writing it fails with `EPIPE` | Handled on stdin → `optimize()` falls back to greedy. Unhandled, the stream error was thrown as an uncaught exception and took the backend down (#836). The error is recorded and the run settles on the child's `close`, so the degraded reason is the child's own stderr (`ModuleNotFoundError: No module named 'ortools'`), not the `EPIPE` that nearly always reaches Node first; a 2 s timer terminates the child and settles with the `EPIPE` only if it does not exit. A crash reason is the last 500 characters of stderr; on exit 0 with unreadable stdout it is the parse error, not the progress log |
@@ -1017,7 +1022,8 @@ Only `OPTIMAL` and `FEASIBLE` count as an OR-Tools result. Every other solver
 status arrives with no assignments, and passing it through used to hand the
 planner an empty schedule reported as the optimum — on a published schedule, a
 replan proposal with zero assignments (#811). The `optimize()` return status is
-therefore `GREEDY_FALLBACK` whenever the solver produced no schedule, whatever
+therefore `GREEDY_FALLBACK` whenever the solver produced no schedule, or a
+time-limited one that covers less than the greedy schedule, whatever
 the cause; `AutoScheduleService` turns that into a surfaced `engine: "greedy"`,
 `degraded: true` result with the reason, rather than a silent substitution.
 
