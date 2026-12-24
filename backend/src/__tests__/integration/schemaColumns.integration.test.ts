@@ -93,7 +93,7 @@ const NOT_STORED = new Set([
 ]);
 
 /** Left alone because both features are being removed (#1073). */
-const BEING_REMOVED = new Set(['changeRequestCreateBody', 'updateApprovalMatrixBody']);
+const BEING_REMOVED = new Set(['changeRequestCreateBody', 'changeRequestRejectBody', 'updateApprovalMatrixBody']);
 
 type Json = Record<string, any>;
 interface Leaf {
