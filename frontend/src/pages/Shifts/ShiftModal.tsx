@@ -9,9 +9,10 @@ import { useTranslation } from 'react-i18next';
 import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { Shift, Schedule } from '../../types';
 import type { Department } from '../../services/departmentService';
-import { toLocalDateString, todayIso } from '../../utils/format';
+import { formatTime, toLocalDateString, todayIso } from '../../utils/format';
 import { useStaffingSuggestion } from '../../hooks/useStaffingSuggestion';
 import { useShiftRequiredSkills } from '../../hooks/useShifts';
+import { useShiftTemplatesQuery } from '../../hooks/useShiftTemplates';
 import ErrorAlert from '../../components/ErrorAlert';
 import QueryState from '../../components/QueryState';
 import RequiredSkillsEditor from './RequiredSkillsEditor';
@@ -48,9 +49,29 @@ const ShiftModal: React.FC<Props> = ({
   const [date, setDate] = useState(editingDateDefault);
   const [startTime, setStartTime] = useState(editingShift?.startTime || '');
   const [endTime, setEndTime] = useState(editingShift?.endTime || '');
+  const [minStaff, setMinStaff] = useState(String(editingShift?.minStaff ?? 1));
+  const [maxStaff, setMaxStaff] = useState(String(editingShift?.maxStaff ?? ''));
+  const [templateId, setTemplateId] = useState('');
 
   const storedSkills = useShiftRequiredSkills(editingShift?.id);
   const [changedSkills, setChangedSkills] = useState<NamedRequiredSkill[]>();
+
+  // A saved shift keeps the template it came from.
+  const templatesQuery = useShiftTemplatesQuery(!editingShift);
+  const templates = (templatesQuery.data ?? []).filter((template) => String(template.departmentId) === departmentId);
+
+  /** Copies the template into the form, where every value can still be changed. */
+  const chooseTemplate = (id: string) => {
+    setTemplateId(id);
+    const template = templates.find((candidate) => String(candidate.id) === id);
+    if (!template) return;
+    setStartTime(formatTime(template.startTime));
+    setEndTime(formatTime(template.endTime));
+    setMinStaff(String(template.minStaff));
+    setMaxStaff(String(template.maxStaff));
+    setChangedSkills(template.requiredSkills);
+  };
+
   const { data: suggestion, isLoading: suggestionLoading } = useStaffingSuggestion({
     departmentId: departmentId ? Number(departmentId) : undefined,
     date: date || undefined,
@@ -83,6 +104,7 @@ const ShiftModal: React.FC<Props> = ({
           <form onSubmit={(event) => onSubmit(event, changedSkills)}>
             <div className="modal-body">
               {formError && <ErrorAlert message={formError} />}
+              {templatesQuery.isError && <ErrorAlert error={templatesQuery.error} onRetry={templatesQuery.refetch} />}
               <div className="row">
                 <div className="col-md-6 mb-3">
                   <label htmlFor="shift-schedule" className="form-label">
@@ -117,7 +139,10 @@ const ShiftModal: React.FC<Props> = ({
                     name="departmentId"
                     className="form-select"
                     value={departmentId}
-                    onChange={(e) => setDepartmentId(e.target.value)}
+                    onChange={(e) => {
+                      setDepartmentId(e.target.value);
+                      setTemplateId('');
+                    }}
                     required
                     disabled={submitting || !!editingShift || departments.length === 0}
                   >
@@ -151,6 +176,26 @@ const ShiftModal: React.FC<Props> = ({
                     disabled={submitting}
                   />
                 </div>
+                {!editingShift && (
+                  <div className="col-md-6 mb-3">
+                    <label htmlFor="shift-template" className="form-label">
+                      {t('shifts.form.template')}
+                    </label>
+                    <select
+                      id="shift-template"
+                      name="templateId"
+                      className="form-select"
+                      value={templateId}
+                      onChange={(e) => chooseTemplate(e.target.value)}
+                      disabled={submitting || templates.length === 0}
+                    >
+                      <option value="">{t('shifts.form.noTemplate')}</option>
+                      {templates.map((template) => (
+                        <option key={template.id} value={template.id}>{template.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="row">
@@ -201,7 +246,8 @@ const ShiftModal: React.FC<Props> = ({
                     id="shift-min"
                     name="minStaff"
                     className="form-control"
-                    defaultValue={editingShift?.minStaff ?? 1}
+                    value={minStaff}
+                    onChange={(e) => setMinStaff(e.target.value)}
                     required
                     disabled={submitting}
                   />
@@ -238,7 +284,8 @@ const ShiftModal: React.FC<Props> = ({
                     id="shift-max"
                     name="maxStaff"
                     className="form-control"
-                    defaultValue={editingShift?.maxStaff ?? ''}
+                    value={maxStaff}
+                    onChange={(e) => setMaxStaff(e.target.value)}
                     disabled={submitting}
                   />
                 </div>

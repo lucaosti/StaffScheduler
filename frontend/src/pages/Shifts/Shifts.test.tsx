@@ -2,13 +2,14 @@ import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { updateShiftBody } from '@staff-scheduler/shared';
+import { createShiftBody, updateShiftBody } from '@staff-scheduler/shared';
 
 const mockGetShifts = jest.fn();
 const mockGetShift = jest.fn();
 const mockCreateShift = jest.fn();
 const mockUpdateShift = jest.fn();
 const mockDeleteShift = jest.fn();
+const mockGetShiftTemplates = jest.fn();
 
 const mockGetSchedules = jest.fn();
 const mockGetDepartments = jest.fn();
@@ -48,6 +49,7 @@ jest.mock('../../services/shiftService', () => ({
   createShift: (...args: unknown[]) => mockCreateShift(...args),
   updateShift: (...args: unknown[]) => mockUpdateShift(...args),
   deleteShift: (...args: unknown[]) => mockDeleteShift(...args),
+  getShiftTemplates: () => mockGetShiftTemplates(),
 }));
 
 jest.mock('../../services/skillService', () => ({
@@ -120,6 +122,7 @@ describe('<Shifts />', () => {
     mockCreateShift.mockResolvedValue(ok({ id: 99 }));
     mockUpdateShift.mockResolvedValue(ok({ id: 5 }));
     mockDeleteShift.mockResolvedValue(ok(undefined));
+    mockGetShiftTemplates.mockResolvedValue(ok([]));
   });
 
   afterEach(() => {
@@ -306,6 +309,52 @@ describe('<Shifts />', () => {
       { skillId: 1, minProficiency: 2, minQualifiedLevel: 4, minQualifiedStaff: 3 },
       { skillId: 2 },
     ]);
+  });
+
+  it('fills a new shift from a template of its department, and every value can still be changed (#754)', async () => {
+    const template = { startTime: '07:00:00', endTime: '15:00:00', minStaff: 2, maxStaff: 4, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2 }] };
+    mockGetShiftTemplates.mockResolvedValue(
+      ok([{ ...template, id: 3, name: 'Morning', departmentId: 10 }, { ...template, id: 4, name: 'Elsewhere', departmentId: 20 }])
+    );
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: /add new shift/i })).not.toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: /add new shift/i }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('Template')).toBeDisabled();
+
+    await userEvent.selectOptions(dialog.getByLabelText(/^schedule \*/i), '1');
+    await userEvent.selectOptions(dialog.getByLabelText(/^department \*/i), '10');
+    await dialog.findByRole('option', { name: 'Morning' });
+    expect(dialog.queryByRole('option', { name: 'Elsewhere' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText('Template'), 'Morning');
+    expect(dialog.getByLabelText(/^start time \*/i)).toHaveValue('07:00');
+    expect(dialog.getByLabelText(/^min staff \*/i)).toHaveValue(2);
+    expect(dialog.getByRole('group', { name: 'ICU' })).toBeInTheDocument();
+
+    fireEvent.change(dialog.getByLabelText(/^date \*/i), { target: { value: '2026-04-03' } });
+    fireEvent.change(dialog.getByLabelText(/^max staff/i), { target: { value: '3' } });
+    await userEvent.click(dialog.getByRole('button', { name: /create shift/i }));
+
+    await waitFor(() => expect(mockCreateShift).toHaveBeenCalled());
+    expect(createShiftBody.parse(mockCreateShift.mock.calls[0][0])).toEqual({
+      scheduleId: 1,
+      departmentId: 10,
+      templateId: 3,
+      date: '2026-04-03',
+      startTime: '07:00',
+      endTime: '15:00',
+      minStaff: 2,
+      maxStaff: 3,
+      requiredSkills: [{ skillId: 1, minProficiency: 2 }],
+    });
+  });
+
+  it('names the template a shift came from', async () => {
+    mockGetShifts.mockResolvedValue(
+      ok([{ id: 5, date: '2026-04-02', startTime: '07:00', endTime: '15:00', scheduleId: 1, departmentId: 10, minStaff: 1, status: 'open', templateId: 3, templateName: 'Morning' }])
+    );
+    renderPage();
+    expect(await screen.findByText('Morning')).toBeInTheDocument();
   });
 
   it('offers no skill editor when the stored skills cannot be read', async () => {

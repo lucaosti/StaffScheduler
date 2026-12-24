@@ -157,6 +157,13 @@ const ShiftTable: React.FC<Props> = ({
                     </span>
                   </div>
                 </div>
+                {shift.templateName && (
+                  <div className="mt-3">
+                    <strong>{t('shifts.table.template')}</strong>
+                    <br />
+                    <span className="text-muted">{shift.templateName}</span>
+                  </div>
+                )}
                 {shift.notes && (
                   <div className="mt-3">
                     <strong>{t('shifts.table.notes')}</strong>

@@ -1494,7 +1494,7 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
-    it('leaves out a person missing a skill the shift requires', async () => {
+    it('leaves out a person missing a skill the shift requires, or below its level', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
@@ -1505,6 +1505,10 @@ describe('overnight shifts run against the real schema', () => {
 
       await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
       expect(await isOffered(shift)).toBe(true);
+
+      // Held at the default level, 1.
+      await admin.query(`UPDATE shift_skills SET min_proficiency = 2 WHERE shift_id = ?`, [shift]);
+      expect(await isOffered(shift)).toBe(false);
     });
   });
 });
@@ -1623,6 +1627,18 @@ describe('creating shifts from a template (#752)', () => {
       [schedule]
     );
     expect(audit).toEqual([{ user_id: userId }, { user_id: userId }]);
+
+    // A single shift names the template it came from, and only one of its department.
+    const single = (departmentId: number) =>
+      request(app).post('/api/v1/shifts').set('Cookie', cookie).send({
+        scheduleId: schedule, departmentId, templateId: template, date: '2046-01-06',
+        startTime: '22:00', endTime: '06:00', minStaff: 1, maxStaff: 2,
+      });
+    expect((await single(departmentId)).status).toBe(400);
+    const created = await single(dept);
+    expect(created.status).toBe(201);
+    const listed = await request(app).get(`/api/v1/shifts?scheduleId=${schedule}&date=2046-01-06`).set('Cookie', cookie);
+    expect(listed.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, templateId: template, templateName: name })]);
   });
 });
 

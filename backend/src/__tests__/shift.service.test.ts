@@ -82,6 +82,30 @@ describe('ShiftService.createShift', () => {
     ).rejects.toThrow(/Department not found/);
   });
 
+  it.each([
+    ['a missing or retired template', [], /Shift template not found/],
+    ["another department's template", [{ id: 5, department_id: 4 }], /must belong to the schedule's department/],
+  ])('refuses %s', async (_case, templates, message) => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ id: 1 }], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null])
+      .mockResolvedValueOnce([templates, null]);
+    await expect(
+      new ShiftService(pool).createShift({
+        scheduleId: 1,
+        departmentId: 3,
+        date: '2026-05-01',
+        startTime: '08:00',
+        endTime: '16:00',
+        minStaff: 1,
+        maxStaff: 5,
+        templateId: 5,
+      })
+    ).rejects.toThrow(message);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('inserts and links required skills', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
