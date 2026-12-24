@@ -115,7 +115,7 @@ test('a planner fills a week from a template and sees the shifts in the grid', a
   await fill.getByRole('button', { name: /create shifts/i }).click();
   await expect(page.getByText(/shifts created: 5\./i)).toBeVisible();
 
-  await page.locator('select').selectOption({ label: name });
+  await page.locator('.schedule-page select').selectOption({ label: name });
   const rows = page.getByRole('table').locator('tbody tr');
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText(day(1));
