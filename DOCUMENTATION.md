@@ -2392,6 +2392,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `shift-swaps.spec.ts` | One employee proposes a swap, the other declines or accepts, their manager approves, and both see the exchanged shifts; an open-board offer is withdrawn, then claimed |
+| `time-off.spec.ts` | An employee asks for time off; only the unit's manager gets it, approves or rejects with a note, and the employee sees the outcome or cancels |
 | `theme.spec.ts` | Theme toggle cycles between light and dark |
 
 ### Backend integration tests (real MySQL)
