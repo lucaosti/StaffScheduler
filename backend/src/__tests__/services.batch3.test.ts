@@ -23,6 +23,11 @@ import { EmployeeService } from '../services/EmployeeService';
 import { mapEmployeeRows, mapShiftRows } from '../services/BulkImportService';
 import { AssignmentOrchestrator } from '../services/AssignmentOrchestrator';
 
+// The orchestrator's own rules are the subject here, not who is told about a change.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const makePool = () => {
