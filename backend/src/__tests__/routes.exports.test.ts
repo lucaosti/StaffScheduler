@@ -30,8 +30,11 @@ jest.mock('../services/AuditLogService', () => ({
   AuditLogService: jest.fn().mockImplementation(() => ({ write: auditWrite })),
 }));
 
+/** A planner: anyone else has a schedule looked up to hide drafts, and these routers get no database. */
+const CALLER_PERMISSIONS = ['report.read', 'schedule.manage'];
+
 /** The authenticated caller each case runs as; reassigned per test. */
-let currentUser: Record<string, unknown> = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: ['report.read'] };
+let currentUser: Record<string, unknown> = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: CALLER_PERMISSIONS };
 /** What `userHasPermission` answers; the approver/non-approver switch. */
 let hasPermission = true;
 
@@ -90,7 +93,7 @@ const mount = (factoryName: string, modulePath: string, base: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  currentUser = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: ['report.read'] };
+  currentUser = { id: 9, email: 'm@x.y', allowedOrgUnitIds: null, permissions: CALLER_PERMISSIONS };
   hasPermission = true;
   reports.hoursWorkedByUser.mockResolvedValue([{ userId: 1, fullName: 'Rossi', hours: 8 }]);
   reports.costByDepartment.mockResolvedValue([
