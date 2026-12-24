@@ -6,7 +6,7 @@
  * @author Luca Ostinelli
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   isCurrency,
   isTimePeriod,
@@ -38,12 +38,8 @@ const TIME_PERIOD_OPTIONS: ReadonlyArray<{ value: TimePeriod; label: string }> =
 ];
 
 const SystemSection: React.FC = () => {
-  // Narrowed to the values the endpoints accept, rather than `string`. The
-  // select offers exactly these, so nothing the user can pick changes; what it
-  // stops is the load path below feeding an unexpected stored value straight
-  // back to a PUT that rejects it.
-  const [currency, setCurrency] = useState<Currency>('EUR');
-  const [timePeriod, setTimePeriod] = useState<TimePeriod>('monthly');
+  // What the user picked, kept when the settings are read again.
+  const [picked, setPicked] = useState<{ currency?: Currency; timePeriod?: TimePeriod }>({});
   const { success, error: actionError, saving, run } = useSettingsSectionSave();
 
   const settingsQuery = useSystemSettingsQuery();
@@ -53,24 +49,16 @@ const SystemSection: React.FC = () => {
     : actionError;
   const save = useSaveSystemSettings();
 
-  useEffect(() => {
-    const data = settingsQuery.data;
-    if (!data) return;
-    const currencySetting = data.find((s) => s.category === 'general' && s.key === 'currency');
-    const periodSetting = data.find((s) => s.category === 'schedule' && s.key === 'default_time_period');
-    // `system_settings` is a free-text key/value table, so a stored value is
-    // not guaranteed to be one the endpoint still accepts (an older release,
-    // a manual edit, a seed). Feeding it back unchecked left the select with
-    // no matching option — silently showing the wrong setting — and then
-    // submitted it, earning a 400 the user could not act on. An unrecognised
-    // value keeps the default instead.
-    if (currencySetting && isCurrency(currencySetting.value)) {
-      setCurrency(currencySetting.value);
-    }
-    if (periodSetting && isTimePeriod(periodSetting.value)) {
-      setTimePeriod(periodSetting.value);
-    }
-  }, [settingsQuery.data]);
+  const stored = (category: string, key: string) =>
+    settingsQuery.data?.find((s) => s.category === category && s.key === key)?.value ?? '';
+  // `system_settings` is a free-text key/value table, so a stored value may be
+  // one the endpoint refuses (an older release, a manual edit, a seed). The
+  // default takes its place: the select has no option for it, and saving it
+  // would earn a 400 the user could not act on.
+  const storedCurrency = stored('general', 'currency');
+  const storedPeriod = stored('schedule', 'default_time_period');
+  const currency = picked.currency ?? (isCurrency(storedCurrency) ? storedCurrency : 'EUR');
+  const timePeriod = picked.timePeriod ?? (isTimePeriod(storedPeriod) ? storedPeriod : 'monthly');
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,7 +110,8 @@ const SystemSection: React.FC = () => {
                       id="currency"
                       value={currency}
                       onChange={(e) => {
-                        if (isCurrency(e.target.value)) setCurrency(e.target.value);
+                        const { value } = e.target;
+                        if (isCurrency(value)) setPicked((p) => ({ ...p, currency: value }));
                       }}
                     >
                       {CURRENCY_OPTIONS.map((option) => (
@@ -139,7 +128,8 @@ const SystemSection: React.FC = () => {
                       id="timePeriod"
                       value={timePeriod}
                       onChange={(e) => {
-                        if (isTimePeriod(e.target.value)) setTimePeriod(e.target.value);
+                        const { value } = e.target;
+                        if (isTimePeriod(value)) setPicked((p) => ({ ...p, timePeriod: value }));
                       }}
                     >
                       {TIME_PERIOD_OPTIONS.map((option) => (
