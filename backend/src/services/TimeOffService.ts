@@ -20,8 +20,8 @@
  * A planner can also record an absence for someone in their scope (a sick
  * call): nothing is left to decide, so it is approved as it is saved.
  *
- * Either way an approved absence takes the person off the shifts it covers,
- * which are then open, and tells whoever approved or recorded it.
+ * Either way an approved absence takes the person off call and off the shifts it
+ * covers, which are then open, and tells whoever has to cover them.
  *
  * The service is the single writer to `time_off_requests`. Routes are thin.
  *
@@ -37,6 +37,7 @@ import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
+import { OnCallService } from './OnCallService';
 import { DateUtils } from '../utils';
 import { memberCondition } from './access/AccessPolicy';
 
@@ -115,12 +116,14 @@ export class TimeOffService {
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
   private notifications: NotificationService;
+  private onCall: OnCallService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
     this.notifications = new NotificationService(pool);
+    this.onCall = new OnCallService(pool);
   }
 
   /** Creates a new pending request. Range is validated; reason is optional. */
@@ -293,8 +296,9 @@ export class TimeOffService {
 
   /**
    * Everything an approved absence does: blocks the days, approves the request
-   * and takes the person off the shifts they still had on them, which leaves
-   * those open. `reviewerId` is told which, since someone has to cover them.
+   * and takes the person off call and off the shifts they still had on them,
+   * which leaves those open. `reviewerId` is told which shifts, since someone has
+   * to cover them.
    */
   private async applyApproval(
     conn: PoolConnection,
@@ -320,6 +324,7 @@ export class TimeOffService {
         WHERE id = ?`,
       [reviewerId, notes, unavailRes.insertId, id]
     );
+    await this.onCall.takeOffForAbsence(conn, userId, request, reviewerId);
 
     const [rows] = await conn.execute<RowDataPacket[]>(
       `SELECT sa.id, s.id AS shift_id, s.date, s.start_time, s.end_time, d.name AS department_name,

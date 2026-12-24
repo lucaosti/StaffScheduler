@@ -252,26 +252,6 @@ describe('OnCallService', () => {
     expect(await svc.getPeriodById(99)).toBeNull();
   });
 
-  it('deletePeriod returns true / throws when missing', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
-    const svc = new OnCallService(pool);
-    expect(await svc.deletePeriod(1)).toBe(true);
-    await expect(svc.deletePeriod(1)).rejects.toThrow(/not found/);
-  });
-
-  it('unassign returns boolean based on affected rows', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
-    const svc = new OnCallService(pool);
-    expect(await svc.unassign(1, 2)).toBe(true);
-    expect(await svc.unassign(1, 2)).toBe(false);
-  });
-
   it('listAssignments + listForUser map rows', async () => {
     const { pool, execute } = makePool();
     execute

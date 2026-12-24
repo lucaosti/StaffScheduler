@@ -5157,7 +5157,7 @@ describe('notices about published shifts (#1031)', () => {
     expect(await newNotices(userId)).toEqual([]);
   });
 
-  it('tells the person once when they are put on call', async () => {
+  it('tells the person once when they are put on call, and when the period is moved, taken from them or deleted', async () => {
     const [period] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO on_call_periods (department_id, date, start_time, end_time, min_staff, max_staff)
        VALUES (?, '2045-01-02', '20:00:00', '23:00:00', 1, 3)`,
@@ -5165,12 +5165,22 @@ describe('notices about published shifts (#1031)', () => {
     );
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
-    const assigned = notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call');
-    expect(await newNotices()).toEqual(assigned);
+    expect(await newNotices()).toEqual(notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call'));
 
+    await send('put', `/on-call/periods/${period.insertId}`, { notes: 'Pager 2' });
+    expect(await newNotices()).toEqual([]);
+    await send('put', `/on-call/periods/${period.insertId}`, { startTime: '21:00' });
+    expect(await newNotices()).toEqual(
+      notice('Moved: on call 2045-01-02 20:00–23:00 is now on call 2045-01-02 21:00–23:00.', '/on-call')
+    );
+
+    const takenOff = notice('No longer assigned to you: on call 2045-01-02 21:00–23:00.', '/on-call');
     await send('delete', `/on-call/periods/${period.insertId}/assign/${person}`);
+    expect(await newNotices()).toEqual(takenOff);
     await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
-    expect(await newNotices()).toEqual(assigned);
+    await newNotices();
+    await send('delete', `/on-call/periods/${period.insertId}`);
+    expect(await newNotices()).toEqual(takenOff);
   });
 });
 

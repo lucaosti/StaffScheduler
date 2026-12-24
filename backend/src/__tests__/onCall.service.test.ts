@@ -143,6 +143,8 @@ describe('OnCallService.getPeriodById', () => {
 const lockedPeriod = (overrides: Record<string, unknown> = {}) =>
   buildPeriodRow({ date: driverDate('2026-05-01'), start_time: '20:00:00', end_time: '08:00:00', ...overrides });
 
+const ACTOR = 99;
+
 interface State {
   period?: Record<string, unknown> | null;
   people?: Array<{ id: number; name: string }>;
@@ -166,7 +168,12 @@ const transactionOn = (state: State) => {
     return [{ affectedRows: 1, insertId: 5 }];
   });
   const statement = (text: string) => conn.execute.mock.calls.find(([sql]) => String(sql).includes(text));
-  return { service: new OnCallService(pool), execute, conn, statement };
+  /** The notices written, as [person, text]. */
+  const told = () =>
+    conn.execute.mock.calls
+      .filter(([sql]) => String(sql).includes('INSERT INTO notifications'))
+      .map(([, [userId, , , body]]) => [userId, body]);
+  return { service: new OnCallService(pool), execute, conn, statement, told };
 };
 
 const CLASH = { shift_date: driverDate('2026-05-02'), start_time: '07:00:00', end_time: '15:00:00' };
@@ -177,20 +184,21 @@ describe('OnCallService.assign', () => {
   it('puts the person on call and tells them', async () => {
     const { service, execute, conn, statement } = transactionOn({ assigned: [8] });
     execute.mockResolvedValueOnce(saved);
-    expect(await service.assign(1, 7, 99)).toMatchObject({ userId: 7, userName: 'Ada Lovelace' });
+    expect(await service.assign(1, 7, ACTOR)).toMatchObject({ userId: 7, userName: 'Ada Lovelace' });
     expect(statement('INSERT INTO notifications')![1]).toEqual([
       7, 'on_call.assigned', 'You are on call', 'Assigned to you: on call 2026-05-01 20:00–08:00.', '/on-call',
     ]);
     expect(conn.commit).toHaveBeenCalled();
   });
 
-  it('locks the period, then the person, before it reads anything', async () => {
+  it('locks the period, its people, then the person, before it reads anything', async () => {
     const { service, execute, conn } = transactionOn({});
     execute.mockResolvedValueOnce(saved);
-    await service.assign(1, 7, 99);
-    const [first, second] = conn.execute.mock.calls.map(([sql]) => String(sql));
+    await service.assign(1, 7, ACTOR);
+    const [first, second, third] = conn.execute.mock.calls.map(([sql]) => String(sql));
     expect(first).toMatch(/on_call_periods WHERE id = \? FOR UPDATE/);
-    expect(second).toMatch(/FROM users WHERE id IN \(7\) AND is_active = 1 ORDER BY id FOR UPDATE/);
+    expect(second).toMatch(/on_call_assignments WHERE period_id = \? ORDER BY user_id FOR UPDATE/);
+    expect(third).toMatch(/FROM users WHERE id IN \(7\) AND is_active = 1 ORDER BY id FOR UPDATE/);
   });
 
   it.each<[string, State]>([
@@ -199,7 +207,7 @@ describe('OnCallService.assign', () => {
   ])('sends no notice to someone who %s', async (_case, state) => {
     const { service, execute, statement } = transactionOn(state);
     execute.mockResolvedValueOnce(saved);
-    await service.assign(1, 7, 99);
+    await service.assign(1, 7, ACTOR);
     expect(statement('INSERT INTO on_call_assignments')).toBeDefined();
     expect(statement('INSERT INTO notifications')).toBeUndefined();
   });
@@ -212,7 +220,7 @@ describe('OnCallService.assign', () => {
     ['the person works a shift then', { clash: CLASH }, /Ada Lovelace works a shift at that time: 2026-05-02 07:00–15:00/],
   ])('refuses when %s', async (_case, state, message) => {
     const { service, conn, statement } = transactionOn(state);
-    await expect(service.assign(1, 7, 99)).rejects.toThrow(message);
+    await expect(service.assign(1, 7, ACTOR)).rejects.toThrow(message);
     expect(statement('INSERT INTO on_call_assignments')).toBeUndefined();
     expect(conn.rollback).toHaveBeenCalled();
   });
@@ -222,7 +230,7 @@ describe('OnCallService.updatePeriod', () => {
   it('changes only the fields it is given', async () => {
     const { service, execute, statement } = transactionOn({});
     execute.mockResolvedValueOnce([[buildPeriodRow({ notes: 'Pager 2' })], null]);
-    expect((await service.updatePeriod(1, { notes: 'Pager 2' })).notes).toBe('Pager 2');
+    expect((await service.updatePeriod(1, { notes: 'Pager 2' }, ACTOR)).notes).toBe('Pager 2');
     expect(statement('UPDATE on_call_periods')![1]).toEqual(['2026-05-01', '20:00:00', '08:00:00', 2, 4, 'Pager 2', 1]);
   });
 
@@ -231,20 +239,21 @@ describe('OnCallService.updatePeriod', () => {
     ['works a shift at the new time', { clash: CLASH }, /Ada Lovelace works a shift/],
   ])('does not move a period when someone on it %s', async (_case, state, message) => {
     const { service, statement } = transactionOn({ ...state, assigned: [7] });
-    await expect(service.updatePeriod(1, { date: '2026-05-02' })).rejects.toThrow(message);
+    await expect(service.updatePeriod(1, { date: '2026-05-02' }, ACTOR)).rejects.toThrow(message);
     expect(statement('UPDATE on_call_periods')).toBeUndefined();
   });
 
-  it('checks nobody when the time stays the same', async () => {
-    const { service, execute, statement } = transactionOn({ assigned: [7], absent: true });
+  it('checks and tells nobody when the time stays the same', async () => {
+    const { service, execute, statement, told } = transactionOn({ assigned: [7], absent: true });
     execute.mockResolvedValueOnce([[buildPeriodRow()], null]);
-    await service.updatePeriod(1, { date: '2026-05-01', startTime: '20:00', endTime: '08:00', maxStaff: 3 });
+    await service.updatePeriod(1, { date: '2026-05-01', startTime: '20:00', endTime: '08:00', maxStaff: 3 }, ACTOR);
     expect(statement('FROM user_unavailability')).toBeUndefined();
+    expect(told()).toEqual([]);
   });
 
   it('refuses a minimum above the stored maximum, and a period that does not exist', async () => {
-    await expect(transactionOn({}).service.updatePeriod(1, { minStaff: 5 })).rejects.toThrow(/maxStaff must be >= minStaff/);
-    await expect(transactionOn({ period: null }).service.updatePeriod(1, {})).rejects.toThrow(/not found/);
+    await expect(transactionOn({}).service.updatePeriod(1, { minStaff: 5 }, ACTOR)).rejects.toThrow(/maxStaff must be >= minStaff/);
+    await expect(transactionOn({ period: null }).service.updatePeriod(1, {}, ACTOR)).rejects.toThrow(/not found/);
   });
 });
 
@@ -262,18 +271,97 @@ describe('OnCallService.listForUser', () => {
   });
 });
 
-describe('OnCallService.deletePeriod', () => {
-  it('throws when no row matched', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
-    const service = new OnCallService(pool);
-    await expect(service.deletePeriod(99)).rejects.toThrow(/not found/);
+describe('what the people on a period are told', () => {
+  const people = [{ id: 7, name: 'Ada Lovelace' }, { id: ACTOR, name: 'The Actor' }];
+  const changes: Array<[string, (service: OnCallService) => Promise<unknown>, string]> = [
+    ['moved', (s) => s.updatePeriod(1, { startTime: '21:00' }, ACTOR), 'Moved: on call 2026-05-01 20:00–08:00 is now on call 2026-05-01 21:00–08:00.'],
+    ['deleted', (s) => s.deletePeriod(1, ACTOR), 'No longer assigned to you: on call 2026-05-01 20:00–08:00.'],
+    ['taken from them', (s) => s.unassign(1, 7, ACTOR), 'No longer assigned to you: on call 2026-05-01 20:00–08:00.'],
+  ];
+
+  it.each(changes)('a period that is %s is announced to everyone but the person who did it', async (_what, change, body) => {
+    const { service, execute, told } = transactionOn({ people, assigned: [7, ACTOR] });
+    execute.mockResolvedValue([[buildPeriodRow()], null]);
+    await change(service);
+    expect(told()).toEqual([[7, body]]);
   });
 
-  it('returns true on a successful delete', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    const service = new OnCallService(pool);
-    expect(await service.deletePeriod(1)).toBe(true);
+  it.each(changes)('nothing is said when a period of a draft schedule is %s', async (_what, change) => {
+    const { service, execute, told } = transactionOn({ people, assigned: [7], period: lockedPeriod({ schedule_id: 3 }), draft: true });
+    execute.mockResolvedValue([[buildPeriodRow()], null]);
+    await change(service);
+    expect(told()).toEqual([]);
+  });
+
+  it('nothing is said to someone who takes themselves off', async () => {
+    const { service, told } = transactionOn({ assigned: [ACTOR] });
+    expect(await service.unassign(1, ACTOR, ACTOR)).toBe(true);
+    expect(told()).toEqual([]);
+  });
+
+  it('nothing is said when the person was not on the period', async () => {
+    const { service, conn, told } = transactionOn({});
+    conn.execute
+      .mockResolvedValueOnce([[lockedPeriod()]]) // the period
+      .mockResolvedValueOnce([{ affectedRows: 0 }]); // DELETE
+    expect(await service.unassign(1, 7, ACTOR)).toBe(false);
+    expect(told()).toEqual([]);
+  });
+
+  it('a period that does not exist cannot be deleted', async () => {
+    const { service, statement } = transactionOn({ period: null });
+    await expect(service.deletePeriod(99, ACTOR)).rejects.toThrow(/not found/);
+    expect(statement('DELETE FROM on_call_periods')).toBeUndefined();
+  });
+});
+
+describe('OnCallService.takeOffForAbsence', () => {
+  const MANAGER = 50;
+  const covered = (overrides: Record<string, unknown> = {}) => ({
+    ...lockedPeriod(),
+    id: 5,
+    manager_id: MANAGER,
+    user_name: 'Ada Lovelace',
+    schedule_status: null,
+    ...overrides,
+  });
+  /** Approves an absence that covers `rows`; returns the notices. */
+  const absent = async (rows: unknown[], approver = ACTOR) => {
+    const { service, conn, statement, told } = transactionOn({});
+    conn.execute.mockResolvedValueOnce([rows]);
+    await service.takeOffForAbsence(conn as never, 7, { startDate: '2026-05-01', endDate: '2026-05-03' }, approver);
+    return { statement, told: told() };
+  };
+
+  it('takes them off, and tells the manager of each department and the person', async () => {
+    const { statement, told } = await absent([
+      covered(),
+      covered({ id: 6, date: driverDate('2026-05-02') }),
+      covered({ id: 8, department_name: 'Ward', manager_id: 51 }),
+    ]);
+    expect(statement('DELETE FROM on_call_assignments')![0]).toContain('IN (5,6,8)');
+    expect(told).toEqual([
+      [MANAGER, 'Ada Lovelace is absent and no longer on call: 2026-05-01 20:00–08:00 Emergency; 2026-05-02 20:00–08:00 Emergency.'],
+      [51, 'Ada Lovelace is absent and no longer on call: 2026-05-01 20:00–08:00 Ward.'],
+      [7, 'No longer assigned to you: on call 2026-05-01 20:00–08:00, on call 2026-05-02 20:00–08:00, on call 2026-05-01 20:00–08:00.'],
+    ]);
+  });
+
+  it.each([
+    ['the department has no manager', null],
+    ['the manager is the one absent', 7],
+  ])('tells the approver when %s', async (_case, manager_id) => {
+    expect((await absent([covered({ manager_id })])).told[0][0]).toBe(ACTOR);
+  });
+
+  it('says nothing to the person about a draft, or about their own approval', async () => {
+    expect((await absent([covered({ schedule_status: 'draft' })])).told.map(([id]) => id)).toEqual([MANAGER]);
+    expect((await absent([covered()], 7)).told.map(([id]) => id)).toEqual([MANAGER]);
+  });
+
+  it('changes nothing for someone who is not on call then', async () => {
+    const { statement, told } = await absent([]);
+    expect(statement('DELETE')).toBeUndefined();
+    expect(told).toEqual([]);
   });
 });

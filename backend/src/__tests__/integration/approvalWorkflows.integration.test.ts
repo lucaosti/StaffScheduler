@@ -763,6 +763,33 @@ describe('an approved absence', () => {
     ]);
   });
 
+  it('takes the person off call on those days only', async () => {
+    const [date, otherDate] = [nextDate(), nextDate()];
+    const onCall = async (on: string) => {
+      const period = await insert(
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time) VALUES (?, ?, '20:00:00', '08:00:00')`,
+        [department, on]
+      );
+      await insert('INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)', [period, employee]);
+      return period;
+    };
+    await onCall(date);
+    const kept = await onCall(otherDate);
+    await admin.query('DELETE FROM notifications');
+
+    await sickCall(date);
+
+    const [left] = await admin.query<mysql.RowDataPacket[]>('SELECT period_id FROM on_call_assignments WHERE user_id = ?', [employee]);
+    expect(left).toEqual([{ period_id: kept }]);
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body FROM notifications WHERE type LIKE 'on_call.%' ORDER BY id`
+    );
+    expect(notices).toEqual([
+      { user_id: manager, body: `employee Itest is absent and no longer on call: ${date} 20:00–08:00 Dept.` },
+      { user_id: employee, body: `No longer assigned to you: on call ${date} 20:00–08:00.` },
+    ]);
+  });
+
   it('leaves worked shifts alone', async () => {
     const worked = await makeAssignment(employee, '2020-01-06');
     expect((await sickCall('2020-01-06')).uncoveredShifts).toEqual([]);

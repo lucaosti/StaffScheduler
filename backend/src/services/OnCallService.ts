@@ -83,6 +83,12 @@ interface Times {
   endTime: string;
 }
 
+interface Notice {
+  type: string;
+  title: string;
+  body: string;
+}
+
 const timesOf = (row: RowDataPacket): Times => ({
   date: DateUtils.toDateString(row.date),
   startTime: row.start_time,
@@ -93,6 +99,14 @@ const boundsOf = ({ date, startTime, endTime }: Times) => DateUtils.shiftBounds(
 
 const hoursOf = ({ startTime, endTime }: Pick<Times, 'startTime' | 'endTime'>): string =>
   `${startTime.slice(0, 5)}–${endTime.slice(0, 5)}`;
+
+const describePeriod = (times: Times): string => `on call ${times.date} ${hoursOf(times)}`;
+
+const changeNotice = (body: string): Notice => ({
+  type: 'on_call.changed',
+  title: 'Your on-call periods have changed',
+  body,
+});
 
 const assertStaffRange = (minStaff: number, maxStaff: number): void => {
   if (minStaff < 1) throw new ConflictError('minStaff must be >= 1');
@@ -228,7 +242,7 @@ export class OnCallService {
   }
 
   /** Moving a period is refused when one of its people is not free at the new time. */
-  async updatePeriod(id: number, input: UpdateOnCallPeriodInput): Promise<OnCallPeriod> {
+  async updatePeriod(id: number, input: UpdateOnCallPeriodInput, actorId: number): Promise<OnCallPeriod> {
     await withTransaction(this.pool, async (conn) => {
       const period = await this.lockPeriod(conn, id);
       const before = timesOf(period);
@@ -240,14 +254,9 @@ export class OnCallService {
       const minStaff = input.minStaff ?? (period.min_staff as number);
       const maxStaff = input.maxStaff ?? (period.max_staff as number);
       assertStaffRange(minStaff, maxStaff);
-      if (String(boundsOf(after)) !== String(boundsOf(before))) {
-        const [assigned] = await conn.execute<RowDataPacket[]>(
-          `SELECT user_id FROM on_call_assignments WHERE period_id = ? FOR UPDATE`,
-          [id]
-        );
-        const people = await this.lockPeople(conn, assigned.map((a) => a.user_id as number));
-        await this.assertFree(conn, people, after);
-      }
+      const moved = String(boundsOf(after)) !== String(boundsOf(before));
+      const people = moved ? await this.lockPeople(conn, await this.peopleOn(conn, id)) : [];
+      await this.assertFree(conn, people, after);
 
       await conn.execute(
         `UPDATE on_call_periods
@@ -263,19 +272,26 @@ export class OnCallService {
           id,
         ]
       );
+      await this.tell(
+        conn,
+        period,
+        people.map((person) => person.id),
+        actorId,
+        changeNotice(`Moved: ${describePeriod(before)} is now ${describePeriod(after)}.`)
+      );
     });
     const updated = await this.getPeriodById(id);
     if (!updated) throw new NotFoundError('On-call period not found after update');
     return updated;
   }
 
-  async deletePeriod(id: number): Promise<boolean> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `DELETE FROM on_call_periods WHERE id = ?`,
-      [id]
-    );
-    if (res.affectedRows === 0) throw new NotFoundError('On-call period not found');
-    return true;
+  async deletePeriod(id: number, actorId: number): Promise<void> {
+    await withTransaction(this.pool, async (conn) => {
+      const period = await this.lockPeriod(conn, id);
+      const people = await this.peopleOn(conn, id);
+      await conn.execute(`DELETE FROM on_call_periods WHERE id = ?`, [id]);
+      await this.tell(conn, period, people, actorId, changeNotice(`No longer assigned to you: ${describePeriod(timesOf(period))}.`));
+    });
   }
 
   private async lockPeriod(conn: PoolConnection, id: number): Promise<RowDataPacket> {
@@ -285,6 +301,14 @@ export class OnCallService {
     );
     if (rows.length === 0) throw new NotFoundError('On-call period not found');
     return rows[0];
+  }
+
+  private async peopleOn(conn: PoolConnection, periodId: number): Promise<number[]> {
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT user_id FROM on_call_assignments WHERE period_id = ? ORDER BY user_id FOR UPDATE`,
+      [periodId]
+    );
+    return rows.map((row) => row.user_id as number);
   }
 
   /**
@@ -324,13 +348,9 @@ export class OnCallService {
   ): Promise<OnCallAssignment> {
     await withTransaction(this.pool, async (conn) => {
       const period = await this.lockPeriod(conn, periodId);
+      const assigned = await this.peopleOn(conn, periodId);
       const people = await this.lockPeople(conn, [userId]);
       if (people.length === 0) throw new NotFoundError('User not found or inactive');
-
-      const [assigned] = await conn.execute<RowDataPacket[]>(
-        `SELECT user_id FROM on_call_assignments WHERE period_id = ?`,
-        [periodId]
-      );
       if (assigned.length >= period.max_staff) {
         throw new ConflictError('On-call period is already at max capacity');
       }
@@ -344,14 +364,11 @@ export class OnCallService {
         [periodId, userId, assignedBy, notes]
       );
 
-      const alreadyAssigned = assigned.some((a) => a.user_id === userId);
-      if (alreadyAssigned || userId === assignedBy || (await this.isDraft(conn, period.schedule_id))) return;
-      await this.notifications.notifyWithin(conn, {
-        userId,
+      if (assigned.includes(userId)) return;
+      await this.tell(conn, period, [userId], assignedBy, {
         type: 'on_call.assigned',
         title: 'You are on call',
-        body: `Assigned to you: on call ${times.date} ${hoursOf(times)}.`,
-        link: '/on-call',
+        body: `Assigned to you: ${describePeriod(times)}.`,
       });
     });
     logger.info(`On-call assignment: period=${periodId} user=${userId}`);
@@ -360,21 +377,90 @@ export class OnCallService {
     return assignment;
   }
 
-  private async isDraft(conn: PoolConnection, scheduleId: number | null): Promise<boolean> {
-    if (scheduleId === null) return false;
-    const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT 1 FROM schedules WHERE id = ? AND status = 'draft'`,
-      [scheduleId]
-    );
-    return rows.length > 0;
+  /** Sends `notice` to `userIds`, except about a draft schedule or to the person who acted. */
+  private async tell(
+    conn: PoolConnection,
+    period: RowDataPacket,
+    userIds: number[],
+    actorId: number,
+    notice: Notice
+  ): Promise<void> {
+    if (period.schedule_id !== null) {
+      const [drafts] = await conn.execute<RowDataPacket[]>(
+        `SELECT 1 FROM schedules WHERE id = ? AND status = 'draft'`,
+        [period.schedule_id]
+      );
+      if (drafts.length > 0) return;
+    }
+    for (const userId of userIds.filter((id) => id !== actorId)) {
+      await this.notifications.notifyWithin(conn, { userId, ...notice, link: '/on-call' });
+    }
   }
 
-  async unassign(periodId: number, userId: number): Promise<boolean> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `DELETE FROM on_call_assignments WHERE period_id = ? AND user_id = ?`,
-      [periodId, userId]
+  async unassign(periodId: number, userId: number, actorId: number): Promise<boolean> {
+    return withTransaction(this.pool, async (conn) => {
+      const period = await this.lockPeriod(conn, periodId);
+      const [res] = await conn.execute<ResultSetHeader>(
+        `DELETE FROM on_call_assignments WHERE period_id = ? AND user_id = ?`,
+        [periodId, userId]
+      );
+      if (res.affectedRows === 0) return false;
+      await this.tell(conn, period, [userId], actorId, changeNotice(`No longer assigned to you: ${describePeriod(timesOf(period))}.`));
+      return true;
+    });
+  }
+
+  /**
+   * Takes someone off call on the days of an absence, in the transaction that
+   * approves it. The manager of each department is told what to cover, or
+   * `approverId` where there is none or the manager is the one absent.
+   */
+  async takeOffForAbsence(
+    conn: PoolConnection,
+    userId: number,
+    { startDate, endDate }: { startDate: string; endDate: string },
+    approverId: number
+  ): Promise<void> {
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT a.id, p.date, p.start_time, p.end_time, d.name AS department_name, d.manager_id,
+              CONCAT(u.first_name, ' ', u.last_name) AS user_name, sc.status AS schedule_status
+         FROM on_call_assignments a
+         JOIN on_call_periods p ON p.id = a.period_id
+         JOIN departments d ON d.id = p.department_id
+         JOIN users u ON u.id = a.user_id
+         LEFT JOIN schedules sc ON sc.id = p.schedule_id
+        WHERE a.user_id = ? AND p.date BETWEEN ? AND ? AND p.date >= CURDATE()
+        ORDER BY p.date, p.start_time
+          FOR UPDATE OF a`,
+      [userId, startDate, endDate]
     );
-    return res.affectedRows > 0;
+    if (rows.length === 0) return;
+    await conn.execute(`DELETE FROM on_call_assignments WHERE id IN (${inClause(rows.map((r) => r.id as number))})`);
+
+    const toCover = new Map<number, string[]>();
+    for (const row of rows) {
+      const manager = row.manager_id && row.manager_id !== userId ? row.manager_id : approverId;
+      const times = timesOf(row);
+      const line = `${times.date} ${hoursOf(times)} ${row.department_name}`;
+      toCover.set(manager, [...(toCover.get(manager) ?? []), line]);
+    }
+    for (const [manager, periods] of toCover) {
+      await this.notifications.notifyWithin(conn, {
+        userId: manager,
+        type: 'on_call.uncovered',
+        title: 'On-call periods to cover',
+        body: `${rows[0].user_name} is absent and no longer on call: ${periods.join('; ')}.`,
+        link: '/on-call',
+      });
+    }
+
+    const lost = rows.filter((r) => r.schedule_status !== 'draft').map((r) => describePeriod(timesOf(r)));
+    if (lost.length === 0 || userId === approverId) return;
+    await this.notifications.notifyWithin(conn, {
+      userId,
+      ...changeNotice(`No longer assigned to you: ${lost.join(', ')}.`),
+      link: '/on-call',
+    });
   }
 
   async listAssignments(periodId: number): Promise<OnCallAssignment[]> {
