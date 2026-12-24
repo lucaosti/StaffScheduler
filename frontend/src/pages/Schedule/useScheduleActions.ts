@@ -23,7 +23,6 @@ import {
   type OptimizationOutcome,
   type ReplanDecision,
 } from '../../hooks/useSchedulePage';
-import type { Schedule } from '../../types';
 import type { CreateScheduleValues, ScheduleSource } from '../Schedule/CreateScheduleModal';
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';

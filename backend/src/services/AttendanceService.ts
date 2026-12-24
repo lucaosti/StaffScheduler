@@ -28,7 +28,7 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 

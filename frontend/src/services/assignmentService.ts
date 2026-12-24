@@ -14,6 +14,7 @@
  */
 
 import { ApiResponse, AvailableEmployee, ShiftAssignment } from '../types';
+import type { DateRange } from '../components/DateRangeFields';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
