@@ -288,7 +288,7 @@ describe('<Shifts />', () => {
     mockGetShift.mockResolvedValue(
       ok({ id: 5, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2, minQualifiedLevel: null, minQualifiedStaff: null }] })
     );
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
 
@@ -310,7 +310,7 @@ describe('<Shifts />', () => {
 
   it('offers no skill editor when the stored skills cannot be read', async () => {
     mockGetShift.mockRejectedValue(new Error('down'));
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('down');
