@@ -535,8 +535,8 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
 - **In the web app** `/forgot-password` and `/set-password` are public pages. The
   login page links to the first only when `passwordResetAvailable` is true.
   `/set-password` reads the token once and removes it from the address bar. Both
-  account forms and the vCard import offer an invitation (the default) or an
-  initial password, and show the link when it was not emailed. User accounts has
+  account forms and the CSV and vCard imports offer an invitation (the default) or
+  an initial password, and show the link when it was not emailed. User accounts has
   **Send invitation** for an active account that has never signed in.
 
 On a phone with the native app the link opens in the browser: the app has no
@@ -556,6 +556,14 @@ universal links. The person signs in to the app with the new password.
   reason of each.
 - **No text of the database reaches the client**: a constraint a row violates is
   reported in the words of `toAppError`.
+- **In the web app** employees are imported on the Employees page
+  (`employee.manage`) and shifts on the Schedule page (`shift.manage`), in one
+  dialog, `CsvImportModal`: a template to download, the file, and the refused
+  rows. No page shows the ids of a schedule and its department, so the template
+  for shifts holds those of the schedule chosen in the dialog.
+- **A manager limited to one org unit** can import shifts there, but not
+  employees: every row grants a role, which such a manager may not do
+  (see [Anti-escalation](#anti-escalation)).
 
 ### Mobile client: token-based variant
 
@@ -2544,6 +2552,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `csv-import.spec.ts` | Admin imports a CSV file with a wrong row, sees its number and reason, corrects it, and an imported person signs in |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |

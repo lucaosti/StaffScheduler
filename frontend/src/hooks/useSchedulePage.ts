@@ -258,6 +258,10 @@ export function useScheduleMutations() {
     fillFromTemplate: useMutation({
       mutationFn: ({ scheduleId, ...body }: CreateShiftsFromTemplateRequest & { scheduleId: number }) =>
         ensureSuccess(shiftService.createShiftsFromTemplate(scheduleId, body)),
+        onSuccess,
+      }),
+    importShifts: useMutation({
+      mutationFn: (csv: string) => ensureSuccess(shiftService.importShifts(csv)),
       onSuccess,
     }),
     decideReplan: useMutation({

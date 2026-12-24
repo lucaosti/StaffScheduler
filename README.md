@@ -85,7 +85,8 @@ Constraints, objective levels and the fallback rules are in
 - Departments, and an org-unit tree with memberships and an org chart.
 - A directory with custom fields and vCard import and export.
 - A skills catalogue. The skill-gap analysis per department is API only.
-- CSV import of employees and shifts, with a result per row (API only).
+- CSV import of employees and shifts, with a template and the refused rows by
+  number.
 - Preferences for shifts, set by the employee. Working-time limits are set by a
   manager.
 

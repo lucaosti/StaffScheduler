@@ -18,6 +18,7 @@ const mockArchive = jest.fn();
 
 const mockGetEmployees = jest.fn();
 const mockGetShifts = jest.fn();
+const mockImportShifts = jest.fn();
 const mockGetDepartments = jest.fn();
 const mockGetShiftTemplates = jest.fn();
 const mockCreateShiftsFromTemplate = jest.fn();
@@ -45,6 +46,7 @@ jest.mock('../../services/shiftService', () => ({
   getShifts: (...args: unknown[]) => mockGetShifts(...args),
   getShiftTemplates: (...args: unknown[]) => mockGetShiftTemplates(...args),
   createShiftsFromTemplate: (...args: unknown[]) => mockCreateShiftsFromTemplate(...args),
+  importShifts: (...args: unknown[]) => mockImportShifts(...args),
 }));
 
 jest.mock('../../services/departmentService', () => ({
@@ -173,6 +175,7 @@ describe('<Schedule />', () => {
     ['Delete', 'schedule.manage'],
     ['Generate', 'schedule.optimize'],
     ['Publish', 'schedule.publish'],
+    ['Import shifts', 'shift.manage'],
   ])('offers "%s" only to holders of %s', async (button, code) => {
     mockPermissions = ALL_CODES.filter((c) => c !== code);
     render(<Schedule />);
@@ -234,6 +237,36 @@ describe('<Schedule />', () => {
     await userEvent.type(screen.getByLabelText(/end date \*/i), '2026-04-11');
     await userEvent.click(screen.getByRole('button', { name: /create schedule/i }));
     await waitFor(() => expect(mockCreateSchedule).toHaveBeenCalled());
+  });
+
+  it('imports shifts from a file whose template names the chosen schedule and department', async () => {
+    mockGetSchedules.mockResolvedValue(
+      ok([
+        { id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10 },
+        { id: 8, name: 'June', status: 'draft', startDate: '2026-06-01', endDate: '2026-06-30', departmentId: 11 },
+      ])
+    );
+    mockImportShifts.mockResolvedValue(ok({ inserted: 3, errors: [] }));
+    render(<Schedule />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import shifts' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Import shifts' });
+    const template = within(dialog).getByRole('link', { name: 'Download a template' });
+    const row = (ids: string, day: string) => encodeURIComponent(`\r\n${ids},${day},09:00,17:00,1,2\r\n`);
+    expect(template.getAttribute('href')).toContain(row('7,10', '2026-05-01'));
+    await userEvent.selectOptions(within(dialog).getByLabelText('Schedule for the template'), '8');
+    expect(template.getAttribute('href')).toContain(row('8,11', '2026-06-01'));
+
+    await userEvent.upload(
+      within(dialog).getByLabelText('CSV file'),
+      new File(['the shifts'], 'shifts.csv', { type: 'text/csv' })
+    );
+    const submit = within(dialog).getByRole('button', { name: 'Import' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+    expect(mockImportShifts).toHaveBeenCalledWith('the shifts');
+    expect(await screen.findByText('Rows imported: 3')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   describe('correcting a schedule', () => {
