@@ -13,6 +13,7 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { PendingApprovalWithContext, PendingApprovalEntityType } from '../types';
+import { DecisionAuthority } from './access/DecisionAuthority';
 
 const mapRow = (r: any): PendingApprovalWithContext => {
   const targetEntityType: PendingApprovalEntityType = r.time_off_request_id
@@ -80,14 +81,16 @@ const mapRow = (r: any): PendingApprovalWithContext => {
 };
 
 export class PendingApprovalService {
-  constructor(private pool: Pool) {}
+  private authority: DecisionAuthority;
 
-  /**
-   * Lists items the user can currently act on: directly assigned to them,
-   * or opened to the whole structure they're a member of.
-   */
+  constructor(private pool: Pool) {
+    this.authority = new DecisionAuthority(pool);
+  }
+
+  /** Lists the items the user may decide (see DecisionAuthority). */
   async listForUser(userId: number, status?: string): Promise<PendingApprovalWithContext[]> {
-    const params: (number | string)[] = [userId, userId];
+    const mayDecide = await this.authority.condition(userId);
+    const params: (number | string)[] = [...mayDecide.params];
     let statusClause = '';
     if (status) {
       statusClause = ' AND pa.status = ?';
@@ -110,9 +113,7 @@ export class PendingApprovalService {
          LEFT JOIN employee_loans el ON el.id = pa.employee_loan_id
          LEFT JOIN shift_swap_requests ssr ON ssr.id = pa.shift_swap_request_id
          LEFT JOIN policy_exception_requests pe ON pe.id = pa.policy_exception_id
-         LEFT JOIN user_org_units member_check
-           ON member_check.org_unit_id = pa.assigned_to_org_unit_id AND member_check.user_id = ?
-        WHERE (pa.assigned_to_user_id = ? OR (pa.open_to_structure = TRUE AND member_check.user_id IS NOT NULL))
+        WHERE ${mayDecide.sql}
           ${statusClause}
         ORDER BY pa.created_at DESC`,
       params
@@ -121,14 +122,10 @@ export class PendingApprovalService {
   }
 
   async countForUser(userId: number): Promise<number> {
+    const mayDecide = await this.authority.condition(userId);
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT COUNT(*) AS c
-         FROM pending_approvals pa
-         LEFT JOIN user_org_units member_check
-           ON member_check.org_unit_id = pa.assigned_to_org_unit_id AND member_check.user_id = ?
-        WHERE pa.status = 'pending'
-          AND (pa.assigned_to_user_id = ? OR (pa.open_to_structure = TRUE AND member_check.user_id IS NOT NULL))`,
-      [userId, userId]
+      `SELECT COUNT(*) AS c FROM pending_approvals pa WHERE pa.status = 'pending' AND ${mayDecide.sql}`,
+      mayDecide.params
     );
     return ((rows[0] as any).c as number) ?? 0;
   }

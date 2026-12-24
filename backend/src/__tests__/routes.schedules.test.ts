@@ -21,7 +21,7 @@ jest.mock('../middleware/auth', () => ({
     req.user = {
       ...currentUser,
       isActive: true,
-      permissions: require('./helpers/permissions').permissionsForRole(currentUser.role),
+      ...require('./helpers/permissions').grantsForRole(currentUser.role),
     };
     next();
   },
@@ -32,8 +32,10 @@ jest.mock('../middleware/auth', () => ({
 }));
 
 jest.mock('../services/ScheduleService');
+jest.mock('../services/ShiftService');
 
 import { ScheduleService } from '../services/ScheduleService';
+import { ShiftService } from '../services/ShiftService';
 import { createSchedulesRouter } from '../routes/schedules';
 import { ConflictError, NotFoundError } from '../errors';
 import { errorHandler } from '../middleware/errorHandler';
@@ -521,6 +523,31 @@ describe('schedules router POST /:id/duplicate', () => {
 
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
+  });
+});
+
+// ── POST /:id/shifts/from-template ────────────────────────────────────────────
+
+describe('schedules router POST /:id/shifts/from-template', () => {
+  const validBody = { templateId: 2, startDate: '2026-05-04', endDate: '2026-05-10', daysOfWeek: [1, 2] };
+  const post = (body: object) => request(mountApp()).post('/api/schedules/5/shifts/from-template').send(body);
+
+  it('returns 201 with the created shifts and the skipped days', async () => {
+    const data = { shiftIds: [7], skippedDates: ['2026-05-05'] };
+    const create = jest.spyOn(ShiftService.prototype, 'createShiftsFromTemplate').mockResolvedValue(data);
+    const res = await post(validBody);
+    expect(res.status).toBe(201);
+    expect(res.body.data).toEqual(data);
+    expect(create).toHaveBeenCalledWith(5, validBody, 1);
+  });
+
+  it.each([
+    ['no weekday', { daysOfWeek: [] }],
+    ['a repeated weekday', { daysOfWeek: [1, 1] }],
+    ['a weekday that does not exist', { daysOfWeek: [7] }],
+    ['a reversed range', { endDate: '2026-05-01' }],
+  ])('returns 400 for %s', async (_case, change) => {
+    expect((await post({ ...validBody, ...change })).status).toBe(400);
   });
 });
 

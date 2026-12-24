@@ -6,7 +6,7 @@
  *   - deleteSchedule happy path + missing schedule
  *   - getScheduleStatistics (zero + non-zero coverage math)
  *   - getScheduleShifts mapping
- *   - cloneSchedule happy + missing source
+ *   - duplicateSchedule happy + missing source
  *   - getSchedulesByDateRange / Department / User and getScheduleWithShifts
  *
  * @author Luca Ostinelli
@@ -137,21 +137,22 @@ describe('ScheduleService.updateSchedule', () => {
     await expect(svc.updateSchedule(1, { name: 'X' } as never)).rejects.toThrow(/archived/);
   });
 
-  it('persists each provided field and sets published_at when status -> published', async () => {
+  it('persists each provided field', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'draft' }], null])
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3 }], null])
+      .mockResolvedValueOnce([[], null]) // no overlap
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    execute.mockResolvedValueOnce([[buildScheduleRow({ status: 'published' })], null] as Tuple);
+    execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
     const svc = new ScheduleService(pool);
     const out = await svc.updateSchedule(1, {
       name: 'New',
       startDate: '2026-05-02',
       endDate: '2026-05-30',
-      status: 'published',
       notes: 'n',
-    } as never);
-    expect(out.status).toBe('published');
+    });
+    expect(conn.execute.mock.calls[2][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
+    expect(out.name).toBe('New');
   });
 
   it('throws when schedule disappears after update', async () => {
@@ -179,6 +180,7 @@ describe('ScheduleService.deleteSchedule', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft' }], null])
+      .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE shifts
@@ -267,12 +269,14 @@ describe('ScheduleService.getScheduleShifts', () => {
   });
 });
 
-describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
+describe('ScheduleService.duplicateSchedule', () => {
+  const JUNE = { name: 'New', startDate: '2026-06-01', endDate: '2026-06-30' };
+
   it('rolls back when source is missing', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]);
     const svc = new ScheduleService(pool);
-    await expect(svc.cloneSchedule(1, 'New', '2026-06-01', '2026-06-30')).rejects.toThrow(
+    await expect(svc.duplicateSchedule(1, JUNE, 7)).rejects.toThrow(
       /Source schedule not found/
     );
   });
@@ -288,6 +292,8 @@ describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
     };
     conn.execute
       .mockResolvedValueOnce([[source], null]) // source schedule
+      .mockResolvedValueOnce([[{ id: 3 }], null]) // department exists
+      .mockResolvedValueOnce([[], null]) // no overlap
       .mockResolvedValueOnce([{ insertId: 99 }, null]) // new schedule insert
       .mockResolvedValueOnce([
         [
@@ -310,7 +316,7 @@ describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT shift_skills
     execute.mockResolvedValueOnce([[buildScheduleRow({ id: 99 })], null] as Tuple);
     const svc = new ScheduleService(pool);
-    const out = await svc.duplicateSchedule(1, 'New', '2026-06-01', '2026-06-30');
+    const out = await svc.duplicateSchedule(1, JUNE, 7);
     expect(out.id).toBe(99);
   });
 
@@ -331,6 +337,8 @@ describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
           [{ id: 1, name: 'Old', department_id: 3, created_by: 1, start_date: driverDate(sourceStart) }],
           null,
         ])
+        .mockResolvedValueOnce([[{ id: 3 }], null]) // department exists
+        .mockResolvedValueOnce([[], null]) // no overlap
         .mockResolvedValueOnce([{ insertId: 99 }, null])
         .mockResolvedValueOnce([
           [
@@ -351,10 +359,10 @@ describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
         .mockResolvedValueOnce([{ insertId: 100 }, null])
         .mockResolvedValueOnce([[], null]);
       execute.mockResolvedValueOnce([[buildScheduleRow({ id: 99 })], null] as Tuple);
-      await new ScheduleService(pool).cloneSchedule(1, 'New', newStart, '2026-12-31');
-      // 4th statement on the connection is the shift INSERT; its 4th bound
+      await new ScheduleService(pool).duplicateSchedule(1, { name: 'New', startDate: newStart, endDate: '2026-12-31' }, 7);
+      // 6th statement on the connection is the shift INSERT; its 4th bound
       // value is the shifted date.
-      return conn.execute.mock.calls[3][1][3];
+      return conn.execute.mock.calls[5][1][3];
     };
 
     it('keeps a shift the same number of days after the new start', async () => {
@@ -382,11 +390,13 @@ describe('ScheduleService.cloneSchedule + duplicateSchedule', () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ id: 1, name: 'Old', department_id: 3, created_by: 1, start_date: '2026-05-01' }], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null]) // department exists
+      .mockResolvedValueOnce([[], null]) // no overlap
       .mockResolvedValueOnce([{ insertId: 99 }, null])
       .mockResolvedValueOnce([[], null]); // no shifts to clone
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ScheduleService(pool);
-    await expect(svc.cloneSchedule(1, 'New', '2026-06-01', '2026-06-30')).rejects.toThrow(
+    await expect(svc.duplicateSchedule(1, JUNE, 7)).rejects.toThrow(
       /Failed to retrieve cloned schedule/
     );
   });

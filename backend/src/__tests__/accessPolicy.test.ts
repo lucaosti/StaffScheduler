@@ -26,33 +26,36 @@ import { accessScope, idsAt } from '../middleware/accessScope';
 import { errorHandler } from '../middleware/errorHandler';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { User } from '../types';
+import { orgWide } from './helpers/permissions';
 import { policyPool } from './helpers/policyPool';
 
 const user = (over: Partial<User> = {}): User =>
-  ({ id: 1, email: 'u@x', firstName: 'U', lastName: 'X', isActive: true, permissions: ['schedule.read'], ...over }) as User;
+  ({ id: 1, email: 'u@x', firstName: 'U', lastName: 'X', isActive: true, ...orgWide(['schedule.read']), ...over }) as User;
 
 describe('scopeFor / scopeFilter', () => {
-  it('is the role scope, or unrestricted when there is none', () => {
-    expect(scopeFor(user(), 'schedule.read')).toBeNull();
-    expect(scopeFor(user({ allowedOrgUnitIds: [3] }), 'schedule.read')).toEqual([3]);
+  it('is the scope of that code alone, and nothing for a code not held', () => {
+    const caller = user({ permissionScopes: { 'schedule.read': [7], 'employee.read': null } });
+    expect(scopeFor(caller, 'schedule.read')).toEqual([7]);
+    expect(scopeFor(caller, 'employee.read')).toBeNull();
+    expect(scopeFor(caller, 'schedule.manage')).toEqual([]);
   });
 
-  it('is overridden per code by a delegation scope', () => {
-    const delegatee = user({ allowedOrgUnitIds: null, delegationScopes: [{ permissionCode: 'schedule.read', allowedOrgUnitIds: [7] }] });
-    expect(scopeFor(delegatee, 'schedule.read')).toEqual([7]);
-    expect(scopeFor(delegatee, 'employee.read')).toBeNull();
+  it('reaches nothing when the scopes were never loaded', () => {
+    const unloaded = user({ permissionScopes: undefined });
+    expect(scopeFor(unloaded, 'schedule.read')).toEqual([]);
+    expect(scopeFilter(unloaded, 'schedule.read')).toEqual([]);
+    expect(scopeFilter(unloaded, ['schedule.read'])).toEqual([]);
   });
 
   it('filters by the scope of one code, and by the union of the held ones', () => {
     expect(scopeFilter(user(), 'schedule.read')).toBeUndefined();
-    expect(scopeFilter(user({ allowedOrgUnitIds: [] }), 'schedule.read')).toEqual([]);
+    expect(scopeFilter(user({ permissionScopes: { 'schedule.read': [] } }), 'schedule.read')).toEqual([]);
     const both = user({
       permissions: ['a', 'b'],
-      allowedOrgUnitIds: [1],
-      delegationScopes: [{ permissionCode: 'b', allowedOrgUnitIds: [2, 1] }],
+      permissionScopes: { a: [1], b: [2, 1] },
     });
     expect(scopeFilter(both, ['a', 'b', 'c'])).toEqual([1, 2]);
-    expect(scopeFilter(user({ permissions: ['a'] }), ['a', 'b'])).toBeUndefined();
+    expect(scopeFilter(user(orgWide(['a'])), ['a', 'b'])).toBeUndefined();
     expect(scopeFilter(user({ permissions: [] }), ['a'])).toEqual([]);
     expect(scopeFilter(user({ permissions: undefined }), ['a'])).toEqual([]);
   });
@@ -67,7 +70,7 @@ describe('inScope / assertInScope / assertOwnerOr', () => {
   });
 
   it('refuses out-of-scope rows with the 404 a missing row gets', () => {
-    const scoped = user({ allowedOrgUnitIds: [1] });
+    const scoped = user({ permissionScopes: { 'schedule.read': [1] } });
     expect(() => assertInScope(scoped, 'schedule.read', 1)).not.toThrow();
     expect(() => assertInScope(scoped, 'schedule.read', [2, 1])).not.toThrow();
     expect(() => assertInScope(scoped, 'schedule.read', null, 'Schedule')).toThrow(new NotFoundError('Schedule not found'));
@@ -97,12 +100,12 @@ describe('SQL conditions', () => {
 });
 
 describe('drafts (#999)', () => {
-  const planner = user({ permissions: ['schedule.read', 'shift.manage'] });
+  const planner = user(orgWide(['schedule.read', 'shift.manage']));
 
   it('are visible in the units of a planning permission, never through schedule.read alone', () => {
     expect(draftUnits(user())).toEqual([]);
     expect(draftUnits(planner)).toBeUndefined();
-    expect(draftUnits({ ...planner, allowedOrgUnitIds: [4] })).toEqual([4]);
+    expect(draftUnits({ ...planner, permissionScopes: { 'shift.manage': [4] } })).toEqual([4]);
   });
 
   it('are filtered out of a query unless their unit is allowed', () => {
@@ -121,7 +124,7 @@ describe('drafts (#999)', () => {
     p.execute.mockResolvedValue([[{ id: 9, unit: 2, owner: 1, draft: 1 }], null]);
     await expect(policy.assertReach(user(), 'schedule.read', 'schedule', 9)).rejects.toThrow('Schedule not found');
     await expect(policy.assertOwnerOrReach(user(), 'assignment.manage', 'assignment', 9)).rejects.toThrow('Assignment not found');
-    await expect(policy.assertReach({ ...planner, allowedOrgUnitIds: [2] }, 'schedule.read', 'shift', 9)).resolves.toBeUndefined();
+    await expect(policy.assertReach({ ...planner, permissionScopes: { 'schedule.read': [2], 'shift.manage': [2] } }, 'schedule.read', 'shift', 9)).resolves.toBeUndefined();
     p.execute.mockResolvedValue([[{ id: 9, unit: 2, owner: 1, draft: 0 }], null]);
     await expect(policy.assertReach(user(), 'schedule.read', 'schedule', 9)).resolves.toBeUndefined();
     await expect(policy.assertOwnerOrReach(user(), 'assignment.manage', 'assignment', 9)).resolves.toBeUndefined();
@@ -129,8 +132,8 @@ describe('drafts (#999)', () => {
 });
 
 describe('AccessPolicy', () => {
-  const scoped = user({ allowedOrgUnitIds: [1] });
-  const planner = user({ permissions: ['schedule.read', 'schedule.manage'] });
+  const scoped = user({ permissionScopes: { 'schedule.read': [1] } });
+  const planner = user(orgWide(['schedule.read', 'schedule.manage']));
 
   it('lets unrestricted callers through without a query', async () => {
     const p = policyPool();
@@ -166,7 +169,7 @@ describe('AccessPolicy', () => {
     await expect(policy.assertOwnerOrReach(employee, 'assignment.manage', 'assignment', 9)).resolves.toBeUndefined();
     p.row(6, [2]);
     await expect(policy.assertOwnerOrReach(employee, 'assignment.manage', 'assignment', 9)).rejects.toThrow(ForbiddenError);
-    const manager = user({ id: 7, permissions: ['assignment.manage'], allowedOrgUnitIds: [2] });
+    const manager = user({ id: 7, permissions: ['assignment.manage'], permissionScopes: { 'assignment.manage': [2] } });
     await expect(policy.assertOwnerOrReach(manager, 'assignment.manage', 'timeOff', 9)).resolves.toBeUndefined();
     p.row(6, [3]);
     await expect(policy.assertOwnerOrReach(manager, 'assignment.manage', 'attendance', 9)).rejects.toThrow('Attendance record not found');
@@ -241,7 +244,7 @@ describe('AccessPolicy', () => {
   it('reaches a swap only when both of its assignments are in scope', async () => {
     const p = policyPool();
     const policy = new AccessPolicy(p.pool);
-    const approver = user({ permissions: ['shiftswap.approve'], allowedOrgUnitIds: [1] });
+    const approver = user({ permissions: ['shiftswap.approve'], permissionScopes: { 'shiftswap.approve': [1] } });
     // One row per assignment (the party), each with its shift's unit.
     const sides = (a: number | null, b: number | null) =>
       p.execute.mockResolvedValue([[{ id: 3, unit: a, party: 10 }, { id: 3, unit: b, party: 11 }], null]);
@@ -267,6 +270,7 @@ describe('AccessPolicy', () => {
       ['policyException', 'Policy exception'],
       ['shiftSwap', 'Shift swap request'],
       ['attendance', 'Attendance record'],
+      ['attendancePeriod', 'Attendance period'],
       ['loan', 'Loan'],
       ['assignment', 'Assignment'],
     ] as const) {
@@ -350,6 +354,6 @@ describe('accessScope guards', () => {
   });
 
   function scoped(): User {
-    return user({ allowedOrgUnitIds: [1] });
+    return user({ permissionScopes: { 'schedule.read': [1] } });
   }
 });

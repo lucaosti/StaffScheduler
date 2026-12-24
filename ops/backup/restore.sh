@@ -8,7 +8,8 @@
 # restored is not a backup. This script is the exact path the CI restore job
 # exercises, so "our backups restore" is proven on every scheduled run rather
 # than assumed. It restores into DB_NAME as-is; point DB_NAME at a scratch
-# database first if you are validating rather than recovering.
+# database first if you are validating rather than recovering, and name the dump:
+# --latest looks for dumps of DB_NAME.
 #
 # WHY THE DUMP IS VERIFIED BEFORE THE SERVER SEES IT (#846). `gunzip | mysql`
 # without pipefail reports mysql's status, and mysql happily applies a stream

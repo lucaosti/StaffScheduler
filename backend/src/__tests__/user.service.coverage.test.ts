@@ -73,6 +73,7 @@ describe('UserService.createUser with roleIds', () => {
       firstName: 'A',
       lastName: 'B',
       roleIds: [1, 2],
+      orgUnitId: 4,
     } as never);
     expect(out.id).toBe(1);
     // Verify the role INSERT was called (third conn.execute call)

@@ -35,11 +35,14 @@ describe('approve() on a step followed by the requester\'s own', () => {
     ['shift swap', ShiftSwapService],
     ['policy exception', PolicyExceptionService],
   ])('approves both steps of a %s', async (_name, Service) => {
-    jest.spyOn(ApprovalDecisionService.prototype, 'wouldBeFinalStep').mockResolvedValue(false);
     jest
       .spyOn(ApprovalDecisionService.prototype, 'decidePendingApproval')
       .mockResolvedValue({ isFinalStep: false, autoApproveNext: true } as never);
-    const pool = { execute: jest.fn().mockResolvedValue([[row], null]) } as never;
+    const conn = { execute: jest.fn(), beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
+    const pool = {
+      execute: jest.fn().mockResolvedValue([[row], null]),
+      getConnection: jest.fn().mockResolvedValue(conn),
+    } as never;
     const service = new Service(pool) as { approve: (...args: unknown[]) => Promise<unknown> };
     const firstApproval = service.approve.bind(service);
     const nextApproval = jest.spyOn(service, 'approve').mockResolvedValue({ id: 42, status: 'approved' });

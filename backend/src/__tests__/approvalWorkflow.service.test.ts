@@ -101,12 +101,12 @@ describe('ApprovalWorkflowService.listWorkflows', () => {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('ApprovalWorkflowService.getWorkflowByChangeType', () => {
-  it('returns null when no workflow matches the change type', async () => {
+  it('returns null when the type has no workflow', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApprovalWorkflowService(pool);
-    const result = await svc.getWorkflowByChangeType('Unknown.Type');
+    const result = await svc.getWorkflowByChangeType('Policy.Exception');
 
     expect(result).toBeNull();
   });

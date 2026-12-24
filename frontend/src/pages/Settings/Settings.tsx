@@ -9,6 +9,8 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
+import { useEnabledModules } from '../../hooks/useModules';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
 import SystemSection from '../Settings/SystemSection';
@@ -23,11 +25,13 @@ import TranslationOverridesSection from '../Settings/TranslationOverridesSection
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = user?.permissions?.includes('settings.manage');
+  const { isModuleOn } = useEnabledModules();
+  const isAdmin = can(user, 'settings.manage');
+  const canManageKiosks = isAdmin && isModuleOn('kiosk');
   // Separate from `isAdmin`: deciding what the organization is measured
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
-  const canManageCostPlans = user?.permissions?.includes('report.manage');
+  const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
 
   const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'translations'>('personal');
 
@@ -109,7 +113,7 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
-            {isAdmin && (
+            {canManageKiosks && (
               <li className="nav-item">
                 <button
                   className={`nav-link ${activeTab === 'geofences' ? 'active' : ''}`}
@@ -119,7 +123,7 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
-            {isAdmin && (
+            {canManageKiosks && (
               <li className="nav-item">
                 <button
                   className={`nav-link ${activeTab === 'kiosks' ? 'active' : ''}`}
@@ -169,9 +173,9 @@ const Settings: React.FC = () => {
         <FieldPolicySection organizationName={user?.organizationName ?? null} />
       )}
 
-      {activeTab === 'geofences' && isAdmin && <GeofenceSection />}
+      {activeTab === 'geofences' && canManageKiosks && <GeofenceSection />}
 
-      {activeTab === 'kiosks' && isAdmin && <KioskDevicesSection />}
+      {activeTab === 'kiosks' && canManageKiosks && <KioskDevicesSection />}
 
       {activeTab === 'costPlans' && canManageCostPlans && <CostPlansSection />}
 

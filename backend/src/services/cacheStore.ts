@@ -114,11 +114,10 @@ const redis = getRequestPathRedis;
  * anyway. Redis stores it with native EX so it self-cleans.
  */
 export const blacklistJti = async (jti: string, ttlMs: number): Promise<void> => {
-  const ttlSec = Math.max(1, Math.ceil(ttlMs / 1000));
   const client = getRedis();
   if (client) {
     try {
-      await client.set(`${BLACKLIST_PREFIX}${jti}`, '1', 'EX', ttlSec);
+      await client.set(`${BLACKLIST_PREFIX}${jti}`, '1', 'PX', ttlMs);
       return;
     } catch (err) {
       reportRedisFailure('jti.blacklist', err); // and fall through to memory

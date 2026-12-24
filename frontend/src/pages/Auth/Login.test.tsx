@@ -5,8 +5,9 @@
  * then drives the form via userEvent and asserts on the login() mock.
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { render } from '../../test-utils/renderWithClient';
 
 // Hoisting-safe mocks: jest.mock factories can only reference variables
 // whose names start with 'mock'. Define them before importing the unit
@@ -16,6 +17,7 @@ const mockLogin = jest.fn();
 const mockRequestLoginChallenge = jest.fn();
 
 jest.mock('react-router', () => ({
+  Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
   useNavigate: () => mockNavigate,
   useLocation: () => ({ state: null, pathname: '/login' }),
 }));
@@ -29,6 +31,9 @@ jest.mock('../../services/twoFactorService', () => ({
   requestLoginChallenge: (...args: unknown[]) => mockRequestLoginChallenge(...args),
 }));
 
+const mockGetSystemInfo = jest.fn();
+jest.mock('../../services/systemService', () => ({ getSystemInfo: () => mockGetSystemInfo() }));
+
 import Login from './Login';
 import { ApiError } from '../../services/apiUtils';
 
@@ -37,6 +42,19 @@ describe('<Login />', () => {
     mockNavigate.mockReset();
     mockLogin.mockReset();
     mockRequestLoginChallenge.mockReset();
+    mockGetSystemInfo.mockReset().mockResolvedValue({ success: true, data: { passwordResetAvailable: false } });
+  });
+
+  it('links to the password reset when the system can email one', async () => {
+    mockGetSystemInfo.mockResolvedValue({ success: true, data: { passwordResetAvailable: true } });
+    render(<Login />);
+    expect(await screen.findByRole('link', { name: /forgot your password/i })).toHaveAttribute('href', '/forgot-password');
+  });
+
+  it('shows no reset link when the system cannot email one', async () => {
+    render(<Login />);
+    await waitFor(() => expect(mockGetSystemInfo).toHaveBeenCalled());
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('renders the email + password fields', () => {

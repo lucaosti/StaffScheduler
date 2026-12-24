@@ -24,6 +24,23 @@ import {
 } from '../types';
 import { logger } from '../config/logger';
 import { unitCondition } from './access/AccessPolicy';
+import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
+import type { NamedRequiredSkill } from '../schemas';
+
+const mapTemplate = (row: RowDataPacket, requiredSkills: NamedRequiredSkill[] = []): ShiftTemplate => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  departmentId: row.department_id,
+  startTime: row.start_time,
+  endTime: row.end_time,
+  minStaff: row.min_staff,
+  maxStaff: row.max_staff,
+  requiredSkills,
+  isActive: Boolean(row.is_active),
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
 
 export class ShiftTemplateService {
   constructor(private pool: Pool) {}
@@ -37,19 +54,8 @@ export class ShiftTemplateService {
         `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC LIMIT 1000`,
         scope?.params ?? []
       );
-      return rows.map((row: any) => ({
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        departmentId: row.department_id,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        isActive: Boolean(row.is_active),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
+      const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
+      return rows.map((row) => mapTemplate(row, skills.get(row.id)));
     } catch (error) {
       logger.error('Failed to get shift templates:', error);
       throw error;
@@ -63,20 +69,8 @@ export class ShiftTemplateService {
         [id]
       );
       if (rows.length === 0) return null;
-      const row = rows[0];
-      return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        departmentId: row.department_id,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        isActive: Boolean(row.is_active),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      };
+      const skills = await readRequiredSkills(this.pool, 'template', [id]);
+      return mapTemplate(rows[0], skills.get(id));
     } catch (error) {
       logger.error('Failed to get shift template:', error);
       throw error;
@@ -91,6 +85,7 @@ export class ShiftTemplateService {
           'INSERT INTO shift_templates (name, description, department_id, start_time, end_time, min_staff, max_staff) VALUES (?, ?, ?, ?, ?, ?, ?)',
           [templateData.name, templateData.description || null, templateData.departmentId, templateData.startTime, templateData.endTime, templateData.minStaff, templateData.maxStaff]
         );
+        await addRequiredSkills(connection, 'template', result.insertId, templateData.requiredSkills);
         await connection.commit();
         logger.info('Shift template created: ' + result.insertId);
         const created = await this.getShiftTemplateById(result.insertId);
@@ -141,6 +136,7 @@ export class ShiftTemplateService {
           values.push(id);
           await connection.execute(`UPDATE shift_templates SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
         }
+        await replaceRequiredSkills(connection, 'template', id, templateData.requiredSkills);
         await connection.commit();
         logger.info('Shift template updated: ' + id);
         return this.getShiftTemplateById(id);

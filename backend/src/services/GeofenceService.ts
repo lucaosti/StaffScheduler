@@ -59,20 +59,21 @@ export class GeofenceService {
       'INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, ?, ?, ?)',
       [departmentId, data.name, JSON.stringify(data.polygon), data.isActive ?? true]
     );
-    const created = await this.getById(result.insertId);
+    const created = await this.getById(departmentId, result.insertId);
     if (!created) throw new Error('Failed to retrieve created geofence');
     return created;
   }
 
-  async getById(id: number): Promise<Geofence | null> {
+  private async getById(departmentId: number, id: number): Promise<Geofence | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      'SELECT * FROM department_geofences WHERE id = ? LIMIT 1',
-      [id]
+      'SELECT * FROM department_geofences WHERE id = ? AND department_id = ?',
+      [id, departmentId]
     );
     return rows.length > 0 ? rowToGeofence(rows[0]) : null;
   }
 
   async update(
+    departmentId: number,
     id: number,
     data: { name?: string; polygon?: GeoPoint[]; isActive?: boolean }
   ): Promise<Geofence> {
@@ -93,23 +94,23 @@ export class GeofenceService {
     }
 
     if (updates.length > 0) {
-      values.push(id);
+      values.push(id, departmentId);
       const [result] = await this.pool.execute<ResultSetHeader>(
-        `UPDATE department_geofences SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        `UPDATE department_geofences SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND department_id = ?`,
         values
       );
       if (result.affectedRows === 0) throw new NotFoundError('Geofence not found');
     }
 
-    const updated = await this.getById(id);
+    const updated = await this.getById(departmentId, id);
     if (!updated) throw new NotFoundError('Geofence not found');
     return updated;
   }
 
-  async delete(id: number): Promise<boolean> {
+  async delete(departmentId: number, id: number): Promise<boolean> {
     const [result] = await this.pool.execute<ResultSetHeader>(
-      'DELETE FROM department_geofences WHERE id = ?',
-      [id]
+      'DELETE FROM department_geofences WHERE id = ? AND department_id = ?',
+      [id, departmentId]
     );
     if (result.affectedRows === 0) throw new NotFoundError('Geofence not found');
     return true;

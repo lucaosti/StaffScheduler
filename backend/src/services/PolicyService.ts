@@ -14,6 +14,7 @@
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
+import { policyKeysFor } from '../schemas';
 
 type PolicyScope = 'global' | 'org_unit' | 'schedule' | 'shift_template';
 
@@ -49,26 +50,26 @@ interface UpdatePolicyInput {
 }
 
 /**
- * Known policy keys that `PolicyValidator` cannot give real effect to.
- *
- * `staffing_min` is the one case: it has no per-assignment meaning (adding
- * one person to a shift only ever moves it toward a minimum, never away
- * from it), and the actual minimum-staffing check already exists, per-shift,
- * as `shifts.min_staff` / `shift_templates.min_staff` — enforced by both
- * scheduling engines via `coverageShortfalls`. A scope-level `policies` row
- * for it would sit in the table looking configured while doing nothing,
- * exactly the silent-no-op this rejection exists to prevent. Rejected here,
- * not left to the free-text `policyKey` catalog, precisely because it LOOKS
- * like a real, well-known key — an organization typing `staffing_min` is
- * trying to configure the thing shift/template `min_staff` already does.
+ * Refuses a policy nothing would enforce: saved, it would look configured
+ * while doing nothing. `staffing_min` gets its own message because the check
+ * it names exists elsewhere, as `min_staff` on a shift or shift template.
  */
-const UNENFORCEABLE_POLICY_KEYS = new Set(['staffing_min']);
-
-const rejectIfUnenforceable = (policyKey: string): void => {
-  if (UNENFORCEABLE_POLICY_KEYS.has(policyKey)) {
+const assertEnforced = ({ scopeType, scopeId, policyKey }: Pick<CreatePolicyInput, 'scopeType' | 'scopeId' | 'policyKey'>): void => {
+  if (policyKey === 'staffing_min') {
     throw new ConflictError(
       `Policy key '${policyKey}' is not enforced by the policy engine — set 'minStaff' directly on the shift or shift template instead, which the scheduling engine already honors.`
     );
+  }
+  if (!policyKeysFor('global').includes(policyKey)) {
+    throw new ConflictError(
+      `Unknown policy key '${policyKey}'. Valid keys: ${policyKeysFor('global').join(', ')}.`
+    );
+  }
+  if (!policyKeysFor(scopeType).includes(policyKey)) {
+    throw new ConflictError(`Policy key '${policyKey}' is enforced only with the 'global' scope.`);
+  }
+  if (scopeType !== 'global' && !scopeId) {
+    throw new ConflictError(`A policy with the '${scopeType}' scope needs a scopeId.`);
   }
 };
 
@@ -141,8 +142,9 @@ export class PolicyService {
   }
 
   async create(input: CreatePolicyInput): Promise<Policy> {
-    if (!input.policyKey?.trim()) throw new ConflictError('policyKey is required');
-    rejectIfUnenforceable(input.policyKey.trim());
+    const policyKey = input.policyKey?.trim();
+    if (!policyKey) throw new ConflictError('policyKey is required');
+    assertEnforced({ ...input, policyKey });
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policies
          (scope_type, scope_id, policy_key, policy_value, description, imposed_by_user_id)
@@ -150,7 +152,7 @@ export class PolicyService {
       [
         input.scopeType,
         input.scopeId ?? null,
-        input.policyKey.trim(),
+        policyKey,
         JSON.stringify(input.policyValue ?? null),
         input.description ?? null,
         input.imposedByUserId,
@@ -174,7 +176,8 @@ export class PolicyService {
       description: patch.description !== undefined ? patch.description : existing.description,
       isActive: patch.isActive ?? existing.isActive,
     };
-    rejectIfUnenforceable(merged.policyKey);
+    // A policy saved before this check can still be switched off.
+    if (merged.isActive) assertEnforced(merged);
     await this.pool.execute(
       `UPDATE policies
           SET scope_type = ?, scope_id = ?, policy_key = ?, policy_value = ?, description = ?, is_active = ?

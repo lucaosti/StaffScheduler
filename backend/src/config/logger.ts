@@ -5,12 +5,11 @@
  * matters and what it replaced); every other module can safely import this
  * one without risking a cycle.
  *
- * File transport always runs (rotated, JSON in production for structured
- * ingestion, colorized text alongside it in development); console transport
- * is development-only, since a production process's stdout is not where
- * anyone reads logs from. Both are disabled entirely under `NODE_ENV=test`
- * — see the `isTest` block below for why silencing, not just muting a
- * transport, is required there.
+ * File and console transports both run, except under `NODE_ENV=test`, where
+ * both are disabled (see the `isTest` block below for why silencing, not just
+ * muting a transport, is required there). In production the console carries the
+ * same JSON lines as the file, for `docker compose logs`; in development it is
+ * colorized text.
  *
  * @author Luca Ostinelli
  */
@@ -52,7 +51,7 @@ const requestIdFormat = winston.format((info) => {
  * 
  * Transport Configuration:
  * - File transport: Always enabled with rotation settings
- * - Console transport: Only enabled in non-production environments
+ * - Console transport: JSON in production, colorized text in development
  * 
  * Format Configuration:
  * - Timestamp: ISO format for all log entries
@@ -87,14 +86,12 @@ const logger = winston.createLogger({
       ],
 });
 
-// If we're not in production (and not in test), log to the console as well.
-if (!isTest && config.server.env !== 'production') {
-  logger.add(new winston.transports.Console({
-    format: winston.format.combine(
-      winston.format.colorize(),
-      winston.format.simple()
-    )
-  }));
+if (!isTest) {
+  logger.add(new winston.transports.Console(
+    config.server.env === 'production'
+      ? {}
+      : { format: winston.format.combine(winston.format.colorize(), winston.format.simple()) }
+  ));
 }
 
 export { logger };

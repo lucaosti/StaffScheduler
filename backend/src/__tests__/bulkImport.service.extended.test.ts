@@ -6,11 +6,11 @@
  */
 
 import { BulkImportService } from '../services/BulkImportService';
-import { ADMIN_ACTOR } from './helpers/permissions';
+import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 import { NotFoundError } from '../errors';
 
 /** An unscoped importer: the scope check passes without a query. */
-const UNSCOPED = { id: 1, permissions: ['shift.manage'], allowedOrgUnitIds: null } as never;
+const UNSCOPED = { id: 1, ...orgWide(['shift.manage']) } as never;
 
 const makePool = () => {
   const conn = {
@@ -36,7 +36,7 @@ describe('BulkImportService.importEmployees — DB error rollback', () => {
     conn.execute.mockRejectedValueOnce(dbErr);
 
     const service = new BulkImportService(pool);
-    await expect(service.importEmployees(csv, 'pw', ADMIN_ACTOR)).rejects.toThrow('DB constraint violation');
+    await expect(service.importEmployees(csv, 4, 'pw', ADMIN_ACTOR)).rejects.toThrow('DB constraint violation');
     expect(conn.rollback).toHaveBeenCalled();
     expect(conn.release).toHaveBeenCalled();
   });
@@ -100,7 +100,7 @@ describe('BulkImportService.importShifts', () => {
     const { pool, execute, conn } = makePool();
     // The schedule resolves to org unit 9; the importer is scoped to unit 5.
     execute.mockResolvedValue([[{ id: 1, unit: 9, owner: null }], null]);
-    const scoped = { id: 1, permissions: ['shift.manage'], allowedOrgUnitIds: [5] } as never;
+    const scoped = { id: 1, permissions: ['shift.manage'], permissionScopes: { 'shift.manage': [5] } } as never;
     await expect(new BulkImportService(pool).importShifts(csv, scoped)).rejects.toThrow(NotFoundError);
     expect(conn.beginTransaction).not.toHaveBeenCalled();
   });

@@ -94,6 +94,13 @@ jest.mock('../services/PayrollExportWorker', () => ({
   stopPayrollExportWorker: (...args: unknown[]) => mockStopPayrollExportWorker(...args),
 }));
 
+const mockStartEscalationWorker = jest.fn();
+const mockStopEscalationWorker = jest.fn();
+jest.mock('../services/EscalationWorker', () => ({
+  startEscalationWorker: (...args: unknown[]) => mockStartEscalationWorker(...args),
+  stopEscalationWorker: (...args: unknown[]) => mockStopEscalationWorker(...args),
+}));
+
 // Same #394 pattern as PayrollExportWorker above, for the worker added
 // alongside native push: left unmocked, the happy path would call the REAL
 // startNativePushWorker(pool) against mockPool, arming a real leaked timer.
@@ -129,6 +136,8 @@ describe('startServer()', () => {
     mockStopPayrollExportWorker.mockReset();
     mockStartNativePushWorker.mockReset();
     mockStopNativePushWorker.mockReset();
+    mockStartEscalationWorker.mockReset();
+    mockStopEscalationWorker.mockReset();
 
     // Prevent process.exit from terminating the test runner.
     exitSpy = jest
@@ -215,6 +224,7 @@ describe('startServer()', () => {
       expect(mockStartWebhookWorker).not.toHaveBeenCalled();
       expect(mockStartPayrollExportWorker).not.toHaveBeenCalled();
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
+      expect(mockStartEscalationWorker).not.toHaveBeenCalled();
       expect(mockListen).not.toHaveBeenCalled();
     });
   });
@@ -243,6 +253,7 @@ describe('startServer()', () => {
       expect(mockStartNativePushWorker).toHaveBeenCalledWith(mockPool);
       // #825: an unhandled rejection is logged, not allowed to exit the process.
       expect(processOnSpy).toHaveBeenCalledWith('unhandledRejection', expect.any(Function));
+      expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
     });
   });
 });

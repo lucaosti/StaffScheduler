@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useMyAttendanceQuery,
-  usePendingAttendanceQuery,
+  useAttendanceReviewQuery,
   useAttendanceCostQuery,
   useAttendanceMutations,
 } from './useAttendance';
@@ -11,7 +11,6 @@ import {
   clockIn,
   clockOut,
   getAttendanceRecords,
-  getPendingApprovals,
   approveAttendance,
   rejectAttendance,
   getCostEstimate,
@@ -22,7 +21,6 @@ jest.mock('../services/attendanceService', () => ({
   clockIn: jest.fn(),
   clockOut: jest.fn(),
   getAttendanceRecords: jest.fn(),
-  getPendingApprovals: jest.fn(),
   approveAttendance: jest.fn(),
   rejectAttendance: jest.fn(),
   getCostEstimate: jest.fn(),
@@ -48,16 +46,17 @@ describe('useMyAttendanceQuery', () => {
   });
 });
 
-describe('usePendingAttendanceQuery', () => {
+describe('useAttendanceReviewQuery', () => {
   it('does not fetch when disabled (non-approver)', () => {
-    renderHook(() => usePendingAttendanceQuery(false), { wrapper: makeWrapper(makeClient()) });
-    expect(getPendingApprovals).not.toHaveBeenCalled();
+    renderHook(() => useAttendanceReviewQuery(false, 'pending'), { wrapper: makeWrapper(makeClient()) });
+    expect(getAttendanceRecords).not.toHaveBeenCalled();
   });
 
   it('fetches the queue when enabled', async () => {
-    (getPendingApprovals as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
-    const { result } = renderHook(() => usePendingAttendanceQuery(true), { wrapper: makeWrapper(makeClient()) });
+    (getAttendanceRecords as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
+    const { result } = renderHook(() => useAttendanceReviewQuery(true, 'pending'), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(getAttendanceRecords).toHaveBeenCalledWith({ status: 'pending' });
     expect(result.current.data).toEqual([{ id: 1 }]);
   });
 });

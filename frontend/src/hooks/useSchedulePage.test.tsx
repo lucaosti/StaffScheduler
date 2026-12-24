@@ -5,13 +5,12 @@ import {
   resetOptimizationWatch,
   schedulePageKey,
   useFinishedOptimizationRefresh,
-  useScheduleAssignments,
   useScheduleMutations,
   useSchedulePageData,
+  useScheduleShifts,
 } from './useSchedulePage';
 import * as scheduleService from '../services/scheduleService';
 import * as employeeService from '../services/employeeService';
-import * as shiftService from '../services/shiftService';
 import * as departmentService from '../services/departmentService';
 
 jest.mock('../services/scheduleService', () => ({
@@ -25,7 +24,6 @@ jest.mock('../services/scheduleService', () => ({
   archiveSchedule: jest.fn(),
 }));
 jest.mock('../services/employeeService', () => ({ __esModule: true, getEmployees: jest.fn() }));
-jest.mock('../services/shiftService', () => ({ __esModule: true, getShifts: jest.fn() }));
 jest.mock('../services/departmentService', () => ({ __esModule: true, getDepartments: jest.fn() }));
 
 const makeWrapper = (client: QueryClient) => {
@@ -38,7 +36,6 @@ const makeWrapper = (client: QueryClient) => {
 beforeEach(() => {
   jest.clearAllMocks();
   (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
-  (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: true, data: [] });
   (departmentService.getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [] });
 });
 
@@ -50,7 +47,7 @@ describe('useSchedulePageData', () => {
     await waitFor(() => expect(result.current.query.isError).toBe(true));
   });
 
-  it('degrades employees/shifts/departments to empty on their own failure, without throwing', async () => {
+  it('degrades employees/departments to empty on their own failure, without throwing', async () => {
     (scheduleService.getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [] });
     (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: false });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -59,7 +56,7 @@ describe('useSchedulePageData', () => {
     expect(result.current.query.data?.employees).toEqual([]);
   });
 
-  it('loads the lists without fetching any schedule\'s assignments', async () => {
+  it('loads the lists without fetching any schedule\'s shifts', async () => {
     (scheduleService.getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useSchedulePageData(), { wrapper: makeWrapper(client) });
@@ -84,7 +81,7 @@ describe('useSchedulePageData', () => {
  * #844: the page loaded assignments for `schedules[0]` only, so a week whose
  * shifts belonged to any other schedule rendered as unstaffed.
  */
-describe('useScheduleAssignments', () => {
+describe('useScheduleShifts', () => {
   const week = { startDate: '2026-08-02', endDate: '2026-08-08' };
   const schedules = [
     { id: 1, startDate: '2026-07-01', endDate: '2026-07-31' }, // ends before the week
@@ -101,25 +98,25 @@ describe('useScheduleAssignments', () => {
     );
   });
 
-  it('collects the assignments of every schedule overlapping the visible range', async () => {
+  it('collects the shifts of every schedule overlapping the visible range', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useScheduleAssignments(schedules, week), {
+    const { result } = renderHook(() => useScheduleShifts(schedules, week), {
       wrapper: makeWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.assignments).toHaveLength(2));
-    expect(result.current.assignments).toEqual([{ id: 200 }, { id: 300 }]);
+    await waitFor(() => expect(result.current.shifts).toHaveLength(2));
+    expect(result.current.shifts.map((shift) => shift.id)).toEqual([20, 30]);
     expect(scheduleService.getScheduleWithShifts).not.toHaveBeenCalledWith(1);
   });
 
   it('caches per schedule under the schedule-page key, so the page reload refreshes them', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useScheduleAssignments(schedules, week), {
+    const { result } = renderHook(() => useScheduleShifts(schedules, week), {
       wrapper: makeWrapper(client),
     });
-    await waitFor(() => expect(result.current.assignments).toHaveLength(2));
+    await waitFor(() => expect(result.current.shifts).toHaveLength(2));
 
-    expect(client.getQueryData([...schedulePageKey, 'assignments', 2])).toEqual([{ id: 200 }]);
+    expect(client.getQueryData([...schedulePageKey, 'shifts', 2])).toHaveLength(1);
   });
 });
 

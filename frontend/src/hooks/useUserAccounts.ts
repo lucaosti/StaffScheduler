@@ -13,6 +13,7 @@ import {
   createUserAccount,
   deactivateUserAccount,
   getUserAccounts,
+  inviteUserAccount,
   UserAccount,
   UserFilters,
   updateUserAccount,
@@ -45,6 +46,7 @@ export function useUserAccountMutations() {
         updateUserAccount(id, body),
       onSuccess: invalidate,
     }),
+    invite: useMutation({ mutationFn: inviteUserAccount }),
     deactivate: useMutation({
       mutationFn: (id: number) => deactivateUserAccount(id),
       onSuccess: invalidate,

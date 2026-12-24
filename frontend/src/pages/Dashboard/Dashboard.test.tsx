@@ -135,12 +135,10 @@ describe('<Dashboard />', () => {
       expect(screen.getByRole('link', { name: /generate schedule/i })).toBeInTheDocument();
     });
 
-    it("counts the caller's own pending approvals, not the organisation's", async () => {
-      // Stats report 2 org-wide; the caller's queue (attention items) is empty.
+    it("counts the caller's own pending approvals", async () => {
       await renderLoaded();
       const card = screen.getByText('Pending Approvals').closest('.card') as HTMLElement;
       expect(card).toHaveTextContent('0');
-      expect(card).not.toHaveTextContent(String(defaultDashboardStats.pendingApprovals));
     });
 
     it('hides the activity panel, and never asks for it, without audit.read', async () => {

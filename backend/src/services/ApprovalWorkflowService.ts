@@ -14,7 +14,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
-import { ApprovalWorkflow, ApprovalStep, ApproverScope, CreateApprovalWorkflowRequest } from '../types';
+import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope, CreateApprovalWorkflowRequest } from '../types';
 
 export class ApprovalWorkflowService {
   constructor(private pool: Pool) {}
@@ -59,7 +59,7 @@ export class ApprovalWorkflowService {
     return Array.from(workflowMap.values());
   }
 
-  async getWorkflowByChangeType(changeType: string): Promise<ApprovalWorkflow | null> {
+  async getWorkflowByChangeType(changeType: ApprovalChangeType): Promise<ApprovalWorkflow | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, change_type, description, created_at, updated_at
          FROM approval_workflows WHERE change_type = ? LIMIT 1`,

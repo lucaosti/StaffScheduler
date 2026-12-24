@@ -28,6 +28,7 @@ const STATUS_BADGE: Record<string, string> = {
   approved: 'bg-success',
   rejected: 'bg-danger',
   escalated: 'bg-secondary',
+  skipped: 'bg-secondary',
 };
 
 const STATUS_LABEL_KEYS: Record<string, string> = {
@@ -35,6 +36,7 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
   approved: 'approvals.status.approved',
   rejected: 'approvals.status.rejected',
   escalated: 'approvals.status.escalated',
+  skipped: 'approvals.status.skipped',
 };
 
 const REASSIGNMENT_LABEL_KEYS: Record<string, string> = {

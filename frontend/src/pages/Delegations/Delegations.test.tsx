@@ -207,7 +207,9 @@ describe('<Delegations />', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /submit delegation/i }));
 
-    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ expiresAt: new Date('2025-12-31T00:00').toISOString() })
+    ));
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

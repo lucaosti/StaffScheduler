@@ -13,9 +13,8 @@
  * routes declare it (see `middleware/accessScope.ts`) instead of implementing it.
  *
  * SCOPE IS PER PERMISSION. A role grant may carry an org unit and a delegation
- * may carry one too. `allowedOrgUnitIds` is the scope of the caller's roles;
- * `delegationScopes` overrides it for the codes that scoped delegations grant
- * (computed in `RbacService.getEffectiveDelegationScopes`). Asking "what may
+ * may carry one too; `permissionScopes` holds what each code reaches through
+ * all of them (`RbacService.getPermissionScopes`). Asking "what may
  * this caller reach WITH THIS PERMISSION" is therefore the only correct
  * question: a delegatee holding `schedule.manage` for ward A through a
  * delegation, and nothing through their roles, must not manage ward B's
@@ -60,7 +59,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ForbiddenError, NotFoundError } from '../../errors';
 import { User } from '../../types';
 import { inClause, UNPUBLISHED_SQL } from '../../utils/sql';
@@ -77,6 +76,7 @@ export type ScopedKind =
   | 'assignment'
   | 'timeOff'
   | 'attendance'
+  | 'attendancePeriod'
   | 'loan'
   | 'costPlan'
   | 'orgUnit'
@@ -87,14 +87,10 @@ export type ScopedKind =
   | 'policyException'
   | 'placeableUser';
 
-/**
- * The caller's scope for one permission: the delegation override for that code
- * when there is one, otherwise the scope of their roles.
- */
+/** The caller's scope for one permission; one they do not hold, or whose scopes were never loaded, reaches nothing. */
 export const scopeFor = (user: User, permission: string): Scope => {
-  const override = user.delegationScopes?.find((s) => s.permissionCode === permission);
-  if (override) return override.allowedOrgUnitIds;
-  return user.allowedOrgUnitIds ?? null;
+  const scope = user.permissionScopes?.[permission];
+  return scope === undefined ? [] : scope;
 };
 
 /**
@@ -187,25 +183,27 @@ export const visibleSchedule = (
 /**
  * The codes a unit scope can bound: every operation they admit touches a
  * unit-owned row or lists by scope — none reads or writes organization-wide
- * data, and none is a known unscoped gap. A delegation
+ * data. A delegation
  * scoped to a unit may carry only these (DelegationService) — a scoped
  * `role.manage` would still assign any role to anyone, because nothing about
  * role administration belongs to a unit.
  *
  * Not maintained by hand in isolation: the authorization matrix suite derives
  * this set from the declared table (codes of `unit`/`filtered` operations,
- * minus any code that also admits an `org`, `shared` or `gap` one, handler
- * checks included) and fails when it differs. Closing a gap is therefore what
- * can make a code delegable for one unit again.
+ * minus any code that also admits an `org` or `shared` one, handler checks
+ * included) and fails when it differs.
  */
 export const UNIT_SCOPED_PERMISSIONS: ReadonlySet<string> = new Set([
   'assignment.manage',
   'attendance.approve',
   'attendance.read',
+  'department.manage',
   'loan.approve',
   'loan.request',
   'oncall.manage',
+  'policy.approve',
   'report.manage',
+  'report.read',
   'schedule.manage',
   'schedule.optimize',
   'schedule.publish',
@@ -215,6 +213,8 @@ export const UNIT_SCOPED_PERMISSIONS: ReadonlySet<string> = new Set([
   'timeline.read',
   'timeline.read_all',
   'timeoff.approve',
+  'user.read',
+  'user.read_all',
 ]);
 
 
@@ -291,6 +291,7 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
     sql: (ids) => `SELECT a.id, uou.org_unit_id AS unit, a.user_id AS owner, NULL AS party FROM attendance_records a
             LEFT JOIN user_org_units uou ON uou.user_id = a.user_id WHERE a.id IN (${ids})`,
   },
+  attendancePeriod: { label: 'Attendance period', sql: (ids) => `SELECT id, org_unit_id AS unit, NULL AS owner, NULL AS party FROM attendance_periods WHERE id IN (${ids})` },
   // A loan is decided by the unit receiving the person — the same unit the
   // approval workflow resolves its approvers from (EmployeeLoanService).
   loan: { label: 'Loan', sql: (ids) => `SELECT id, to_org_unit_id AS unit, NULL AS owner, NULL AS party FROM employee_loans WHERE id IN (${ids})` },
@@ -374,14 +375,18 @@ export class AccessPolicy {
   constructor(private readonly pool: Pool) {}
 
   /** The org units and owner of each existing row among `ids`, in chunked queries. */
-  private async resolve(kind: ScopedKind, ids: number[]): Promise<Map<number, ResolvedRow>> {
+  private async resolve(
+    kind: ScopedKind,
+    ids: number[],
+    db: Pool | PoolConnection = this.pool
+  ): Promise<Map<number, ResolvedRow>> {
     const distinct = [...new Set(ids)];
     const found = new Map<number, ResolvedRow>();
     const resolver = RESOLVERS[kind];
     for (let i = 0; i < distinct.length; i += RESOLVE_CHUNK) {
       const chunk = distinct.slice(i, i + RESOLVE_CHUNK);
       const params = Array.from({ length: resolver.repeat ?? 1 }, () => chunk).flat();
-      const [rows] = await this.pool.execute<RowDataPacket[]>(resolver.sql(chunk.map(() => '?').join(', ')), params);
+      const [rows] = await db.execute<RowDataPacket[]>(resolver.sql(chunk.map(() => '?').join(', ')), params);
       for (const r of rows) {
         const id = r.id as number;
         const row = found.get(id) ?? { parties: new Map(), owner: (r.owner ?? null) as number | null, draft: Boolean(r.draft) };
@@ -421,6 +426,18 @@ export class AccessPolicy {
     const list = Array.isArray(ids) ? ids : [ids];
     const check = await this.reachChecker(user, permissions, kind, list);
     list.forEach(check);
+  }
+
+  /** The rows among `ids` that lie inside `scope`. */
+  async within(
+    kind: ScopedKind,
+    scope: Scope,
+    ids: number[],
+    db: Pool | PoolConnection = this.pool
+  ): Promise<Set<number>> {
+    if (scope === null) return new Set(ids);
+    const rows = await this.resolve(kind, ids, db);
+    return new Set([...rows].filter(([, row]) => rowInScope(kind, scope, row)).map(([id]) => id));
   }
 
   /**

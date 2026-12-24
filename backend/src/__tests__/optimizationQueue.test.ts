@@ -10,6 +10,8 @@
  * Redis.
  */
 
+import { config } from '../config';
+
 let redisEnabled = true;
 // The shared client carries the cross-replica cancellation flag (#966).
 const redisSet = jest.fn();
@@ -153,6 +155,25 @@ describe('getOptimizationStatus', () => {
 
     const status = await q.getOptimizationStatus(5);
     expect(status).toMatchObject({ jobId: 'schedule-5', state: 'unknown', progress: 0 });
+  });
+
+  // #980: the page gave up after a fixed five minutes; now the server says when.
+  it.each([
+    { state: 'waiting', startedAgo: undefined, overdue: false },
+    { state: 'active', startedAgo: 1.9, overdue: false },
+    { state: 'active', startedAgo: 2.1, overdue: true },
+    { state: 'completed', startedAgo: 2.1, overdue: false },
+  ])('reports overdue=$overdue for a $state job started $startedAgo solver budgets ago', async ({ state, startedAgo, overdue }) => {
+    const q = load();
+    queueGetJob.mockResolvedValue({
+      id: 'schedule-5',
+      getState: jest.fn().mockResolvedValue(state),
+      processedOn: startedAgo && Date.now() - startedAgo * config.optimization.timeout,
+    });
+
+    const status = await q.getOptimizationStatus(5);
+
+    expect(status!.overdue).toBe(overdue);
   });
 });
 

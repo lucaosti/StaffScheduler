@@ -36,6 +36,7 @@ import { Routes, Route, Navigate } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import { queryClient } from './lib/queryClient';
+import { APP_ROUTES } from './routes';
 
 // Layout Components
 import Layout from './components/Layout/Layout';
@@ -60,35 +61,8 @@ import DirectionSync from './i18n/DirectionSync';
 import DemoBanner from './components/DemoBanner';
 import LoadingSpinner from './components/LoadingSpinner';
 
-// Lazily loaded page components — split into separate chunks
-const Dashboard = lazy(() => import('./pages/Dashboard/Dashboard'));
-const Employees = lazy(() => import('./pages/Employees/Employees'));
-const Shifts = lazy(() => import('./pages/Shifts/Shifts'));
-const Schedule = lazy(() => import('./pages/Schedule/Schedule'));
-const Reports = lazy(() => import('./pages/Reports/Reports'));
-const Settings = lazy(() => import('./pages/Settings/Settings'));
-const OrgManagement = lazy(() => import('./pages/Org/OrgManagement'));
-const Policies = lazy(() => import('./pages/Policies/Policies'));
-const Governance = lazy(() => import('./pages/Governance/Governance'));
-const OrgChart = lazy(() => import('./pages/OrgChart/OrgChart'));
-const Authority = lazy(() => import('./pages/Org/Authority'));
-const RaciMatrix = lazy(() => import('./pages/Governance/RaciMatrix'));
-const PendingApprovals = lazy(() => import('./pages/Approvals/PendingApprovals'));
-const Delegations = lazy(() => import('./pages/Delegations/Delegations'));
-const AuditLogs = lazy(() => import('./pages/Admin/AuditLogs'));
-const ApprovalWorkflows = lazy(() => import('./pages/Admin/ApprovalWorkflows'));
-const RbacManagement = lazy(() => import('./pages/Admin/RbacManagement'));
-const Attendance = lazy(() => import('./pages/Attendance/Attendance'));
-const Timeline = lazy(() => import('./pages/Timeline/Timeline'));
-const Skills = lazy(() => import('./pages/Admin/Skills'));
-const MyAssignments = lazy(() => import('./pages/Assignments/MyAssignments'));
-const TimeOff = lazy(() => import('./pages/TimeOff/TimeOff'));
-const ShiftSwaps = lazy(() => import('./pages/ShiftSwaps/ShiftSwaps'));
-const OnCall = lazy(() => import('./pages/OnCall/OnCall'));
-const EmploymentContracts = lazy(() => import('./pages/Admin/EmploymentContracts'));
-const ShiftTemplates = lazy(() => import('./pages/Shifts/ShiftTemplates'));
-const UserAccounts = lazy(() => import('./pages/Admin/UserAccounts'));
-const Directory = lazy(() => import('./pages/Directory/Directory'));
+const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
+const SetPassword = lazy(() => import('./pages/Auth/SetPassword'));
 const Kiosk = lazy(() => import('./pages/Kiosk/Kiosk'));
 
 /**
@@ -97,15 +71,7 @@ const Kiosk = lazy(() => import('./pages/Kiosk/Kiosk'));
  * Defines the complete routing structure and provides authentication context.
  * Implements a nested routing pattern with protected routes.
  * 
- * Route Structure:
- * - /login: Public authentication page
- * - /: Protected layout with nested routes
- *   - /dashboard: Main overview and statistics
- *   - /employees: Employee management
- *   - /shifts: Shift templates and management
- *   - /schedule: Schedule generation and viewing
- *   - /reports: Analytics and reporting
- *   - /settings: Application configuration
+ * The pages behind the login are listed in `routes.ts`.
  * 
  * @returns JSX element containing the complete application
  */
@@ -121,6 +87,8 @@ const App: React.FC = () => {
         <Routes>
         {/* Public Routes - Accessible without authentication */}
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/set-password" element={<SetPassword />} />
         {/* Shared-tablet kiosk: authenticates by device token, not a user session. */}
         <Route path="/kiosk" element={<Kiosk />} />
         
@@ -133,114 +101,13 @@ const App: React.FC = () => {
           {/* Default redirect to dashboard */}
           <Route index element={<Navigate to="/dashboard" replace />} />
           
-          {/* Main application pages */}
-          <Route path="dashboard" element={<Dashboard />} />
-          <Route path="employees" element={
-            <PermissionRoute permission="employee.read">
-              <Employees />
-            </PermissionRoute>
-          } />
-          <Route path="shifts" element={
-            <PermissionRoute permission="shift.manage">
-              <Shifts />
-            </PermissionRoute>
-          } />
-          <Route path="schedule" element={
-            <PermissionRoute permission="schedule.read">
-              <Schedule />
-            </PermissionRoute>
-          } />
-          <Route path="reports" element={
-            <PermissionRoute permission="report.read">
-              <Reports />
-            </PermissionRoute>
-          } />
-          <Route path="org" element={
-            <PermissionRoute permission="org_unit.read">
-              <OrgManagement />
-            </PermissionRoute>
-          } />
-          <Route path="policies" element={
-            <PermissionRoute permission="policy.read">
-              <Policies />
-            </PermissionRoute>
-          } />
-          <Route path="governance" element={
-            <PermissionRoute permission="responsibility.read">
-              <Governance />
-            </PermissionRoute>
-          } />
-          <Route path="admin/rbac" element={
-            <PermissionRoute permission="role.manage">
-              <RbacManagement />
-            </PermissionRoute>
-          } />
-          <Route path="settings" element={
-            <PermissionRoute permission="settings.manage">
-              <Settings />
-            </PermissionRoute>
-          } />
-          <Route path="org-chart" element={
-            <PermissionRoute permission="org_unit.read">
-              <OrgChart />
-            </PermissionRoute>
-          } />
-          {/* No PermissionRoute: your own profile is readable by anyone, and the
-              server refuses another person's without org_unit.read. */}
-          <Route path="authority" element={<Authority />} />
-          <Route path="governance/raci-matrix" element={
-            <PermissionRoute permission="responsibility.read">
-              <RaciMatrix />
-            </PermissionRoute>
-          } />
-          <Route path="attendance" element={<Attendance />} />
-          <Route path="timeline" element={
-            <PermissionRoute permission="timeline.read">
-              <Timeline />
-            </PermissionRoute>
-          } />
-          <Route path="my-shifts" element={<MyAssignments />} />
-          <Route path="time-off" element={<TimeOff />} />
-          <Route path="shift-swaps" element={<ShiftSwaps />} />
-          <Route path="on-call" element={<OnCall />} />
-          <Route path="shift-templates" element={
-            <PermissionRoute permission="schedule.read">
-              <ShiftTemplates />
-            </PermissionRoute>
-          } />
-          <Route path="admin/employment-contracts" element={
-            <PermissionRoute permission="employee.read">
-              <EmploymentContracts />
-            </PermissionRoute>
-          } />
-          <Route path="directory" element={<Directory />} />
-          <Route path="admin/users" element={
-            <PermissionRoute permission="user.read">
-              <UserAccounts />
-            </PermissionRoute>
-          } />
-          <Route path="admin/skills" element={
-            <PermissionRoute permission="employee.read">
-              <Skills />
-            </PermissionRoute>
-          } />
-          <Route path="approvals/pending" element={<PendingApprovals />} />
-          {/* Either delegation code admits: they are alternatives, not a hierarchy. */}
-          <Route path="delegations" element={
-            <PermissionRoute permission={['delegation.manage', 'delegation.self']}>
-              <Delegations />
-            </PermissionRoute>
-          } />
-          <Route path="admin/audit-logs" element={
-            <PermissionRoute permission="audit.read">
-              <AuditLogs />
-            </PermissionRoute>
-          } />
-          <Route path="admin/approval-workflows" element={
-            <PermissionRoute permission="approval.manage">
-              <ApprovalWorkflows />
-            </PermissionRoute>
-          } />
+          {APP_ROUTES.map(({ path, page: Page, anyOf, module }) => (
+            <Route key={path} path={path} element={
+              <PermissionRoute anyOf={anyOf} module={module}>
+                <Page />
+              </PermissionRoute>
+            } />
+          ))}
         </Route>
         
           {/* Catch-all route - Redirect unknown paths to dashboard */}
