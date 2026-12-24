@@ -40,9 +40,18 @@ step "configure"
 secret="$(openssl rand -hex 32)"
 sed -E "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
   .env.example > "$work/.env"
+echo "TZ=Europe/Rome" >> "$work/.env"
 
 step "build, start and migrate"
 compose up --detach --build --wait
+
+step "MySQL and the backend share the time zone"
+# shellcheck disable=SC2016
+mysql_offset="$(compose exec -T mysql sh -c \
+  'mysql -N -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())"')"
+backend_offset="$(compose exec -T backend node -p '0 - new Date().getTimezoneOffset()')"
+echo "minutes ahead of UTC: MySQL $mysql_offset, backend $backend_offset"
+[ "$mysql_offset" = "$backend_offset" ] && [ "$backend_offset" -gt 0 ]
 
 step "create the administrator"
 sed -e '/"_instructions"/,/\],/d' -e 's/TODO_//g' \
