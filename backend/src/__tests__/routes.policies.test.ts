@@ -14,6 +14,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 };
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = { ...currentUser, isActive: true, permissions: require("./helpers/permissions").permissionsForRole(currentUser.role) };
     next();
@@ -26,12 +27,10 @@ jest.mock('../middleware/auth', () => ({
 
 jest.mock('../services/PolicyService');
 jest.mock('../services/PolicyExceptionService');
-jest.mock('../services/ApprovalMatrixService');
 jest.mock('../services/PolicyValidator');
 
 import { PolicyService } from '../services/PolicyService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
-import { ApprovalMatrixService } from '../services/ApprovalMatrixService';
 import { PolicyValidator } from '../services/PolicyValidator';
 import { createPoliciesRouter } from '../routes/policies';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
@@ -81,56 +80,6 @@ describe('validation endpoint', () => {
       .post('/api/policies/validate/assignment')
       .send({});
     expect(res.status).toBe(400);
-  });
-});
-
-describe('approval matrix', () => {
-  it('GET 200', async () => {
-    (ApprovalMatrixService.prototype.list as jest.Mock) = jest.fn().mockResolvedValue([]);
-    const res = await request(mountApp()).get('/api/policies/approval-matrix');
-    expect(res.status).toBe(200);
-  });
-
-  it('GET 500 on error', async () => {
-    (ApprovalMatrixService.prototype.list as jest.Mock) = jest.fn().mockRejectedValue(new Error('x'));
-    const res = await request(mountApp()).get('/api/policies/approval-matrix');
-    expect(res.status).toBe(500);
-  });
-
-  it('PUT 200 on update and forwards approverRoleId to the service', async () => {
-    const update = jest.fn().mockResolvedValue({ changeType: 'a' });
-    (ApprovalMatrixService.prototype.update as jest.Mock) = update;
-    const res = await request(mountApp())
-      .put('/api/policies/approval-matrix/policy_change')
-      .send({ approverScope: 'company_role', approverRoleId: 3 });
-    expect(res.status).toBe(200);
-    // Regression guard: the frontend contract is approverRoleId (a roles.id
-    // FK). A stale field name here would be silently stripped by Zod and
-    // this assertion is what would have caught it.
-    expect(update).toHaveBeenCalledWith(
-      'policy_change',
-      expect.objectContaining({ approverRoleId: 3 })
-    );
-  });
-
-  it('PUT 404 on not found', async () => {
-    (ApprovalMatrixService.prototype.update as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new NotFoundError('Approval matrix entry not found'));
-    const res = await request(mountApp())
-      .put('/api/policies/approval-matrix/policy_change')
-      .send({});
-    expect(res.status).toBe(404);
-  });
-
-  it('PUT 500 on unexpected service error', async () => {
-    (ApprovalMatrixService.prototype.update as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new Error('bad'));
-    const res = await request(mountApp())
-      .put('/api/policies/approval-matrix/policy_change')
-      .send({});
-    expect(res.status).toBe(500);
   });
 });
 

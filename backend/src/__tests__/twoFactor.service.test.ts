@@ -22,16 +22,18 @@ describe('TwoFactorService.beginSetup', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[], null]) // dispatcher: no enabled method of this type
+      .mockResolvedValueOnce([[], null]) // dispatcher: nor of any other
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // TotpProvider upsert
-      .mockResolvedValueOnce([[{ enabled: 0 }], null]); // dispatcher: still pending after the upsert
+      .mockResolvedValueOnce([[{ enabled: 0 }], null]) // dispatcher: still pending after the upsert
+      .mockResolvedValueOnce([[], null]); // dispatcher: still no enabled method
 
     const service = new TwoFactorService(pool);
     const out = await service.beginSetup(7, 'jane@example.com');
 
     expect(out.secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(out.otpauthUri).toContain('otpauth://totp/Staff%20Scheduler:jane%40example.com');
-    expect(execute.mock.calls[1][0]).toMatch(/INSERT INTO two_factor_methods/);
-    expect(execute.mock.calls[1][1][0]).toBe(7);
+    expect(execute.mock.calls[2][0]).toMatch(/INSERT INTO two_factor_methods/);
+    expect(execute.mock.calls[2][1][0]).toBe(7);
   });
 
   // #817: setup used to upsert `enabled = 0`, so calling it on an enabled
@@ -61,20 +63,45 @@ describe('TwoFactorService.beginSetup', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[{ enabled: 0 }], null]) // guard: still pending
+      .mockResolvedValueOnce([[], null]) // no method enabled
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // provider upsert (no-op on the enabled row)
       .mockResolvedValueOnce([[{ enabled: 1 }], null]); // re-check: enabled meanwhile
 
     const service = new TwoFactorService(pool);
     await expect(service.beginSetup(7, 'jane@example.com', 'totp')).rejects.toMatchObject({ status: 409 });
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
+  });
+
+  it('refuses another method without proof, before the provider runs (#912)', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([[{ 1: 1 }], null]);
+
+    await expect(new TwoFactorService(pool).beginSetup(7, 'jane@example.com', 'email')).rejects.toMatchObject({ status: 403 });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('discards an unproven setup when another method was enabled meanwhile (#912)', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([[{ enabled: 0 }], null])
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // another method, enabled during the upsert
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+
+    await expect(new TwoFactorService(pool).beginSetup(7, 'jane@example.com')).rejects.toMatchObject({ status: 409 });
+    expect(execute.mock.calls[5][0]).toMatch(/DELETE FROM two_factor_methods WHERE user_id = \? AND enabled = 0/);
   });
 
   it('lets setup restart while the method is still pending', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[{ enabled: 0 }], null])
+      .mockResolvedValueOnce([[], null])
       .mockResolvedValueOnce([{ affectedRows: 2 }, null])
-      .mockResolvedValueOnce([[{ enabled: 0 }], null]);
+      .mockResolvedValueOnce([[{ enabled: 0 }], null])
+      .mockResolvedValueOnce([[], null]);
 
     const service = new TwoFactorService(pool);
     await expect(service.beginSetup(7, 'jane@example.com', 'totp')).resolves.toHaveProperty('secret');

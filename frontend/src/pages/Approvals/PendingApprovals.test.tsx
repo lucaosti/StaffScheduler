@@ -46,8 +46,7 @@ const { listMembersDetailed: mockListMembers } = jest.requireMock('../../service
 
 const ITEM_1: PendingApprovalItem = {
   id: 1,
-  changeRequestId: 10,
-  timeOffRequestId: null,
+  timeOffRequestId: 10,
   employeeLoanId: null,
   shiftSwapRequestId: null,
   workflowId: 1,
@@ -64,7 +63,7 @@ const ITEM_1: PendingApprovalItem = {
   createdAt: '2024-01-15T10:00:00.000Z',
   updatedAt: '2024-01-15T10:00:00.000Z',
   changeType: 'TimeOff.Request',
-  targetEntityType: 'change_request',
+  targetEntityType: 'time_off_request',
   targetEntityId: null,
   proposedPayload: { days: 3, type: 'vacation' },
   justification: 'Family event',
@@ -74,10 +73,9 @@ const ITEM_1: PendingApprovalItem = {
 const ITEM_2: PendingApprovalItem = {
   ...ITEM_1,
   id: 2,
-  changeRequestId: 11,
+  timeOffRequestId: 11,
   status: 'approved',
   changeType: 'Schedule.Change',
-  targetEntityType: 'change_request',
   targetEntityId: 42,
   proposedPayload: { shiftId: 42 },
   justification: null,
@@ -247,7 +245,7 @@ describe('<PendingApprovals />', () => {
     const STRUCTURE_ITEM = {
       ...ITEM_1,
       id: 3,
-      changeRequestId: null,
+      timeOffRequestId: null,
       shiftSwapRequestId: 1,
       assignedToOrgUnitId: 3,
       changeType: 'ShiftSwap.Request',

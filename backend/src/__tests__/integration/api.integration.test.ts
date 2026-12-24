@@ -35,7 +35,7 @@ import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { Express } from 'express';
 import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
-import { migrationUpSql } from '../helpers/schema';
+import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
 
@@ -81,6 +81,8 @@ beforeAll(async () => {
   );
   await admin.query(`USE \`${ITEST_DB}\``);
   await admin.query(migrationUpSql());
+  // Modules are off on a new installation, and this suite exercises their routes.
+  await admin.query('UPDATE modules SET is_enabled = TRUE');
 
   // Fixtures: an administrator, a department, a published schedule, one shift.
   const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 4);
@@ -357,7 +359,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/attendance',
     '/audit-logs',
     '/audit-logs/export',
-    '/change-requests',
     '/dashboard/stats',
     '/delegations',
     '/departments',
@@ -382,7 +383,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/pending-approvals/count',
     '/permissions',
     '/policies',
-    '/policies/approval-matrix',
     '/policies/exceptions',
     '/preferences/me',
     '/responsibility-rules',
@@ -727,7 +727,7 @@ describe('path-parameter mutations run against the real schema', () => {
     },
     async approvalWorkflow(): Promise<number> {
       const [r] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO approval_workflows (change_type, require_all) VALUES (?, 0)`,
+        `INSERT INTO approval_workflows (change_type) VALUES (?)`,
         [`ct-${tag()}`.slice(0, 40)]
       );
       return r.insertId;
@@ -831,7 +831,7 @@ describe('path-parameter mutations run against the real schema', () => {
     // Settings
     { name: 'PUT /settings/:category/:key', method: 'put', setup: async () => ({ path: `/settings/scheduling/max_hours_week`, body: { value: '40' } }) },
     // Modules (org override on a seeded module code)
-    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/scheduling`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/on_call`, body: { isEnabled: true } }) },
     // Employee skills
     { name: 'POST /employees/:id/skills', method: 'post' as const, setup: async () => ({ path: `/employees/${await make.user()}/skills`, body: { skillId: await make.skill(), proficiencyLevel: 3 } }) },
     { name: 'DELETE /employees/:id/skills/:skillId', method: 'delete', setup: async () => {
@@ -847,14 +847,13 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/directory/users/${u}/fields/nickname` };
     } },
     // Module org override
-    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/scheduling/org/itest-org`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/on_call/org/itest-org`, body: { isEnabled: true } }) },
     { name: 'DELETE /modules/:code/org/:org', method: 'delete', setup: async () => {
-      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'scheduling', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
-      return { path: `/modules/scheduling/org/itest-org2` };
+      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'on_call', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
+      return { path: `/modules/on_call/org/itest-org2` };
     } },
-    // Settings reset, approval matrix
+    // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
-    { name: 'PUT /policies/approval-matrix/:changeType', method: 'put', setup: async () => ({ path: `/policies/approval-matrix/TimeOff.Request`, body: { approverScope: 'unit_manager' } }) },
     // Bulk operations
     { name: 'POST /roles/bulk-assign', method: 'post' as const, setup: async () => ({ path: `/roles/bulk-assign`, body: { roleId: await make.role(), userIds: [await make.user()] } }) },
     { name: 'POST /responsibility-rules/bulk', method: 'post' as const, setup: async () => ({ path: `/responsibility-rules/bulk`, body: { subjectType: 'department', subjectIds: [departmentId], permissionCodes: ['schedule.read'], responsibleOrgUnitId: orgUnitId } }) },
@@ -941,8 +940,8 @@ describe('path-parameter mutations run against the real schema', () => {
  * the query itself was wrong.
  *
  * The pending-approvals/:id/* endpoints are deliberately not here: they need a
- * pending_approval routed to the actor, which needs an approval matrix
- * configured — a per-domain fixture rather than a filing call, tracked in the
+ * pending_approval routed to the actor, which needs an approval
+ * workflow configured — a per-domain fixture rather than a filing call, tracked in the
  * #419 follow-up.
  */
 describe('workflow actions run against the real schema', () => {
@@ -962,6 +961,8 @@ describe('workflow actions run against the real schema', () => {
       [`wf-unit-${stamp()}`, userId]
     );
     secondOrgUnit = r.insertId;
+    // The admin decides their own requests here, so none may be approved at filing.
+    await admin.query('UPDATE approval_steps SET auto_approve_for_owner = 0');
     await admin.query(`UPDATE org_units SET manager_user_id = ? WHERE id = ?`, [userId, orgUnitId]);
     await admin.query(
       `INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)
@@ -991,13 +992,6 @@ describe('workflow actions run against the real schema', () => {
 
   const fileTimeOff = (): Promise<number> =>
     file('/time-off', { startDate: '2031-01-01', endDate: '2031-01-03', type: 'vacation' });
-  const fileChangeRequest = (): Promise<number> =>
-    file('/change-requests', {
-      changeType: 'GenericTest',
-      targetEntityType: 'schedule',
-      targetEntityId: scheduleId,
-      proposedPayload: { note: 'itest' },
-    });
   const filePolicyException = (): Promise<number> =>
     file('/policies/exceptions', { policyId: 1, targetType: 'user', targetId: delegateeId });
   const fileLoan = (): Promise<number> =>
@@ -1025,10 +1019,6 @@ describe('workflow actions run against the real schema', () => {
     { name: 'POST /time-off/:id/approve', file: fileTimeOff, action: (id) => post(`/time-off/${id}/approve`, {})() },
     { name: 'POST /time-off/:id/reject', file: fileTimeOff, action: (id) => post(`/time-off/${id}/reject`, {})() },
     { name: 'POST /time-off/:id/cancel', file: fileTimeOff, action: (id) => post(`/time-off/${id}/cancel`)() },
-    { name: 'POST /change-requests/:id/approve', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/approve`, {})() },
-    { name: 'POST /change-requests/:id/reject', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/reject`, { rejectionReason: 'itest' })() },
-    { name: 'POST /change-requests/:id/cancel', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/cancel`)() },
-    { name: 'POST /change-requests/:id/apply', file: fileChangeRequest, action: (id) => post(`/change-requests/${id}/apply`, {})() },
     { name: 'POST /policies/exceptions/:id/approve', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/approve`, {})() },
     { name: 'POST /policies/exceptions/:id/reject', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/reject`, {})() },
     { name: 'POST /policies/exceptions/:id/cancel', file: filePolicyException, action: (id) => post(`/policies/exceptions/${id}/cancel`)() },
@@ -1407,6 +1397,27 @@ describe('self-service preferences run against the real schema', () => {
  */
 describe('skills catalogue runs against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
+
+  it("saves a person's skill once, at the last level given", async () => {
+    const cookie = await authCookie();
+    const name = `Airway ${tag()}`;
+    const skill = await request(app).post('/api/v1/skills').set('Cookie', cookie).send({ name });
+    const skillId = skill.body.data.id;
+    const skillsOfUser = `/api/v1/employees/${userId}/skills`;
+    for (const proficiencyLevel of [2, 4]) {
+      const saved = await request(app).post(skillsOfUser).set('Cookie', cookie).send({ skillId, proficiencyLevel });
+      expect(saved.status).toBe(201);
+    }
+
+    const held = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(held.body.data.filter((s: { id: number }) => s.id === skillId)).toEqual([
+      { id: skillId, name, description: null, proficiencyLevel: 4 },
+    ]);
+
+    await request(app).delete(`${skillsOfUser}/${skillId}`).set('Cookie', cookie).expect(200);
+    const after = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(after.body.data.map((s: { id: number }) => s.id)).not.toContain(skillId);
+  });
 
   it('creates, reads back with usage counts, and deletes when unused', async () => {
     const cookie = await authCookie();
@@ -2303,6 +2314,78 @@ describe('TOTP two-factor authentication against the real schema (#899)', () => 
     expect(raced[0].enabled).toBe(1);
     expect(raced[0].secret_data).toEqual(before[0].secret_data);
   });
+
+  it('adds another method only with a code from an enabled one (#912)', async () => {
+    const email = `itest-second-factor-${Date.now()}@example.com`;
+    await admin.query(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Second', 'Factor', 1)`,
+      [email, await bcrypt.hash(PASSWORD, 4)]
+    );
+    const cookie = await loginCookie(email, PASSWORD);
+    const post = (path: string, body: object) => request(app).post(`/api/v1/auth/2fa/${path}`).set('Cookie', cookie).send(body);
+    const pending = async (): Promise<number> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT COUNT(*) AS n FROM two_factor_methods tf JOIN users u ON u.id = tf.user_id WHERE u.email = ? AND tf.enabled = 0`,
+        [email]
+      );
+      return Number(rows[0].n);
+    };
+
+    // A passkey setup started before there is any factor needs no proof, and
+    // must not survive the first one being enabled.
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(200);
+    const secret = (await post('setup', { methodType: 'totp' })).body.data.secret as string;
+    const now = await freshStep();
+    const enable = await post('enable', { methodType: 'totp', code: totp(secret, { nowSeconds: now - 30 }) });
+    expect(enable.status).toBe(200);
+    expect(await pending()).toBe(0);
+
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(403);
+    expect((await post('setup', { methodType: 'webauthn', currentCode: '000000' })).status).toBe(403);
+    expect(await pending()).toBe(0);
+
+    const current = totp(secret, { nowSeconds: now });
+    expect((await post('setup', { methodType: 'webauthn', currentCode: current })).status).toBe(200);
+    const [recoveryCode] = enable.body.data.recoveryCodes as string[];
+    expect((await post('setup', { methodType: 'webauthn', currentCode: recoveryCode })).status).toBe(200);
+    expect(await pending()).toBe(1);
+  });
+});
+
+describe('database constraint violations are typed errors (#938)', () => {
+  const setShift = async (body: object) =>
+    request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send(body);
+
+  it('answers 422 when a referenced record does not exist', async () => {
+    const res = await request(app)
+      .post(`/api/v1/employment-contracts/users/${userId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: 999999, effectiveFrom: '2035-01-01', effectiveTo: '2035-01-31' });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('REFERENCE_NOT_FOUND');
+  });
+
+  it('answers 400 when a partial update contradicts the stored row', async () => {
+    const res = await setShift({ minStaff: 23 });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('CONSTRAINT_VIOLATION');
+  });
+
+  it('counts a skill named twice once', async () => {
+    const [skill] = await admin.query<mysql.ResultSetHeader>("INSERT INTO skills (name) VALUES ('Named twice')");
+    const res = await setShift({ requiredSkillIds: [skill.insertId, skill.insertId] });
+    expect(res.status).toBe(200);
+    await setShift({ requiredSkillIds: [] });
+  });
+
+  it('rejects an assignment status the column does not know', async () => {
+    const res = await request(app)
+      .put('/api/v1/assignments/1')
+      .set('Cookie', await authCookie())
+      .send({ status: 'no-such-status' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });
 
 describe('internal faults are not disclosed to the client (#895)', () => {
@@ -2654,8 +2737,8 @@ describe('paginated listings run against the real schema (#824)', () => {
   // Every seeded row of a resource is identical on that listing's primary
   // sort, so their relative order is decided by the `id` tiebreaker alone:
   // drop it and MySQL is free to repeat a row on two pages and skip another.
-  // Measured on 8.0: removing it makes the schedules, shifts and change-request
-  // cases fail; for users, assignments and the audit log the server's plan
+  // Measured on 8.0: removing it makes the schedules and shifts cases
+  // fail; for users, assignments and the audit log the server's plan
   // happens to yield id order anyway, so there the tests pin the contract
   // rather than catch a removal.
   const seeded: Record<string, { ids: number[]; idOrder: 'asc' | 'desc' }> = {};
@@ -2671,7 +2754,6 @@ describe('paginated listings run against the real schema (#824)', () => {
     const shifts: number[] = [];
     const assignments: number[] = [];
     const audit: number[] = [];
-    const changeRequests: number[] = [];
     for (let i = 0; i < ROWS; i++) {
       const [user] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
@@ -2703,12 +2785,6 @@ describe('paginated listings run against the real schema (#824)', () => {
         [userId, TIE_TAG]
       );
       audit.push(log.insertId);
-      const [cr] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, proposed_payload, created_at)
-         VALUES (?, ?, 'paging', '{}', '2030-01-01 00:00:00')`,
-        [TIE_TAG, userId]
-      );
-      changeRequests.push(cr.insertId);
     }
     seeded.employees = { ids: users, idOrder: 'asc' };
     seeded.users = { ids: users, idOrder: 'asc' };
@@ -2716,7 +2792,6 @@ describe('paginated listings run against the real schema (#824)', () => {
     seeded.schedules = { ids: schedules, idOrder: 'desc' };
     seeded.shifts = { ids: shifts, idOrder: 'asc' };
     seeded.audit = { ids: audit, idOrder: 'desc' };
-    seeded.changeRequests = { ids: changeRequests, idOrder: 'desc' };
   });
 
   const sortedIds = (ids: number[], order: 'asc' | 'desc'): number[] =>
@@ -2782,20 +2857,6 @@ describe('paginated listings run against the real schema (#824)', () => {
       walked.push(...res.body.data.map((row: { id: number }) => row.id));
     }
     expect(walked).toEqual(sortedIds(seeded.audit.ids, 'desc'));
-  });
-
-  it('GET /api/v1/change-requests pages through same-second requests newest id first', async () => {
-    const cookie = await authCookie();
-    const walked: number[] = [];
-    for (let offset = 0; offset < ROWS; offset += PAGE_SIZE) {
-      const res = await request(app)
-        .get(`/api/v1/change-requests?changeType=${TIE_TAG}&limit=${PAGE_SIZE}&offset=${offset}`)
-        .set('Cookie', cookie);
-      expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(ROWS);
-      walked.push(...res.body.data.items.map((row: { id: number }) => row.id));
-    }
-    expect(walked).toEqual(sortedIds(seeded.changeRequests.ids, 'desc'));
   });
 
   it.each(['employees', 'users', 'assignments', 'schedules', 'shifts'])(
@@ -3731,6 +3792,89 @@ describe('attendance punches against the real schema (#851, #978)', () => {
   });
 });
 
+describe('a module that is off leaves the core alone (#755)', () => {
+  const ORG = 'itest-modules-off';
+  const pool = () => require('../../config/database').database.getPool();
+  const setModule = (code: string, isEnabled: boolean) =>
+    admin.query(
+      `INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`,
+      [ORG, code, isEnabled]
+    );
+  const count = async (sql: string, id: number): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(sql, [id]);
+    return Number(rows[0].n);
+  };
+  let personId: number;
+
+  beforeAll(async () => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active, organization_name)
+       VALUES ('modules-off@example.com', 'x', 'Modules', 'Off', 1, ?)`,
+      [ORG]
+    );
+    personId = person.insertId;
+  });
+
+  it('does not hold a clock-in to a geofence nobody can manage', async () => {
+    const { AttendanceService } = require('../../services/AttendanceService');
+    const { ValidationError } = require('../../errors');
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, is_active) VALUES ('Modules off', 1)`
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)`, [personId, dept.insertId]);
+    await admin.query(
+      `INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, 'Site', ?, 1)`,
+      [dept.insertId, JSON.stringify([{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }])]
+    );
+    const service = new AttendanceService(pool());
+
+    await setModule('kiosk', true);
+    await expect(service.clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
+    await setModule('kiosk', false);
+    await expect(service.clockIn(personId)).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('queues no webhook delivery', async () => {
+    const { WebhookService } = require('../../services/WebhookService');
+    const service = new WebhookService(pool());
+    const { subscription } = await service.create(ORG, { url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, null);
+    const deliveries = () => count('SELECT COUNT(*) AS n FROM webhook_deliveries WHERE subscription_id = ?', subscription.id);
+
+    await setModule('integrations', false);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(0);
+    await setModule('integrations', true);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(1);
+  });
+
+  it('queues no native push', async () => {
+    const { config } = require('../../config');
+    const { NotificationService } = require('../../services/NotificationService');
+    const service = new NotificationService(pool());
+    const [device] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO device_push_tokens (user_id, platform, token) VALUES (?, 'android', 'modules-off-token')`,
+      [personId]
+    );
+    const pushes = () => count('SELECT COUNT(*) AS n FROM native_push_outbox WHERE device_token_id = ?', device.insertId);
+    const notify = () => service.notify({ userId: personId, type: 'test', title: 'Modules' });
+
+    const fcmServerKey = config.nativePush.fcmServerKey;
+    config.nativePush.fcmServerKey = 'test-key';
+    try {
+      await setModule('integrations', false);
+      await notify();
+      expect(await pushes()).toBe(0);
+      await setModule('integrations', true);
+      await notify();
+      expect(await pushes()).toBe(1);
+    } finally {
+      config.nativePush.fcmServerKey = fcmServerKey;
+    }
+  });
+});
+
 /**
  * A generated schedule passes the check a manual assignment gets (#963).
  *
@@ -4017,5 +4161,75 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+});
+
+describe('a role is granted once per person and scope (#821)', () => {
+  const grants = async (personId: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT ur.scope_org_unit_id AS scope, DATE_FORMAT(ur.expires_at, '%Y-%m-%d') AS expires
+         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = ? AND r.name = 'Employee' ORDER BY ur.id`,
+      [personId]
+    );
+    return rows.map(({ scope, expires }) => ({ scope, expires }));
+  };
+
+  const addPerson = async (email: string): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Role', 'Grant')`,
+      [email]
+    );
+    return person.insertId;
+  };
+
+  it('granting a permanent role again with an expiry replaces it, apart from the scoped grant', async () => {
+    const personId = await addPerson(`grant-${Date.now()}@example.com`);
+    const cookie = await authCookie();
+    const [[role]] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM roles WHERE name = 'Employee'`);
+    const grant = (body: object) =>
+      request(app).post(`/api/v1/roles/users/${personId}`).set('Cookie', cookie).send({ roleId: role.id, ...body });
+
+    expect((await grant({})).status).toBe(201);
+    expect((await grant({ scopeOrgUnitId: orgUnitId })).status).toBe(201);
+    expect((await grant({ expiresAt: '2030-06-15T12:00:00+00:00' })).status).toBe(201);
+
+    expect(await grants(personId)).toEqual([
+      { scope: null, expires: '2030-06-15' },
+      { scope: orgUnitId, expires: null },
+    ]);
+  });
+
+  it('the upgrade keeps the latest of the duplicates already stored', async () => {
+    const files = migrationFiles();
+    const fix = files.indexOf('20261223150000_prevent_duplicate_role_grants.sql');
+    const upgradeDb = `${ITEST_DB}_upgrade`;
+    await admin.query(
+      `DROP DATABASE IF EXISTS \`${upgradeDb}\`;
+       CREATE DATABASE \`${upgradeDb}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+       USE \`${upgradeDb}\``
+    );
+    try {
+      await admin.query(migrationUpSql(files.slice(0, fix)));
+      const personId = await addPerson('duplicate@example.com');
+      await admin.query(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
+         SELECT ?, r.id, g.scope, g.expires FROM roles r
+           JOIN (SELECT 1 AS n, NULL AS scope, NULL AS expires
+                 UNION ALL SELECT 2, 7, NULL
+                 UNION ALL SELECT 3, NULL, '2030-06-15 12:00:00') g
+          WHERE r.name = 'Employee' ORDER BY g.n`,
+        [personId]
+      );
+
+      await admin.query(migrationUpSql(files.slice(fix)));
+
+      expect(await grants(personId)).toEqual([
+        { scope: 7, expires: null },
+        { scope: null, expires: '2030-06-15' },
+      ]);
+    } finally {
+      await admin.query(`DROP DATABASE \`${upgradeDb}\`; USE \`${ITEST_DB}\``);
+    }
   });
 });

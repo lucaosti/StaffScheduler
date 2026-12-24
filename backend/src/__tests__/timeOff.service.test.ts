@@ -36,7 +36,6 @@ const buildRow = (overrides: Record<string, unknown> = {}) => ({
 
 const buildPendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
   id: 501,
-  change_request_id: null,
   time_off_request_id: 1,
   employee_loan_id: null,
   shift_swap_request_id: null,
@@ -103,7 +102,7 @@ describe('TimeOffService.create', () => {
   it('rejects creation when the workflow exists but no approver can be resolved', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[{ id: 10, change_type: 'TimeOff.Request', require_all: 0, description: null }], null] as Tuple) // getWorkflowByChangeType
+      .mockResolvedValueOnce([[{ id: 10, change_type: 'TimeOff.Request', description: null }], null] as Tuple) // getWorkflowByChangeType
       .mockResolvedValueOnce([
         [
           {
@@ -268,7 +267,6 @@ const engineOf = (service: TimeOffService) =>
 const timeOffWorkflow = {
   id: 10,
   changeType: 'TimeOff.Request',
-  requireAll: false,
   description: null,
   steps: [{ id: 20, workflowId: 10, stepOrder: 1, approverScope: 'unit_structure' }],
 };
@@ -306,6 +304,22 @@ describe('TimeOffService.create — workflow attachment', () => {
       { timeOffRequestId: 42 },
       { actorUserId: 7, orgUnitId: 3 }
     );
+  });
+
+  it('approves at once, in the name of the requester, a step that is their own', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([{ insertId: 42 }, null]) // INSERT
+      .mockResolvedValueOnce([[buildRow({ id: 42 })], null]) // getById
+      .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
+    const service = new TimeOffService(pool);
+    spyWorkflowCreation(service, { id: 501, autoApprove: true });
+    const approve = jest.spyOn(service, 'approve').mockResolvedValue({ id: 42, status: 'approved' } as never);
+
+    const created = await service.create({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15', type: 'vacation' });
+
+    expect(created.status).toBe('approved');
+    expect(approve).toHaveBeenCalledWith(42, 7, expect.stringContaining('auto-approved'));
   });
 
   it('deletes the stranded request when approver resolution changes mid-flight', async () => {
@@ -355,7 +369,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
       .spyOn(engine.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
         await (args[4] as () => Promise<unknown>)();
-        return undefined as never;
+        return { isFinalStep: false } as never;
       });
 
     const result = await service.approve(1, 99, 'first sign-off');
@@ -375,7 +389,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
     const service = new TimeOffService(pool);
     const engine = engineOf(service);
     jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(false as never);
-    jest.spyOn(engine.decisions, 'decidePendingApproval').mockResolvedValue(undefined as never);
+    jest.spyOn(engine.decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: false } as never);
 
     await expect(service.approve(1, 99)).rejects.toThrow('Failed to retrieve time-off request');
   });
@@ -478,7 +492,7 @@ describe('TimeOffService — residual arms', () => {
       .spyOn(engine.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
         const ctx = await (args[4] as () => Promise<{ actorUserId: number }>)();
-        expect(ctx).toEqual({ actorUserId: 99 });
+        expect(ctx).toEqual({ actorUserId: 7 });
         return undefined as never;
       });
 

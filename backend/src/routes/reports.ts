@@ -13,7 +13,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
 import { scheduleIdParam, reportRangeQuery, exportQuery } from '../schemas';
 import { ReportsService } from '../services/ReportsService';
@@ -54,7 +54,7 @@ export const createReportsRouter = (pool: Pool, readPool: Pool = pool): Router =
     end: (query.endDate ?? query.end) as string | undefined,
   });
 
-  router.use(authenticate, requireModuleForUser('reporting'), requirePermission('report.read'));
+  router.use(authenticate, requirePermission('report.read'));
 
   // The spec published startDate/endDate while the code read start/end, so a
   // client following the documentation got a 400. Both names are accepted; the

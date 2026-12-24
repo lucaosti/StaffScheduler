@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { TwoFactorMethodType, TwoFactorSetup } from '../../services/twoFactorService';
-import type { EnrollmentStep } from './useTwoFactorEnrollment';
+import type { EnrollmentStep, PossessionProof } from './useTwoFactorEnrollment';
 
 const METHOD_LABELS: Record<TwoFactorMethodType, string> = {
   totp: 'Authenticator app',
@@ -22,13 +22,20 @@ const METHOD_DESCRIPTIONS: Record<TwoFactorMethodType, string> = {
   email: 'A one-time code sent to your account email.',
 };
 
+const PROOF_ACTION: Record<PossessionProof['action'], string> = { disable: 'turn off', setup: 'set up' };
+const PROOF_BUTTON: Record<PossessionProof['action'], string> = {
+  disable: 'btn-outline-danger',
+  setup: 'btn-primary',
+};
+
 interface Props {
   methodType: TwoFactorMethodType;
   isEnabled: boolean;
   isEnrolling: boolean;
-  isDisabling: boolean;
+  /** Set while this row's action waits for a code from an enabled method. */
+  proof: PossessionProof | null;
+  proofInputShown: boolean;
   step: EnrollmentStep;
-  disableChallengeRequested: boolean;
   code: string;
   busy: boolean;
   onStartEnrollment: (methodType: TwoFactorMethodType) => void;
@@ -36,21 +43,21 @@ interface Props {
   onTotpOrEmailSubmit: (methodType: TwoFactorMethodType) => (e: React.FormEvent) => void;
   onWebAuthnContinue: (data: TwoFactorSetup) => void;
   onStartDisable: (methodType: TwoFactorMethodType) => void;
-  onCancelDisable: () => void;
-  onRequestEmailDisableChallenge: () => void;
-  onRunWebAuthnDisable: () => void;
-  onConfirmDisable: (methodType: TwoFactorMethodType) => (e: React.FormEvent) => void;
+  onCancelProof: () => void;
+  onRequestEmailProof: () => void;
+  onRunWebAuthnProof: (proof: PossessionProof) => void;
+  onSubmitProof: (proof: PossessionProof) => void;
+  onShowProofInput: () => void;
   onCodeChange: (value: string) => void;
-  onRequestDisableChallenge: () => void;
 }
 
 const MethodRow: React.FC<Props> = ({
   methodType,
   isEnabled,
   isEnrolling,
-  isDisabling,
+  proof,
+  proofInputShown,
   step,
-  disableChallengeRequested,
   code,
   busy,
   onStartEnrollment,
@@ -58,12 +65,12 @@ const MethodRow: React.FC<Props> = ({
   onTotpOrEmailSubmit,
   onWebAuthnContinue,
   onStartDisable,
-  onCancelDisable,
-  onRequestEmailDisableChallenge,
-  onRunWebAuthnDisable,
-  onConfirmDisable,
+  onCancelProof,
+  onRequestEmailProof,
+  onRunWebAuthnProof,
+  onSubmitProof,
+  onShowProofInput,
   onCodeChange,
-  onRequestDisableChallenge,
 }) => (
   <div className="border rounded p-3 mb-3">
     <div className="d-flex justify-content-between align-items-start">
@@ -74,7 +81,7 @@ const MethodRow: React.FC<Props> = ({
           {isEnabled ? 'Enabled' : 'Not enabled'}
         </span>
       </div>
-      {isEnabled && !isDisabling && (
+      {isEnabled && !proof && (
         <button
           type="button"
           className="btn btn-sm btn-outline-danger"
@@ -83,7 +90,7 @@ const MethodRow: React.FC<Props> = ({
           Turn off
         </button>
       )}
-      {!isEnabled && !isEnrolling && (
+      {!isEnabled && !isEnrolling && !proof && (
         <button
           type="button"
           className="btn btn-sm btn-primary"
@@ -95,49 +102,57 @@ const MethodRow: React.FC<Props> = ({
       )}
     </div>
 
-    {isDisabling && methodType === 'webauthn' && !disableChallengeRequested && (
+    {proof?.method === 'webauthn' && !proofInputShown && (
       <div className="mt-2">
         <button
           type="button"
-          className="btn btn-outline-danger"
-          onClick={onRunWebAuthnDisable}
+          className={`btn ${PROOF_BUTTON[proof.action]}`}
+          onClick={() => onRunWebAuthnProof(proof)}
           disabled={busy}
         >
-          Continue with passkey to turn off
+          Continue with passkey to {PROOF_ACTION[proof.action]}
         </button>
-        <button type="button" className="btn btn-link" onClick={onRequestDisableChallenge}>
+        <button type="button" className="btn btn-link" onClick={onShowProofInput}>
           Use a recovery code instead
         </button>
-        <button type="button" className="btn btn-link" onClick={onCancelDisable}>
+        <button type="button" className="btn btn-link" onClick={onCancelProof}>
           Cancel
         </button>
       </div>
     )}
 
-    {isDisabling && methodType === 'email' && !disableChallengeRequested && (
+    {proof?.method === 'email' && !proofInputShown && (
       <div className="mt-2">
         <button
           type="button"
-          className="btn btn-outline-danger"
-          onClick={onRequestEmailDisableChallenge}
+          className={`btn ${PROOF_BUTTON[proof.action]}`}
+          onClick={onRequestEmailProof}
           disabled={busy}
         >
           Send code to my email
         </button>
-        <button type="button" className="btn btn-link" onClick={onCancelDisable}>
+        <button type="button" className="btn btn-link" onClick={onCancelProof}>
           Cancel
         </button>
       </div>
     )}
 
-    {isDisabling && (methodType === 'totp' || disableChallengeRequested) && (
-      <form className="row g-2 align-items-end mt-2" onSubmit={onConfirmDisable(methodType)}>
+    {proof && proofInputShown && (
+      <form
+        className="row g-2 align-items-end mt-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmitProof(proof);
+        }}
+      >
         <div className="col-auto">
-          <label className="form-label" htmlFor={`twofa-off-code-${methodType}`}>
-            Code from this method, or a recovery code
+          <label className="form-label" htmlFor={`twofa-proof-code-${methodType}`}>
+            {proof.action === 'disable'
+              ? 'Code from this method, or a recovery code'
+              : `Code from your current method (${METHOD_LABELS[proof.method]}), or a recovery code`}
           </label>
           <input
-            id={`twofa-off-code-${methodType}`}
+            id={`twofa-proof-code-${methodType}`}
             className="form-control"
             value={code}
             onChange={(e) => onCodeChange(e.target.value)}
@@ -146,10 +161,10 @@ const MethodRow: React.FC<Props> = ({
           />
         </div>
         <div className="col-auto">
-          <button type="submit" className="btn btn-outline-danger" disabled={busy}>
-            Confirm turn off
+          <button type="submit" className={`btn ${PROOF_BUTTON[proof.action]}`} disabled={busy}>
+            Confirm {PROOF_ACTION[proof.action]}
           </button>
-          <button type="button" className="btn btn-link" onClick={onCancelDisable}>
+          <button type="button" className="btn btn-link" onClick={onCancelProof}>
             Cancel
           </button>
         </div>

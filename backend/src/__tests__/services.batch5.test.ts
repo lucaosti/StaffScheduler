@@ -2,18 +2,16 @@
  * Service coverage batch 5 — fills remaining null-refresh and edge-case gaps:
  *   PolicyService         — update: null refresh (line 170)
  *   TwoFactorService      — consumeRecoveryCode: no rows (line 109)
- *   ApprovalMatrixService — update: null refresh (line 114)
  *   AssignmentService     — createAssignment: null getAssignmentById (line 136)
  *   EmployeeLoanService   — create: pending loan with approverUserId (line 285)
- *   ApproverResolutionService — resolveApprover: unknown scope → null (line 303)
- *   ApproverResolutionService — resolveApprover: unit_manager_chain empty rows → null (line 330)
+ *   ApproverResolutionService — resolveFirstStep: unknown scope → null (line 303)
+ *   ApproverResolutionService — resolveFirstStep: unit_manager_chain empty rows → null (line 330)
  *
  * @author Luca Ostinelli
  */
 
 import { PolicyService } from '../services/PolicyService';
 import { TwoFactorService } from '../services/TwoFactorService';
-import { ApprovalMatrixService } from '../services/ApprovalMatrixService';
 import { AssignmentService } from '../services/AssignmentService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { ApproverResolutionService } from '../services/ApproverResolutionService';
@@ -94,33 +92,6 @@ describe('TwoFactorService.consumeRecoveryCode — no rows returns false', () =>
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ApprovalMatrixService — update: null refresh
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('ApprovalMatrixService.update — null after UPDATE throws', () => {
-  it('throws Failed to refresh approval matrix entry when getByChangeType returns null after update', async () => {
-    const { pool, execute } = makePool();
-    const matrixRow = {
-      id: 1,
-      change_type: 'Loan.Request',
-      approver_scope: 'company_user',
-      approver_role_id: null,
-      approver_user_id: 5,
-      auto_approve_for_owner: 0,
-      description: null,
-    };
-    execute
-      .mockResolvedValueOnce([[matrixRow], null] as Tuple) // getByChangeType existing
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getByChangeType refresh → null
-    const svc = new ApprovalMatrixService(pool);
-    await expect(svc.update('Loan.Request', { approverUserId: 9 })).rejects.toThrow(
-      'Failed to refresh approval matrix entry'
-    );
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // AssignmentService — createAssignment: null getAssignmentById after INSERT
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -188,21 +159,20 @@ describe('EmployeeLoanService.create — pending loan with approverUserId covers
     execute.mockImplementation(() => Promise.resolve([{ insertId: 99, affectedRows: 1 }, null]));
 
     const svc = new EmployeeLoanService(pool);
-    // pending, not auto-approved, resolved approver is user 8 — same shape
-    // ApprovalMatrixService's company_user scope used to produce; see
+    // The step resolves to user 8; see
     // employeeLoan.service.test.ts for the dedicated workflow-attachment suite.
     const internals = svc as unknown as {
       resolution: {
-        resolveFirstStepAutoApprove: (t: string, c: unknown) => unknown;
+        resolveFirstStep: (t: string, c: unknown) => unknown;
         canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
       };
       decisions: {
         createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
       };
     };
-    const workflow = { id: 1, changeType: 'Loan.Request', requireAll: false, description: null, steps: [{ id: 1, workflowId: 1, stepOrder: 1, approverScope: 'company_user' }] };
-    jest.spyOn(internals.resolution, 'resolveFirstStepAutoApprove').mockResolvedValue({
-      workflow, approverUserId: 8, autoApprove: false,
+    const workflow = { id: 1, changeType: 'Loan.Request', description: null, steps: [{ id: 1, workflowId: 1, stepOrder: 1, approverScope: 'company_user' }] };
+    jest.spyOn(internals.resolution, 'resolveFirstStep').mockResolvedValue({
+      workflow, approverUserId: 8,
     } as never);
     jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
@@ -225,13 +195,12 @@ describe('EmployeeLoanService.create — pending loan with approverUserId covers
 // ApproverResolutionService — resolveStepApprover: unknown scope → null (line 303)
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('ApproverResolutionService.resolveApprover — unknown approver scope returns null', () => {
-  it('returns ResolvedStep with null approverUserId for an unrecognised scope', async () => {
+describe('ApproverResolutionService.resolveFirstStep — unknown approver scope returns null', () => {
+  it('returns a null approverUserId for an unrecognised scope', async () => {
     const { pool, execute } = makePool();
     const workflowRow = {
       id: 1,
       change_type: 'Test.Change',
-      require_all: 0,
       description: null,
       created_at: 't',
       updated_at: 't',
@@ -250,10 +219,8 @@ describe('ApproverResolutionService.resolveApprover — unknown approver scope r
       .mockResolvedValueOnce([[workflowRow], null] as Tuple) // getWorkflowByChangeType
       .mockResolvedValueOnce([[stepRow], null] as Tuple);    // hydrateWorkflow steps
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveApprover('Test.Change', { actorUserId: 1 });
-    expect(result).not.toBeNull();
-    expect(result!.approverUserId).toBeNull();
-    expect(result!.autoApprove).toBe(false);
+    const result = await svc.resolveFirstStep('Test.Change', { actorUserId: 1 });
+    expect(result.approverUserId).toBeNull();
   });
 });
 
@@ -261,13 +228,12 @@ describe('ApproverResolutionService.resolveApprover — unknown approver scope r
 // ApproverResolutionService — findUnitManagerChain: empty chainRows → null (line 330)
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('ApproverResolutionService.resolveApprover — unit_manager_chain empty chainRows returns null', () => {
+describe('ApproverResolutionService.resolveFirstStep — unit_manager_chain empty chainRows returns null', () => {
   it('returns null approverUserId when org_unit not found in chain walk', async () => {
     const { pool, execute } = makePool();
     const workflowRow = {
       id: 2,
       change_type: 'Chain.Test',
-      require_all: 0,
       description: null,
       created_at: 't',
       updated_at: 't',
@@ -287,8 +253,7 @@ describe('ApproverResolutionService.resolveApprover — unit_manager_chain empty
       .mockResolvedValueOnce([[stepRow], null] as Tuple)     // hydrateWorkflow steps
       .mockResolvedValueOnce([[], null] as Tuple);           // findUnitManagerChain SELECT → empty
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveApprover('Chain.Test', { actorUserId: 1, orgUnitId: 42 });
-    expect(result).not.toBeNull();
-    expect(result!.approverUserId).toBeNull();
+    const result = await svc.resolveFirstStep('Chain.Test', { actorUserId: 1, orgUnitId: 42 });
+    expect(result.approverUserId).toBeNull();
   });
 });

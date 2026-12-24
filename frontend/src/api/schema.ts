@@ -47,7 +47,6 @@ export interface paths {
                 content: {
                     "application/json": {
                         changeType: string;
-                        requireAll?: boolean;
                         description?: string;
                         steps: {
                             stepOrder: number;
@@ -139,7 +138,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        requireAll?: boolean;
                         description?: string;
                         steps?: {
                             stepOrder: number;
@@ -596,7 +594,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        status?: string;
+                        /** @enum {string} */
+                        status?: "pending" | "confirmed" | "completed" | "cancelled";
                         notes?: string;
                         reason?: string;
                     };
@@ -610,6 +609,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -968,7 +968,7 @@ export interface paths {
         };
         /**
          * Get a single audit log entry
-         * @description Module `audit` must be enabled; requires `audit.read`.
+         * @description Requires `audit.read`.
          */
         get: {
             parameters: {
@@ -1213,7 +1213,7 @@ export interface paths {
         put?: never;
         /**
          * Begin 2FA setup for a method
-         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active.
+         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active. Once the account has an enabled method, `currentCode` must hold a code for it (`currentMethodType`, `totp` by default) or a recovery code.
          */
         post: {
             parameters: {
@@ -1227,6 +1227,9 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         methodType?: "totp" | "webauthn" | "email";
+                        currentCode?: string;
+                        /** @enum {string} */
+                        currentMethodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1239,6 +1242,13 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description The account already has an enabled method and `currentCode` is missing or invalid (`FORBIDDEN`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description The method is already enabled — disable it with a valid code before setting it up again — or is not available (`CONFLICT`). */
                 409: {
                     headers: {
@@ -1959,346 +1969,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/change-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List change requests
-         * @description Returns paginated change requests. Requires change_request.review permission.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    proposerUserId?: number;
-                    approverUserId?: number;
-                    status?: string;
-                    changeType?: string;
-                    targetEntityType?: string;
-                    limit?: number;
-                    offset?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Paginated change request list. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-            };
-        };
-        put?: never;
-        /**
-         * Submit change request
-         * @description Creates a new change request proposal. Requires change_request.create permission.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        changeType: string;
-                        targetEntityType: string;
-                        targetEntityId?: number | null;
-                        proposedPayload: {
-                            [key: string]: unknown;
-                        };
-                        justification?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Change request created. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/change-requests/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get change request
-         * @description Returns a single change request. Accessible by the proposer or any user with change_request.review.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Change request. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/change-requests/{id}/apply": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Apply change request
-         * @description Marks the approved request as applied. Audit log attributes the action to the approver (authority holder). Requires change_request.review.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        justification?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Change request applied. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-                /** @description Invalid status transition. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/change-requests/{id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve change request
-         * @description Moves the request from pending to approved. Requires change_request.review.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        justification?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Change request approved. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-                /** @description Invalid status transition. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/change-requests/{id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel change request
-         * @description Cancels a pending request. Accessible by the proposer or any user with change_request.review.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Change request cancelled. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-                /** @description Invalid status transition. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/change-requests/{id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reject change request
-         * @description Moves the request to rejected. Requires change_request.review.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        rejectionReason: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Change request rejected. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-                /** @description Invalid status transition. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/dashboard/attention-items": {
         parameters: {
             query?: never;
@@ -2811,6 +2481,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -3564,19 +3235,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Skill list. */
+                /** @description The skills the employee holds, with the level of each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["EmployeeSkill"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
         };
         put?: never;
-        /** Add skill to employee */
+        /** Give a skill to an employee, or change its level */
         post: {
             parameters: {
                 query?: never;
@@ -3595,7 +3271,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Skill added. */
+                /** @description Skill saved. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -4087,10 +3763,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List own notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** List own notifications */
         get: {
             parameters: {
                 query?: {
@@ -4163,10 +3836,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Count own unread notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** Count own unread notifications */
         get: {
             parameters: {
                 query?: never;
@@ -5564,92 +5234,6 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/policies/approval-matrix": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the approval matrix */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/policies/approval-matrix/{changeType}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update an approval matrix row */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    changeType: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        approverScope?: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
-                        approverRoleId?: number | null;
-                        approverUserId?: number | null;
-                        autoApproveForOwner?: boolean;
-                        description?: string | null;
-                    };
-                };
-            };
-            responses: {
-                /** @description Matrix row updated. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["ValidationError"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
-            };
-        };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8816,6 +8400,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -9180,6 +8765,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -9261,6 +8847,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -9684,7 +9271,7 @@ export interface paths {
         };
         /**
          * Planned vs. actual labor cost for a date range
-         * @description Requires `attendance.read` and the `payroll` module.
+         * @description Requires `attendance.read` and the `budgets` module.
          */
         get: {
             parameters: {
@@ -10583,6 +10170,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -10767,6 +10355,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided, or the request behind it can no longer be decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10815,6 +10410,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided, or the request behind it can no longer be decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10858,6 +10460,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10907,6 +10516,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10950,6 +10566,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -11323,6 +10946,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12754,6 +12378,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12984,7 +12609,7 @@ export interface paths {
         };
         /**
          * Get the VAPID public key for Web Push subscription
-         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature. Module `notifications` must be enabled (404 otherwise).
+         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature.
          */
         get: {
             parameters: {
@@ -13024,7 +12649,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a device's push subscription
-         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row. Module `notifications` must be enabled (404 otherwise).
+         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row.
          */
         post: {
             parameters: {
@@ -13059,7 +12684,7 @@ export interface paths {
         };
         /**
          * Deactivate a device's push subscription
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox.
          */
         delete: {
             parameters: {
@@ -13104,7 +12729,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a mobile client's native push device token
-         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `notifications` must be enabled (404 otherwise).
+         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `integrations` must be enabled (404 otherwise).
          */
         post: {
             parameters: {
@@ -13136,7 +12761,7 @@ export interface paths {
         };
         /**
          * Deactivate a mobile client's native push device token
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `integrations` must be enabled (404 otherwise).
          */
         delete: {
             parameters: {
@@ -13706,6 +13331,12 @@ export interface components {
             confirmedAt?: string;
             notes?: string;
         };
+        EmployeeSkill: {
+            id: number;
+            name: string;
+            description: string | null;
+            proficiencyLevel: number;
+        };
         TimeOffRequest: {
             id: number;
             userId: number;
@@ -13925,6 +13556,15 @@ export interface components {
         };
         /** @description Request body or path parameter failed Zod validation. */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description A record named in the request does not exist (`REFERENCE_NOT_FOUND`). */
+        ReferenceNotFound: {
             headers: {
                 [name: string]: unknown;
             };

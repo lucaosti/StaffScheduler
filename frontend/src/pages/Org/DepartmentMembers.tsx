@@ -21,7 +21,7 @@ interface Props {
 
 const DepartmentMembers: React.FC<Props> = ({ department, people }) => {
   const { t } = useTranslation();
-  const membersQuery = usePeopleQuery(department.id);
+  const membersQuery = usePeopleQuery({ departmentId: department.id });
   const members = membersQuery.data ?? [];
   const addMember = useAddDepartmentMember(department.id);
   const removeMember = useRemoveDepartmentMember(department.id);
