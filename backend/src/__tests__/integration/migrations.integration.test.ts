@@ -163,7 +163,7 @@ describe('one organization per installation (#1059)', () => {
     db.query('INSERT INTO translation_overrides (organization_name, locale, overrides) VALUES (?, ?, ?)', [organization, locale, JSON.stringify({ text })]);
   const read = async (sql: string): Promise<unknown[]> => (await db.query<mysql.RowDataPacket[]>(sql))[0].map((r) => ({ ...r }));
   const namedColumns = () =>
-    read(`SELECT table_name FROM information_schema.columns WHERE table_schema = DATABASE() AND column_name IN ('organization_name', 'org_key')`);
+    read(`SELECT table_name FROM information_schema.columns WHERE table_schema = DATABASE() AND column_name IN ('organization_name', 'org_key') ORDER BY table_name`);
 
   beforeEach(async () => {
     await db.query(migrationUpSql(files.slice(0, cut)));
