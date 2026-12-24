@@ -19,11 +19,19 @@ export const MANAGER = {
   password: process.env.E2E_MANAGER_PASSWORD || 'demo1234',
 };
 
+export const EMPLOYEE = {
+  email: process.env.E2E_EMPLOYEE_EMAIL || 'emp01@demo.staffscheduler.local',
+  password: process.env.E2E_EMPLOYEE_PASSWORD || 'demo1234',
+};
+
 /** Where `global-setup.ts` saves the ADMIN session (outside the repository). */
 export const ADMIN_STATE_FILE = path.join(os.tmpdir(), 'staff-scheduler-e2e-admin.json');
 
 /** Where `global-setup.ts` saves the MANAGER session (outside the repository). */
 export const MANAGER_STATE_FILE = path.join(os.tmpdir(), 'staff-scheduler-e2e-manager.json');
+
+/** Where `global-setup.ts` saves the EMPLOYEE session (outside the repository). */
+export const EMPLOYEE_STATE_FILE = path.join(os.tmpdir(), 'staff-scheduler-e2e-employee.json');
 
 type PageOptions = { viewport?: { width: number; height: number } };
 
@@ -46,6 +54,11 @@ export async function adminPage(browser: Browser, options: PageOptions = {}): Pr
 /** A page already signed in as MANAGER, from the same once-per-run login. */
 export async function managerPage(browser: Browser, options: PageOptions = {}): Promise<Page> {
   return sessionPage(browser, MANAGER_STATE_FILE, options);
+}
+
+/** A page already signed in as EMPLOYEE, from the same once-per-run login. */
+export async function employeePage(browser: Browser, options: PageOptions = {}): Promise<Page> {
+  return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
 /**

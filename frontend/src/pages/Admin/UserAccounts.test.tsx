@@ -18,7 +18,7 @@ import { createUserBody } from '@staff-scheduler/shared';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
-let permissions: string[] = ['user.read', 'user.manage'];
+let permissions: string[];
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 5, permissions } }),
 }));
@@ -39,8 +39,8 @@ jest.mock('../../services/userAccountService', () => ({
 }));
 
 jest.mock('../../hooks/useRbac', () => ({
-  useRolesAndPermissionsQuery: () => ({
-    data: { roles: [{ id: 2, name: 'Manager' }], permissions: [] },
+  useRolesAndPermissionsQuery: (enabled: boolean) => ({
+    data: enabled ? { roles: [{ id: 2, name: 'Manager' }], permissions: [] } : undefined,
   }),
 }));
 
@@ -55,7 +55,7 @@ const account = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  permissions = ['user.read', 'user.manage'];
+  permissions = ['user.read', 'user.manage', 'role.manage'];
   getUserAccounts.mockReset().mockImplementation(() => okResponse([account()]));
   createUserAccount.mockReset().mockImplementation(() => okResponse(account({ id: 2 })));
   updateUserAccount.mockReset().mockImplementation(() => okResponse(account()));
@@ -226,6 +226,13 @@ describe('permissions', () => {
 
     expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+  });
+
+  it('neither fetches nor offers roles without role.manage', async () => {
+    permissions = ['user.read', 'user.manage'];
+    render(<UserAccounts />);
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Role')).not.toBeInTheDocument();
   });
 
   it('does not fetch anything without a read permission', async () => {

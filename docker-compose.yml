@@ -164,6 +164,48 @@ services:
       # caller and audit-log IPs are all the proxy's (#822). The backend's own
       # default stays 0 for a process run without a proxy in front.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # Without a value: Compose passes these on only when .env sets them, so the
+      # defaults stay in backend/src/config. Listed one by one, not env_file:
+      # that would also give the backend the MySQL root and Grafana passwords.
+      JWT_EXPIRES_IN:
+      JWT_REFRESH_EXPIRES_IN:
+      PASSWORD_RESET_TTL:
+      INVITATION_TTL:
+      BCRYPT_ROUNDS:
+      AUTH_PERMISSION_CACHE_TTL_MS:
+      RATE_LIMIT_WINDOW_MS:
+      RATE_LIMIT_MAX_REQUESTS:
+      RATE_LIMIT_ORG_MAX_REQUESTS:
+      LOG_MAX_FILES:
+      EMAIL_HOST:
+      EMAIL_PORT:
+      EMAIL_SECURE:
+      EMAIL_USER:
+      EMAIL_PASSWORD:
+      EMAIL_FROM_NAME:
+      EMAIL_FROM_ADDRESS:
+      EMAIL_NOTIFICATIONS_ENABLED:
+      VAPID_PUBLIC_KEY:
+      VAPID_PRIVATE_KEY:
+      VAPID_SUBJECT:
+      FCM_SERVER_KEY:
+      APNS_KEY_ID:
+      APNS_TEAM_ID:
+      APNS_PRIVATE_KEY:
+      APNS_BUNDLE_ID:
+      GUSTO_API_KEY:
+      GUSTO_COMPANY_ID:
+      GUSTO_API_BASE_URL:
+      METRICS_TOKEN:
+      OTEL_ENABLED:
+      OTEL_EXPORTER_OTLP_ENDPOINT:
+      OTEL_SERVICE_NAME:
+      DB_REPLICA_HOST:
+      DB_REPLICA_PORT:
+      DB_REPLICA_NAME:
+      DB_REPLICA_USER:
+      DB_REPLICA_PASSWORD:
+      DB_REPLICA_POOL_LIMIT:
     # Loopback only, because of the trusted hop above: a client reaching this
     # port directly could write its own X-Forwarded-For and choose the address
     # it is rate-limited under. The network-facing path is the frontend's /api

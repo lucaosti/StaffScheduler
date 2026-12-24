@@ -151,3 +151,16 @@ export const limitOffsetClause = (
     : 0;
   return `LIMIT ${limit} OFFSET ${offset}`;
 };
+
+/**
+ * True for a shift row aliased `s` that overlaps another one. Parameters: that
+ * shift's date twice, then its end and its start from `DateUtils.shiftBounds`.
+ */
+export const SHIFT_OVERLAP_SQL = `(
+  -- Sargable pre-filter: no shift exceeds 24h, so only the adjacent days can
+  -- overlap. Keeps idx_date usable ahead of the exact test below.
+  s.date BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY)
+  -- Half-open overlap in absolute time, overnight-aware on both sides.
+  AND TIMESTAMP(s.date, s.start_time) < ?
+  AND ${SHIFT_ABS_END_SQL} > ?
+)`;
