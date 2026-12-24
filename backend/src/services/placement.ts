@@ -31,7 +31,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
 import { checkCompliance, type ComplianceViolation } from './ComplianceEngine';
@@ -136,8 +136,7 @@ const readPeople = async (
   for (const [shiftId, userIds] of byShift) {
     const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name,
-              EXISTS (SELECT 1 FROM user_unavailability un
-                       WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date) AS absent,
+              ${ABSENT_SQL} AS absent,
               ${LACKS_REQUIRED_SKILL_SQL} AS unskilled,
               ${LACKS_POLICY_SKILL_SQL} AS barred
          FROM users u

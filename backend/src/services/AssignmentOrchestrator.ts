@@ -27,7 +27,7 @@ import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
@@ -238,14 +238,11 @@ export class AssignmentOrchestrator {
             AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM user_unavailability un
-            WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
-          )
+          AND NOT ${ABSENT_SQL}
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
-          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
+          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftId]
         );
         return userRows as AvailableEmployee[];
       } catch (error) {

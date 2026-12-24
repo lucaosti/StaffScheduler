@@ -152,6 +152,11 @@ export const limitOffsetClause = (
   return `LIMIT ${limit} OFFSET ${offset}`;
 };
 
+/** True when the person aliased `u` is absent on the date of the row aliased `s`; what runs overnight counts on the day it starts. */
+export const ABSENT_SQL = `EXISTS (
+  SELECT 1 FROM user_unavailability un
+   WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)`;
+
 /**
  * True for a shift row aliased `s` that overlaps another one. Parameters: that
  * shift's date twice, then its end and its start from `DateUtils.shiftBounds`.

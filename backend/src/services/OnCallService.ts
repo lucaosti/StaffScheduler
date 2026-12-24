@@ -14,13 +14,14 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
-import { inClause } from '../utils/sql';
+import { ABSENT_SQL, inClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 import { AssignmentValidator } from './AssignmentValidator';
 import { NotificationService } from './NotificationService';
+import { lockPersons } from './placement';
 
 /** `assigned` once `minStaff` people are on the period. */
 type OnCallStatus = 'open' | 'assigned';
@@ -70,11 +71,6 @@ interface OnCallAssignment {
   assignedAt: string;
   assignedBy: number | null;
   notes: string | null;
-}
-
-interface Person {
-  id: number;
-  name: string;
 }
 
 interface Times {
@@ -255,7 +251,8 @@ export class OnCallService {
       const maxStaff = input.maxStaff ?? (period.max_staff as number);
       assertStaffRange(minStaff, maxStaff);
       const moved = String(boundsOf(after)) !== String(boundsOf(before));
-      const people = moved ? await this.lockPeople(conn, await this.peopleOn(conn, id)) : [];
+      const onPeriod = moved ? await this.peopleOn(conn, id) : [];
+      const people = onPeriod.length > 0 ? await lockPersons(conn, onPeriod) : [];
       await this.assertFree(conn, people, after);
 
       await conn.execute(
@@ -275,7 +272,7 @@ export class OnCallService {
       await this.tell(
         conn,
         period,
-        people.map((person) => person.id),
+        people,
         actorId,
         changeNotice(`Moved: ${describePeriod(before)} is now ${describePeriod(after)}.`)
       );
@@ -312,25 +309,19 @@ export class OnCallService {
   }
 
   /**
-   * Locks the active people among `userIds`, after the period and before any
-   * plain read, so that no shift is booked for them between the checks and the
-   * commit (see AssignmentService.createAssignment).
+   * Refuses to have people on call on a day they are absent, or while they work
+   * a shift. The caller has locked them, so no shift is booked for them between
+   * this and the commit.
    */
-  private async lockPeople(conn: PoolConnection, userIds: number[]): Promise<Person[]> {
-    if (userIds.length === 0) return [];
-    const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT id, CONCAT(first_name, ' ', last_name) AS name
-         FROM users WHERE id IN (${inClause(userIds)}) AND is_active = 1 ORDER BY id FOR UPDATE`
-    );
-    return rows as Person[];
-  }
-
-  /** Refuses to have people on call on a day they are absent, or while they work a shift. */
-  private async assertFree(conn: PoolConnection, people: Person[], { date, startTime, endTime }: Times): Promise<void> {
-    for (const { id, name } of people) {
-      if (!(await this.validator.checkUserAvailability(id, date, conn))) {
-        throw new ConflictError(`${name} is absent on ${date}`);
-      }
+  private async assertFree(conn: PoolConnection, userIds: number[], { date, startTime, endTime }: Times): Promise<void> {
+    for (const id of userIds) {
+      const [[{ name, absent }]] = await conn.execute<RowDataPacket[]>(
+        `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, ${ABSENT_SQL} AS absent
+           FROM users u CROSS JOIN (SELECT CAST(? AS DATE) AS date) s
+          WHERE u.id = ?`,
+        [date, id]
+      );
+      if (absent) throw new ConflictError(`${name} is absent on ${date}`);
       const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
       if (shift) {
         throw new ConflictError(
@@ -349,7 +340,7 @@ export class OnCallService {
     await withTransaction(this.pool, async (conn) => {
       const period = await this.lockPeriod(conn, periodId);
       const assigned = await this.peopleOn(conn, periodId);
-      const people = await this.lockPeople(conn, [userId]);
+      const people = await lockPersons(conn, [userId]);
       if (people.length === 0) throw new NotFoundError('User not found or inactive');
       if (assigned.length >= period.max_staff) {
         throw new ConflictError('On-call period is already at max capacity');

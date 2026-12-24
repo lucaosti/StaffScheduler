@@ -36,11 +36,11 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
-import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
 
 export class AssignmentValidator {
   constructor(private pool: Pool) {}
@@ -52,18 +52,19 @@ export class AssignmentValidator {
    * mysql2 hands back for a DATE column; an `endTime` at or before
    * `startTime` means the shift runs into the following day.
    *
-   * A plain read, blind to other transactions' uncommitted inserts: it may
-   * inform an offer, never an insert (#829).
+   * A plain read: a caller that writes on its answer locks the person first
+   * and passes that connection as `db` (#829).
    */
   async checkConflicts(
     userId: number,
     date: string | Date,
     startTime: string,
-    endTime: string
+    endTime: string,
+    db: Pool | PoolConnection = this.pool
   ): Promise<any[]> {
     try {
       const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
+      const [rows] = await db.execute<RowDataPacket[]>(
         `SELECT
           sa.id, s.date as shift_date, s.start_time, s.end_time,
           d.name as department_name
@@ -96,9 +97,7 @@ export class AssignmentValidator {
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.id = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM user_unavailability un
-             WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)
+          AND NOT ${ABSENT_SQL}
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}`,
       [shiftId, userId, shiftId]
