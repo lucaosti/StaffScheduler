@@ -18,7 +18,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { ValidationUtils } from '../utils';
 import { NotFoundError } from '../errors';
-import { isPointInAnyPolygon, GeoPoint } from '../utils/geo';
+import { isPointInPolygon, GeoPoint } from '../utils/geo';
 
 export interface Geofence {
   id: number;
@@ -122,6 +122,7 @@ export class GeofenceService {
    *  - `{ required: false, allowed: true }` when none of the user's
    *    departments have an active fence — geofencing is simply off for them;
    *  - `{ required: true, allowed: <point inside any fence> }` otherwise.
+   * `geofenceId` is the fence that contains the point, if any.
    *
    * A caller in more than one department is allowed through any one of their
    * departments' fences — the multi-site case (a per-diem or float employee)
@@ -131,9 +132,9 @@ export class GeofenceService {
   async isCallerWithinAllowedGeofence(
     userId: number,
     point: GeoPoint | null
-  ): Promise<{ required: boolean; allowed: boolean }> {
+  ): Promise<{ required: boolean; allowed: boolean; geofenceId: number | null }> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT g.polygon
+      `SELECT g.id, g.polygon
          FROM department_geofences g
          JOIN user_departments ud ON ud.department_id = g.department_id
         WHERE ud.user_id = ? AND g.is_active = 1`,
@@ -141,11 +142,11 @@ export class GeofenceService {
     );
 
     if (rows.length === 0) {
-      return { required: false, allowed: true };
+      return { required: false, allowed: true, geofenceId: null };
     }
 
     if (!point) {
-      return { required: true, allowed: false };
+      return { required: true, allowed: false, geofenceId: null };
     }
 
     // A corrupted polygon falls back to an empty one, which contains no point
@@ -155,9 +156,9 @@ export class GeofenceService {
     // data problem into a silent hole in the control. The previous behaviour
     // was worse than either — a bare SyntaxError became a 500, so one bad row
     // stopped clock-in for everyone sharing that department (#723).
-    const polygons = rows.map((row) =>
-      ValidationUtils.parseJsonColumn<GeoPoint[]>(row.polygon, [], 'geofences.polygon')
+    const fence = rows.find((row) =>
+      isPointInPolygon(point, ValidationUtils.parseJsonColumn<GeoPoint[]>(row.polygon, [], 'geofences.polygon'))
     );
-    return { required: true, allowed: isPointInAnyPolygon(point, polygons) };
+    return { required: true, allowed: fence !== undefined, geofenceId: fence ? (fence.id as number) : null };
   }
 }

@@ -12349,6 +12349,7 @@
           "Attendance"
         ],
         "summary": "Clock in (self)",
+        "description": "`latitude` and `longitude` are only compared with the geofences of the caller's departments and are never stored; the record keeps the id of the fence that contained them.",
         "responses": {
           "201": {
             "description": "Clocked in."

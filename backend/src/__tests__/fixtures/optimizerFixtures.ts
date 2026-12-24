@@ -112,7 +112,7 @@ export const feasibleFixtures: OptimizerFixture[] = [
         { id: 's3', date: '2026-03-02', start_time: '14:00', end_time: '16:40', min_staff: 1, max_staff: 1 },
       ],
       employees: [
-        { id: 'e1', max_hours_per_week: 40, max_hours_per_day: 8, skills: [], unavailable_dates: [] },
+        { id: 'e1', max_hours_per_week: 40, contract_terms: [{ max_hours_per_day: 8 }], skills: [], unavailable_dates: [] },
       ],
       constraints: { min_hours_between_shifts: 0 },
     },
@@ -213,7 +213,7 @@ const regressionFixtures: OptimizerFixture[] = [
         { id: 's1', date: '2026-03-02', start_time: '08:00', end_time: '16:30', min_staff: 1, max_staff: 1 },
       ],
       employees: [
-        { id: 'e1', max_hours_per_week: 40, max_hours_per_day: 8, skills: [], unavailable_dates: [] },
+        { id: 'e1', max_hours_per_week: 40, contract_terms: [{ max_hours_per_day: 8 }], skills: [], unavailable_dates: [] },
       ],
       constraints: CONSTRAINTS,
     },
@@ -235,7 +235,7 @@ const regressionFixtures: OptimizerFixture[] = [
         {
           id: 'e1',
           max_hours_per_week: 40,
-          max_hours_per_day: 9,
+          contract_terms: [{ max_hours_per_day: 9 }],
           max_consecutive_days: 7,
           skills: [],
           unavailable_dates: [],

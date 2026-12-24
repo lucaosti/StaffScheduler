@@ -286,6 +286,31 @@ describe('delegations (real DB) — regression for the missing delegation.manage
   });
 });
 
+describe('departments (real DB)', () => {
+  it('gives a member the same department fields an administrator gets', async () => {
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, manager_id, org_unit_id, is_active) VALUES ('Member view', ?, ?, 1)`,
+      [delegateeId, orgUnitId]
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?), (?, ?)`, [
+      delegateeId, dept.insertId, userId, dept.insertId,
+    ]);
+
+    const list = async (cookie: string) => {
+      const res = await request(app).get('/api/v1/departments').set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      return res.body.data.find((d: { id: number }) => d.id === dept.insertId);
+    };
+    const asAdmin = await list(await authCookie());
+    const asMember = await list(await loginCookie(DELEGATEE_EMAIL, DELEGATEE_PASSWORD));
+    await admin.query(`DELETE FROM departments WHERE id = ?`, [dept.insertId]);
+
+    const expected = { managerId: delegateeId, managerName: 'Itest Delegatee', orgUnitId, employeeCount: 2 };
+    expect(asAdmin).toMatchObject(expected);
+    expect(asMember).toMatchObject(expected);
+  });
+});
+
 describe('directory and dashboard (real DB)', () => {
   it('GET /api/users returns the seeded admin via the unscoped path', async () => {
     const cookie = await authCookie();
@@ -3404,6 +3429,35 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       source: 'kiosk',
       kioskDeviceId: deviceId,
     });
+  });
+
+  it('stores the matched fence of a self clock-in and never its coordinates (#1051)', async () => {
+    const departmentId = await fencedDepartment();
+    const [fences] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM department_geofences WHERE department_id = ?`,
+      [departmentId]
+    );
+    const insider = await newPerson(departmentId);
+    const outsider = await newPerson(departmentId);
+    const { ValidationError } = require('../../errors');
+
+    await attendanceService().clockIn(insider, null, { lat: 0.4321987, lng: 0.4321987 });
+    await expect(
+      attendanceService().clockIn(outsider, null, { lat: 5.4321987, lng: 5.4321987 })
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const [records] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT * FROM attendance_records WHERE user_id IN (?, ?)`,
+      [insider, outsider]
+    );
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT * FROM audit_logs WHERE user_id IN (?, ?)`,
+      [insider, outsider]
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0].geofence_id).toBe(fences[0].id);
+    expect(audit).toHaveLength(2);
+    expect(JSON.stringify([records, audit])).not.toMatch(/4321987|latitude|longitude/);
   });
 
   it('ignores the second tap of a kiosk double tap at both ends of a shift', async () => {
