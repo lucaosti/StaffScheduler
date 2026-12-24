@@ -28,6 +28,8 @@ const TIME_KEYS: Record<TimeOfDay, string> = {
   night: 'settings.work.shifts.night',
 };
 
+const WISHES: Array<ShiftPreference['wish']> = ['preferred', 'avoided'];
+
 /** Empty for no preference. */
 type Choice = ShiftPreference['wish'] | '';
 
@@ -107,8 +109,9 @@ const ShiftPreferencesForm: React.FC = () => {
                               onChange={(e) => choose(weekday, time, e.target.value as Choice)}
                             >
                               <option value="">{t('settings.work.shifts.none')}</option>
-                              <option value="preferred">{t('settings.work.shifts.preferred')}</option>
-                              <option value="avoided">{t('settings.work.shifts.avoided')}</option>
+                              {WISHES.map((wish) => (
+                                <option key={wish} value={wish}>{t(`settings.work.shifts.${wish}`)}</option>
+                              ))}
                             </select>
                           </td>
                         ))}
