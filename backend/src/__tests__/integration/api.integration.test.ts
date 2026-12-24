@@ -1359,6 +1359,14 @@ describe('shift-swap and import run against the real schema', () => {
     return body === undefined ? req : req.send(body);
   };
 
+  it('lists the newest request first, also among those of one second', async () => {
+    const filed = [await fileSwap(), await fileSwap(), await fileSwap()];
+    await admin.query('UPDATE shift_swap_requests SET created_at = NOW() + INTERVAL 1 DAY WHERE id IN (?)', [filed]);
+    const res = await request(app).get('/api/v1/shift-swap').set('Cookie', await authCookie());
+    expect(res.body.data.slice(0, 3).map((swap: { id: number }) => swap.id)).toEqual([...filed].reverse());
+    await admin.query('UPDATE shift_swap_requests SET created_at = NOW() WHERE id IN (?)', [filed]);
+  });
+
   it('lists the requests for shifts in a range of dates (#1215)', async () => {
     const id = await fileSwap();
     const [[{ before, day, after }]] = await admin.query<mysql.RowDataPacket[]>(

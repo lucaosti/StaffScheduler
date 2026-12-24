@@ -45,7 +45,7 @@ export class WebhookService {
 
   async list(): Promise<WebhookSubscription[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM webhook_subscriptions ORDER BY created_at DESC`
+      `SELECT * FROM webhook_subscriptions ORDER BY created_at DESC, id DESC`
     );
     return rows.map(mapRow);
   }

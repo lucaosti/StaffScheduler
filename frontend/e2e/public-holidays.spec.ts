@@ -42,6 +42,8 @@ test('a public holiday added by the administrator is seen by planners', async ({
   const newDepartment = admin.getByRole('dialog');
   await newDepartment.getByLabel('Name', { exact: true }).fill(department);
   await newDepartment.getByLabel('Org unit').selectOption(unitBelow);
+  // The person `managerPage` signs in: a manager plans the departments they head.
+  await newDepartment.getByLabel('Manager').selectOption({ label: 'Mara Demo' });
   await newDepartment.getByRole('button', { name: 'Save' }).click();
   await expect(newDepartment).toBeHidden();
 

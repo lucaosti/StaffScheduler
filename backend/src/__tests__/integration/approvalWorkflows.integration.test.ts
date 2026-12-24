@@ -1021,7 +1021,7 @@ describe('what a request is about', () => {
          SELECT ?, 'shift_assignment', shift_id, ?, ? FROM shift_assignments WHERE id = ?`,
         [policy, person, manager, assignment]
       );
-    const asked = 'manager Itest asks for an exception to the policy "itest"';
+    const asked = 'manager Itest asks for an exception to the policy "manual assignment locked"';
 
     const [named, old] = [await fileException(employee), await fileException(null)];
 

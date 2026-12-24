@@ -238,9 +238,10 @@ describe('OnCallService.updatePeriod', () => {
     ['is absent on the new day', { absent: true }, /Ada Lovelace is absent on 2026-05-02/],
     ['works a shift at the new time', { clash: CLASH }, /Ada Lovelace works a shift/],
   ])('does not move a period when someone on it %s', async (_case, state, message) => {
-    const { service, statement } = transactionOn({ ...state, assigned: [7] });
+    const { service, conn } = transactionOn({ ...state, assigned: [7] });
     await expect(service.updatePeriod(1, { date: '2026-05-02' }, ACTOR)).rejects.toThrow(message);
-    expect(statement('UPDATE on_call_periods')).toBeUndefined();
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   it('checks and tells nobody when the time stays the same', async () => {
