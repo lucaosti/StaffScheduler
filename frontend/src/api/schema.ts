@@ -273,6 +273,8 @@ export interface paths {
                     status?: "pending" | "confirmed" | "completed" | "cancelled";
                     startDate?: string;
                     endDate?: string;
+                    /** @description Only the pending and confirmed assignments of people who could not be given the shift now, because they do not hold a skill that it or a policy requires on its day. */
+                    lacksSkill?: "true";
                     /** @description Page number (1-based). Supplying page or pageSize returns the paginated envelope with a meta block. */
                     page?: number;
                     /** @description Rows per page (max 200, default 25). */
@@ -12326,6 +12328,7 @@ export interface paths {
                     status?: "pending" | "confirmed" | "completed" | "cancelled";
                     startDate?: string;
                     endDate?: string;
+                    lacksSkill?: "true";
                     page?: number;
                     pageSize?: number;
                     format?: "csv" | "xlsx";

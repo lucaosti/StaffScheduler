@@ -756,6 +756,12 @@ still possible. Every result lists `understaffedShifts`,
 after the compliance check below (#980). The Schedule page does not show that
 list: each schedule card names the coming shifts below their minimum staff from
 the live shifts, so the list survives a reload and follows later assignments.
+To a user who may assign people it also names whoever is on a coming shift
+without a skill that the shift or a policy requires on its day, for example
+because the skill ended after they were assigned, and the staffing of the shift
+marks them (`GET /assignments?lacksSkill=true`). The list reads the conditions of
+`services/requiredSkills.ts`, the ones a new assignment is refused by. Nobody is
+taken off a shift for it.
 Below them, for a user who may optimize the schedule, a list says which soft
 rules it breaks and for whom. It is read when it is opened: `GET
 /schedules/:id/soft-rule-breaches` judges the live assignments, whatever engine

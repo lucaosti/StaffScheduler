@@ -9,15 +9,17 @@ import { useTranslation } from 'react-i18next';
 import { Schedule } from '../../types';
 import ConfirmModal from '../../components/ConfirmModal';
 import EmptyState from '../../components/EmptyState';
-import { toLocalDateString, todayIso } from '../../utils/format';
+import { formatTime, toLocalDateString, todayIso } from '../../utils/format';
 import type { ScheduleShift } from '../../hooks/useSchedulePage';
-import ShortShifts from './ShortShifts';
+import ShiftLinks from './ShiftLinks';
 import SoftRuleBreaches from './SoftRuleBreaches';
 
 interface Props {
   schedules: Schedule[];
   /** Shifts of any of these schedules that still need people. */
   shortShifts?: ScheduleShift[];
+  /** Shifts of any of these schedules, each with only the people on it who lack a skill it requires. */
+  unskilledShifts?: ScheduleShift[];
   canAssign?: boolean;
   /** Whether to say which soft rules the schedules not over yet break. */
   showSoftRules?: boolean;
@@ -32,6 +34,12 @@ interface Props {
   onCreateNew?: () => void;
 }
 
+const times = (shift: ScheduleShift) => ({
+  date: shift.date,
+  start: formatTime(shift.startTime),
+  end: formatTime(shift.endTime),
+});
+
 // The badge shows the raw status word (draft/published/archived), which the
 // existing test suite asserts on verbatim (`getByText('draft')`, etc.) — kept
 // untranslated on purpose rather than routed through `t()`, unlike the
@@ -39,6 +47,7 @@ interface Props {
 const ScheduleList: React.FC<Props> = ({
   schedules,
   shortShifts = [],
+  unskilledShifts = [],
   canAssign = false,
   showSoftRules = false,
   onGenerate,
@@ -98,7 +107,30 @@ const ScheduleList: React.FC<Props> = ({
                   </>
                 )}
               </p>
-              <ShortShifts shifts={shortShifts.filter((s) => s.scheduleId === schedule.id)} canAssign={canAssign} />
+              <ShiftLinks
+                title={(total) => t('schedule.shortShifts.title', { total })}
+                entries={shortShifts
+                  .filter((s) => s.scheduleId === schedule.id)
+                  .map((s) => ({
+                    key: s.id,
+                    shiftId: s.id,
+                    label: t('schedule.shortShifts.shift', { ...times(s), assigned: s.assignedStaff, min: s.minStaff }),
+                  }))}
+                canAssign={canAssign}
+              />
+              <ShiftLinks
+                title={(total) => t('schedule.unskilled.title', { total })}
+                entries={unskilledShifts
+                  .filter((s) => s.scheduleId === schedule.id)
+                  .flatMap((s) =>
+                    s.assignments.map((a) => ({
+                      key: a.id,
+                      shiftId: s.id,
+                      label: t('schedule.unskilled.person', { ...times(s), name: a.userName }),
+                    }))
+                  )}
+                canAssign={canAssign}
+              />
               {showSoftRules && schedule.status !== 'archived' && toLocalDateString(schedule.endDate) >= todayIso() && (
                 <SoftRuleBreaches scheduleId={schedule.id} />
               )}

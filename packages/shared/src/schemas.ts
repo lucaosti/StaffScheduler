@@ -830,6 +830,7 @@ export const assignmentListQuery = z.object({
   status: assignmentStatus.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
+  lacksSkill: z.enum(['true']).optional(),
   ...paginationQuery,
   ...exportFormatQuery,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);

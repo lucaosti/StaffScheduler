@@ -15,6 +15,7 @@ const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
 const mockGetSoftRuleBreaches = jest.fn();
+const mockGetAssignments = jest.fn();
 
 const mockGetEmployees = jest.fn();
 const mockGetShifts = jest.fn();
@@ -32,6 +33,11 @@ jest.mock('../../services/scheduleService', () => ({
   publishSchedule: (...args: unknown[]) => mockPublish(...args),
   archiveSchedule: (...args: unknown[]) => mockArchive(...args),
   getSoftRuleBreaches: (...args: unknown[]) => mockGetSoftRuleBreaches(...args),
+}));
+
+jest.mock('../../services/assignmentService', () => ({
+  __esModule: true,
+  getAssignments: (...args: unknown[]) => mockGetAssignments(...args),
 }));
 
 jest.mock('../../services/employeeService', () => ({
@@ -162,6 +168,7 @@ describe('<Schedule />', () => {
     mockPublish.mockResolvedValue(ok({ id: 1 }));
     mockArchive.mockResolvedValue(ok({ id: 1 }));
     mockGetSoftRuleBreaches.mockResolvedValue(ok([]));
+    mockGetAssignments.mockReset().mockResolvedValue(ok([]));
   });
 
   it.each([
@@ -442,6 +449,46 @@ describe('<Schedule />', () => {
     render(<Schedule />);
     expect(await screen.findByText('2026-09-10 08:00–16:00 (1/2)')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('names who is on a coming shift without a skill it requires, to whoever may assign people (#1231)', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z'));
+    const schedule = scheduleWithAssignment(1, '2026-09-10');
+    const [shift] = schedule.shifts;
+    const [grace] = shift.assignments;
+    const staffed = { ...shift, minStaff: 1 };
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({
+        ...schedule,
+        shifts: [
+          { ...staffed, assignments: [grace, { ...grace, id: 501, userId: 1, userName: 'Ada Lovelace' }] },
+          { ...staffed, id: 101, status: 'cancelled', assignments: [{ ...grace, id: 502 }] },
+        ],
+      })
+    );
+    mockGetAssignments.mockResolvedValue(ok([{ id: 500 }, { id: 502 }]));
+    render(<Schedule />);
+
+    expect(await screen.findByText('People without a skill their shift requires that day: 1')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Grace Hopper: 2026-09-10 08:00–16:00' })).toHaveAttribute(
+      'href',
+      '/shifts?staff=100'
+    );
+    expect(mockGetAssignments).toHaveBeenCalledWith({ startDate: '2026-08-05', lacksSkill: 'true' });
+    cleanup();
+
+    mockGetAssignments.mockClear();
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    await screen.findByText('Week 1');
+    expect(mockGetAssignments).not.toHaveBeenCalled();
+  });
+
+  it('says so when the people without a skill could not be read', async () => {
+    mockGetAssignments.mockRejectedValue(new Error('unreachable'));
+    render(<Schedule />);
+    expect(await screen.findByText('The people without a required skill could not be loaded.')).toBeInTheDocument();
   });
 
   it('says which soft rules a schedule not over yet breaks and for whom, to whoever may optimize it (#1039)', async () => {

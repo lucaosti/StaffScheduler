@@ -143,7 +143,7 @@ const readPeople = async (
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.is_active = 1 AND u.id IN (${inClause(userIds)})`,
-      [shiftId, shiftId]
+      [shiftId]
     );
     for (const row of rows) people.set(keyOf({ shiftId, userId: Number(row.id) }), row);
   }

@@ -10,6 +10,7 @@
  */
 
 import { AssignmentService } from '../services/AssignmentService';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from '../services/requiredSkills';
 import { AssignmentRuleViolationError } from '../errors';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
@@ -339,6 +340,18 @@ describe('AssignmentService read paths', () => {
     expect(sql).toMatch(/sa\.user_id = \?/);
     expect(sql).toMatch(/sa\.status = \?/);
     expect(params).toEqual([7, 'pending']);
+  });
+
+  it('lacksSkill keeps only live assignments that the skill rules would refuse now (#1231)', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ total: 1 }], null] as Tuple);
+
+    await new AssignmentService(pool).countAssignments({ scheduleId: 3, lacksSkill: 'true' });
+
+    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("sa.status IN ('pending', 'confirmed')");
+    expect(sql).toContain(`(${LACKS_REQUIRED_SKILL_SQL} OR ${LACKS_POLICY_SKILL_SQL})`);
+    expect(params).toEqual([3]);
   });
 
   it('countAssignments returns 0 when the count row is missing and bubbles errors', async () => {
