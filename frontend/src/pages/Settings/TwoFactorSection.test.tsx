@@ -67,6 +67,16 @@ beforeEach(() => {
   runWebAuthnAuthentication.mockReset().mockResolvedValue('{"id":"assertion-1"}');
 });
 
+it('says why the methods cannot be read, and reads them on trying again', async () => {
+  listTwoFactorMethods.mockRejectedValueOnce(new Error('The server cannot be reached.'));
+  render(<TwoFactorSection />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The server cannot be reached.');
+  expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+  expect(await screen.findAllByText('Not enabled')).toHaveLength(3);
+});
+
 describe('when no method is enabled', () => {
   it('lists all three methods as not enabled, each offering setup', async () => {
     render(<TwoFactorSection />);

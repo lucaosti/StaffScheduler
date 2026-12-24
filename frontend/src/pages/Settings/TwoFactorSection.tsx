@@ -42,6 +42,7 @@
  */
 
 import React from 'react';
+import QueryState from '../../components/QueryState';
 import { useTwoFactorMethodsQuery } from '../../hooks/useTwoFactorMethods';
 import { TwoFactorMethodType } from '../../services/twoFactorService';
 import MethodRow from './MethodRow';
@@ -58,7 +59,15 @@ const TwoFactorSection: React.FC = () => {
     return (
       <section className="mb-4">
         <h2 className="h5">Two-factor authentication</h2>
-        <p className="text-muted">Loading…</p>
+        <QueryState
+          isLoading={methodsQuery.isLoading}
+          isError={methodsQuery.isError}
+          error={methodsQuery.error}
+          onRetry={() => methodsQuery.refetch()}
+          loadingMessage="Loading…"
+        >
+          {null}
+        </QueryState>
       </section>
     );
   }
