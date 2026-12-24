@@ -155,6 +155,7 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([[OPEN_MAY], null])
       .mockResolvedValueOnce([[{ id: 40, user_id: 7 }, { id: 41, user_id: 8 }], null]) // its people
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const before = [{ userId: 7, shiftId: 1, message: 'already absent', violations: [] }];
     (findUnplaceable as jest.Mock).mockResolvedValueOnce(before);
@@ -184,7 +185,7 @@ describe('ShiftService.updateShift', () => {
     ];
     expect(findUnplaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41] });
     expect(assertPlaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41], before });
-    const update = conn.execute.mock.invocationCallOrder[3];
+    const update = conn.execute.mock.invocationCallOrder[4];
     expect((findUnplaceable as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(update);
     expect((assertPlaceable as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(update);
   });
@@ -197,6 +198,7 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
       .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
@@ -213,6 +215,7 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
       .mockResolvedValueOnce([[{ id: 40, user_id: 7 }], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     (assertPlaceable as jest.Mock).mockRejectedValueOnce(new PlacementRefusedError('Ann cannot take it', 7, []));
     await expect(new ShiftService(pool).updateShift(1, { startTime: '09:00' })).rejects.toThrow(/Ann cannot take it/);
@@ -224,6 +227,7 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete existing skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // insert new skill
     execute
@@ -235,7 +239,7 @@ describe('ShiftService.updateShift', () => {
       requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
     });
     expect(r.id).toBe(1);
-    expect(conn.execute.mock.calls[3][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
+    expect(conn.execute.mock.calls[4][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
   });
 
   it('throws when refresh returns null', async () => {
@@ -243,6 +247,7 @@ describe('ShiftService.updateShift', () => {
     conn.execute
       .mockResolvedValueOnce([[STORED], null])
       .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
