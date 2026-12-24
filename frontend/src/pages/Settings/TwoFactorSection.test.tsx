@@ -120,7 +120,7 @@ describe('email enrolment', () => {
     await screen.findAllByText('Not enabled');
     await userEvent.click(within(methodCard('Email code')).getByRole('button', { name: 'Set up' }));
 
-    expect(beginTwoFactorSetup).toHaveBeenCalledWith('email');
+    expect(beginTwoFactorSetup).toHaveBeenCalledWith('email', undefined);
     await userEvent.type(await screen.findByLabelText('Code from your email'), '654321');
     await userEvent.click(screen.getByRole('button', { name: 'Enable' }));
 
@@ -135,7 +135,7 @@ describe('WebAuthn enrolment', () => {
     await screen.findAllByText('Not enabled');
     await userEvent.click(within(methodCard('Passkey')).getByRole('button', { name: 'Set up' }));
 
-    expect(beginTwoFactorSetup).toHaveBeenCalledWith('webauthn');
+    expect(beginTwoFactorSetup).toHaveBeenCalledWith('webauthn', undefined);
     const continueButton = await screen.findByRole('button', { name: /continue with passkey/i });
     await userEvent.click(continueButton);
 
@@ -186,11 +186,46 @@ describe('the recovery codes', () => {
     render(<TwoFactorSection />);
     await screen.findByText('Enabled');
     await userEvent.click(within(methodCard('Email code')).getByRole('button', { name: 'Set up' }));
+    await userEvent.type(screen.getByLabelText(/^Code from your current method \(Authenticator app\)/), '111222');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm set up' }));
     await userEvent.type(await screen.findByLabelText('Code from your email'), '654321');
     await userEvent.click(screen.getByRole('button', { name: 'Enable' }));
 
     await waitFor(() => expect(enableTwoFactor).toHaveBeenCalledWith('654321', 'email'));
     expect(screen.queryByText(/save these recovery codes/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('adding a method when one is already enabled (#912)', () => {
+  it('starts the setup only with a code from the current method', async () => {
+    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['totp'] }));
+    beginTwoFactorSetup.mockImplementation(() => Promise.reject(new Error('Adding a method requires a valid code')));
+    render(<TwoFactorSection />);
+    await screen.findByText('Enabled');
+    await userEvent.click(within(methodCard('Email code')).getByRole('button', { name: 'Set up' }));
+    expect(beginTwoFactorSetup).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText(/^Code from your current method/), '000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm set up' }));
+
+    expect(beginTwoFactorSetup).toHaveBeenCalledWith('email', { currentCode: '000000', currentMethodType: 'totp' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('requires a valid code');
+    expect(screen.queryByLabelText('Code from your email')).not.toBeInTheDocument();
+  });
+
+  it('accepts a passkey as the current method', async () => {
+    listTwoFactorMethods.mockImplementation(() => okResponse({ methods: ['webauthn'] }));
+    requestTwoFactorChallenge.mockImplementation(() => okResponse({ challenge: 'auth-challenge' }));
+    render(<TwoFactorSection />);
+    await screen.findByText('Enabled');
+    await userEvent.click(within(methodCard('Authenticator app')).getByRole('button', { name: 'Set up' }));
+    await userEvent.click(screen.getByRole('button', { name: /continue with passkey to set up/i }));
+
+    expect(await screen.findByLabelText('Code from your app')).toBeInTheDocument();
+    expect(beginTwoFactorSetup).toHaveBeenCalledWith('totp', {
+      currentCode: '{"id":"assertion-1"}',
+      currentMethodType: 'webauthn',
+    });
   });
 });
 

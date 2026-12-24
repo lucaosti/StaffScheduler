@@ -6,7 +6,8 @@
  * on its own (no wrapper needed, unlike Express 4):
  *
  * - `AppError` subtypes are expected domain outcomes: rendered with their
- *   status and stable code, not logged as errors.
+ *   status and stable code, not logged as errors. A database constraint
+ *   violation becomes one (`toAppError`), with the original logged once.
  * - An http-errors instance marked `expose` (what Express's own body parser
  *   raises for a malformed JSON body or an oversized payload) is a fault in
  *   the client's request: rendered with its 4xx status as `BAD_REQUEST`.
@@ -42,7 +43,7 @@
 
 import { NextFunction, Request, Response } from 'express';
 import { logger } from '../config/logger';
-import { AppError } from '../errors';
+import { toAppError } from '../errors';
 import { getRequestId } from './requestContext';
 
 const INTERNAL_ERROR_MESSAGE = 'An internal error occurred';
@@ -59,10 +60,12 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ): void => {
-  if (err instanceof AppError) {
-    res.status(err.status).json({
+  const appError = toAppError(err);
+  if (appError) {
+    if (appError !== err) logger.warn('Database constraint violation:', err);
+    res.status(appError.status).json({
       success: false,
-      error: { code: err.code, message: err.message },
+      error: { code: appError.code, message: appError.message },
     });
     return;
   }

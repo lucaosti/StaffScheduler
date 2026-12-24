@@ -212,15 +212,7 @@ describe('policyService', () => {
     expect(lastUrl()).toMatch(/\/exceptions\/1\/cancel$/);
   });
 
-  it('approval matrix list/update + validate', async () => {
-    await policyService.listMatrix();
-    expect(lastUrl()).toMatch(/approval-matrix$/);
-
-    fetchMock().mockClear();
-    await policyService.updateMatrix('shift_assignment', { approverScope: 'policy_owner' });
-    expect(lastInit().method).toBe('PUT');
-
-    fetchMock().mockClear();
+  it('validates an assignment', async () => {
     await policyService.validateAssignment({ userId: 1, shiftId: 2 });
     expect(lastUrl()).toMatch(/\/validate\/assignment$/);
   });

@@ -34,7 +34,6 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
           <tr>
             <th scope="col">{t('admin.approvalWorkflows.columns.changeType')}</th>
             <th scope="col">{t('admin.approvalWorkflows.columns.steps')}</th>
-            <th scope="col">{t('admin.approvalWorkflows.columns.requireAll')}</th>
             <th scope="col">{t('admin.approvalWorkflows.columns.description')}</th>
             <th scope="col" className="text-end">{t('admin.approvalWorkflows.columns.actions')}</th>
           </tr>
@@ -59,13 +58,6 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                     ></i>
                   </button>
                 </td>
-                <td>
-                  {w.requireAll ? (
-                    <span className="badge bg-primary">{t('admin.approvalWorkflows.requireAll.all')}</span>
-                  ) : (
-                    <span className="badge bg-secondary">{t('admin.approvalWorkflows.requireAll.any')}</span>
-                  )}
-                </td>
                 <td className="text-muted small">{w.description ?? t('common.emptyValue')}</td>
                 <td className="text-end">
                   <button
@@ -86,7 +78,7 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
               </tr>
               {expandedId === w.id && (
                 <tr>
-                  <td colSpan={5} className="bg-light border-top-0">
+                  <td colSpan={4} className="bg-light border-top-0">
                     <div className="p-3">
                       <h6 className="small fw-semibold text-uppercase text-muted mb-2">{t('admin.approvalWorkflows.stepsHeading')}</h6>
                       {w.steps.length === 0 ? (

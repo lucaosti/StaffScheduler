@@ -471,6 +471,56 @@ describe('ScheduleOptimizer.optimize degrades on a non-success solver status', (
       { employeeId: 'e1', shiftId: 's1', date: '2026-03-02', startTime: '09:00', endTime: '17:00', hours: 8 },
     ]);
   });
+
+  /** The solver's answer when its time limit stops it before the optimum. */
+  const timeLimited = (...pairs: Array<[employee: string, shift: string]>): any =>
+    buildFinishingProcess(
+      0,
+      JSON.stringify({
+        status: 'FEASIBLE',
+        assignments: pairs.map(([employee_id, shift_id]) => ({ employee_id, shift_id })),
+        statistics: {},
+      })
+    );
+
+  it('returns the greedy schedule when a time-limited solve fills fewer seats (#962)', async () => {
+    mockedSpawn.mockReturnValue(timeLimited(['e1', 's1']));
+
+    const result = await new ScheduleOptimizer().optimize(
+      buildProblem({
+        shifts: [buildShift({ id: 's1', min_staff: 2 })],
+        employees: [buildEmployee({ id: 'e1' }), buildEmployee({ id: 'e2' })],
+      })
+    );
+
+    expect(result.status).toBe('GREEDY_FALLBACK');
+    expect(result.assignments.map((a) => a.employeeId)).toEqual(['e1', 'e2']);
+    expect(result.error).toBe(
+      'OR-Tools reached its time limit with 1 required place(s) unfilled; the greedy schedule leaves 0'
+    );
+  });
+
+  it('counts missing qualified staff like missing seats, as the solver objective does', async () => {
+    // The solver keeps the expert for s1 and leaves s2 empty. The greedy fills
+    // both seats but nobody on s1 is qualified: one place short either way.
+    mockedSpawn.mockReturnValue(timeLimited(['expert', 's1']));
+
+    const result = await new ScheduleOptimizer().optimize(
+      buildProblem({
+        shifts: [
+          buildShift({ id: 's1', date: '2026-05-01', qualified_staff: { icu: { level: 3, count: 1 } } }),
+          buildShift({ id: 's2', date: '2026-05-02' }),
+        ],
+        employees: [
+          buildEmployee({ id: 'novice' }),
+          buildEmployee({ id: 'expert', skills: ['icu'], skill_levels: { icu: 3 }, unavailable_dates: ['2026-05-02'] }),
+        ],
+      })
+    );
+
+    expect(result.status).toBe('FEASIBLE');
+    expect(result.assignments).toHaveLength(1);
+  });
 });
 
 /**
