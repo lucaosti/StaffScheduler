@@ -223,6 +223,21 @@ describe('auth (real DB)', () => {
     const afterReuse = await request(app).post('/api/v1/auth/refresh').set('Cookie', secondRefresh!);
     expect(afterReuse.status).toBe(401);
   });
+
+  it('deletes expired refresh tokens and keeps spent ones that have not expired (#1228)', async () => {
+    const { database } = require('../../config/database') as typeof import('../../config/database');
+    const { deleteExpiredOnce } = require('../../services/RetentionWorker') as typeof import('../../services/RetentionWorker');
+    const family = '00000000-0000-4000-8000-000000001228';
+    await admin.query(
+      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, revoked_at) VALUES
+         (?, ?, 'expired', NOW() - INTERVAL 2 DAY, NULL),
+         (?, ?, 'spent', NOW() + INTERVAL 2 DAY, NOW() - INTERVAL 20 DAY)`,
+      [userId, family, userId, family]
+    );
+    await deleteExpiredOnce(database.getPool());
+    const [left] = await admin.query<mysql.RowDataPacket[]>('SELECT token_hash FROM refresh_tokens WHERE family_id = ?', [family]);
+    expect(left.map((row) => row.token_hash)).toEqual(['spent']);
+  });
 });
 
 describe('assignments (real DB) — regression for the users.role column drift', () => {

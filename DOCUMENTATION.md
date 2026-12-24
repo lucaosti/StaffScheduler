@@ -440,7 +440,8 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
   middleware, so it works exactly when the access token has expired.
 - **Reuse detection**: replaying an already-rotated refresh token revokes the
   entire token family (`RefreshTokenService`), bounding a stolen token to one
-  rotation window.
+  rotation window. Spent tokens are kept for this until they expire, then
+  `RetentionWorker` deletes them (§10).
 - **Concurrent refreshes**: because the claim comes first, two requests racing
   with one token can never both get a successor (that used to fork the family).
   A token presented again within 10 seconds of its rotation is answered
@@ -1865,7 +1866,7 @@ The export is capped at **100,000 entries**. Beyond that it returns `400` and as
 
 Assignments, attendance times, absences, approvals, contracts, unit memberships and the hourly rate stay, because rosters, closed periods and past costs are built on them. An erased account cannot be changed or reactivated. What stays with the name: the audit trail, which the database refuses to change, what other people wrote in their own records, notifications sent to others (a retention period removes those) and backups until they expire.
 
-**Retention** — `RetentionWorker` checks every hour on every replica and deletes records older than the period set for their type in **Settings → System** (`privacy.*` settings, in months). Every period is `0` by default, which keeps the records, so an upgrade deletes nothing.
+**Retention** — `RetentionWorker` checks every hour on every replica and deletes records older than the period set for their type in **Settings → System** (`privacy.*` settings, in months). Every period is `0` by default, which keeps the records, so an upgrade deletes no records. The same run always deletes expired refresh tokens (§5).
 
 | Setting | Deletes |
 |---|---|

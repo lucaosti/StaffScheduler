@@ -14,7 +14,7 @@ const setup = (periods: Record<string, string>, requests: object[] = []) => {
       return [Object.entries(periods).map(([key, value]) => ({ key, value })), null];
     }
     if (sql.trimStart().startsWith('SELECT')) return [requests, null];
-    writes.push([sql.replace(/\s+/g, ' ').trim(), params]);
+    if (!sql.includes('refresh_tokens')) writes.push([sql.replace(/\s+/g, ' ').trim(), params]);
     return [{ affectedRows: 3 }, null];
   });
   const conn = { execute, beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
@@ -27,6 +27,12 @@ it('deletes nothing with the periods an upgrade brings', async () => {
   const { pool, writes } = setup({ notifications_months: '0', attendance_months: '0', time_off_months: '0' });
   expect(await deleteExpiredOnce(pool)).toBe(0);
   expect(writes).toEqual([]);
+});
+
+it('deletes expired sessions whatever the periods', async () => {
+  const { pool, execute } = setup({});
+  await deleteExpiredOnce(pool);
+  expect(execute).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM refresh_tokens WHERE expires_at < ?'), expect.anything());
 });
 
 it('deletes only the type with a period, on closed days, and says so in the audit trail', async () => {
@@ -75,11 +81,12 @@ it.each([new Error('db down'), 'db down'])('survives a failed run (%s)', async (
 it('checks every hour until it is stopped', async () => {
   jest.useFakeTimers();
   const { pool, execute } = setup({});
+  const runs = () => execute.mock.calls.filter(([sql]) => sql.includes('FROM system_settings')).length;
   startRetentionWorker(pool);
   await jest.advanceTimersByTimeAsync(2 * 3_600_000);
-  expect(execute).toHaveBeenCalledTimes(2);
+  expect(runs()).toBe(2);
   stopRetentionWorker();
   await jest.advanceTimersByTimeAsync(3_600_000);
-  expect(execute).toHaveBeenCalledTimes(2);
+  expect(runs()).toBe(2);
   jest.useRealTimers();
 });

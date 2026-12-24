@@ -1,6 +1,8 @@
 /**
  * Deletes records older than the period an administrator set for their type
  * (`privacy.*` settings). Every period is 0 by default, which keeps them.
+ * Expired refresh tokens always go: nothing can use them, and every refresh of
+ * a session adds one.
  *
  * Runs on every replica: deleting an already deleted row does nothing. The
  * audit trail has no period, because the database refuses to delete from it.
@@ -14,6 +16,7 @@ import { inClause } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { createPollingWorker } from './PollingWorker';
+import { RefreshTokenService } from './RefreshTokenService';
 import { readNumbers } from './settingsRegistry';
 import { CLOSED_DAY_SQL } from './TimesheetService';
 
@@ -73,10 +76,11 @@ const RECORDS = [
   { setting: 'privacy.time_off_months', name: 'time-off requests', deleteOlder: deleteTimeOff },
 ] as const;
 
-/** Runs one check. Returns how many rows it deleted. Exported for tests. */
+/** Runs one check. Returns how many records with a period it deleted. Exported for tests. */
 export async function deleteExpiredOnce(pool: Pool): Promise<number> {
   let total = 0;
   try {
+    await new RefreshTokenService(pool).pruneExpired();
     const periods = await readNumbers(pool, 'privacy');
     for (const { setting, name, deleteOlder } of RECORDS) {
       const months = periods[setting];
