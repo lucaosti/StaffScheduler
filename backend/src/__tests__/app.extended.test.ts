@@ -226,19 +226,14 @@ describe('buildApp CORS origin list', () => {
   });
 });
 
-describe('buildApp production HTTPS redirect', () => {
-  it('301s a plain-HTTP request forwarded by the reverse proxy to HTTPS', async () => {
+describe('buildApp behind a plain-HTTP proxy', () => {
+  it('serves the request in production instead of redirecting it (#924)', async () => {
     const original = config.server.env;
     (config.server as any).env = 'production';
     try {
       const app = buildApp(fakePool, { silent: true });
-      const res = await request(app)
-        .get('/api/v1/health')
-        .set('X-Forwarded-Proto', 'http')
-        .set('Host', 'app.example.com')
-        .redirects(0);
-      expect(res.status).toBe(301);
-      expect(res.headers.location).toBe('https://app.example.com/api/v1/health');
+      const res = await request(app).get('/api/v1/health').set('X-Forwarded-Proto', 'http');
+      expect([200, 503]).toContain(res.status);
     } finally {
       (config.server as any).env = original;
     }

@@ -1221,7 +1221,6 @@
   "schedule.noShiftsToDisplay": "Nessun turno da mostrare. Crea turni e un piano per iniziare.",
   "schedule.assignStaff": "Assegna personale",
   "schedule.needMore": "Ne servono ancora {{count}}",
-  "schedule.unknownEmployee": "Sconosciuto",
   "schedule.shiftColumnHeader": "Turno",
   "schedule.loadingMonthAriaLabel": "Caricamento mese",
   "schedule.noShifts": "Nessun turno",

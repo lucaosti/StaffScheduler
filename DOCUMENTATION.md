@@ -740,10 +740,12 @@ python3 backend/optimization-scripts/schedule_optimizer.py --help
 # 'or-tools' is already the default; set OPTIMIZATION_ENGINE=greedy to force draft mode
 ```
 
-**Container image**: `backend/Dockerfile` installs neither Python nor OR-Tools and
-does not copy `optimization-scripts/`, so a backend running from that image always
-takes the signalled greedy fallback (`engine: "greedy"`, `degraded: true`). CP-SAT
-runs only where the solver is installed alongside the Node process.
+**Container image**: the backend image contains the solver, in a virtual
+environment first on `PATH`, so the Compose deployment runs CP-SAT. Compose
+forwards `OPTIMIZATION_ENGINE` and `OPTIMIZATION_TIMEOUT` from `.env`. The image is
+Debian bookworm, for the Python 3.11 and glibc that CI runs the parity suite on.
+`scripts/smoke-deploy.sh` fails unless the deployed stack returns
+`engine: "or-tools"` and `degraded: false`.
 
 ### Constraint parity between the engines
 
@@ -1909,8 +1911,10 @@ job runs weekly (and whenever the backup scripts or migrations change): it appli
 the migrations, seeds a marker row, runs the real `backup.sh`, DROPs the database,
 runs the real `restore.sh --latest`, and asserts the marker survived the
 round-trip. A broken restore path is therefore a red CI check, not a discovery
-made during an incident. The failure paths, which a healthy server never
-produces, are covered by `scripts/backup-scripts.test.mjs` (part of
+made during an incident. That job connects as root. `scripts/smoke-deploy.sh`, on
+every pull request, does the same round-trip on the Compose stack as the
+application user, whose privileges are the ones a real restore has. The failure
+paths, which a healthy server never produces, are covered by `scripts/backup-scripts.test.mjs` (part of
 `npm run test:scripts`): both scripts run against stub `mysqldump`/`mysql`
 clients that die mid-dump, truncate silently, or reject the replay.
 
@@ -1924,6 +1928,12 @@ override:
   tooling gets a host port back through the dev override, and production admin
   access goes through the `dev`-profile phpMyAdmin or a temporary, explicit port
   forward — the database is never exposed to the host by default.
+- **Migrations run as the application user**, not root. They create triggers, which
+  MySQL refuses to a user without `SUPER` while the binary log is on, so
+  `mysql/conf.d/custom.cnf` sets `log_bin_trust_function_creators`. The server
+  holds only this application's database, whose user owns every trigger in it. A
+  separate migration account was rejected: a second credential to manage, holding
+  a server-wide privilege.
 - **`caching_sha2_password`.** MySQL uses its 8.x default authentication plugin;
   the legacy `mysql_native_password` (disabled by default in 8.4, removed in
   MySQL 9) is not used. Both the backend driver (`mysql2`) and the migration
@@ -1937,6 +1947,40 @@ override:
   upgrade, change every occurrence in one pull request and let CI run the
   migration round-trip, integration suite and backup-restore job on it. The 9.x
   innovation line was rejected: each release is supported only until the next.
+
+### HTTPS
+
+The stack listens on plain HTTP and does not redirect. TLS ends at a proxy you
+run in front of the frontend, which holds the certificate and redirects HTTP to
+HTTPS. HTTPS is required for anyone but the host itself: the session cookies are
+`Secure` in production, and browsers make an exception only for `localhost`.
+
+With [Caddy](https://caddyserver.com/) on the same host, which obtains the
+certificate and does the redirect on its own:
+
+```text
+app.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+and in `.env`:
+
+```env
+FRONTEND_PORT=127.0.0.1:3000          # reachable only through the TLS proxy
+CORS_ORIGIN=https://app.example.com
+TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
+```
+
+Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
+nginx and `backend-lb` pass the first on to the backend, which needs it to build
+an `https` callback address for single sign-on.
+
+The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
+nginx configurations overwrote that header with their own `http`, so in
+production every API call was redirected, with or without TLS in front (#924).
+The backend cannot tell whether a deployment has TLS at all, so the redirect
+belongs to the proxy that does.
 
 ### Hardware-aware defaults
 
@@ -2546,6 +2590,18 @@ NODE_ENV=test npm run sim:campaign   # many simulations, each on a freshly creat
 Knobs (all on the CLI, so large runs can execute elsewhere): `--employees`/`--department` or `--departments="Name:count,..."`, `--requestsMin`/`--requestsMax` (per employee per round), `--rounds`, `--periodDays`, `--seed`, `--concurrency`, `--adminEmail`/`--adminPassword` (the bootstrap administrator; the demo seed's by default). `NODE_ENV=test` is required, and the run trusts one proxy hop so each actor's `X-Forwarded-For` address keys the login limiter (see `simEnv.ts`).
 
 - `sim:campaign` fans out N runs over parallel lanes. Each run derives its org structure, pacing, and approval-authorization model deterministically from `--baseSeed`, and gets a fresh per-lane database (drop, re-create, schema init, demo seed). Requires root credentials via `DB_ROOT_PASSWORD` (or `MYSQL_ROOT_PASSWORD`). Results land in `backend/scripts/simulation/output/campaign-<timestamp>/` (`run-XX.log` per run plus `summary.log`); the exit code is non-zero if any run reports a verification failure.
+
+### Load, concurrency and chaos harness
+
+The simulation above calls services in-process; `backend/benchmarks/load/` exercises the deployed shape instead — the backend image behind the load balancer, MySQL and Redis — over HTTP:
+
+```bash
+backend/benchmarks/load/run.sh load    # N concurrent sessions (admin, managers, employees of the demo seed)
+backend/benchmarks/load/run.sh race    # many concurrent POST /assignments for one person (#829)
+backend/benchmarks/load/run.sh chaos   # MySQL, Redis and one backend replica stopped and restarted mid-load
+```
+
+Each run records per-request latency and outcome (k6), reports throughput, exact latency percentiles and error rates per operation group, and afterwards checks MySQL for double bookings, validator violations, approvals decided twice and lost writes, against a baseline taken after seeding. It runs on Docker Compose by default and on Singularity/Apptainer instances (`LOAD_DRIVER=instances`) where there is no Docker daemon. How every figure is measured is in `backend/benchmarks/load/methodology.md`.
 
 ---
 
