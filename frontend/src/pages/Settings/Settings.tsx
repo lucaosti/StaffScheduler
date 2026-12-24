@@ -9,6 +9,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
 import SystemSection from '../Settings/SystemSection';
@@ -23,11 +24,11 @@ import TranslationOverridesSection from '../Settings/TranslationOverridesSection
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = user?.permissions?.includes('settings.manage');
+  const isAdmin = can(user, 'settings.manage');
   // Separate from `isAdmin`: deciding what the organization is measured
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
-  const canManageCostPlans = user?.permissions?.includes('report.manage');
+  const canManageCostPlans = can(user, 'report.manage');
 
   const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'translations'>('personal');
 

@@ -594,7 +594,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        status?: string;
+                        /** @enum {string} */
+                        status?: "pending" | "confirmed" | "completed" | "cancelled";
                         notes?: string;
                         reason?: string;
                     };
@@ -608,6 +609,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -966,7 +968,7 @@ export interface paths {
         };
         /**
          * Get a single audit log entry
-         * @description Module `audit` must be enabled; requires `audit.read`.
+         * @description Requires `audit.read`.
          */
         get: {
             parameters: {
@@ -2479,6 +2481,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -3232,19 +3235,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Skill list. */
+                /** @description The skills the employee holds, with the level of each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["EmployeeSkill"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
         };
         put?: never;
-        /** Add skill to employee */
+        /** Give a skill to an employee, or change its level */
         post: {
             parameters: {
                 query?: never;
@@ -3263,7 +3271,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Skill added. */
+                /** @description Skill saved. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -3755,10 +3763,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List own notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** List own notifications */
         get: {
             parameters: {
                 query?: {
@@ -3831,10 +3836,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Count own unread notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** Count own unread notifications */
         get: {
             parameters: {
                 query?: never;
@@ -8394,6 +8396,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -8758,6 +8761,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8839,6 +8843,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -9262,7 +9267,7 @@ export interface paths {
         };
         /**
          * Planned vs. actual labor cost for a date range
-         * @description Requires `attendance.read` and the `payroll` module.
+         * @description Requires `attendance.read` and the `budgets` module.
          */
         get: {
             parameters: {
@@ -9886,6 +9891,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -10661,6 +10667,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12092,6 +12099,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12322,7 +12330,7 @@ export interface paths {
         };
         /**
          * Get the VAPID public key for Web Push subscription
-         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature. Module `notifications` must be enabled (404 otherwise).
+         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature.
          */
         get: {
             parameters: {
@@ -12362,7 +12370,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a device's push subscription
-         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row. Module `notifications` must be enabled (404 otherwise).
+         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row.
          */
         post: {
             parameters: {
@@ -12397,7 +12405,7 @@ export interface paths {
         };
         /**
          * Deactivate a device's push subscription
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox.
          */
         delete: {
             parameters: {
@@ -12442,7 +12450,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a mobile client's native push device token
-         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `notifications` must be enabled (404 otherwise).
+         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `integrations` must be enabled (404 otherwise).
          */
         post: {
             parameters: {
@@ -12474,7 +12482,7 @@ export interface paths {
         };
         /**
          * Deactivate a mobile client's native push device token
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `integrations` must be enabled (404 otherwise).
          */
         delete: {
             parameters: {
@@ -13044,6 +13052,12 @@ export interface components {
             confirmedAt?: string;
             notes?: string;
         };
+        EmployeeSkill: {
+            id: number;
+            name: string;
+            description: string | null;
+            proficiencyLevel: number;
+        };
         TimeOffRequest: {
             id: number;
             userId: number;
@@ -13263,6 +13277,15 @@ export interface components {
         };
         /** @description Request body or path parameter failed Zod validation. */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description A record named in the request does not exist (`REFERENCE_NOT_FOUND`). */
+        ReferenceNotFound: {
             headers: {
                 [name: string]: unknown;
             };

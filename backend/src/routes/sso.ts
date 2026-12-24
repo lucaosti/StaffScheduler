@@ -16,7 +16,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validation';
 import { createSsoProviderBody, updateSsoProviderBody, idParam } from '../schemas';
 import { SsoProviderService } from '../services/SsoProviderService';
@@ -25,7 +25,7 @@ export const createSsoRouter = (pool: Pool): Router => {
   const router = Router();
   const providers = new SsoProviderService(pool);
 
-  router.use(authenticate, requirePermission('settings.manage'));
+  router.use(authenticate, requireModuleForUser('sso'), requirePermission('settings.manage'));
 
   router.get('/providers', async (_req: Request, res: Response) => {
     res.json({ success: true, data: await providers.list() });

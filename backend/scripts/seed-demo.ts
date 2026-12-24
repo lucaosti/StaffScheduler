@@ -1020,6 +1020,8 @@ export async function seedDemo(): Promise<void> {
     await conn.beginTransaction();
 
     await wipeAll(conn);
+    // The dataset includes on-call periods, loans and exceptions, so the demo shows every module.
+    await conn.query('UPDATE modules SET is_enabled = TRUE');
 
     const roleIds     = await loadRoleIds(conn);
     const deptIds     = await insertDepartments(conn, fixture);

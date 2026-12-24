@@ -34,15 +34,10 @@ jest.mock('../../services/employeeService', () => ({
   getEmployees: (...args: unknown[]) => mockGetEmployees(...args),
 }));
 
+const ALL_CODES = ['policy.read', 'policy.manage', 'policy.approve', 'assignment.manage'];
+let mockPermissions = ALL_CODES;
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: {
-      id: 1,
-      email: 'admin@x',
-      role: 'admin',
-      permissions: ['policy.manage', 'policy.read', 'assignment.manage'],
-    },
-  }),
+  useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
 }));
 
 const Policies = require('./Policies').default;
@@ -51,6 +46,7 @@ const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
 describe('<Policies />', () => {
   beforeEach(() => {
+    mockPermissions = ALL_CODES;
     mockListPolicies.mockResolvedValue(
       ok([
         {
@@ -163,6 +159,30 @@ describe('<Policies />', () => {
     await userEvent.type(screen.getByPlaceholderText(/target id/i), '123');
     await userEvent.click(screen.getByRole('button', { name: /^request$/i }));
     expect(mockCreateException).toHaveBeenLastCalledWith(expect.objectContaining({ targetId: 123, userId: 5 }));
+  });
+
+  it.each([
+    ['Policies', 'Add', 'policy.manage'],
+    ['Policies', 'Load', 'policy.manage'],
+    ['Policies', 'Deactivate', 'policy.manage'],
+    ['Policies', 'Delete', 'policy.manage'],
+    ['Exceptions', 'Approve', 'policy.approve'],
+    ['Exceptions', 'Reject', 'policy.approve'],
+  ])('on the %s tab offers "%s" only to holders of %s', async (tab, button, code) => {
+    const openTab = async (permissions: string[]) => {
+      mockPermissions = permissions;
+      const view = render(<Policies />);
+      await userEvent.click(await screen.findByRole('button', { name: tab }));
+      await screen.findByRole('table');
+      return view;
+    };
+
+    const { unmount } = await openTab(ALL_CODES.filter((c) => c !== code));
+    expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument();
+    unmount();
+
+    await openTab(['policy.read', code]);
+    expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
   });
 
   it('loads a compliance preset after confirmation', async () => {

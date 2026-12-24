@@ -14,6 +14,7 @@ interface Props {
   searchTerm: string;
   selectedDepartment: string;
   onEdit: (employee: Employee) => void;
+  onEditSkills: (employee: Employee) => void;
   onDelete: (id: number | string) => void;
   onAddFirst: () => void;
 }
@@ -23,6 +24,7 @@ const EmployeeTable: React.FC<Props> = ({
   searchTerm,
   selectedDepartment,
   onEdit,
+  onEditSkills,
   onDelete,
   onAddFirst,
 }) => {
@@ -39,7 +41,7 @@ const EmployeeTable: React.FC<Props> = ({
               <th scope="col">{t('employees.columns.position')}</th>
               <th scope="col">{t('employees.columns.hourlyRate')}</th>
               <th scope="col">{t('employees.columns.status')}</th>
-              <th scope="col" style={{ width: '120px' }}>{t('employees.columns.actions')}</th>
+              <th scope="col" style={{ width: '160px' }}>{t('employees.columns.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -81,6 +83,14 @@ const EmployeeTable: React.FC<Props> = ({
                       aria-label={t('employees.editEmployeeAriaLabel')}
                     >
                       <i className="bi bi-pencil" aria-hidden="true"></i>
+                    </button>
+                    <button
+                      className="btn btn-outline-primary"
+                      onClick={() => onEditSkills(employee)}
+                      title={t('employees.skills.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                      aria-label={t('employees.skills.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                    >
+                      <i className="bi bi-award" aria-hidden="true"></i>
                     </button>
                     <button
                       className="btn btn-outline-danger"

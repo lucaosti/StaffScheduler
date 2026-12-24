@@ -23,7 +23,7 @@ interface Props {
   exceptions: PolicyExceptionRequest[];
   policies: Policy[];
   busy: boolean;
-  isManager: boolean;
+  canDecide: boolean;
   canNameOthers: boolean;
   currentUserId: string | number | undefined;
   exceptionForm: ExceptionFormState;
@@ -44,7 +44,7 @@ const ExceptionList: React.FC<Props> = ({
   exceptions,
   policies,
   busy,
-  isManager,
+  canDecide,
   canNameOthers,
   currentUserId,
   exceptionForm,
@@ -166,7 +166,7 @@ const ExceptionList: React.FC<Props> = ({
                   </span>
                 </td>
                 <td className="text-end">
-                  {e.status === 'pending' && isManager && (
+                  {e.status === 'pending' && canDecide && (
                     <>
                       <button
                         className="btn btn-sm btn-outline-success me-1"
