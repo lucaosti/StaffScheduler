@@ -246,4 +246,10 @@ describe('parseDurationMs (via JWT_EXPIRES_IN)', () => {
     expect(config.jwt.expiresIn).toBe('soon'); // jsonwebtoken will reject it loudly
     expect(config.jwt.expiresInMs).toBe(15 * 60 * 1000);
   });
+
+  it('keeps the default lifetime of a password link when its setting is unreadable', () => {
+    const { security } = loadConfig({ PASSWORD_RESET_TTL: 'one hour', INVITATION_TTL: 'a week' });
+    expect(security.passwordResetTtlMs).toBe(60 * 60 * 1000);
+    expect(security.invitationTtlMs).toBe(7 * 24 * 60 * 60 * 1000);
+  });
 });
