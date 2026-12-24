@@ -20,7 +20,8 @@
  *     answer   swap targets accept or decline
  *     decide   heads decide/keep/delegate/open; delegates decide; heads mop up;
  *              attendance and policy exceptions; administrator reviews
- *     manage   pairings, preferences, contracts, delegations, reports and exports
+ *     manage   pairings, preferences, contracts, delegations, reports and
+ *              exports
  *     probe    heads aim at another department — must be 403/404
  *     verify   every request's outcome against the database
  *     generate heads generate (queued, polled) and publish; compliance check

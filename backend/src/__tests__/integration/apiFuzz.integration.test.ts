@@ -850,7 +850,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /roles/bulk-assign | 5xx | 500': 900,
   'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
-  'DELETE /approval-workflows/{id} | undocumented-status | 400': 903,
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
   'DELETE /cost-plans/{id} | undocumented-status | 400': 903,
@@ -1095,7 +1094,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
   // #935: integer/decimal overflow reaches the database and returns 500.
-  'POST /approval-workflows | 5xx | 500': 935,
   'POST /departments/{id}/kiosks | 5xx | 500': 935,
   'POST /org/units/{id}/members | 5xx | 500': 935,
   'PUT /preferences/{userId} | 5xx | 500': 935,
