@@ -30,6 +30,8 @@ const I18N_ENFORCED_FILES = [
   'src/pages/Auth/Login.tsx',
   'src/pages/Dashboard/Dashboard.tsx',
   'src/pages/Settings/ProfileSection.tsx',
+  'src/pages/Settings/GeofenceSection.tsx',
+  'src/pages/Settings/KioskDevicesSection.tsx',
   'src/pages/Kiosk/Kiosk.tsx',
   'src/pages/Assignments/MyAssignments.tsx',
   'src/pages/Assignments/ShiftAssignmentPanel.tsx',

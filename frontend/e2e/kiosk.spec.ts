@@ -41,25 +41,25 @@ test('a person clocks in on a shared tablet, and from their own device only insi
   await admin.getByRole('button', { name: 'New Geofence' }).click();
   await admin.getByLabel('Name', { exact: true }).fill('Around the hospital');
   for (const [i, [latitude, longitude]] of [['44', '8'], ['46', '8'], ['45', '11']].entries()) {
-    await admin.getByPlaceholder('Latitude').nth(i).fill(latitude);
-    await admin.getByPlaceholder('Longitude').nth(i).fill(longitude);
+    await admin.getByLabel(`Latitude of point ${i + 1}`).fill(latitude);
+    await admin.getByLabel(`Longitude of point ${i + 1}`).fill(longitude);
   }
   await admin.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(admin.getByRole('row', { name: /Around the hospital 3 Active/ })).toBeVisible();
 
   await admin.getByRole('button', { name: 'Kiosk Devices' }).click();
   await admin.getByLabel('Department', { exact: true }).selectOption(department);
-  await admin.getByPlaceholder(/^Device name/).fill('Entrance tablet');
+  await admin.getByLabel('Device name').fill('Entrance tablet');
   await admin.getByRole('button', { name: 'Add Device' }).click();
   await expect(admin.getByRole('row', { name: /Entrance tablet Active Never/ })).toBeVisible();
-  const token = await admin.getByRole('alert').getByRole('textbox').inputValue();
+  const token = await admin.getByLabel('Device token').inputValue();
 
   // Nobody is signed in on the tablet, and it sends no position: the geofence does not apply to it.
   const tablet = await (await browser.newContext()).newPage();
   await tablet.goto('/kiosk');
-  await tablet.getByPlaceholder('Device token').fill(token);
+  await tablet.getByLabel('Device token').fill(token);
   await tablet.getByRole('button', { name: 'Save Device' }).click();
-  await tablet.getByPlaceholder('Employee ID').fill(`K${unique}`);
+  await tablet.getByLabel('Employee ID').fill(`K${unique}`);
   await tablet.getByRole('button', { name: 'Punch' }).click();
   await expect(tablet.getByText('Tablet User: clocked in successfully.')).toBeVisible();
 

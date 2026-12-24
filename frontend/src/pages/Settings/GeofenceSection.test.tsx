@@ -81,8 +81,8 @@ describe('<GeofenceSection />', () => {
     await userEvent.click(await screen.findByRole('button', { name: /new geofence/i }));
 
     await userEvent.type(screen.getByLabelText(/^name$/i), 'North gate');
-    const latInputs = screen.getAllByPlaceholderText(/latitude/i);
-    const lngInputs = screen.getAllByPlaceholderText(/longitude/i);
+    const latInputs = screen.getAllByLabelText(/latitude of point/i);
+    const lngInputs = screen.getAllByLabelText(/longitude of point/i);
     await userEvent.type(latInputs[0], '0');
     await userEvent.type(lngInputs[0], '0');
     await userEvent.type(latInputs[1], '0');
@@ -120,7 +120,7 @@ describe('<GeofenceSection />', () => {
     await userEvent.click(await screen.findByRole('button', { name: /edit/i }));
 
     expect(screen.getByLabelText(/^name$/i)).toHaveValue('Main office');
-    const latInputs = screen.getAllByPlaceholderText(/latitude/i);
+    const latInputs = screen.getAllByLabelText(/latitude of point/i);
     expect(latInputs[0]).toHaveValue('0');
 
     await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
@@ -134,7 +134,7 @@ describe('<GeofenceSection />', () => {
     await userEvent.click(await screen.findByRole('button', { name: /delete/i }));
 
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: /confirm/i }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
 
     await waitFor(() => expect(deleteGeofence).toHaveBeenCalledWith(10, 1));
   });
