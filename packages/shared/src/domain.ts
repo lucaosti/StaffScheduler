@@ -548,12 +548,14 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
 
-/** A person who can still be put on a shift. */
+/** A person of the department, or on loan to it, who is not on the shift. */
 export const availableEmployeeSchema = z.object({
   userId: z.number().int(),
   firstName: z.string(),
   lastName: z.string(),
   email: z.string(),
+  /** Why the shift cannot be given to them; null when it can. */
+  unavailableReason: z.string().nullable(),
 });
 export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
 
@@ -605,7 +607,7 @@ export type GenerationResult = z.infer<typeof generationResultSchema>;
 
 /** A soft rule that one person's assignments on a schedule break. */
 export const softRuleBreachSchema = z.object({
-  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow']),
+  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow', 'weeklyHours']),
   userId: z.number().int(),
   userName: z.string(),
   /** The first day of the week, or the day of the shift, the breach is about; null when it is the whole schedule. */

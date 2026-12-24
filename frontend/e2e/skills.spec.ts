@@ -1,5 +1,5 @@
 /**
- * A skill required on a shift decides who is offered for it, through the pages
+ * A skill required on a shift decides who can be picked for it, through the pages
  * only.
  *
  * @author Luca Ostinelli
@@ -11,7 +11,7 @@ import { addDepartment, draftShift, openShift } from './planning';
 
 test.use({ storageState: ADMIN_STATE_FILE });
 
-test('only people who hold the required skill at its level are offered', async ({ page }) => {
+test('only people who hold the required skill at its level can be picked', async ({ page }) => {
   test.slow();
   const stamp = Date.now();
   const skill = `E2E skill ${stamp}`;
@@ -48,8 +48,10 @@ test('only people who hold the required skill at its level are offered', async (
   await panel.getByRole('button', { name: 'Assign someone' }).click();
   const offered = (lastName: string) => panel.getByRole('listitem').filter({ hasText: lastName });
   await expect(offered(qualified)).toBeVisible();
-  await expect(offered(belowLevel)).toHaveCount(0);
-  await expect(offered(unskilled)).toHaveCount(0);
+  for (const lastName of [belowLevel, unskilled]) {
+    await expect(offered(lastName)).toContainText('they lack a required skill that day, or hold it at too low a level');
+    await expect(offered(lastName).getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
+  }
 
   await offered(qualified).getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(offered(qualified).getByRole('button', { name: 'Remove' })).toBeVisible();

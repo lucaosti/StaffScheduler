@@ -9,6 +9,9 @@
 import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { ShiftSwapOfferService } from '../services/ShiftSwapOfferService';
+import { findUnplaceable } from '../services/placement';
+
+jest.mock('../services/placement', () => ({ ...jest.requireActual('../services/placement'), findUnplaceable: jest.fn() }));
 
 type Tuple = [unknown, unknown];
 
@@ -149,24 +152,29 @@ describe('ShiftSwapOfferService.listOpenOffers', () => {
     expect(execute.mock.calls[0][0]).toMatch(/1 = 0/);
   });
 
-  it('scopes the query to the caller org units and excludes their own offers', async () => {
+  it('scopes the query to the caller org units, and leaves out their own offers and those they cannot take', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [{
-        ...offerRow({ id: 2, user_id: 9 }),
-        user_name: 'Jane Doe',
-        shift_id: 55,
-        date: '2099-01-02',
-        start_time: '08:00',
-        end_time: '16:00',
-        department_name: 'ICU',
-      }],
-      null,
-    ] as Tuple);
+    const offered = (id: number, shift_id: number) => ({
+      ...offerRow({ id, user_id: 9, assignment_id: 100 + id }),
+      user_name: 'Jane Doe',
+      shift_id,
+      date: '2099-01-02',
+      start_time: '08:00',
+      end_time: '16:00',
+      department_name: 'ICU',
+    });
+    execute
+      .mockResolvedValueOnce([[offered(2, 55), offered(3, 56)], null] as Tuple)
+      .mockResolvedValueOnce([[{ id: 300 }], null] as Tuple); // what the caller could give back
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce([{ userId: 7, shiftId: 56, message: 'absent', violations: [] }]);
     const svc = makeOfferService(pool);
     const offers = await svc.listOpenOffers(7, [1, 2]);
-    expect(offers).toHaveLength(1);
-    expect(offers[0].userName).toBe('Jane Doe');
+    expect(offers.map((offer) => [offer.id, offer.userName])).toEqual([[2, 'Jane Doe']]);
+    expect(findUnplaceable).toHaveBeenCalledWith(pool, [{ userId: 7, shiftId: 55 }, { userId: 7, shiftId: 56 }], {
+      moving: [102, 103],
+      choices: true,
+      givesBack: [300],
+    });
     const [sql, params] = execute.mock.calls[0];
     expect(sql).toMatch(/o\.user_id != \?/);
     expect(sql).toMatch(/org_unit_id IN \(\?, \?\)/);
@@ -175,9 +183,11 @@ describe('ShiftSwapOfferService.listOpenOffers', () => {
 
   it('restricts to the caller own offers when mine is true', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
+    execute.mockResolvedValueOnce([[offerRow({ id: 2, date: '2099-01-02' })], null] as Tuple);
     const svc = makeOfferService(pool);
-    await svc.listOpenOffers(7, [], true);
+    (findUnplaceable as jest.Mock).mockClear();
+    expect((await svc.listOpenOffers(7, [], true)).map((offer) => offer.id)).toEqual([2]);
+    expect(findUnplaceable).not.toHaveBeenCalled();
     const [sql] = execute.mock.calls[0];
     expect(sql).toMatch(/o\.user_id = \?/);
     expect(sql).not.toMatch(/org_unit_id/);

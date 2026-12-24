@@ -273,6 +273,8 @@ export interface paths {
                     status?: "pending" | "confirmed" | "completed" | "cancelled";
                     startDate?: string;
                     endDate?: string;
+                    /** @description Only the pending and confirmed assignments of people who could not be given the shift now, because they do not hold a skill that it or a policy requires on its day. */
+                    lacksSkill?: "true";
                     /** @description Page number (1-based). Supplying page or pageSize returns the paginated envelope with a meta block. */
                     page?: number;
                     /** @description Rows per page (max 200, default 25). */
@@ -501,7 +503,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.
+         * @description Returns the active members of the shift's department and the people on loan to its org unit that day, apart from those already on the shift. The people an assignment would accept come first, with a null `unavailableReason`. The others follow, with the reason the assignment would be refused for: an absence, a missing skill, an overlapping shift, a shift already full or a working-time limit.
          */
         get: {
             parameters: {
@@ -514,7 +516,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description List of available employees. */
+                /** @description The people to choose from, those who fit first. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7193,7 +7195,7 @@ export interface paths {
         };
         /**
          * List the soft rules a schedule breaks
-         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.
+         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, weekend or night work in a third schedule in a row, and fewer hours than the minimum of the contract in a calendar week that lies wholly inside the schedule. Requires `schedule.optimize`.
          */
         get: {
             parameters: {
@@ -7894,7 +7896,7 @@ export interface paths {
         };
         /**
          * List open shift-board offers
-         * @description Offers currently open to be claimed, scoped to the org units the caller may see (the same scope SwapCandidateService uses), enriched with the offered shift's details. `mine=1` restricts the list to the caller's own posted offers instead — there is no reason to show someone their own offer as something to claim, so the default excludes it.
+         * @description Offers currently open to be claimed, scoped to the org units the caller may see (the same scope SwapCandidateService uses), enriched with the offered shift's details, without those the caller cannot take for one of their own shifts. `mine=1` restricts the list to the caller's own posted offers instead — there is no reason to show someone their own offer as something to claim, so the default excludes it.
          */
         get: {
             parameters: {
@@ -12479,6 +12481,7 @@ export interface paths {
                     status?: "pending" | "confirmed" | "completed" | "cancelled";
                     startDate?: string;
                     endDate?: string;
+                    lacksSkill?: "true";
                     page?: number;
                     pageSize?: number;
                     format?: "csv" | "xlsx";
@@ -14604,10 +14607,11 @@ export interface components {
             firstName: string;
             lastName: string;
             email: string;
+            unavailableReason: string | null;
         };
         SoftRuleBreach: {
             /** @enum {string} */
-            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow";
+            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow" | "weeklyHours";
             userId: number;
             userName: string;
             date: string | null;
