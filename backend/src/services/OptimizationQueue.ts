@@ -319,7 +319,7 @@ export const initOptimizationWorker = (pool: Pool): void => {
       // Lazy require avoids a load-time cycle (orchestrator → services → here).
       const { ScheduleOptimizationOrchestrator } = require('./ScheduleOptimizationOrchestrator');
       const orchestrator = new ScheduleOptimizationOrchestrator(pool);
-      const result = await runCancellable<OptimizationResult>(job, () =>
+      const result = await runCancellable<GenerationResult>(job, () =>
         orchestrator.generateOptimizedSchedule(scheduleId, createdBy)
       );
 
