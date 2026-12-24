@@ -36,9 +36,10 @@ const ShiftPreferencesForm: React.FC = () => {
   const query = useMyShiftPreferencesQuery();
   const save = useSaveMyShiftPreferences();
   const { success, error, saving, run } = useSettingsSectionSave();
-  const { handleSubmit, setValue, watch } = useForm<ShiftPreferences>({
+  const { handleSubmit, reset, setValue, watch } = useForm<ShiftPreferences>({
     resolver: zodResolver(shiftPreferencesBody),
     values: query.data,
+    resetOptions: { keepDirtyValues: true },
   });
   const preferences = watch('preferences') ?? [];
 
@@ -48,11 +49,18 @@ const ShiftPreferencesForm: React.FC = () => {
 
   const choose = (weekday: number, timeOfDay: TimeOfDay, wish: Choice) => {
     const others = preferences.filter((p) => p.weekday !== weekday || p.timeOfDay !== timeOfDay);
-    setValue('preferences', wish ? [...others, { weekday, timeOfDay, wish }] : others);
+    setValue('preferences', wish ? [...others, { weekday, timeOfDay, wish }] : others, { shouldDirty: true });
   };
 
   const submit = handleSubmit((body) =>
-    run(() => save.mutateAsync(body), t('settings.work.shifts.saved'), t('settings.work.shifts.saveFailed'))
+    run(
+      async () => {
+        await save.mutateAsync(body);
+        reset(body);
+      },
+      t('settings.work.shifts.saved'),
+      t('settings.work.shifts.saveFailed')
+    )
   );
 
   return (

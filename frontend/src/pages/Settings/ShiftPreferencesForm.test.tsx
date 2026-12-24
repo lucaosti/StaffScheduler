@@ -5,7 +5,7 @@
  */
 
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor } from '../../test-utils/renderWithClient';
+import { fireEvent, render, screen, waitFor } from '../../test-utils/renderWithClient';
 import type { ShiftPreferences } from '@staff-scheduler/shared';
 import ShiftPreferencesForm from './ShiftPreferencesForm';
 
@@ -23,7 +23,7 @@ const save = () => userEvent.click(screen.getByRole('button', { name: /^save$/i 
 describe('<ShiftPreferencesForm />', () => {
   beforeEach(() => {
     stored = { preferences: [{ weekday: 1, timeOfDay: 'morning', wish: 'avoided' }] };
-    mockGet.mockImplementation(async () => ({ success: true, data: stored }));
+    mockGet.mockReset().mockImplementation(async () => ({ success: true, data: stored }));
     mockSave.mockReset().mockImplementation(async (body: ShiftPreferences) => {
       stored = body;
       return { success: true, data: body };
@@ -51,6 +51,23 @@ describe('<ShiftPreferencesForm />', () => {
       ],
     });
     expect(await slot('Saturday, Night')).toHaveValue('avoided');
+  });
+
+  it('keeps a choice that is not saved when the stored list changes, and follows it once saved', async () => {
+    const changeOnServer = (preferences: ShiftPreferences['preferences']) => {
+      stored = { preferences };
+      fireEvent(window, new Event('visibilitychange'));
+    };
+    render(<ShiftPreferencesForm />);
+    await userEvent.selectOptions(await slot('Monday, Morning'), 'preferred');
+    changeOnServer([]);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    await save();
+    expect(await screen.findByRole('status')).toHaveTextContent(/saved/i);
+    expect(mockSave).toHaveBeenCalledWith({ preferences: [{ weekday: 1, timeOfDay: 'morning', wish: 'preferred' }] });
+
+    changeOnServer([]);
+    await waitFor(async () => expect(await slot('Monday, Morning')).toHaveValue(''));
   });
 
   it('withdraws a preference', async () => {
