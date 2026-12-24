@@ -6,7 +6,7 @@
 
 import os from 'os';
 import path from 'path';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 export const ADMIN = {
@@ -19,15 +19,33 @@ export const MANAGER = {
   password: process.env.E2E_MANAGER_PASSWORD || 'demo1234',
 };
 
-/** Where `global-setup.ts` saves the ADMIN session (outside the repository). */
-export const ADMIN_STATE_FILE = path.join(os.tmpdir(), 'staff-scheduler-e2e-admin.json');
+/** Where `global-setup.ts` saves a session (outside the repository). */
+const stateFile = (name: string) => path.join(os.tmpdir(), `staff-scheduler-e2e-${name}.json`);
 
-/** Where `global-setup.ts` saves the MANAGER session (outside the repository). */
-export const MANAGER_STATE_FILE = path.join(os.tmpdir(), 'staff-scheduler-e2e-manager.json');
+export const ADMIN_STATE_FILE = stateFile('admin');
+export const MANAGER_STATE_FILE = stateFile('manager');
+
+const demoAccount = (name: string) => ({
+  email: `${name}@demo.staffscheduler.local`,
+  password: 'demo1234',
+  stateFile: stateFile(name),
+});
+
+/**
+ * One unit's manager and two of its employees, for the request journeys. The
+ * seed gives this unit no published schedule, so a spec finds only its own
+ * shifts there.
+ */
+export const PEDIATRICS = {
+  manager: demoAccount('pediatrics.manager'),
+  klara: demoAccount('emp11'),
+  luca: demoAccount('emp12'),
+};
 
 type PageOptions = { viewport?: { width: number; height: number } };
 
-async function sessionPage(browser: Browser, storageState: string, options: PageOptions): Promise<Page> {
+/** A page signed in through a session `global-setup.ts` saved. */
+export async function sessionPage(browser: Browser, storageState: string, options: PageOptions = {}): Promise<Page> {
   const context = await browser.newContext({ storageState, ...options });
   const page = await context.newPage();
   await page.goto('/dashboard');
@@ -46,6 +64,21 @@ export async function adminPage(browser: Browser, options: PageOptions = {}): Pr
 /** A page already signed in as MANAGER, from the same once-per-run login. */
 export async function managerPage(browser: Browser, options: PageOptions = {}): Promise<Page> {
   return sessionPage(browser, MANAGER_STATE_FILE, options);
+}
+
+/** The calendar day `offset` days from today, as "YYYY-MM-DD". */
+export function dayFromNow(offset: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + offset);
+  return day.toISOString().slice(0, 10);
+}
+
+/** Opens the approvals inbox and returns the row of one request, which may be absent. */
+export async function inboxRow(page: Page, entity: string, id: number): Promise<Locator> {
+  await page.goto('/approvals/pending');
+  // Loaded, so that an absent row means "not yours" and not "not yet".
+  await expect(page.getByRole('table').or(page.getByText('No pending approvals for you.'))).toBeVisible();
+  return page.getByRole('row').filter({ hasText: new RegExp(`${entity} #${id}\\b`) });
 }
 
 /**

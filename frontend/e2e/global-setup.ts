@@ -1,5 +1,5 @@
 /**
- * Signs ADMIN in once per run and saves the session for `adminPage`.
+ * Signs each account in once per run and saves its session for `sessionPage`.
  *
  * The backend allows ten logins per IP per 15 minutes outside NODE_ENV=test,
  * and the e2e suite runs against a development backend. With every spec
@@ -12,7 +12,7 @@
  */
 
 import { chromium, type FullConfig } from '@playwright/test';
-import { ADMIN, ADMIN_STATE_FILE, MANAGER, MANAGER_STATE_FILE, login } from './helpers';
+import { ADMIN, ADMIN_STATE_FILE, MANAGER, MANAGER_STATE_FILE, PEDIATRICS, login } from './helpers';
 
 export default async function globalSetup(config: FullConfig): Promise<void> {
   const baseURL = config.projects[0].use.baseURL;
@@ -22,6 +22,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   for (const [account, path] of [
     [ADMIN, ADMIN_STATE_FILE],
     [MANAGER, MANAGER_STATE_FILE],
+    ...Object.values(PEDIATRICS).map((account) => [account, account.stateFile] as const),
   ] as const) {
     const context = await browser.newContext({ baseURL });
     const page = await context.newPage();
