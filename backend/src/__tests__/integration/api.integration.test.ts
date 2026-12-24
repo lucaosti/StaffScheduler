@@ -4033,11 +4033,30 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
   });
 
-  it('refuses it to someone whose contract requires 11 h of rest', async () => {
+  it.each([
+    ['', true],
+    [', also once made inactive (#1230)', false],
+  ])('refuses it to someone whose contract requires 11 h of rest%s', async (_when, isActive) => {
     const { scheduleId, personId } = await loneCandidateSchedule();
     await assignContract(personId, 11);
+    await admin.query(
+      `UPDATE employment_contracts SET is_active = ?
+        WHERE id = (SELECT contract_id FROM user_employment_contracts WHERE user_id = ?)`,
+      [isActive, personId]
+    );
 
     expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+
+    const [[left]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM shifts s WHERE schedule_id = ?
+          AND NOT EXISTS (SELECT 1 FROM shift_assignments sa WHERE sa.shift_id = s.id)`,
+      [scheduleId]
+    );
+    const { AssignmentService } = require('../../services/AssignmentService');
+    const { database } = require('../../config/database');
+    await expect(
+      new AssignmentService(database.getPool()).createAssignment({ shiftId: left.id, userId: personId })
+    ).rejects.toThrow('11h required');
   });
 
   it.each([
@@ -4449,6 +4468,13 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(refused.body.error.message).toMatch(/1 pending/);
 
       await post(`${night}/approve`, {}).expect(200);
+      // The contract still sets the overtime once nobody new can be put on it (#1230).
+      for (const isActive of [true, false]) {
+        await admin.query('UPDATE employment_contracts SET is_active = ? WHERE id = ?', [isActive, contract.insertId]);
+        const open = await get(`timesheet?orgUnitId=${orgUnitId}&startDate=${period.startDate}&endDate=${period.endDate}`);
+        const line = open.body.data.lines.find((l: { userId: number }) => l.userId === personId);
+        expect({ isActive, overtime: line.overtimeHours }).toEqual({ isActive, overtime: 4 });
+      }
       const closed = await post('periods', period).expect(201);
       expect(closed.body.data).toMatchObject(period);
       const periodId = closed.body.data.id as number;

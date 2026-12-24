@@ -185,7 +185,8 @@ export class EmploymentContractService {
    *
    * `limits` holds the tightest bound in force at any point in
    * `[startDate, endDate]` — see the module note for why conservative rather
-   * than per-shift. Users with no contract are absent from it; callers apply
+   * than per-shift. A contract made inactive still limits the people on it: it
+   * only takes nobody new. Users with no contract are absent from it; callers apply
    * their own defaults, which keeps this answer honest (no contract is not the
    * same as a contract with no limits).
    *
@@ -222,7 +223,6 @@ export class EmploymentContractService {
          FROM user_employment_contracts uec
          JOIN employment_contracts c ON c.id = uec.contract_id
         WHERE uec.user_id IN (${inClause(ids)})
-          AND c.is_active = 1
           AND uec.effective_from <= ?
           AND COALESCE(uec.effective_to, '9999-12-31') >= ?`,
       params
