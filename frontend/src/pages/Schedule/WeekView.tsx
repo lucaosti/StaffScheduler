@@ -17,6 +17,7 @@ interface Props {
   /** Sorted by `day`, the calendar day a shift is shown under. */
   weekShifts: { shift: ScheduleShift; day: string }[];
   formatDate: (date: Date) => string;
+  canAssign: boolean;
 }
 
 const WeekView: React.FC<Props> = ({
@@ -24,6 +25,7 @@ const WeekView: React.FC<Props> = ({
   weekDates,
   weekShifts,
   formatDate,
+  canAssign,
 }) => {
   const { t } = useTranslation();
 
@@ -57,7 +59,7 @@ const WeekView: React.FC<Props> = ({
                             </span>
                           ))}
                         </div>
-                      ) : (
+                      ) : canAssign && (
                         <div className="text-muted mt-2">
                           <i className="bi bi-plus-circle" aria-hidden="true"></i>{' '}
                           <small>{t('schedule.assignStaff')}</small>
@@ -132,7 +134,7 @@ const WeekView: React.FC<Props> = ({
                               </small>
                             )}
                           </div>
-                        ) : (
+                        ) : canAssign && (
                           <div className="text-muted">
                             <i className="bi bi-plus-circle"></i>
                             <br />

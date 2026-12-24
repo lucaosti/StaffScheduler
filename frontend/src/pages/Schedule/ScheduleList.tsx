@@ -11,11 +11,12 @@ import EmptyState from '../../components/EmptyState';
 
 interface Props {
   schedules: Schedule[];
-  onGenerate: (schedule: Schedule) => void;
-  onReviewReplan: (id: string | number) => void;
-  onPublish: (id: string | number) => void;
-  onArchive: (id: string | number) => void;
-  onCreateNew: () => void;
+  /** Each action is offered only when its handler is given. */
+  onGenerate?: (schedule: Schedule) => void;
+  onReviewReplan?: (id: string | number) => void;
+  onPublish?: (id: string | number) => void;
+  onArchive?: (id: string | number) => void;
+  onCreateNew?: () => void;
 }
 
 // The badge shows the raw status word (draft/published/archived), which the
@@ -37,8 +38,8 @@ const ScheduleList: React.FC<Props> = ({
       <EmptyState
         icon="bi-calendar3"
         title={t('schedule.list.emptyTitle')}
-        message={t('schedule.list.emptyMessage')}
-        action={{ label: t('schedule.newSchedule'), onClick: onCreateNew }}
+        message={onCreateNew && t('schedule.list.emptyMessage')}
+        action={onCreateNew && { label: t('schedule.newSchedule'), onClick: onCreateNew }}
       />
     );
   }
@@ -78,14 +79,16 @@ const ScheduleList: React.FC<Props> = ({
                 )}
               </p>
               <div className="d-flex flex-wrap gap-2">
-                <button
-                  className="btn btn-sm btn-outline-success"
-                  type="button"
-                  onClick={() => onGenerate(schedule)}
-                >
-                  <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
-                </button>
-                {schedule.status === 'published' && (
+                {onGenerate && (
+                  <button
+                    className="btn btn-sm btn-outline-success"
+                    type="button"
+                    onClick={() => onGenerate(schedule)}
+                  >
+                    <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
+                  </button>
+                )}
+                {schedule.status === 'published' && onReviewReplan && (
                   <button
                     className="btn btn-sm btn-outline-primary"
                     type="button"
@@ -94,7 +97,7 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-arrow-left-right me-1"></i>{t('schedule.replan.review')}
                   </button>
                 )}
-                {schedule.status === 'draft' && (
+                {schedule.status === 'draft' && onPublish && (
                   <button
                     className="btn btn-sm btn-outline-primary"
                     type="button"
@@ -103,7 +106,7 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-cloud-upload me-1"></i>{t('schedule.list.publish')}
                   </button>
                 )}
-                {schedule.status !== 'archived' && (
+                {schedule.status !== 'archived' && onArchive && (
                   <button
                     className="btn btn-sm btn-outline-secondary"
                     type="button"

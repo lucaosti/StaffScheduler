@@ -15,6 +15,8 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { Employee } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -50,6 +52,8 @@ const PAGE_SIZE = 50;
  */
 const Employees: React.FC = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const canManage = can(user, 'employee.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [page, setPage] = useState(1);
@@ -145,13 +149,15 @@ const Employees: React.FC = () => {
               disabled={employees.length === 0}
               className="btn btn-outline-secondary"
             />
-            <button
-              className="btn btn-primary"
-              onClick={() => setShowAddModal(true)}
-            >
-              <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
-              {t('employees.addEmployee')}
-            </button>
+            {canManage && (
+              <button
+                className="btn btn-primary"
+                onClick={() => setShowAddModal(true)}
+              >
+                <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
+                {t('employees.addEmployee')}
+              </button>
+            )}
             </div>
           </div>
         </div>
@@ -211,6 +217,7 @@ const Employees: React.FC = () => {
               employees={employees}
               searchTerm={searchTerm}
               selectedDepartment={selectedDepartment}
+              canManage={canManage}
               onEdit={setEditingEmployee}
               onEditSkills={setSkillsEmployee}
               onDelete={handleDeleteEmployee}
@@ -240,7 +247,11 @@ const Employees: React.FC = () => {
       )}
 
       {skillsEmployee && (
-        <EmployeeSkillsModal employee={skillsEmployee} onClose={() => setSkillsEmployee(null)} />
+        <EmployeeSkillsModal
+          employee={skillsEmployee}
+          canManage={canManage}
+          onClose={() => setSkillsEmployee(null)}
+        />
       )}
     </div>
   );

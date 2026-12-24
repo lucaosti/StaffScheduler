@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
@@ -34,9 +34,9 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
 
-// Always allow page render for role-gated UI.
+let mockPermissions: string[];
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, email: 'admin@x', role: 'admin' } }),
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
 }));
 
 const Employees = require('./Employees').default;
@@ -62,6 +62,7 @@ const servePages = (people: { email: string; departmentIds?: number[]; [field: s
 
 describe('<Employees />', () => {
   beforeEach(() => {
+    mockPermissions = ['employee.read', 'employee.manage'];
     jest.spyOn(window, 'alert').mockImplementation(() => undefined);
 
     servePages([
@@ -110,6 +111,28 @@ describe('<Employees />', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('offers a reader no write action, on the list or when it is empty', async () => {
+    mockPermissions = ['employee.read'];
+    mockGetEmployeeSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage', proficiencyLevel: 2 }]));
+    mockGetSkills.mockResolvedValue(ok([]));
+    render(<Employees />);
+    expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+
+    // The skills stay readable, without the controls that change them.
+    await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('Triage')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Level of Triage')).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: /remove|add/i })).not.toBeInTheDocument();
+
+    servePages([]);
+    cleanup();
+    render(<Employees />);
+    expect(await screen.findByText('No employees found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add/i })).not.toBeInTheDocument();
   });
 
   it('filters, opens modals, and triggers create/update/delete flows', async () => {

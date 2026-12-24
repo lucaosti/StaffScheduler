@@ -156,7 +156,7 @@ trap stop_backend EXIT
 
 start_backend() {
   cd "$ROOT/backend"
-  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
+  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 TRUST_PROXY_HOPS=1 nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
   BACKEND_PID=$!
   cd "$ROOT"
   local i
