@@ -14,10 +14,10 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import { SsoAuthService } from '../services/SsoAuthService';
-import type { SsoProvider } from '../services/SsoProviderService';
+import type { SsoSignInProvider } from '../services/SsoProviderService';
 import { UserService } from '../services/UserService';
 import { TwoFactorService } from '../services/TwoFactorService';
-import { ConflictError, ForbiddenError } from '../errors';
+import { ConflictError } from '../errors';
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -43,19 +43,21 @@ jest.mock('jwks-rsa', () =>
   }))
 );
 
-const provider: SsoProvider = {
+const provider: SsoSignInProvider = {
   id: 1,
-  organizationName: null,
   name: 'Test IdP',
   issuer: 'https://idp.example.com',
   clientId: 'client-123',
+  hasClientSecret: true,
   clientSecret: 'secret-abc',
   authorizationUrl: 'https://idp.example.com/authorize',
   tokenUrl: 'https://idp.example.com/token',
   jwksUrl: 'https://idp.example.com/jwks',
   isActive: true,
   jitProvisioningEnabled: false,
+  trustsEmails: false,
   defaultRoleId: null,
+  callbackUrl: 'https://app.example.com/api/v1/auth/sso/1/callback',
   createdAt: 'x',
   updatedAt: 'x',
 };
@@ -78,12 +80,7 @@ const signIdToken = (claimOverrides: Record<string, unknown> = {}, key = private
 
 describe('SsoAuthService.buildAuthorizationUrl', () => {
   it('includes every required OIDC parameter', () => {
-    const url = new SsoAuthService({} as never).buildAuthorizationUrl(
-      provider,
-      'https://app.example.com/api/v1/auth/sso/1/callback',
-      'state-1',
-      'nonce-1'
-    );
+    const url = new SsoAuthService({} as never).buildAuthorizationUrl(provider, 'state-1', 'nonce-1');
     const parsed = new URL(url);
     expect(parsed.origin + parsed.pathname).toBe('https://idp.example.com/authorize');
     expect(parsed.searchParams.get('client_id')).toBe('client-123');
@@ -110,11 +107,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       json: () => Promise.resolve({ id_token: 'the-id-token' }),
     });
 
-    const idToken = await new SsoAuthService({} as never).exchangeCodeForIdToken(
-      provider,
-      'auth-code',
-      'https://app.example.com/callback'
-    );
+    const idToken = await new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'auth-code');
 
     expect(idToken).toBe('the-id-token');
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
@@ -124,6 +117,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
     expect(body.get('code')).toBe('auth-code');
     expect(body.get('client_id')).toBe(provider.clientId);
     expect(body.get('client_secret')).toBe(provider.clientSecret);
+    expect(body.get('redirect_uri')).toBe(provider.callbackUrl);
   });
 
   it('throws when the token endpoint responds with a non-2xx status', async () => {
@@ -133,14 +127,14 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       text: () => Promise.resolve('invalid_grant'),
     });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'bad-code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'bad-code')
     ).rejects.toThrow(/400.*invalid_grant/);
   });
 
   it('throws when the response has no id_token', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/did not include an id_token/);
   });
 
@@ -151,14 +145,14 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
       text: () => Promise.reject(new Error('stream closed')),
     });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/^Identity provider token exchange failed \(500\)$/);
   });
 
   it('falls back to an empty object when the success body fails to parse as JSON', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.reject(new Error('not json')) });
     await expect(
-      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code', 'https://app.example.com/callback')
+      new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code')
     ).rejects.toThrow(/did not include an id_token/);
   });
 
@@ -171,11 +165,7 @@ describe('SsoAuthService.exchangeCodeForIdToken', () => {
             init.signal.addEventListener('abort', () => reject(new Error('This operation was aborted')));
           })
       );
-      const resultPromise = new SsoAuthService({} as never).exchangeCodeForIdToken(
-        provider,
-        'code',
-        'https://app.example.com/callback'
-      );
+      const resultPromise = new SsoAuthService({} as never).exchangeCodeForIdToken(provider, 'code');
       const assertion = expect(resultPromise).rejects.toThrow(/aborted/);
       await jest.advanceTimersByTimeAsync(20_000);
       await assertion;
@@ -223,6 +213,18 @@ describe('SsoAuthService.verifyIdToken', () => {
       'expected-nonce'
     );
     expect(profile.emailVerified).toBe(false);
+  });
+
+  it.each([
+    ['accepts a missing claim', undefined, true],
+    ['still refuses an address the provider calls unverified', false, false],
+  ])('from a trusted provider %s (#1199)', async (_case, claim, verified) => {
+    const profile = await new SsoAuthService({} as never).verifyIdToken(
+      { ...provider, trustsEmails: true },
+      signIdToken({ email_verified: claim }),
+      'expected-nonce'
+    );
+    expect(profile.emailVerified).toBe(verified);
   });
 
   it.each([
@@ -328,7 +330,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     return { pool: { execute } as never, execute };
   };
   const profile = { sub: 'idp-subject-1', email: 'anna@example.com', emailVerified: true, givenName: 'Anna', familyName: 'Demo' };
-  const anna = { id: 7, email: 'anna@example.com', isActive: true, organizationName: null };
+  const anna = { id: 7, email: 'anna@example.com', isActive: true };
   let hasAnyEnabled: jest.SpyInstance;
 
   beforeEach(() => {
@@ -349,9 +351,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[{ user_id: 42 }], null] as [RowDataPacket[], null]);
     jest.spyOn(UserService.prototype, 'getUserById').mockResolvedValueOnce({ id: 42, isActive: false } as never);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toBeInstanceOf(
-      ForbiddenError
-    );
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_ACCOUNT_INACTIVE' });
   });
 
   it('links an existing account found by email, on first federated login', async () => {
@@ -372,9 +372,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
     jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce({ ...anna, isActive: false } as never);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toBeInstanceOf(
-      ForbiddenError
-    );
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_ACCOUNT_INACTIVE' });
   });
 
   it.each([{ ...profile, emailVerified: false }, { sub: profile.sub, email: profile.email }])(
@@ -384,23 +382,10 @@ describe('SsoAuthService.findOrCreateUser', () => {
       execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
       const jitProvider = { ...provider, jitProvisioningEnabled: true };
 
-      await expect(new SsoAuthService(pool).findOrCreateUser(jitProvider, unverified)).rejects.toBeInstanceOf(
-        ForbiddenError
-      );
+      await expect(new SsoAuthService(pool).findOrCreateUser(jitProvider, unverified)).rejects.toMatchObject({ code: 'SSO_EMAIL_UNVERIFIED' });
       expect(execute).toHaveBeenCalledTimes(1);
     }
   );
-
-  it('links only accounts of the organization the provider belongs to (#815)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
-    jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce({ ...anna, organizationName: 'Other' } as never);
-
-    await expect(
-      new SsoAuthService(pool).findOrCreateUser({ ...provider, organizationName: 'Acme Inc' }, profile)
-    ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
 
   it('refuses a linked account with two-factor authentication (#815)', async () => {
     const { pool, execute } = makePool();
@@ -408,7 +393,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     jest.spyOn(UserService.prototype, 'getUserById').mockResolvedValueOnce(anna as never);
     hasAnyEnabled.mockResolvedValue(true);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toThrow(/two-factor/);
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_TWO_FACTOR' });
     expect(hasAnyEnabled).toHaveBeenCalledWith(7);
   });
 
@@ -418,7 +403,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce(anna as never);
     hasAnyEnabled.mockResolvedValue(true);
 
-    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toThrow(/two-factor/);
+    await expect(new SsoAuthService(pool).findOrCreateUser(provider, profile)).rejects.toMatchObject({ code: 'SSO_TWO_FACTOR' });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -427,7 +412,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
     await expect(
       new SsoAuthService(pool).findOrCreateUser(provider, { sub: 'x' })
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ code: 'SSO_EMAIL_UNVERIFIED' });
   });
 
   it('refuses to create an account when JIT provisioning is disabled', async () => {
@@ -437,10 +422,10 @@ describe('SsoAuthService.findOrCreateUser', () => {
 
     await expect(
       new SsoAuthService(pool).findOrCreateUser({ ...provider, jitProvisioningEnabled: false }, profile)
-    ).rejects.toBeInstanceOf(ForbiddenError);
+    ).rejects.toMatchObject({ code: 'SSO_NO_ACCOUNT' });
   });
 
-  it('JIT-provisions a new account, with the default role and organization, when enabled', async () => {
+  it('JIT-provisions a new account, with the default role, when enabled', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[], null] as [RowDataPacket[], null]) // no existing link
@@ -449,9 +434,8 @@ describe('SsoAuthService.findOrCreateUser', () => {
     const createUser = jest
       .spyOn(UserService.prototype, 'createUser')
       .mockResolvedValueOnce({ id: 99, isActive: true } as never);
-    const updateUser = jest.spyOn(UserService.prototype, 'updateUser').mockResolvedValueOnce({} as never);
 
-    const jitProvider = { ...provider, jitProvisioningEnabled: true, defaultRoleId: 3, organizationName: 'Acme Inc' };
+    const jitProvider = { ...provider, jitProvisioningEnabled: true, defaultRoleId: 3 };
     const user = await new SsoAuthService(pool).findOrCreateUser(jitProvider, profile);
 
     expect(user).toMatchObject({ id: 99 });
@@ -460,7 +444,6 @@ describe('SsoAuthService.findOrCreateUser', () => {
     );
     // createUser then stores a password nobody knows.
     expect(createUser.mock.calls[0][0].password).toBeUndefined();
-    expect(updateUser).toHaveBeenCalledWith(99, { organizationName: 'Acme Inc' });
     expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub, JSON.stringify(profile)]);
   });
 

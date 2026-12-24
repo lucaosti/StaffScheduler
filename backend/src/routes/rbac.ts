@@ -21,7 +21,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { authenticate, requirePermission, requireModuleForUser, invalidateAuthContext } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, invalidateAuthContext } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { RbacService } from '../services/RbacService';
 import { RoleTimelineService } from '../services/RoleTimelineService';
@@ -138,7 +138,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
    * grant predating the audit log has no event, and an expired one produced no
    * event when it lapsed. See RoleTimelineService.
    */
-  roles.get('/users/:userId/timeline', requireModuleForUser('governance'), validateParams(userIdParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
+  roles.get('/users/:userId/timeline', requireModule('governance'), validateParams(userIdParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
     const data = await timeline.getTimeline({
       userId: res.locals.params.userId,
       ...(res.locals.query.since ? { since: res.locals.query.since } : {}),
@@ -147,7 +147,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
   });
 
   /** The same, from the role's side: everyone who has ever held it. */
-  roles.get('/:id/timeline', requireModuleForUser('governance'), validateParams(idParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
+  roles.get('/:id/timeline', requireModule('governance'), validateParams(idParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
     const data = await timeline.getTimeline({
       roleId: res.locals.params.id,
       ...(res.locals.query.since ? { since: res.locals.query.since } : {}),

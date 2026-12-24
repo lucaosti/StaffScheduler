@@ -1,6 +1,5 @@
 /**
- * Auth middleware internals: JTI blacklist bounds, the hourly prune sweep and
- * the global requireModule guard.
+ * Auth middleware internals: JTI blacklist bounds and the hourly prune sweep.
  *
  * The blacklist is a process-local Map with two protections that never fire
  * under ordinary suites: a hard capacity cap (oldest entry evicted first so
@@ -16,16 +15,14 @@ import jwt from 'jsonwebtoken';
 
 jest.mock('../services/UserService');
 jest.mock('../services/RbacService');
-jest.mock('../services/ModuleService');
 jest.mock('../config/database', () => ({
   database: { getPool: jest.fn().mockReturnValue({}) },
 }));
 
-import { addToBlacklist, authenticate, requireModule } from '../middleware/auth';
+import { addToBlacklist, authenticate } from '../middleware/auth';
 import { config } from '../config';
 import { UserService } from '../services/UserService';
 import { RbacService } from '../services/RbacService';
-import { ModuleService } from '../services/ModuleService';
 
 const signToken = (payload: Record<string, unknown>) =>
   jwt.sign(payload, config.jwt.secret, { expiresIn: '1h' });
@@ -70,59 +67,22 @@ describe('JTI blacklist capacity cap', () => {
   }, 60_000);
 });
 
-describe('hourly blacklist prune', () => {
-  it('sweeps expired entries and keeps live ones', () => {
+describe('hourly prune', () => {
+  it('sweeps the three memory stores once an hour', () => {
     jest.useFakeTimers();
     try {
-      let mod: typeof import('../middleware/auth') | undefined;
+      let store: typeof import('../services/cacheStore') | undefined;
       jest.isolateModules(() => {
-        mod = require('../middleware/auth');
+        store = require('../services/cacheStore');
       });
-      // One entry already expired, one still live when the sweep fires.
-      mod!.addToBlacklist('expired', Date.now() + 1_000);
-      mod!.addToBlacklist('live', Date.now() + 2 * 3_600_000);
+      const prune = jest.spyOn(store!.MemoryTtlStore.prototype, 'prune');
 
-      jest.advanceTimersByTime(3_600_000 + 1);
-      // The sweep is fire-and-forget: nothing observable beyond not throwing
-      // (memory reclamation); live entries must still be present, which the
-      // capacity test above asserts through authenticate.
+      jest.advanceTimersByTime(3_600_000 - 1);
+      expect(prune).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(prune).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
     }
-  });
-});
-
-describe('requireModule (global variant)', () => {
-  const moduleApp = (code: string) => {
-    const app = express();
-    app.get('/m', requireModule(code), (_req, res) => {
-      res.json({ success: true });
-    });
-    return app;
-  };
-
-  // getModuleService() memoizes one ModuleService for the whole process, so
-  // tests must MUTATE the shared automock function rather than replace the
-  // prototype property — a replacement made after the singleton exists would
-  // never be seen by it.
-  const isEnabledMock = () => ModuleService.prototype.isEnabled as jest.Mock;
-
-  it('lets requests through when the module is enabled', async () => {
-    isEnabledMock().mockResolvedValue(true);
-    const res = await request(moduleApp('reporting')).get('/m');
-    expect(res.status).toBe(200);
-  });
-
-  it('hides the route with 404 when the module is disabled', async () => {
-    isEnabledMock().mockResolvedValue(false);
-    const res = await request(moduleApp('reporting')).get('/m');
-    expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe('NOT_FOUND');
-  });
-
-  it('degrades to 503 when the module lookup fails', async () => {
-    isEnabledMock().mockRejectedValue(new Error('db'));
-    const res = await request(moduleApp('reporting')).get('/m');
-    expect(res.status).toBe(503);
   });
 });

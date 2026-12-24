@@ -19,3 +19,4 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 process.env.TRUST_PROXY_HOPS ??= '1';
+process.env.SSO_SECRET_KEY ??= '0'.repeat(64);

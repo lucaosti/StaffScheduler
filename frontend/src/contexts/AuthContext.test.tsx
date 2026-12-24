@@ -632,7 +632,7 @@ describe('organization translation overrides', () => {
     });
     mockedAuthService.verifyToken.mockResolvedValue({
       success: true,
-      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin', organizationName: 'Acme' } as never,
+      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin' } as never,
     });
     const { result } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
@@ -646,7 +646,7 @@ describe('organization translation overrides', () => {
   it('re-fetches and re-applies overrides when the locale changes', async () => {
     mockedAuthService.verifyToken.mockResolvedValue({
       success: true,
-      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin', organizationName: 'Acme' } as never,
+      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin' } as never,
     });
     const { result } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
@@ -662,7 +662,7 @@ describe('organization translation overrides', () => {
   it('does not re-fetch on the synthetic languageChanged re-emit applyOrganizationOverrides fires for the same locale', async () => {
     mockedAuthService.verifyToken.mockResolvedValue({
       success: true,
-      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin', organizationName: 'Acme' } as never,
+      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin' } as never,
     });
     const { result } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
@@ -680,7 +680,7 @@ describe('organization translation overrides', () => {
   it('stops listening for locale changes on logout', async () => {
     mockedAuthService.verifyToken.mockResolvedValue({
       success: true,
-      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin', organizationName: 'Acme' } as never,
+      data: { id: 1, email: 'a@x', firstName: 'A', lastName: 'B', role: 'admin' } as never,
     });
     mockedAuthService.logout.mockResolvedValue();
     const { result } = renderHook(() => useAuth(), { wrapper });
