@@ -92,12 +92,16 @@ describe('formatShiftDuration', () => {
 });
 
 describe('formatCurrency', () => {
-  it('formats an amount in EUR by default', () => {
+  it('formats an amount in the given currency', () => {
     // The exact glyph/separator depends on the locale, so we only assert the
     // value and currency code surface in the output.
     const out = formatCurrency(1234.5, 'EUR', 'en-US');
     expect(out).toContain('1,234.50');
     expect(out).toMatch(/€|EUR/);
+  });
+
+  it('formats a plain number without a currency', () => {
+    expect(formatCurrency(1234.5, undefined)).toBe('1,234.50');
   });
 
   it('respects a USD currency override', () => {

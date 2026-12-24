@@ -1,7 +1,8 @@
 /**
  * User preferences service.
  *
- * Wraps `/api/preferences/me` and, for a manager, `/api/preferences/{userId}`.
+ * Wraps `/api/preferences/me` (update), `/api/preferences/me/limits` and, for a
+ * manager, `/api/preferences/{userId}`.
  *
  * Routed through the generated client so path, method and body are checked
  * against the OpenAPI contract at compile time; the request body is derived
@@ -36,12 +37,22 @@ export type UpsertPreferencesInput = NonNullable<
   paths['/preferences/me']['put']['requestBody']
 >['content']['application/json'];
 
+/** The limits every schedule check applies to the caller today. */
+export interface WorkingTimeLimits {
+  maxHoursPerWeek: number;
+  maxConsecutiveDays: number;
+  minRestHoursBetweenShifts: number;
+}
+
+export const getMyWorkingTimeLimits = (): Promise<ApiResponse<WorkingTimeLimits>> =>
+  apiClient.get<WorkingTimeLimits, '/preferences/me/limits'>('/preferences/me/limits');
+
 interface PersonLimits {
   /** What is stored for the person, or null when nothing is. */
   preferences: UserPreferences | null;
   /** What applies to them today, and the layer it comes from. */
   limits: Record<
-    'maxHoursPerWeek' | 'maxConsecutiveDays' | 'minRestHoursBetweenShifts',
+    keyof WorkingTimeLimits,
     { value: number; source: 'policy' | 'contract' | 'person' | 'default' }
   >;
 }
@@ -58,9 +69,6 @@ export const savePersonLimits = (
   body: SavePersonLimitsBody
 ): Promise<ApiResponse<UserPreferences>> =>
   apiClient.put<UserPreferences, '/preferences/{userId}'>('/preferences/{userId}', body, { params: { userId } });
-
-export const getMyPreferences = (): Promise<ApiResponse<UserPreferences>> =>
-  apiClient.get<UserPreferences, '/preferences/me'>('/preferences/me');
 
 export const updateMyPreferences = (
   input: UpsertPreferencesInput

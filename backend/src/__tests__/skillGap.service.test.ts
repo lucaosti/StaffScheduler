@@ -47,6 +47,6 @@ describe('SkillGapService.analyze', () => {
     const service = new SkillGapService(pool);
     await service.analyze(7, '2026-04-01', '2026-04-30');
     expect(execute.mock.calls[0][1]).toEqual([7, '2026-04-01', '2026-04-30', 7, '2026-04-01', '2026-04-30']);
-    expect(execute.mock.calls[1][1]).toEqual([7]);
+    expect(execute.mock.calls[1][1]).toEqual([7, '2026-04-30', '2026-04-01']);
   });
 });

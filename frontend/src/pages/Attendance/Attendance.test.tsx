@@ -8,6 +8,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
+import { todayIso } from '../../utils/format';
 import Attendance from './Attendance';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -49,6 +50,10 @@ jest.mock('../../services/attendanceService', () => ({
 let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
   listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
+jest.mock('../../services/settingsService', () => ({
+  getCurrency: () => Promise.resolve({ success: true, data: { currency: 'EUR' } }),
 }));
 
 // Has its own test file.
@@ -171,7 +176,7 @@ describe('<Attendance />', () => {
 
     await screen.findByText(/not clocked in/i);
     expect(screen.queryByText(/punches to review/i)).not.toBeInTheDocument();
-    expect(getAttendanceRecords).not.toHaveBeenCalledWith({ status: 'pending' });
+    expect(getAttendanceRecords).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'pending' }));
   });
 
   it('does not fetch or show the cost panel for a caller without attendance.read', async () => {
@@ -278,7 +283,7 @@ describe('<Attendance />', () => {
 
       await userEvent.selectOptions(await screen.findByRole('combobox', { name: /status/i }), 'approved');
 
-      await waitFor(() => expect(getAttendanceRecords).toHaveBeenCalledWith({ status: 'approved' }));
+      await waitFor(() => expect(getAttendanceRecords).toHaveBeenCalledWith({ status: 'approved', startDate: todayIso(-30) }));
       expect(await screen.findByRole('button', { name: /correct record 7/i })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /approve record 7/i })).not.toBeInTheDocument();
     });
@@ -287,7 +292,7 @@ describe('<Attendance />', () => {
       render(<Attendance />);
 
       expect(await screen.findByText(/labor cost/i)).toBeInTheDocument();
-      expect(screen.getByText('€800.00')).toBeInTheDocument();
+      expect(await screen.findByText('€800.00')).toBeInTheDocument();
       expect(screen.getByText('€760.00')).toBeInTheDocument();
     });
 
@@ -308,6 +313,26 @@ describe('<Attendance />', () => {
       expect(screen.queryByText(/labor cost/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+  });
+
+  it('opens on the last month, exports the dates on the page, and still shows an older open record (#1215)', async () => {
+    getAttendanceRecords.mockImplementation((filters: { open?: boolean }) => okResponse(filters.open ? [record({ id: 42 })] : []));
+    mockUseAuth.mockReturnValue(approverUser);
+    render(<Attendance />);
+
+    expect(await screen.findByText(/clocked in at/i)).toBeInTheDocument();
+    expect(getAttendanceRecords).toHaveBeenCalledWith({ userId: 9, startDate: todayIso(-30) });
+    // A punch that waits for a decision shows whatever its date.
+    expect(getAttendanceRecords).toHaveBeenCalledWith({ status: 'pending' });
+
+    fireEvent.change(screen.getAllByLabelText('From')[0], { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getAllByLabelText('To')[0], { target: { value: '2026-01-31' } });
+    const dates = { startDate: '2026-01-01', endDate: '2026-01-31' };
+    await waitFor(() => expect(getAttendanceRecords).toHaveBeenCalledWith({ userId: 9, ...dates }));
+    expect(screen.getByRole('link', { name: /export csv/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('startDate=2026-01-01&endDate=2026-01-31')
+    );
   });
 
   it('disables the CSV export when there are no records to export', async () => {

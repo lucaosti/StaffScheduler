@@ -1,37 +1,26 @@
 /**
- * Preferences hooks (TanStack Query): the caller's own, and the limits a
- * manager sets for a person.
+ * Working-time limits (TanStack Query): those in force for the caller, read-only,
+ * and those a manager sets for a person.
  *
- * The Settings → Work tab shows the caller's working-time limits read-only
- * from this query. There is deliberately no self-service save hook: the
- * limits are set by a manager (`preferences.manage`), and the fields the tab
- * once "saved" had nowhere to be stored (#843). Failure is tolerated: the
- * query yields null and the tab says no limits are on record.
+ * The caller's come from the contract, the policies and the settings, all
+ * set by a manager.
  *
  * @author Luca Ostinelli
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  getMyPreferences,
+  getMyWorkingTimeLimits,
   getPersonLimits,
   savePersonLimits,
   type SavePersonLimitsBody,
-  type UserPreferences,
+  type WorkingTimeLimits,
 } from '../services/preferencesService';
 
-// Module-private: nothing outside this file invalidates a preferences
-// query directly.
-const myPreferencesKey = ['my-preferences'] as const;
-
-/** The current user's saved preferences (null when none/failed). */
-export function useMyPreferencesQuery() {
+export function useMyWorkingTimeLimitsQuery() {
   return useQuery({
-    queryKey: myPreferencesKey,
-    queryFn: async (): Promise<UserPreferences | null> => {
-      const res = await getMyPreferences();
-      return res?.success && res?.data ? (res.data as UserPreferences) : null;
-    },
+    queryKey: ['my-working-time-limits'],
+    queryFn: async (): Promise<WorkingTimeLimits> => (await getMyWorkingTimeLimits()).data!,
   });
 }
 

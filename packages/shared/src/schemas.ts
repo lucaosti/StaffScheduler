@@ -171,6 +171,14 @@ const DATE_ORDER_MESSAGE = {
   path: ['endDate'],
 };
 
+/** Leave is counted year by year, so an absence cannot span more than five. */
+const leaveLength = (data: { startDate: string; endDate: string }): boolean =>
+  Date.parse(data.endDate) - Date.parse(data.startDate) <= 5 * 366 * 86_400_000;
+const LEAVE_LENGTH_MESSAGE = {
+  message: 'An absence cannot be longer than five years',
+  path: ['endDate'],
+};
+
 const staffOrder = (data: { minStaff?: number; maxStaff?: number }): boolean =>
   data.minStaff === undefined || data.maxStaff === undefined || data.minStaff <= data.maxStaff;
 const STAFF_ORDER_MESSAGE = {
@@ -361,9 +369,9 @@ export const kioskPunchBody = z.object({
   employeeId: z.string().min(1).max(50),
 });
 
-export const updateUserBody = z.object({
+/** Strict: a `password` is refused, because only its owner sets it. */
+export const updateUserBody = z.strictObject({
   email: z.string().email().max(255).optional(),
-  password: z.string().min(8).optional(),
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
   roleIds: idList.optional(),
@@ -375,12 +383,16 @@ export const updateUserBody = z.object({
   isActive: z.boolean().optional(),
 });
 
+/** The full name of the person, typed again: erasing cannot be undone. */
+export const eraseUserBody = z.object({
+  name: z.string().trim().min(1, 'The name is required').max(201),
+});
+
 /** Strict: a `status` is refused, because only publish and archive change it. */
 export const updateScheduleBody = z.strictObject({
   name: name.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-  departmentId: id.optional(),
   notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
@@ -638,6 +650,14 @@ export const timeOffListQuery = z.object({
   ...exportFormatQuery,
 });
 
+/** A period of leave to count, saved or not. */
+export const leaveUsageQuery = z.object({
+  userId: positiveInt.optional(),
+  startDate: dateString,
+  endDate: dateString,
+  partOfDay: booleanFlag,
+}).refine(dateOrder, DATE_ORDER_MESSAGE).refine(leaveLength, LEAVE_LENGTH_MESSAGE);
+
 /**
  * Free-text audit justification on a destructive action (role revocation,
  * delegation removal). Optional, but bounded: these were read straight off
@@ -685,10 +705,18 @@ export const assignmentsByDepartmentQuery = z.object({
   status: assignmentStatus.optional(),
 });
 
+export const assignmentsByUserQuery = z.object({
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 export const shiftSwapListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
-});
+  /** The days of the shifts: a request is listed when one of its two shifts is on one of them. */
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /** `1` restricts the open-shift board to the caller's own posted offers. */
 export const shiftSwapOpenListQuery = z.object({
@@ -788,10 +816,12 @@ export const pendingApprovalListQuery = z.object({
 export const attendanceListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
+  /** Whether the person has yet to clock out. */
+  open: booleanFlag,
   startDate: dateString.optional(),
   endDate: dateString.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const costEstimateQuery = z.object({
   startDate: dateString,
@@ -898,9 +928,33 @@ export const createTimeOffBody = z.object({
   userId: id.optional(),
   startDate: dateString,
   endDate: dateString,
+  // The hours away, for an absence that takes a part of one day.
+  startTime: timeString.optional(),
+  endTime: timeString.optional(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),
   reason: note.optional(),
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
+}).refine(dateOrder, DATE_ORDER_MESSAGE)
+  .refine(leaveLength, LEAVE_LENGTH_MESSAGE)
+  .refine((data) => (data.startTime === undefined) === (data.endTime === undefined), {
+    message: 'startTime and endTime go together',
+    path: ['endTime'],
+  })
+  .refine((data) => data.startTime === undefined || data.startDate === data.endDate, {
+    message: 'Hours can only be given for a single day',
+    path: ['endDate'],
+  })
+  .refine((data) => !data.startTime || !data.endTime || data.startTime < data.endTime, {
+    message: 'endTime must be after startTime',
+    path: ['endTime'],
+  });
+
+export const publicHolidayBody = z.object({ date: dateString, name });
+
+export const leaveEntitlementBody = z.object({
+  /** The first year it applies to, until a later one is set. */
+  year: z.number().int().min(1000).max(9999),
+  days: z.number().nonnegative().max(366).multipleOf(0.5, 'Must be whole or half days'),
+});
 
 export const clockInBody = z.object({
   notes: note.optional(),
@@ -993,10 +1047,17 @@ export const updateShiftBody = z.object({
   notes: note.nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+/** The whole record of the skill: a date left out, or null, leaves that end open. */
 export const addEmployeeSkillBody = z.object({
   skillId: id,
   proficiencyLevel: z.number().int().min(1).max(5),
+  validFrom: dateString.nullable().optional(),
+  validUntil: dateString.nullable().optional(),
+}).refine((skill) => !skill.validFrom || !skill.validUntil || skill.validFrom <= skill.validUntil, {
+  message: 'validUntil must not be before validFrom',
+  path: ['validUntil'],
 });
+export type EmployeeSkillInput = z.infer<typeof addEmployeeSkillBody>;
 
 export const createRoleBody = z.object({
   name: name.max(80),
@@ -1008,6 +1069,8 @@ export const updateRoleBody = z.object({
   name: name.max(80).optional(),
   description: z.string().max(255).optional(),
   permissionCodes: z.array(permissionCode).optional(),
+  /** Only `true`: the default moves to another role, it is never taken away. */
+  isDefault: z.literal(true).optional(),
 });
 
 export const createOrgUnitBody = z.object({
@@ -1041,34 +1104,60 @@ export const createLoanBody = z.object({
 
 export const createPolicyExceptionBody = z.object({
   policyId: id,
-  targetType: z.string().min(1, 'Target type is required').max(60),
-  targetId: id,
+  shiftId: id,
   // The one person the exception is for.
   userId: id,
   reason: note.nullable().optional(),
 });
 
+const policyHours = z.object({ hours: z.number().positive().max(168) });
+
+/** The value each policy takes: what is saved, and what the rule reads. */
+export const policyValues = {
+  min_rest_hours: policyHours,
+  max_hours_week: policyHours,
+  max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
+  manual_assignment_locked: z.object({}),
+  skill_required: z.object({ skillIds: idList.min(1) }),
+};
+const policyKey = z.object(policyValues).keyof();
+const policyValue = z.record(z.string(), z.unknown());
+export type PolicyKey = z.infer<typeof policyKey>;
+
 /** Working-time limits are read from global policies only. */
-const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
-const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+const WORKING_TIME_POLICY_KEYS: PolicyKey[] = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+/** Checked when a person is put on a shift: the only policies that can have an exception. */
+export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];
 
 /** The policy keys that have an effect in a scope. */
-export const policyKeysFor = (scopeType: string): string[] =>
+export const policyKeysFor = (scopeType: string): PolicyKey[] =>
   scopeType === 'global' ? [...WORKING_TIME_POLICY_KEYS, ...ASSIGNMENT_POLICY_KEYS] : ASSIGNMENT_POLICY_KEYS;
 
+/** Refuses a policy nothing would enforce: saved, it would look active while doing nothing. */
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1, 'Policy key is required').max(80),
-  policyValue: z.unknown(),
+  policyKey,
+  policyValue,
   description: note.nullable().optional(),
+}).superRefine((policy, ctx) => {
+  if (!policyKeysFor(policy.scopeType).includes(policy.policyKey)) {
+    ctx.addIssue({ code: 'custom', path: ['policyKey'], message: 'This policy applies only with the global scope' });
+  }
+  if (policy.scopeType !== 'global' && !policy.scopeId) {
+    ctx.addIssue({ code: 'custom', path: ['scopeId'], message: 'Required for this scope' });
+  }
+  const value = policyValues[policy.policyKey].safeParse(policy.policyValue);
+  for (const { path, message } of value.error?.issues ?? []) {
+    ctx.addIssue({ code: 'custom', path: ['policyValue', ...path], message });
+  }
 });
 
 export const updatePolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']).optional(),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1).max(80).optional(),
-  policyValue: z.unknown().optional(),
+  policyKey: policyKey.optional(),
+  policyValue: policyValue.optional(),
   description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
@@ -1157,6 +1246,7 @@ export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
     key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
     value: note,
+    isPublic: z.boolean(),
   })),
 });
 
@@ -1165,13 +1255,25 @@ export const validateAssignmentBody = z.object({
   shiftId: id,
 });
 
+/** The ISO 4217 codes the platform can format. */
+export const CURRENCY_CODES = Intl.supportedValuesOf('currency');
+
+const currencyRule = 'Use an ISO 4217 currency code';
+export const currencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, currencyRule)
+  .refine((code) => CURRENCY_CODES.includes(code), currencyRule);
+
 export const updateCurrencyBody = z.object({
-  currency: z.enum(['EUR', 'USD']),
+  currency: currencyCode,
 });
 
-export const updateTimePeriodBody = z.object({
-  timePeriod: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
-});
+/** A retention period, stored as text like every setting; 0 keeps the records. */
+export const retentionMonths = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}$/, 'A whole number of months is required')
+  .refine((months) => Number(months) <= 240, 'At most 240 months');
 
 export const updateSettingValueBody = z.object({
   value: z.string().max(2000),
@@ -1195,6 +1297,11 @@ export const passwordResetRequestBody = z.object({
 export const passwordResetConfirmBody = z.object({
   token: z.string().min(1, 'token is required'),
   password: newPassword,
+});
+
+export const passwordChangeBody = z.object({
+  currentPassword: z.string().min(1, 'currentPassword is required'),
+  newPassword,
 });
 
 /**

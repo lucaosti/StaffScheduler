@@ -85,13 +85,14 @@ export const createAttendanceRouter = (pool: Pool): Router => {
    * download other people's clock-in times, and it must exist once.
    */
   const listFilters = (req: Request, query: z.infer<typeof attendanceListQuery>) => {
-    const { userId, status, startDate: rangeStart, endDate: rangeEnd } = query;
+    const { userId, status, open, startDate: rangeStart, endDate: rangeEnd } = query;
     const isApprover = userHasPermission(req.user, 'attendance.read') || userHasPermission(req.user, 'attendance.approve');
     return {
       // An approver sees the people inside their scope, not the organization.
       ...(isApprover ? { orgUnitIds: scopeFilter(req.user!, APPROVER_CODES) } : {}),
       userId: isApprover ? userId : req.user!.id,
       status: status as never,
+      open,
       rangeStart,
       rangeEnd,
     };

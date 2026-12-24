@@ -31,35 +31,36 @@ import {
   closePeriod,
   reopenPeriod,
   type AttendanceCorrection,
+  type AttendanceFilters,
   type PeriodInput,
 } from '../services/attendanceService';
 
 const attendanceKeys = {
   all: ['attendance'] as const,
-  records: (userId?: number) => ['attendance', 'records', userId ?? null] as const,
-  review: (status: AttendanceRecord['status']) => ['attendance', 'review', status] as const,
+  records: (filters: AttendanceFilters) => ['attendance', 'records', filters] as const,
+  review: (filters: AttendanceFilters) => ['attendance', 'review', filters] as const,
   cost: (startDate: string, endDate: string) => ['attendance', 'cost', startDate, endDate] as const,
   timesheet: (period: PeriodInput) => ['attendance', 'timesheet', period] as const,
   periods: ['attendance', 'periods'] as const,
 };
 
-/** The current user's attendance records. */
-export function useMyAttendanceQuery(userId?: number) {
+/** The attendance records of one user, the current one. */
+export function useMyAttendanceQuery(filters: AttendanceFilters) {
   return useQuery({
-    queryKey: attendanceKeys.records(userId),
+    queryKey: attendanceKeys.records(filters),
     queryFn: async (): Promise<AttendanceRecord[]> => {
-      const res = await getAttendanceRecords({ userId });
+      const res = await getAttendanceRecords(filters);
       return res.data ?? [];
     },
   });
 }
 
-/** The records of one status a reviewer can act on; only fetched for approvers. */
-export function useAttendanceReviewQuery(enabled: boolean, status: AttendanceRecord['status']) {
+/** The records a reviewer can act on; only fetched for approvers. */
+export function useAttendanceReviewQuery(enabled: boolean, filters: AttendanceFilters) {
   return useQuery({
-    queryKey: attendanceKeys.review(status),
+    queryKey: attendanceKeys.review(filters),
     queryFn: async (): Promise<AttendanceRecord[]> => {
-      const res = await getAttendanceRecords({ status });
+      const res = await getAttendanceRecords(filters);
       return res.data ?? [];
     },
     enabled,

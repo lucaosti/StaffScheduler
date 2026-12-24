@@ -161,6 +161,14 @@
       "startDayOffset": 0,
       "endDayOffset":   20,
       "templates": ["Pediatrics Day", "Pediatrics Night"]
+    },
+    {
+      "name": "Nursing — Current Month [DEMO]",
+      "department": "Nursing",
+      "status": "published",
+      "startDayOffset": -5,
+      "endDayOffset":   25,
+      "templates": ["Nursing Day"]
     }
   ],
   "unavailability": [

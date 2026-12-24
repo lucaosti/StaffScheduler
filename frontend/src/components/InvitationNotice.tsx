@@ -1,7 +1,7 @@
 /**
- * What became of an invitation: emailed, or, on a system without email, the
- * one-time link the administrator has to hand over. Renders nothing for an
- * account that was not invited.
+ * What became of a link to set a password, for an invitation or a reset:
+ * emailed, or, on a system without email, shown for the administrator to hand
+ * over. Renders nothing for an account that got none.
  *
  * @author Luca Ostinelli
  */

@@ -83,6 +83,26 @@ describe('login — mobile platform', () => {
   });
 });
 
+describe('changePassword', () => {
+  const body = { currentPassword: 'old-secret', newPassword: 'new-secret' };
+
+  it('on the web sends the body alone and stores nothing', async () => {
+    isNativePlatformMock.mockReturnValue(false);
+    postMock.mockResolvedValue({ success: true, data: null });
+    await authService.changePassword(body);
+    expect(postMock).toHaveBeenCalledWith('/auth/password', body, { headers: undefined });
+    expect(storeTokensMock).not.toHaveBeenCalled();
+  });
+
+  it('on a phone keeps the new tokens, since the old ones have ended', async () => {
+    isNativePlatformMock.mockReturnValue(true);
+    postMock.mockResolvedValue({ success: true, data: { accessToken: 'at-new', refreshToken: 'rt-new' } });
+    await authService.changePassword(body);
+    expect(postMock).toHaveBeenCalledWith('/auth/password', body, { headers: { 'X-Client-Type': 'mobile' } });
+    expect(storeTokensMock).toHaveBeenCalledWith('at-new', 'rt-new');
+  });
+});
+
 describe('refreshToken — web platform (regression guard)', () => {
   beforeEach(() => {
     isNativePlatformMock.mockReturnValue(false);

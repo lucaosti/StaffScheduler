@@ -10,7 +10,7 @@
  *   POST   /api/roles                        create a role
  *   GET    /api/roles/:id                     read a role
  *   PUT    /api/roles/:id                     update a role / its permissions
- *   DELETE /api/roles/:id                     delete a non-system role
+ *   DELETE /api/roles/:id                     delete a role, unless system or default
  *   POST   /api/roles/users/:userId           assign a role to a user
  *   DELETE /api/roles/users/:userId/:roleId   remove a role from a user
  *
@@ -76,6 +76,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
       name: res.locals.body.name,
       description: res.locals.body.description,
       permissionCodes: res.locals.body.permissionCodes,
+      isDefault: res.locals.body.isDefault,
     });
     res.json({ success: true, data: updated });
   });

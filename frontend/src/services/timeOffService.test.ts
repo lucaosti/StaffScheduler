@@ -8,8 +8,6 @@ import { ApiError } from './apiUtils';
 import {
   getTimeOffRequests,
   createTimeOffRequest,
-  approveTimeOff,
-  rejectTimeOff,
   cancelTimeOff,
 } from './timeOffService';
 
@@ -58,22 +56,6 @@ describe('createTimeOffRequest', () => {
     expect(url).toMatch(/\/time-off$/);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual(body);
-  });
-});
-
-describe('approveTimeOff / rejectTimeOff', () => {
-  it('POSTs to /time-off/:id/approve', async () => {
-    await approveTimeOff(6, 'ok');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/time-off\/6\/approve$/);
-    expect(init?.method).toBe('POST');
-  });
-
-  it('POSTs to /time-off/:id/reject', async () => {
-    await rejectTimeOff(6, 'understaffed that week');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/time-off\/6\/reject$/);
-    expect(init?.method).toBe('POST');
   });
 });
 

@@ -48,6 +48,8 @@ describe('date columns', () => {
   it('shortens times to HH:MM', () => {
     expect(cell(shiftColumns, 'Start', { startTime: '08:00:00' } as never)).toBe('08:00');
     expect(cell(shiftColumns, 'End', {} as never)).toBe('');
+    expect(cell(timeOffColumns, 'Start Time', { startTime: '08:00:00' } as never)).toBe('08:00');
+    expect(cell(timeOffColumns, 'End Time', { endTime: null } as never)).toBe('');
   });
 });
 
@@ -58,6 +60,10 @@ describe('fallbacks', () => {
     expect(cell(shiftColumns, 'Department', { departmentId: 12 } as never)).toBe(12);
     expect(cell(shiftColumns, 'Department', { departmentId: 12, departmentName: 'Ward A' } as never)).toBe('Ward A');
     expect(cell(assignmentColumns, 'Employee', { userId: 3 } as never)).toBe(3);
+  });
+
+  it('names the person asking for time off', () => {
+    expect(cell(timeOffColumns, 'Employee', { userId: 3, userName: 'Anna Rossi' } as never)).toBe('Anna Rossi');
   });
 
   it('writes yes/no where the value is a flag a person reads', () => {

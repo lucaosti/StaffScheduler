@@ -13,6 +13,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { assignEmploymentContractBody } from '@staff-scheduler/shared';
 import ConfirmModal from '../../components/ConfirmModal';
+import ErrorAlert from '../../components/ErrorAlert';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useContractMutations, useUserContractsQuery } from '../../hooks/useEmploymentContracts';
@@ -23,6 +24,7 @@ import type {
   EmploymentContract,
 } from '../../services/employmentContractService';
 import { todayIso } from '../../utils/format';
+import LeaveEntitlements from './LeaveEntitlements';
 
 interface FormProps {
   contracts: EmploymentContract[];
@@ -143,6 +145,7 @@ const ContractAssignments: React.FC<Props> = ({ contracts }) => {
           {message}
         </div>
       )}
+      {people.isError && <ErrorAlert error={people.error} onRetry={people.refetch} />}
       <div className="row mb-3">
         <div className="col-md-3">
           <label className="form-label" htmlFor="contract-person">{t('admin.employmentContracts.assignment.person')}</label>
@@ -208,6 +211,7 @@ const ContractAssignments: React.FC<Props> = ({ contracts }) => {
               </tbody>
             </table>
           </QueryState>
+          <LeaveEntitlements key={personId} userId={personId} />
         </>
       )}
 

@@ -3,20 +3,16 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTimeOffQuery, useTimeOffMutations } from './useTimeOff';
 import {
-  approveTimeOff,
   cancelTimeOff,
   createTimeOffRequest,
   getTimeOffRequests,
-  rejectTimeOff,
 } from '../services/timeOffService';
 
 jest.mock('../services/timeOffService', () => ({
   __esModule: true,
-  approveTimeOff: jest.fn(),
   cancelTimeOff: jest.fn(),
   createTimeOffRequest: jest.fn(),
   getTimeOffRequests: jest.fn(),
-  rejectTimeOff: jest.fn(),
 }));
 
 const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -49,12 +45,10 @@ describe('useTimeOffQuery', () => {
 describe('useTimeOffMutations', () => {
   beforeEach(() => {
     (createTimeOffRequest as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
-    (approveTimeOff as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
-    (rejectTimeOff as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
     (cancelTimeOff as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
   });
 
-  it('request/approve/reject/cancel each invalidate the shared time-off cache', async () => {
+  it('request and cancel each invalidate the shared time-off cache', async () => {
     const client = makeClient();
     client.setQueryData(['shifts-page'], []);
     const spy = jest.spyOn(client, 'invalidateQueries');
@@ -62,19 +56,13 @@ describe('useTimeOffMutations', () => {
 
     result.current.request.mutate({ startDate: '2026-02-01', endDate: '2026-02-05', type: 'vacation' });
     await waitFor(() => expect(result.current.request.isSuccess).toBe(true));
-
-    result.current.approve.mutate({ id: 1, notes: 'ok' });
-    await waitFor(() => expect(result.current.approve.isSuccess).toBe(true));
-    // An approved absence opens shifts.
+    // A recorded absence opens shifts.
     expect(client.getQueryState(['shifts-page'])?.isInvalidated).toBe(true);
-
-    result.current.reject.mutate({ id: 1 });
-    await waitFor(() => expect(result.current.reject.isSuccess).toBe(true));
 
     result.current.cancel.mutate(1);
     await waitFor(() => expect(result.current.cancel.isSuccess).toBe(true));
 
     const invalidatedKeys = spy.mock.calls.map((c) => c[0]?.queryKey).filter(Boolean);
-    expect(invalidatedKeys).toEqual([['time-off'], ['time-off'], ['time-off'], ['time-off']]);
+    expect(invalidatedKeys).toEqual([['time-off'], ['time-off']]);
   });
 });

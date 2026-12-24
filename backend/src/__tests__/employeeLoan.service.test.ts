@@ -7,7 +7,10 @@
  */
 
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { NotificationService } from '../services/NotificationService';
+import * as requestDescriptions from '../services/requestDescriptions';
 import { driverDate } from './helpers/driverDate';
+import { stubCancel } from './helpers/stubCancel';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -287,11 +290,35 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE
       .mockResolvedValueOnce([[loanRow({ status: 'rejected' })], null]) // refresh
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const service = new EmployeeLoanService(pool);
     spyDecide(service, undefined);
 
     const rejected = await service.reject(1, 99, 'not needed');
     expect(rejected.status).toBe('rejected');
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 99, body: 'Pediatrics lends Klara Demo to Emergency. Note: not needed' })
+    );
+  });
+});
+
+describe('EmployeeLoanService.cancel', () => {
+  it.each([
+    ['approved', '2026-05-01T08:00:00.000Z', 1],
+    ['pending', null, 0],
+  ])('cancels a loan that was %s: the person is told only of an approved one', async (_, reviewed_at, notices) => {
+    const { pool, execute } = makePool();
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ status: 'cancelled', reviewed_at })], null]);
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
+    notifyAsync.mockClear();
+
+    await new EmployeeLoanService(pool).cancel(1, 99);
+
+    const told = notifyAsync.mock.calls.filter(([notice]) => notice.userId === 7 && notice.type === 'loan.ended');
+    expect(told).toHaveLength(notices);
   });
 });

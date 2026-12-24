@@ -451,10 +451,9 @@ describe('AttendanceService.list', () => {
     return execute.mock.calls[0];
   };
 
-  it('builds an unfiltered query with the hard row cap', async () => {
+  it('builds an unfiltered query', async () => {
     const [sql, params] = await run({});
     expect(sql).not.toContain('WHERE');
-    expect(sql).toContain('LIMIT 500');
     expect(params).toEqual([]);
   });
 
@@ -470,13 +469,15 @@ describe('AttendanceService.list', () => {
     expect(params).toEqual(['approved']);
   });
 
-  it('applies the date range only when both bounds are present', async () => {
-    const [sqlBoth, paramsBoth] = await run({ rangeStart: '2026-07-01', rangeEnd: '2026-07-31' });
-    expect(sqlBoth).toContain('DATE(clock_in) BETWEEN ? AND ?');
-    expect(paramsBoth).toEqual(['2026-07-01', '2026-07-31']);
-
-    const [sqlHalf] = await run({ rangeStart: '2026-07-01' });
-    expect(sqlHalf).not.toContain('BETWEEN');
+  it.each([
+    [{ rangeStart: '2026-07-01' }, 'WHERE DATE(clock_in) >= ? ORDER', ['2026-07-01']],
+    [{ rangeEnd: '2026-07-31' }, 'WHERE DATE(clock_in) <= ? ORDER', ['2026-07-31']],
+    [{ open: true }, 'WHERE clock_out IS NULL ORDER', []],
+    [{ open: false }, 'WHERE clock_out IS NOT NULL ORDER', []],
+  ])('filters by %j', async (filters, where, expected) => {
+    const [sql, params] = await run(filters);
+    expect(sql).toContain(where);
+    expect(params).toEqual(expected);
   });
 
   it('combines all filters with AND', async () => {
@@ -486,7 +487,7 @@ describe('AttendanceService.list', () => {
       rangeStart: '2026-07-01',
       rangeEnd: '2026-07-31',
     });
-    expect(sql).toContain('user_id = ? AND status = ? AND DATE(clock_in) BETWEEN ? AND ?');
+    expect(sql).toContain('user_id = ? AND status = ? AND DATE(clock_in) >= ? AND DATE(clock_in) <= ?');
     expect(params).toEqual([5, 'pending', '2026-07-01', '2026-07-31']);
   });
 });
@@ -909,6 +910,18 @@ describe('AttendanceService.correct', () => {
   });
 
   describe('AttendanceService.add', () => {
+    it('writes the record with the only shift of its day and audits it', async () => {
+      assignments = [{ id: 20 }];
+      const { service, conn } = poolWith(buildRow({ status: 'rejected' }));
+      await service.add(7, 99, correction);
+
+      const [insert, audit] = conn.execute.mock.calls.slice(-2);
+      expect(insert[0]).toContain('INSERT INTO attendance_records');
+      expect(insert[1]).toEqual([7, 20, clockIn, clockOut]);
+      expect(audit[1]).toEqual(expect.arrayContaining([99, 'attendance.add', 'Forgot to clock out']));
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
     it.each([
       ['in the future', { clockOut: new Date(Date.now() + 60_000) }, /in the future/],
       ['over another record', {}, /overlap another attendance record/],

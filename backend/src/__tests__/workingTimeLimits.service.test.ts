@@ -65,6 +65,18 @@ describe('the global policy is a ceiling', () => {
     expect(limits).toMatchObject({ maxHoursPerWeek: 36, minRestHoursBetweenShifts: 11 });
   });
 
+  it('is the strictest of several active policies on one limit, whatever their order', async () => {
+    const policies = [
+      policy('max_hours_week', { hours: 36 }),
+      policy('max_hours_week', { hours: 48 }),
+      policy('min_rest_hours', { hours: 12 }),
+      policy('min_rest_hours', { hours: 9 }),
+    ];
+    const strictest = { maxHoursPerWeek: 36, minRestHoursBetweenShifts: 12 };
+    expect(await resolve({ policies })).toMatchObject(strictest);
+    expect(await resolve({ policies: [...policies].reverse() })).toMatchObject(strictest);
+  });
+
   it('is tightened by a stricter preference or contract', async () => {
     const limits = await resolve({
       preferences: [{ user_id: 7, max_hours_per_week: 20, max_consecutive_days: 3 }],
@@ -110,6 +122,40 @@ describe('the global policy is a ceiling', () => {
     });
     expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 9 });
   });
+
+  it('applies as it is when nothing personal is set', async () => {
+    const limits = await resolve({
+      policies: [
+        policy('max_hours_week', { hours: 48 }),
+        policy('max_consecutive_days', { days: 6 }),
+        policy('min_rest_hours', { hours: 11 }),
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 48, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 11 });
+  });
+
+  it('leaves the rest between shifts to the setting when neither a policy nor a contract states it', async () => {
+    const limits = await resolve({ settings: [{ key: 'min_hours_between_shifts', value: '12' }] });
+    expect(limits.minRestHoursBetweenShifts).toBe(12);
+  });
+});
+
+describe('a policy value in the wrong shape', () => {
+  it('is ignored', async () => {
+    const limits = await resolve({
+      policies: [
+        { policy_key: 'max_hours_week', policy_value: 'not-an-object' },
+        { policy_key: 'min_rest_hours', policy_value: { hours: 0 } },
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 });
+  });
+});
+
+it('takes the daily hours from the contract, the lowest when there are two (#1202)', async () => {
+  const contracts = [contract({ max_hours_per_day: 10 }), contract({ max_hours_per_day: 8 }), contract({})];
+  expect((await resolve({ contracts })).maxHoursPerDay).toBe(8);
+  expect((await resolve({ contracts: [contract({})] })).maxHoursPerDay).toBeUndefined();
 });
 
 describe('a contract covering only part of the period', () => {

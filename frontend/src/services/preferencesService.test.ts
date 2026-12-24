@@ -5,7 +5,7 @@
  */
 
 import { ApiError } from './apiUtils';
-import { getMyPreferences, getPersonLimits, savePersonLimits, updateMyPreferences } from './preferencesService';
+import { getMyWorkingTimeLimits, getPersonLimits, savePersonLimits, updateMyPreferences } from './preferencesService';
 
 const okJson = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -29,17 +29,17 @@ afterEach(() => jest.resetAllMocks());
 
 const fetchMock = () => global.fetch as jest.Mock;
 
-describe('getMyPreferences', () => {
-  it('GETs /preferences/me', async () => {
-    await getMyPreferences();
+describe('getMyWorkingTimeLimits', () => {
+  it('GETs /preferences/me/limits', async () => {
+    await getMyWorkingTimeLimits();
     const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/preferences\/me$/);
+    expect(url).toMatch(/\/preferences\/me\/limits$/);
     expect(init?.method ?? 'GET').toBe('GET');
   });
 
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(401, 'UNAUTHORIZED', 'no session'));
-    await expect(getMyPreferences()).rejects.toBeInstanceOf(ApiError);
+    await expect(getMyWorkingTimeLimits()).rejects.toBeInstanceOf(ApiError);
   });
 });
 

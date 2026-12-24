@@ -276,6 +276,14 @@ describe('scheduleService', () => {
     });
   });
 
+  describe('cancelOptimization', () => {
+    it('DELETEs /schedules/:id/optimization', async () => {
+      await scheduleService.cancelOptimization(6);
+      expect(lastInit().method).toBe('DELETE');
+      expect(lastUrl()).toMatch(/\/schedules\/6\/optimization$/);
+    });
+  });
+
   describe('publishSchedule', () => {
     it('PATCHes /schedules/:id/publish', async () => {
       await scheduleService.publishSchedule(6);

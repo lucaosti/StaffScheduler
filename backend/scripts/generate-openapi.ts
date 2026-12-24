@@ -302,6 +302,7 @@ const DOMAIN_COMPONENTS: Record<string, z.ZodType> = {
   ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
   GenerationResult: sharedSchemas.generationResultSchema,
   AvailableEmployee: sharedSchemas.availableEmployeeSchema,
+  SoftRuleBreach: sharedSchemas.softRuleBreachSchema,
 };
 
 const main = (): void => {

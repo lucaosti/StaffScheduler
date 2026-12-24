@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiError } from './apiUtils';
+import { API_BASE_URL, ApiError } from './apiUtils';
 import {
   getMyProfile,
   getProfile,
@@ -61,7 +61,7 @@ describe('getProfile', () => {
 
 describe('saveProfileFields', () => {
   it('PUTs the fields to /directory/users/:id/fields', async () => {
-    const fields = [{ key: 'phone', value: '555-1234' }];
+    const fields = [{ key: 'phone', value: '555-1234', isPublic: false }];
     await saveProfileFields(9, fields);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/directory\/users\/9\/fields$/);
@@ -80,8 +80,8 @@ describe('removeProfileField', () => {
 });
 
 describe('vcardUrl', () => {
-  it('builds the per-user vcard download path', () => {
-    expect(vcardUrl(9)).toBe('/api/directory/users/9/vcard');
+  it('points at the configured API address', () => {
+    expect(vcardUrl(9)).toBe(`${API_BASE_URL}/directory/users/9/vcard`);
   });
 });
 

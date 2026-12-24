@@ -15,6 +15,7 @@ import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import {
   useMyAttendanceQuery,
   useAttendanceReviewQuery,
@@ -22,6 +23,7 @@ import {
   useAttendanceMutations,
 } from '../../hooks/useAttendance';
 import { useEnabledModules } from '../../hooks/useModules';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import type { AttendanceRecord } from '../../types';
 import RecordModal from './RecordModal';
 import Timesheets from './Timesheets';
@@ -32,6 +34,9 @@ const STATUS_BADGE: Record<string, string> = {
   rejected: 'bg-danger',
 };
 
+/** The period the histories open on. */
+const lastMonth = (): DateRange => ({ startDate: todayIso(-30) });
+
 const formatDateTime = (value?: string | Date | null): string => {
   if (!value) return '—';
   try { return new Date(value).toLocaleString(); } catch { return String(value); }
@@ -40,6 +45,7 @@ const formatDateTime = (value?: string | Date | null): string => {
 
 const Attendance: React.FC = () => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   const canApprove = can(user, 'attendance.approve');
   const { isModuleOn } = useEnabledModules();
@@ -48,7 +54,10 @@ const Attendance: React.FC = () => {
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
+  const [range, setRange] = useState(lastMonth);
   const [reviewStatus, setReviewStatus] = useState<AttendanceRecord['status']>('pending');
+  // Open at first: a punch that waits for a decision must show however old it is.
+  const [reviewRange, setReviewRange] = useState<DateRange>({});
   // The open form: with a record it corrects it, without one it adds one.
   const [editing, setEditing] = useState<{ record?: AttendanceRecord } | null>(null);
 
@@ -57,8 +66,10 @@ const Attendance: React.FC = () => {
   // the estimate. Mutations invalidate the attendance keys, so an action
   // refreshes exactly the affected lists.
   const userId = user?.id ? Number(user.id) : undefined;
-  const recordsQuery = useMyAttendanceQuery(userId);
-  const reviewQuery = useAttendanceReviewQuery(canApprove, reviewStatus);
+  const recordsQuery = useMyAttendanceQuery({ userId, ...range });
+  // Read on its own: it may have started before the dates of the list.
+  const openQuery = useMyAttendanceQuery({ userId, open: true });
+  const reviewQuery = useAttendanceReviewQuery(canApprove, { status: reviewStatus, ...reviewRange });
   const costQuery = useAttendanceCostQuery(canReadCost, todayIso(-30), todayIso());
   const { clockInMutation, clockOutMutation, decisionMutation, saveMutation } = useAttendanceMutations();
 
@@ -69,7 +80,7 @@ const Attendance: React.FC = () => {
   const costError = costQuery.isError ? (costQuery.error as Error).message : null;
   const acting = clockInMutation.isPending || clockOutMutation.isPending || decisionMutation.isPending;
 
-  const openRecord = myRecords.find((r) => !r.clockOut) ?? null;
+  const openRecord = openQuery.data?.[0] ?? null;
 
   /**
    * Best-effort geolocation: if the browser or the user denies it, clock-in
@@ -135,7 +146,11 @@ const Attendance: React.FC = () => {
           </div>
           {/* An approver exports what their filters select; everyone else gets
               their own records, which the endpoint enforces rather than trusts. */}
-          <ExportCsvLink path="/attendance/export" disabled={myRecords.length === 0} />
+          <ExportCsvLink
+            path="/attendance/export"
+            params={{ ...range }}
+            disabled={!canApprove && !canRead && myRecords.length === 0}
+          />
         </div>
       </div>
 
@@ -167,6 +182,9 @@ const Attendance: React.FC = () => {
       <div className="card mb-4">
         <div className="card-header">{t('attendance.recentPunches')}</div>
         <div className="card-body p-0">
+          <div className="p-3">
+            <DateRangeFields value={range} onChange={setRange} />
+          </div>
           <QueryState
             isLoading={recordsQuery.isLoading}
             isError={recordsQuery.isError}
@@ -210,7 +228,11 @@ const Attendance: React.FC = () => {
               className="form-select form-select-sm w-auto"
               aria-label={t('attendance.columns.status')}
               value={reviewStatus}
-              onChange={(e) => setReviewStatus(e.target.value as AttendanceRecord['status'])}
+              onChange={(e) => {
+                const status = e.target.value as AttendanceRecord['status'];
+                setReviewStatus(status);
+                setReviewRange(status === 'pending' ? {} : lastMonth());
+              }}
             >
               {Object.keys(STATUS_BADGE).map((status) => (
                 <option key={status} value={status}>{t(`attendance.status.${status}`)}</option>
@@ -218,6 +240,9 @@ const Attendance: React.FC = () => {
             </select>
           </div>
           <div className="card-body p-0">
+            <div className="p-3">
+              <DateRangeFields value={reviewRange} onChange={setReviewRange} />
+            </div>
             <QueryState
               isLoading={reviewQuery.isLoading}
               isError={reviewQuery.isError}
@@ -307,12 +332,12 @@ const Attendance: React.FC = () => {
             <div className="row text-center">
               <div className="col">
                 <div className="text-muted small">{t('attendance.planned')}</div>
-                <div className="fs-4">{t('attendance.currencyAmount', { amount: cost.plannedCost.toFixed(2) })}</div>
+                <div className="fs-4">{formatCurrency(cost.plannedCost)}</div>
                 <div className="text-muted small">{t('attendance.hoursValue', { hours: cost.plannedHours.toFixed(1) })}</div>
               </div>
               <div className="col">
                 <div className="text-muted small">{t('attendance.actualApproved')}</div>
-                <div className="fs-4">{t('attendance.currencyAmount', { amount: cost.actualCost.toFixed(2) })}</div>
+                <div className="fs-4">{formatCurrency(cost.actualCost)}</div>
                 <div className="text-muted small">{t('attendance.hoursValue', { hours: cost.actualHours.toFixed(1) })}</div>
               </div>
             </div>

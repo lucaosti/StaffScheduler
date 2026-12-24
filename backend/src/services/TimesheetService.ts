@@ -3,7 +3,8 @@
  *
  * A period belongs to one org unit and covers its people. Closing it stores
  * their hours, and `AttendanceService` then refuses to correct or add records
- * of those days. Reopening deletes the stored hours.
+ * of those days. Reopening deletes the stored hours, and is refused once a
+ * retention period has deleted records they were counted from.
  *
  * WHY CLOSING LOCKS THE PEOPLE. A correction reads the closed periods and a
  * closing reads the records, so without a common lock both could pass their
@@ -14,8 +15,9 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { Punch, WorkedHours, workedHours } from '../utils/workedHours';
@@ -24,6 +26,16 @@ import { unitCondition } from './access/AccessPolicy';
 
 /** Weekly hours beyond which work is overtime for a person without a contract. */
 const DEFAULT_WEEKLY_HOURS = 40;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Whether the day of the attendance record `ar` is closed for its person. The
+ * lines say so, not the unit: they hold who was in it at closing.
+ */
+export const CLOSED_DAY_SQL = `EXISTS (
+  SELECT 1 FROM attendance_period_lines l
+    JOIN attendance_periods p ON p.id = l.period_id
+   WHERE l.user_id = ar.user_id AND DATE(ar.clock_in) BETWEEN p.start_date AND p.end_date)`;
 
 interface PeriodInput {
   orgUnitId: number;
@@ -108,10 +120,7 @@ export class TimesheetService {
               YEARWEEK(ar.clock_in, 1) AS week,
               DATE(ar.clock_in) >= ? AS in_period,
               COALESCE(c.max_hours_per_week, ${DEFAULT_WEEKLY_HOURS}) AS weekly_limit,
-              EXISTS (SELECT 1 FROM attendance_period_lines l
-                        JOIN attendance_periods p ON p.id = l.period_id
-                       WHERE l.user_id = u.id
-                         AND DATE(ar.clock_in) BETWEEN p.start_date AND p.end_date) AS already_closed
+              ${CLOSED_DAY_SQL} AS already_closed
          FROM user_org_units uou
          JOIN users u ON u.id = uou.user_id
          LEFT JOIN attendance_records ar
@@ -152,9 +161,10 @@ export class TimesheetService {
   async listPeriods(orgUnitIds?: number[]): Promise<AttendancePeriod[]> {
     const units = unitCondition('p.org_unit_id', orgUnitIds);
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC LIMIT 200`,
+      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC ${UNPAGINATED_LIMIT}`,
       units?.params ?? []
     );
+    assertNotCut(rows, 'closed periods');
     return rows.map(mapPeriod);
   }
 
@@ -243,13 +253,43 @@ export class TimesheetService {
     return this.getPeriod(id);
   }
 
-  /** Reopens a period. Its hours stay in the audit entry, as they may have been exported. */
+  /**
+   * Refuses when the approved records left add up to less than the hours stored
+   * for a person: a retention period deleted some, and closing again would lose them.
+   */
+  private async assertRecordsLeft(conn: PoolConnection, period: AttendancePeriod, lines: TimesheetLine[]): Promise<void> {
+    const [records] = await conn.execute<RowDataPacket[]>(
+      `SELECT ar.user_id, ar.clock_in, ar.clock_out
+         FROM attendance_period_lines l
+         JOIN attendance_records ar ON ar.user_id = l.user_id
+        WHERE l.period_id = ? AND ar.status = 'approved' AND DATE(ar.clock_in) BETWEEN ? AND ?`,
+      [period.id, period.startDate, period.endDate]
+    );
+    const left = new Map<number, number>();
+    for (const { user_id: userId, clock_in: from, clock_out: to } of records) {
+      left.set(userId, (left.get(userId) ?? 0) + (new Date(to).getTime() - new Date(from).getTime()) / HOUR_MS);
+    }
+    // The stored hours are rounded to a hundredth.
+    if (lines.some(({ userId, totalHours }) => totalHours - (left.get(userId) ?? 0) > 0.01)) {
+      throw new ConflictError(
+        'This period cannot be reopened: some of its attendance records were deleted, so closing it again would lose hours'
+      );
+    }
+  }
+
+  /**
+   * Reopens a period whose records are all still there. Its hours stay in the
+   * audit entry, as they may have been exported.
+   */
   async reopen(id: number, actorId: number): Promise<void> {
     const period = await this.getPeriod(id);
     const lines = await this.getLines(id);
     await withTransaction(this.pool, async (conn) => {
-      const [deleted] = await conn.execute<ResultSetHeader>(`DELETE FROM attendance_periods WHERE id = ?`, [id]);
-      if (deleted.affectedRows === 0) throw new NotFoundError('Attendance period not found');
+      // Locked first: a retention run reads the period, so it cannot delete records after the check.
+      const [locked] = await conn.execute<RowDataPacket[]>('SELECT id FROM attendance_periods WHERE id = ? FOR UPDATE', [id]);
+      if (locked.length === 0) throw new NotFoundError('Attendance period not found');
+      await this.assertRecordsLeft(conn, period, lines);
+      await conn.execute(`DELETE FROM attendance_periods WHERE id = ?`, [id]);
       await this.audit.write(
         {
           actorId,

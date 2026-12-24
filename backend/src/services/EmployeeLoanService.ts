@@ -20,11 +20,13 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
+import { describeRequest, withNote } from './requestDescriptions';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
@@ -218,9 +220,10 @@ export class EmployeeLoanService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC LIMIT 500`,
+      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'loans');
     return rows.map(mapRow);
   }
 
@@ -361,7 +364,7 @@ export class EmployeeLoanService {
       userId: refreshed.requestedBy,
       type: 'loan.rejected',
       title: 'Loan rejected',
-      body: notes ?? 'Your loan request was rejected.',
+      body: withNote(`${await describeRequest(this.pool, { employeeLoanId: id })}.`, notes),
     });
     return refreshed;
   }
@@ -387,14 +390,24 @@ export class EmployeeLoanService {
     }
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to refresh loan');
+    // Of the loans that can be cancelled, only an approved one has been reviewed.
+    const ended = refreshed.reviewedAt !== null;
     await this.audit.write({
       actorId,
       action: 'loan.cancel',
       entityType: 'employee_loan',
       entityId: id,
-      description: `Employee loan cancelled`,
-      after: { status: 'cancelled' },
+      description: `Employee loan ${ended ? 'ended' : 'cancelled'}`,
+      after: { status: refreshed.status },
     });
+    if (ended) {
+      this.notifications.notifyAsync({
+        userId: refreshed.userId,
+        type: 'loan.ended',
+        title: 'Loan ended',
+        body: `This loan has ended: ${await describeRequest(this.pool, { employeeLoanId: id })}. Shifts already assigned to you stay.`,
+      });
+    }
     return refreshed;
   }
 
@@ -411,6 +424,7 @@ export class EmployeeLoanService {
     }
     if (loan.approverUserId && loan.status === 'pending') targets.delete(loan.approverUserId);
 
+    const description = await describeRequest(this.pool, { employeeLoanId: loan.id });
     for (const userId of targets) {
       this.notifications.notifyAsync({
         userId,
@@ -419,7 +433,7 @@ export class EmployeeLoanService {
           loan.status === 'approved'
             ? 'Loan auto-approved'
             : 'New loan request',
-        body: `User ${loan.userId} for ${loan.startDate} to ${loan.endDate}.`,
+        body: `${description}.`,
       });
     }
   }

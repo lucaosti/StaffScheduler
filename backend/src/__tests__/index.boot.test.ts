@@ -88,6 +88,19 @@ jest.mock('../services/EscalationWorker', () => ({
   startEscalationWorker: (...args: unknown[]) => mockStartEscalationWorker(...args),
   stopEscalationWorker: (...args: unknown[]) => mockStopEscalationWorker(...args),
 }));
+const mockStartRetentionWorker = jest.fn();
+const mockStopRetentionWorker = jest.fn();
+jest.mock('../services/RetentionWorker', () => ({
+  startRetentionWorker: (...args: unknown[]) => mockStartRetentionWorker(...args),
+  stopRetentionWorker: (...args: unknown[]) => mockStopRetentionWorker(...args),
+}));
+
+const mockStartSkillExpiryWorker = jest.fn();
+const mockStopSkillExpiryWorker = jest.fn();
+jest.mock('../services/SkillExpiryWorker', () => ({
+  startSkillExpiryWorker: (...args: unknown[]) => mockStartSkillExpiryWorker(...args),
+  stopSkillExpiryWorker: (...args: unknown[]) => mockStopSkillExpiryWorker(...args),
+}));
 
 // Left unmocked, the happy path would call the REAL startNativePushWorker(pool)
 // against mockPool, which has no getConnection(), arming a real 60-second
@@ -125,6 +138,10 @@ describe('startServer()', () => {
     mockStopNativePushWorker.mockReset();
     mockStartEscalationWorker.mockReset();
     mockStopEscalationWorker.mockReset();
+    mockStartSkillExpiryWorker.mockReset();
+    mockStopSkillExpiryWorker.mockReset();
+    mockStartRetentionWorker.mockReset();
+    mockStopRetentionWorker.mockReset();
 
     // Prevent process.exit from terminating the test runner.
     exitSpy = jest
@@ -211,6 +228,8 @@ describe('startServer()', () => {
       expect(mockStartWebhookWorker).not.toHaveBeenCalled();
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
       expect(mockStartEscalationWorker).not.toHaveBeenCalled();
+      expect(mockStartSkillExpiryWorker).not.toHaveBeenCalled();
+      expect(mockStartRetentionWorker).not.toHaveBeenCalled();
       expect(mockListen).not.toHaveBeenCalled();
     });
   });
@@ -236,7 +255,11 @@ describe('startServer()', () => {
       expect(mockStartPushWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartWebhookWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartNativePushWorker).toHaveBeenCalledWith(mockPool);
+      // #825: an unhandled rejection is logged, not allowed to exit the process.
+      expect(processOnSpy).toHaveBeenCalledWith('unhandledRejection', expect.any(Function));
       expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
+      expect(mockStartSkillExpiryWorker).toHaveBeenCalledWith(mockPool);
+      expect(mockStartRetentionWorker).toHaveBeenCalledWith(mockPool);
     });
   });
 });

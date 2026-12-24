@@ -8,6 +8,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Employee } from '../../types';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 
 interface Props {
   employees: Employee[];
@@ -34,6 +35,7 @@ const EmployeeTable: React.FC<Props> = ({
   onAddFirst,
 }) => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
 
   return (
     <>
@@ -70,7 +72,7 @@ const EmployeeTable: React.FC<Props> = ({
                 <td>{employee.department || t('common.emptyValue')}</td>
                 <td>{employee.position || t('common.emptyValue')}</td>
                 <td>
-                  {employee.hourlyRate ? `€${employee.hourlyRate.toFixed(2)}` : t('common.emptyValue')}
+                  {employee.hourlyRate ? formatCurrency(employee.hourlyRate) : t('common.emptyValue')}
                 </td>
                 <td>
                   <span className={`badge ${

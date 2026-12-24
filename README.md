@@ -38,8 +38,9 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 - Shifts with a time window, minimum and maximum staffing and required skills,
   including overnight shifts. A skill can ask for a level from everyone, or for
   a number of people at a higher one.
-- Reusable shift templates, which carry the same requirements. Filling a draft
-  schedule from a template over a date range is API only.
+- Reusable shift templates, which carry the same requirements. "From
+  template" on a draft schedule fills a date range with one, and a new shift
+  can start from one. A shift stays within the dates and department of its schedule.
 - Assignments checked before they are written for double-booking, skills,
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
@@ -66,7 +67,9 @@ Constraints, objective levels and the fallback rules are in
 ### Requests and approvals
 
 - Time off: request, approve or reject, cancel while pending. The optimizer and
-  manual assignment both respect approved absences. A manager can record a sick
+  manual assignment both respect approved absences, of whole days or of some
+  hours. The form and the approver see how many days of the year's leave a
+  vacation uses, public holidays left out. A manager can record a sick
   call for someone else, and the shifts an absence leaves open are listed with a
   link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
@@ -84,7 +87,8 @@ Constraints, objective levels and the fallback rules are in
 - Departments, and an org-unit tree with memberships and an org chart.
 - A directory with custom fields and vCard import and export.
 - A skills catalogue. The skill-gap analysis per department is API only.
-- CSV import of employees and shifts, with a result per row (API only).
+- CSV import of employees and shifts, with a template and the refused rows by
+  number.
 - Preferences for shifts, set by the employee. Working-time limits are set by a
   manager.
 

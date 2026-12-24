@@ -34,6 +34,8 @@ const TABLES: Record<string, string> = {
   createGeofenceBody: 'department_geofences',
   updateGeofenceBody: 'department_geofences',
   createKioskDeviceBody: 'kiosk_devices',
+  publicHolidayBody: 'public_holidays',
+  leaveEntitlementBody: 'leave_entitlements',
   createOrgUnitBody: 'org_units',
   updateOrgUnitBody: 'org_units',
   createSkillBody: 'skills',
@@ -91,8 +93,9 @@ const FREE_TEXT = new Set(['notes', 'note', 'reason', 'justification']);
 
 /** Text that is never stored as sent. */
 const NOT_STORED = new Set([
-  'password', 'defaultPassword', 'code', 'currentCode', 'refreshToken', 'csv', 'vcf',
+  'password', 'currentPassword', 'newPassword', 'defaultPassword', 'code', 'currentCode', 'refreshToken', 'csv', 'vcf',
   'loginBody.email', 'twoFactorLoginChallengeBody.email', 'passwordResetConfirmBody.token',
+  'eraseUserBody.name',
 ]);
 
 type Json = Record<string, any>;

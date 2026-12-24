@@ -118,6 +118,14 @@ describe('delegations router GET /', () => {
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 
+  it('tells which permissions a delegation for one org unit may carry', async () => {
+    const res = await request(mountApp()).get('/api/delegations/delegable-for-unit');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.permissionCodes).toContain('schedule.manage');
+    expect(res.body.data.permissionCodes).not.toContain('role.manage');
+  });
+
   it('passes the authenticated user id to listForUser', async () => {
     currentUser = { id: 7, role: 'manager', email: 'manager@example.com' };
     const listFn = jest.fn().mockResolvedValue([]);

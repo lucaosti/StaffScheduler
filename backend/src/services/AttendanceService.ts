@@ -28,9 +28,10 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { readNumbers } from './settingsRegistry';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
 
@@ -76,6 +77,7 @@ interface ListAttendanceFilters {
   orgUnitIds?: number[];
   userId?: number;
   status?: AttendanceStatus;
+  open?: boolean;
   rangeStart?: string;
   rangeEnd?: string;
 }
@@ -121,23 +123,6 @@ export interface AttendanceAnomaly {
   clockIn: string;
   clockOut: string | null;
 }
-
-interface AttendanceAnomalyThresholds {
-  lateClockInGraceMinutes: number;
-  earlyClockOutGraceMinutes: number;
-}
-
-/**
- * This system prefers configurable thresholds over hardcoded ones elsewhere
- * (contracts, policies, approval workflows), so a bare "10 minutes late" is
- * the wrong default to hardcode without an escape hatch — these are read from
- * `system_settings` (category `attendance`) with these as the fallback when
- * an organization has not set its own.
- */
-const DEFAULT_ANOMALY_THRESHOLDS: AttendanceAnomalyThresholds = {
-  lateClockInGraceMinutes: 10,
-  earlyClockOutGraceMinutes: 10,
-};
 
 const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   id: row.id as number,
@@ -353,9 +338,16 @@ export class AttendanceService {
       conditions.push('status = ?');
       params.push(filters.status);
     }
-    if (filters.rangeStart && filters.rangeEnd) {
-      conditions.push('DATE(clock_in) BETWEEN ? AND ?');
-      params.push(filters.rangeStart, filters.rangeEnd);
+    if (filters.open !== undefined) {
+      conditions.push(`clock_out IS ${filters.open ? 'NULL' : 'NOT NULL'}`);
+    }
+    if (filters.rangeStart) {
+      conditions.push('DATE(clock_in) >= ?');
+      params.push(filters.rangeStart);
+    }
+    if (filters.rangeEnd) {
+      conditions.push('DATE(clock_in) <= ?');
+      params.push(filters.rangeEnd);
     }
     const scope = memberCondition('user_id', filters.orgUnitIds);
     if (scope) {
@@ -365,9 +357,10 @@ export class AttendanceService {
 
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM attendance_records${where} ORDER BY clock_in DESC LIMIT 500`,
+      `SELECT * FROM attendance_records${where} ORDER BY clock_in DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'attendance records');
     return rows.map(mapRow);
   }
 
@@ -621,24 +614,6 @@ export class AttendanceService {
     };
   }
 
-  private async resolveAnomalyThresholds(): Promise<AttendanceAnomalyThresholds> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT \`key\`, value FROM system_settings
-        WHERE category = 'attendance'
-          AND \`key\` IN ('late_clock_in_grace_minutes', 'early_clock_out_grace_minutes')`
-    );
-    const settings: Record<string, string> = {};
-    for (const row of rows) settings[row.key as string] = row.value as string;
-    return {
-      lateClockInGraceMinutes:
-        Number(settings.late_clock_in_grace_minutes) ||
-        DEFAULT_ANOMALY_THRESHOLDS.lateClockInGraceMinutes,
-      earlyClockOutGraceMinutes:
-        Number(settings.early_clock_out_grace_minutes) ||
-        DEFAULT_ANOMALY_THRESHOLDS.earlyClockOutGraceMinutes,
-    };
-  }
-
   /**
    * Flags every anomalous punch in a range: a late clock-in, a clock-out
    * still open well past the shift's end, an early clock-out, or a punch
@@ -663,7 +638,9 @@ export class AttendanceService {
    * late AND leave early.
    */
   async detectAnomalies(rangeStart: string, rangeEnd: string, orgUnitIds?: number[]): Promise<AttendanceAnomaly[]> {
-    const thresholds = await this.resolveAnomalyThresholds();
+    const settings = await readNumbers(this.pool, 'attendance');
+    const lateGrace = settings['attendance.late_clock_in_grace_minutes'];
+    const earlyGrace = settings['attendance.early_clock_out_grace_minutes'];
     const scope = memberCondition('ar.user_id', orgUnitIds);
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -701,20 +678,20 @@ export class AttendanceService {
       }
 
       const lateMinutes = row.late_minutes != null ? Number(row.late_minutes) : null;
-      if (lateMinutes !== null && lateMinutes > thresholds.lateClockInGraceMinutes) {
+      if (lateMinutes !== null && lateMinutes > lateGrace) {
         anomalies.push({ attendanceRecordId, ...person, type: 'late_clock_in', minutes: lateMinutes, clockIn, clockOut });
       }
 
       if (clockOut === null) {
         const overdueMinutes = row.overdue_minutes != null ? Number(row.overdue_minutes) : null;
-        if (overdueMinutes !== null && overdueMinutes > thresholds.earlyClockOutGraceMinutes) {
+        if (overdueMinutes !== null && overdueMinutes > earlyGrace) {
           anomalies.push({ attendanceRecordId, ...person, type: 'missing_clock_out', minutes: null, clockIn, clockOut });
         }
         continue; // nothing to compare for "early" without a clock-out
       }
 
       const earlyMinutes = row.early_minutes != null ? Number(row.early_minutes) : null;
-      if (earlyMinutes !== null && earlyMinutes > thresholds.earlyClockOutGraceMinutes) {
+      if (earlyMinutes !== null && earlyMinutes > earlyGrace) {
         anomalies.push({ attendanceRecordId, ...person, type: 'early_clock_out', minutes: earlyMinutes, clockIn, clockOut });
       }
     }

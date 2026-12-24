@@ -21,7 +21,7 @@ import {
   useUpdateCostPlan,
 } from '../../hooks/useCostPlans';
 import type { CostPlan } from '../../services/costPlanService';
-import { formatCurrency } from '../../utils/format';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
 
 interface Draft {
@@ -34,6 +34,7 @@ interface Draft {
 const EMPTY_DRAFT: Draft = { departmentId: '', startDate: '', endDate: '', targetAmount: '' };
 
 const CostPlansSection: React.FC = () => {
+  const formatCurrency = useFormatCurrency();
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [editingId, setEditingId] = useState<number | null>(null);
   const { success: message, error, run, setSuccess: setMessage, setError } = useSettingsSectionSave();

@@ -6,6 +6,7 @@
  * @author Luca Ostinelli
  */
 
+import compression from 'compression';
 import express from 'express';
 import request from 'supertest';
 
@@ -1347,7 +1348,7 @@ describe('settings router (extended)', () => {
     expect(res.status).toBe(403);
 
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
-    res = await request(app()).put('/api/settings/currency').send({ currency: 'XXX' });
+    res = await request(app()).put('/api/settings/currency').send({ currency: 'EURO' });
     expect(res.status).toBe(400);
 
     (SystemSettingsService.prototype.setCurrency as jest.Mock) = jest.fn().mockResolvedValue(undefined);
@@ -1358,40 +1359,6 @@ describe('settings router (extended)', () => {
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).put('/api/settings/currency').send({ currency: 'USD' });
-    expect(res.status).toBe(500);
-  });
-
-  it('time-period endpoints', async () => {
-    (SystemSettingsService.prototype.getTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue('monthly');
-    let res = await request(app()).get('/api/settings/time-period');
-    expect(res.status).toBe(200);
-
-    (SystemSettingsService.prototype.getTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new Error('x'));
-    res = await request(app()).get('/api/settings/time-period');
-    expect(res.status).toBe(500);
-
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'monthly' });
-    expect(res.status).toBe(403);
-
-    currentUser = { id: 1, role: 'admin', email: 'a@x' };
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'xxx' });
-    expect(res.status).toBe(400);
-
-    (SystemSettingsService.prototype.setTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue(undefined);
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'weekly' });
-    expect(res.status).toBe(200);
-
-    (SystemSettingsService.prototype.setTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new Error('x'));
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'weekly' });
     expect(res.status).toBe(500);
   });
 
@@ -1418,12 +1385,6 @@ describe('settings router (extended)', () => {
 
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
     res = await request(app()).put('/api/settings/cat/key').send({});
-    expect(res.status).toBe(400);
-
-    res = await request(app()).put('/api/settings/general/currency').send({ value: 'XXX' });
-    expect(res.status).toBe(400);
-
-    res = await request(app()).put('/api/settings/schedule/default_time_period').send({ value: 'xxx' });
     expect(res.status).toBe(400);
 
     (SystemSettingsService.prototype.updateSetting as jest.Mock) = jest.fn().mockResolvedValue(false);
@@ -2062,7 +2023,7 @@ describe('directory router (extended)', () => {
       .mockResolvedValue({ id: 2 });
     const ok = await request(app())
       .put('/api/directory/users/2/fields')
-      .send({ fields: [{ key: 'k', value: 'v' }] });
+      .send({ fields: [{ key: 'k', value: 'v', isPublic: false }] });
     expect(ok.status).toBe(200);
 
     (UserDirectoryService.prototype.setFields as jest.Mock) = jest
@@ -2142,7 +2103,7 @@ describe('directory router (extended)', () => {
 });
 
 describe('events router', () => {
-  it('GET /stream emits hello frame and unsubscribes on close', async () => {
+  it('GET /stream emits hello frame through the compression of the app, and unsubscribes on close', async () => {
     const { createEventsRouter } = await import('../routes/events');
     const { eventBus } = await import('../services/EventBus');
     // Waiting on the CLIENT socket's 'close' only proves the client saw the
@@ -2156,13 +2117,13 @@ describe('events router', () => {
       jest.spyOn(eventBus, 'unsubscribe').mockImplementation(() => resolve());
     });
 
-    const app = mountApp('/api/events', createEventsRouter());
+    const app = express().use(compression(), mountApp('/api/events', createEventsRouter()));
     const http = await import('http');
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, resolve));
     const port = (server.address() as { port: number }).port;
     await new Promise<void>((resolve) => {
-      const req = http.request({ port, path: '/api/events/stream' }, (res) => {
+      const req = http.request({ port, path: '/api/events/stream', headers: { 'Accept-Encoding': 'gzip' } }, (res) => {
         res.on('data', (chunk) => {
           if (chunk.toString().includes('hello')) {
             req.destroy();

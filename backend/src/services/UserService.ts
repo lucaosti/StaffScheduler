@@ -9,7 +9,7 @@
  * `deleteUser` is a soft delete (`is_active = 0`): users are referenced by
  * assignments, audit entries and approval history, so a real DELETE would
  * either cascade through data that must stay for the record or leave
- * orphaned foreign keys.
+ * orphaned foreign keys. A deactivation cancels the assignments still ahead.
  *
  * Every mutation writes an `AuditLogService` entry — this service owns user
  * accounts, so create/update/delete here always change something worth being
@@ -23,15 +23,17 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
-import { inClause, limitOffsetClause } from '../utils/sql';
+import { assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
 import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
+import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { grantRoles } from './RbacService';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
 
@@ -60,19 +62,14 @@ export class UserService {
         if (existingUsers.length > 0) {
           throw new ConflictError('Email already exists');
         }
-        const passwordHash = await bcrypt.hash(userData.password ?? unusablePassword(), config.security.bcryptRounds);
+        const password = userData.sendInvitation ? unusablePassword() : userData.password;
+        const passwordHash = password === undefined ? null : await bcrypt.hash(password, config.security.bcryptRounds);
         const [result] = await connection.execute<ResultSetHeader>(
           'INSERT INTO users (email, password_hash, first_name, last_name, phone, employee_id, position, hourly_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
         );
         const userId = result.insertId;
-        if (userData.roleIds && userData.roleIds.length > 0) {
-          const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-          await connection.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-            userData.roleIds.flatMap(roleId => [userId, roleId])
-          );
-        }
+        await grantRoles(connection, userId, userData.roleIds);
         if (userData.departmentIds && userData.departmentIds.length > 0) {
           const ph = userData.departmentIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -97,7 +94,7 @@ export class UserService {
           );
         }
         const invitationLink = userData.sendInvitation
-          ? await this.passwordTokens.invite(userId, connection)
+          ? await this.passwordTokens.sendLink(userId, 'invitation', connection)
           : undefined;
         await connection.commit();
         logger.info('User created: ' + userId);
@@ -144,7 +141,7 @@ export class UserService {
   async getUserById(id: number): Promise<User | null> {
     try {
       const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, created_at, updated_at, token_version,
+        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, created_at, updated_at, erased_at, token_version,
                 EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
            FROM users WHERE id = ?`,
         [id]
@@ -152,8 +149,8 @@ export class UserService {
       if (userRows.length === 0) return null;
       const row = userRows[0];
       const [[dRows], [sRows]] = await Promise.all([
-        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ? LIMIT 1000', [id]),
-        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ? LIMIT 1000', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ?', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ?', [id]),
       ]);
       const deptRows = dRows;
       const skillRows = sRows;
@@ -177,7 +174,8 @@ export class UserService {
         departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
         skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        erasedAt: row.erased_at ?? undefined
       };
     } catch (error) {
       logger.error('Failed to get user by ID:', error);
@@ -211,7 +209,7 @@ export class UserService {
   }, pagination?: { limit: number; offset: number }): Promise<User[]> {
     try {
       let query = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name, u.employee_id, u.phone,
-        u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at,
+        u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at, u.erased_at,
         (SELECT d.name FROM departments d
          JOIN user_departments ud2 ON d.id = ud2.department_id
          WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
@@ -260,12 +258,9 @@ export class UserService {
       // `u.id` breaks name ties: without a total order MySQL may return the
       // same row on two pages and skip another.
       query += ' ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'users');
       return rows.map((row: any) => ({
         id: row.id,
         email: row.email,
@@ -280,7 +275,8 @@ export class UserService {
         department: row.department_name ?? undefined,
         departmentIds: row.department_ids?.split(',').map(Number) ?? [],
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        erasedAt: row.erased_at ?? undefined
       }));
     } catch (error) {
       logger.error('Failed to get all users:', error);
@@ -347,6 +343,8 @@ export class UserService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        const cancelledAssignments =
+          userData.isActive === false ? await cancelFutureAssignments(connection, id) : undefined;
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -359,11 +357,6 @@ export class UserService {
           emailChanges = holder.length === 0;
           updates.push('email = ?');
           values.push(userData.email);
-        }
-        if (userData.password !== undefined) {
-          const passwordHash = await bcrypt.hash(userData.password, config.security.bcryptRounds);
-          updates.push('password_hash = ?');
-          values.push(passwordHash);
         }
         if (userData.firstName !== undefined) {
           updates.push('first_name = ?');
@@ -395,7 +388,12 @@ export class UserService {
         }
         if (updates.length > 0) {
           values.push(id);
-          await connection.execute(`UPDATE users SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
+          // An erased account must not get a new name, address or password.
+          const [updated] = await connection.execute<ResultSetHeader>(
+            `UPDATE users SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND erased_at IS NULL`,
+            values
+          );
+          if (updated.affectedRows === 0) throw new NotFoundError('User not found, or its data was erased');
         }
         // Replace unscoped role grants when roleIds is provided.
         if (userData.roleIds !== undefined) {
@@ -403,13 +401,7 @@ export class UserService {
             'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
             [id]
           );
-          if (userData.roleIds.length > 0) {
-            const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-            await connection.execute(
-              `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-              userData.roleIds.flatMap(roleId => [id, roleId])
-            );
-          }
+          await grantRoles(connection, id, userData.roleIds);
         }
         if (userData.departmentIds !== undefined) {
           await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [id]);
@@ -426,20 +418,20 @@ export class UserService {
             if (inserted.affectedRows !== departmentIds.length) throw new NotFoundError('User or department not found');
           }
         }
-        // A new password or a deactivation must end every existing session
-        // (#818): a reset is how an administrator locks out whoever holds a
-        // compromised account, and leaving its refresh tokens alive kept them
-        // in for up to 30 days. Revoked in the same transaction, so the
-        // credential and the sessions it vouched for never disagree.
-        const endsSessions = userData.password !== undefined || userData.isActive === false;
-        if (endsSessions) await this.refreshTokens.revokeAllForUser(id, connection);
-        if (userData.isActive === false) await this.revokeFeedsAndDelegations(id, connection);
-        // A link sent to the old address, or before this password, must not work.
-        if (userData.password !== undefined || emailChanges) await this.passwordTokens.revoke(id, connection);
+        // A deactivation must end every existing session (#818): it is how an
+        // administrator locks out whoever holds a compromised account. Revoked
+        // in the same transaction, so the account and its sessions never disagree.
+        const deactivates = userData.isActive === false;
+        if (deactivates) {
+          await this.refreshTokens.revokeAllForUser(id, connection);
+          await this.revokeFeedsAndDelegations(id, connection);
+        }
+        // A link sent to the old address must not work.
+        if (emailChanges) await this.passwordTokens.revoke(id, connection);
         await connection.commit();
-        // After the commit: invalidating first would let a concurrent request
-        // re-cache the still-active account before the change landed.
-        if (endsSessions) await invalidateAuthContext(id);
+        // Every edit, since the cached context holds the account itself. After the
+        // commit: a concurrent request could re-cache the old one before it.
+        await invalidateAuthContext(id);
         logger.info('User updated: ' + id);
         const updatedUser = await this.getUserById(id);
         if (!updatedUser) throw new NotFoundError('User not found after update');
@@ -449,7 +441,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User updated: ${updatedUser.email}`,
-          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive },
+          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, cancelledAssignments },
         });
         return updatedUser;
       } catch (error) {
@@ -464,24 +456,23 @@ export class UserService {
   }
 
   /**
-   * Sends an account that has never signed in a new invitation, replacing any
-   * earlier one. Answers like `CreatedUser.invitationLink`.
+   * Sends a person a link to set a password, replacing any earlier one: a new
+   * invitation until they have signed in, a reset afterwards. Answers like
+   * `CreatedUser.invitationLink`.
    */
-  async inviteUser(id: number, actorId: number): Promise<string | null> {
+  async sendPasswordLink(id: number, actorId: number): Promise<string | null> {
     const user = await this.getUserById(id);
     if (!user) throw new NotFoundError('User not found');
-    if (!user.isActive || user.lastLogin) {
-      throw new ConflictError('Only an active account that has never signed in can be invited');
-    }
-    const invitationLink = await withTransaction(this.pool, (conn) => this.passwordTokens.invite(id, conn));
+    const purpose = user.lastLogin ? 'reset' : 'invitation';
+    const link = await withTransaction(this.pool, (conn) => this.passwordTokens.sendLink(id, purpose, conn));
     await this.audit.write({
       actorId,
-      action: 'user.invite',
+      action: 'user.password_link',
       entityType: 'user',
       entityId: id,
-      description: `User invited: ${user.email}`,
+      description: `Password link (${purpose}) created for ${user.email}`,
     });
-    return invitationLink;
+    return link;
   }
 
   async deleteUser(id: number, actorId?: number | null): Promise<boolean> {
@@ -490,6 +481,7 @@ export class UserService {
         await connection.beginTransaction();
         const [exists] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ? LIMIT 1', [id]);
         if ((exists as RowDataPacket[]).length === 0) throw new NotFoundError('User not found');
+        const cancelledAssignments = await cancelFutureAssignments(connection, id);
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
@@ -503,6 +495,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User deactivated: ${id}`,
+          after: { cancelledAssignments },
         });
         return true;
       } catch (error) {
@@ -511,6 +504,11 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** How many shifts deactivating or erasing the person would leave without them. */
+  countFutureShifts(id: number): Promise<number> {
+    return countFutureShifts(this.pool, id);
   }
 
   /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */
@@ -523,29 +521,6 @@ export class UserService {
       'UPDATE delegations SET is_active = FALSE WHERE (delegator_id = ? OR delegatee_id = ?) AND is_active = TRUE',
       [id, id]
     );
-  }
-
-  async updateUserSkills(userId: number, skillIds: number[]): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        await connection.execute('DELETE FROM user_skills WHERE user_id = ?', [userId]);
-        if (skillIds.length > 0) {
-          const ph = skillIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO user_skills (user_id, skill_id) VALUES ${ph}`,
-            skillIds.flatMap(s => [userId, s])
-          );
-        }
-        await connection.commit();
-        logger.info('User skills updated: ' + userId);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update user skills:', error);
-        throw error;
-      }
-    });
   }
 
   private async getUserPasswordHash(userId: number): Promise<string | null> {
@@ -577,9 +552,13 @@ export class UserService {
     if (!user || !user.isActive) return null;
     const isValid = await this.verifyPassword(user.id, password);
     if (!isValid) return null;
-    await this.pool.execute('UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?', [user.id]);
+    await this.recordLogin(user.id);
     logger.info('User logged in: ' + email);
     return user;
+  }
+
+  async recordLogin(userId: number): Promise<void> {
+    await this.pool.execute('UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?', [userId]);
   }
 
   async getUsersByDepartment(departmentId: number): Promise<User[]> {
