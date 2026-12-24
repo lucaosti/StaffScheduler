@@ -245,7 +245,7 @@ export class AssignmentOrchestrator {
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
-          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
+          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate]
         );
         return userRows as AvailableEmployee[];
       } catch (error) {

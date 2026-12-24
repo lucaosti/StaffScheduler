@@ -101,7 +101,7 @@ export class AssignmentValidator {
              WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)
           AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           AND NOT ${LACKS_POLICY_SKILL_SQL}`,
-      [shiftId, userId, shiftId]
+      [shiftId, userId]
     );
     return rows.length > 0;
   }

@@ -23,6 +23,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
+import { useAssignmentsQuery } from '../../hooks/useAssignments';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
@@ -169,9 +170,16 @@ const Schedule: React.FC = () => {
     schedules.filter((s) => s.status !== 'archived'),
     { startDate: todayKey, endDate: '9999-12-31' }
   );
-  const shortShifts = upcomingQuery.shifts.filter(
-    (s) => s.date >= todayKey && s.status !== 'cancelled' && s.assignedStaff < s.minStaff
-  );
+  const upcomingShifts = upcomingQuery.shifts.filter((s) => s.date >= todayKey && s.status !== 'cancelled');
+  const shortShifts = upcomingShifts.filter((s) => s.assignedStaff < s.minStaff);
+
+  // A skill can end, or be asked for, after the person was put on the shift (#1231).
+  const unskilledQuery = useAssignmentsQuery({ startDate: todayKey, lacksSkill: 'true' }, canAssign);
+  const unskilledIds = new Set(unskilledQuery.data?.map((a) => a.id));
+  const unskilledShifts = upcomingShifts.map((s) => ({
+    ...s,
+    assignments: s.assignments.filter((a) => unskilledIds.has(a.id)),
+  }));
 
   return (
     <div className="container-fluid py-4 schedule-page">
@@ -320,9 +328,13 @@ const Schedule: React.FC = () => {
         <div className="col-12">
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           {upcomingQuery.error && <ErrorAlert message={t('schedule.shortShifts.loadFailed')} onRetry={loadData} />}
+          {unskilledQuery.error && (
+            <ErrorAlert message={t('schedule.unskilled.loadFailed')} onRetry={unskilledQuery.refetch} />
+          )}
           <ScheduleList
             schedules={schedules}
             shortShifts={shortShifts}
+            unskilledShifts={unskilledShifts}
             canAssign={canAssign}
             showSoftRules={canGenerate}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}

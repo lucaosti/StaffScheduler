@@ -5054,6 +5054,66 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(given).toEqual([{ shift_id: lastValid }]);
   });
 
+  it('lists who is on a shift that starts after their skill ends, until it is renewed (#1231)', async () => {
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department();
+    const a = await person(dept.id);
+    const id = await draft(dept.id, 353, 354);
+    const first = await shift(id, dept.id, 353, '09:00:00', '17:00:00');
+    const second = await shift(id, dept.id, 354, '09:00:00', '17:00:00');
+    const skill = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`ending-${tag()}`]);
+    await insert('INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?), (?, ?)', [first, skill, second, skill]);
+    const [[{ lastDay }]] = await admin.query<mysql.RowDataPacket[]>(
+      "SELECT DATE_FORMAT(date, '%Y-%m-%d') AS lastDay FROM shifts WHERE id = ?",
+      [first]
+    );
+    const cookie = await authCookie();
+    const holdUntil = async (validUntil: string | null) =>
+      expect(
+        (
+          await request(app)
+            .post(`/api/v1/employees/${a}/skills`)
+            .set('Cookie', cookie)
+            .send({ skillId: skill, proficiencyLevel: 3, validFrom: null, validUntil })
+        ).status
+      ).toBeLessThan(300);
+    const listed = async () => {
+      const res = await request(app)
+        .get(`/api/v1/assignments?scheduleId=${id}&lacksSkill=true&page=1`)
+        .set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.meta.total).toBe(res.body.data.length);
+      return res.body.data.map((row: { shiftId: number; userId: number }) => [row.shiftId, row.userId]);
+    };
+
+    await holdUntil(null);
+    for (const shiftId of [first, second]) {
+      const given = await request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: a });
+      expect(given.status).toBe(201);
+    }
+    expect(await listed()).toEqual([]);
+
+    await holdUntil(lastDay);
+    expect(await listed()).toEqual([[second, a]]);
+
+    await holdUntil(null);
+    expect(await listed()).toEqual([]);
+
+    // A policy that came after the assignment bars them the same way.
+    const other = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`later-${tag()}`]);
+    await insert(
+      `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id)
+       VALUES ('schedule', ?, 'skill_required', ?, ?)`,
+      [id, JSON.stringify({ skillIds: [other] }), userId]
+    );
+    expect(await listed()).toEqual([[first, a], [second, a]]);
+
+    await admin.query("UPDATE shift_assignments SET status = 'completed' WHERE shift_id = ?", [first]);
+    await admin.query("UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ?", [second]);
+    expect(await listed()).toEqual([]);
+  });
+
   it('warns a person once before a skill expires, and again after a renewal (#1057)', async () => {
     const { warnOfExpiringSkillsOnce } =
       require('../../services/SkillExpiryWorker') as typeof import('../../services/SkillExpiryWorker');

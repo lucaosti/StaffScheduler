@@ -32,10 +32,11 @@ const assignmentKeys = {
   available: (shiftId: number) => ['assignments', 'available', shiftId] as const,
 };
 
-export function useAssignmentsQuery(filters: AssignmentFilters = {}) {
+export function useAssignmentsQuery(filters: AssignmentFilters, enabled = true) {
   return useQuery({
     queryKey: assignmentKeys.list(filters),
     queryFn: async (): Promise<ShiftAssignment[]> => (await getAssignments(filters)).data ?? [],
+    enabled,
   });
 }
 

@@ -27,6 +27,7 @@ import {
 } from '../../hooks/useAssignments';
 import type { ShiftAssignment } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import { todayIso } from '../../utils/format';
 
 interface Props {
   shiftId: number;
@@ -40,6 +41,7 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
   const [picking, setPicking] = useState(false);
 
   const assigned = useAssignmentsQuery({ shiftId });
+  const unskilled = useAssignmentsQuery({ shiftId, startDate: todayIso(), lacksSkill: 'true' });
   // Only asked for while the picker is open: the answer is worthless to
   // someone who is not choosing.
   const available = useAvailableEmployeesQuery(picking ? shiftId : null);
@@ -75,6 +77,9 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
               <span>
                 {assignment.userName ?? t('shiftAssignmentPanel.userFallback', { id: assignment.userId })}{' '}
                 <span className="badge bg-light text-dark">{t(`assignments.status.${assignment.status}`, assignment.status)}</span>
+                {unskilled.data?.some((a) => a.id === assignment.id) && (
+                  <span className="badge bg-danger ms-1">{t('shiftAssignmentPanel.lacksSkill')}</span>
+                )}
               </span>
               {canManage && (
                 <button

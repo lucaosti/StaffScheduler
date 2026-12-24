@@ -13,6 +13,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
+import { todayIso } from '../../utils/format';
 import ShiftAssignmentPanel from './ShiftAssignmentPanel';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -33,9 +34,11 @@ jest.mock('../../services/assignmentService', () => ({
   completeAssignment: jest.fn(),
 }));
 
+const ada = { id: 1, shiftId: 10, userId: 5, userName: 'Ada Lovelace', status: 'confirmed' };
+
 beforeEach(() => {
-  getAssignments.mockReset().mockImplementation(() =>
-    okResponse([{ id: 1, shiftId: 10, userId: 5, userName: 'Ada Lovelace', status: 'confirmed' }])
+  getAssignments.mockReset().mockImplementation(({ lacksSkill }: { lacksSkill?: string }) =>
+    okResponse(lacksSkill ? [] : [ada])
   );
   getAvailableEmployees
     .mockReset()
@@ -49,6 +52,18 @@ describe('ShiftAssignmentPanel', () => {
     render(<ShiftAssignmentPanel shiftId={10} canManage />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
     expect(getAssignments).toHaveBeenCalledWith({ shiftId: 10 });
+  });
+
+  it('marks who lacks a skill the shift requires (#1231)', async () => {
+    const grace = { ...ada, id: 2, userId: 6, userName: 'Grace Hopper' };
+    getAssignments.mockImplementation(({ lacksSkill }: { lacksSkill?: string }) =>
+      okResponse(lacksSkill ? [grace] : [ada, grace])
+    );
+    render(<ShiftAssignmentPanel shiftId={10} canManage />);
+
+    const mark = await screen.findByText('lacks a required skill that day');
+    expect(mark.closest('li')).toHaveTextContent('Grace Hopper');
+    expect(getAssignments).toHaveBeenCalledWith({ shiftId: 10, startDate: todayIso(), lacksSkill: 'true' });
   });
 
   it('does not ask who is available until the picker is opened', async () => {
