@@ -28,7 +28,7 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { DateUtils } from '../utils';
-import { SHIFT_ABS_END_SQL } from '../utils/sql';
+import { SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
@@ -137,13 +137,6 @@ const DEFAULT_ANOMALY_THRESHOLDS: AttendanceAnomalyThresholds = {
   lateClockInGraceMinutes: 10,
   earlyClockOutGraceMinutes: 10,
 };
-
-const HOURS_EXPR = `
-  CASE
-    WHEN s.end_time > s.start_time THEN TIMESTAMPDIFF(MINUTE, s.start_time, s.end_time) / 60
-    ELSE (TIMESTAMPDIFF(MINUTE, s.start_time, '24:00:00') + TIMESTAMPDIFF(MINUTE, '00:00:00', s.end_time)) / 60
-  END
-`;
 
 const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   id: row.id as number,
@@ -512,8 +505,8 @@ export class AttendanceService {
     plannedParams.push(...(units?.params ?? []));
 
     const [plannedRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT COALESCE(SUM(${HOURS_EXPR}), 0) AS hours,
-              COALESCE(SUM(${HOURS_EXPR} * COALESCE(u.hourly_rate, 0)), 0) AS cost
+      `SELECT COALESCE(SUM(${SHIFT_HOURS_SQL}), 0) AS hours,
+              COALESCE(SUM(${SHIFT_HOURS_SQL} * COALESCE(u.hourly_rate, 0)), 0) AS cost
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
          JOIN users u ON u.id = sa.user_id
