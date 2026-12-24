@@ -83,6 +83,8 @@ interface Fixtures {
   seats?: Rows;
   /** The row locks taken before the placement check; nothing reads their answer. */
   locks?: Rows;
+  /** The shifts a skill policy or a lapsed skill bars each candidate from. */
+  barred?: Rows;
 }
 
 /**
@@ -95,6 +97,7 @@ interface Fixtures {
  */
 const MATCHERS: Array<[keyof Fixtures, string]> = [
   ['locks', 'FOR UPDATE'],
+  ['barred', '-- shifts a skill policy or a lapsed skill bars each candidate from'],
   ['schedule', 'FROM schedules WHERE id = ?'],
   ['predecessor', 'SELECT id FROM schedules'],
   ['deptOrgUnit', 'SELECT org_unit_id FROM departments'],
@@ -1220,6 +1223,30 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     expect(problem.pinned_assignments).toEqual([]);
     expect(result.keptCommitments).toBe(1);
     expect(result.brokenCommitments).toEqual([]);
+  });
+
+  it('tells the engines which shifts a policy keeps each person off (#1204)', async () => {
+    config.optimization.engine = 'greedy';
+    (ScheduleOptimizer as jest.Mock).mockImplementation(() => ({
+      generateGreedySchedule: jest.fn().mockResolvedValue([]),
+      optimize: jest.fn(),
+    }));
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, {
+      shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
+      employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
+      barred: [
+        { user_id: 1, shift_id: 10 },
+        { user_id: 1, shift_id: 11 },
+      ],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+
+    await new AutoScheduleService(pool).generate(1, 7);
+
+    const [barred, free] = lastProblemGiven().employees;
+    expect(barred.barred_shift_ids).toEqual(['10', '11']);
+    expect(free.barred_shift_ids).toBeUndefined();
   });
 
   /**

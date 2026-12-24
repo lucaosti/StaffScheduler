@@ -68,6 +68,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   // Resolved for every id the tests use; the loader resolves the whole pool.
   workingTimeLimits: new Map([1, 2, 7].map((id) => [id, DEFAULT_LIMITS])),
   unavailableByUser: new Map(),
+  barredShiftsByUser: new Map(),
   externalAssignmentsByUser: new Map(),
   carried: new Map(),
   rotationHistory: new Map(),

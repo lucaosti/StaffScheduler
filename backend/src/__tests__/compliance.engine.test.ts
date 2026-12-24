@@ -177,6 +177,32 @@ describe('checkCompliance — MAX_WEEKLY_HOURS', () => {
   });
 });
 
+describe('checkCompliance — daily hours of the contract (#1202)', () => {
+  const twelve = makeShift('2026-05-04', '08:00', '20:00');
+  const contract = { ...tightPolicy, minRestHoursBetweenShifts: 0, maxHoursPerDay: 8 };
+
+  it('refuses a longer shift, and names the limit', () => {
+    expect(checkCompliance({ candidate: twelve, existing: [], policy: contract }).violations).toEqual([
+      expect.objectContaining({
+        code: 'MAX_DAILY_HOURS',
+        message: expect.stringContaining('maximum of 8h a day'),
+        details: { totalHours: 12, limit: 8 },
+      }),
+    ]);
+  });
+
+  it('adds up the shifts of the day and leaves out the other days', () => {
+    const candidate = makeShift('2026-05-04', '14:00', '18:00');
+    const check = (...existing: ExistingAssignment[]) => checkCompliance({ candidate, existing, policy: contract }).ok;
+    expect(check(makeExisting(1, '2026-05-04', '08:00', '12:00'), makeExisting(2, '2026-05-05'))).toBe(true);
+    expect(check(makeExisting(1, '2026-05-04', '08:00', '12:01'))).toBe(false);
+  });
+
+  it('sets no limit of its own when the contract states none', () => {
+    expect(checkCompliance({ candidate: twelve, existing: [], policy: tightPolicy }).ok).toBe(true);
+  });
+});
+
 describe('checkCompliance — multiple violations are surfaced together', () => {
   it('returns every violating rule when several apply', () => {
     // 6 consecutive days + 4h rest + 56h weekly all simultaneously.

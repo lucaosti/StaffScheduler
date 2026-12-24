@@ -112,6 +112,9 @@ const bookingError = ({ message, violations }: Refusal): Error => {
   const [first] = violations;
   if (first.code === 'SHIFT_GONE') return new NotFoundError('Shift not found');
   if (first.code === 'NOT_ACTIVE') return new NotFoundError('User not found or inactive');
+  if (first.code === 'SKILL_POLICY') {
+    return new AssignmentRuleViolationError(`Policy violation: ${message}`, 'POLICY_SKILL_REQUIRED', violations);
+  }
   if (!('details' in first)) return new ConflictError(message);
   return new AssignmentRuleViolationError(`Compliance violation: ${first.message}`, `COMPLIANCE_${first.code}`, violations);
 };
@@ -158,6 +161,7 @@ export class AssignmentService {
           throw bookingError(refusal);
         }
 
+        // Only a lock on manual assignments can still refuse here: placement.ts holds the skill policies.
         const policyValidation = await this.policyValidator.validateAssignment(
           { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
           connection

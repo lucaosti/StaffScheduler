@@ -995,10 +995,17 @@ export const updateShiftBody = z.object({
   notes: note.nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+/** The whole record of the skill: a date left out, or null, leaves that end open. */
 export const addEmployeeSkillBody = z.object({
   skillId: id,
   proficiencyLevel: z.number().int().min(1).max(5),
+  validFrom: dateString.nullable().optional(),
+  validUntil: dateString.nullable().optional(),
+}).refine((skill) => !skill.validFrom || !skill.validUntil || skill.validFrom <= skill.validUntil, {
+  message: 'validUntil must not be before validFrom',
+  path: ['validUntil'],
 });
+export type EmployeeSkillInput = z.infer<typeof addEmployeeSkillBody>;
 
 export const createRoleBody = z.object({
   name: name.max(80),

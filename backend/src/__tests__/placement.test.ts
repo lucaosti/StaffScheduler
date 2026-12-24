@@ -120,7 +120,12 @@ describe('findUnplaceable', () => {
     [
       'MISSING_SKILL',
       { people: [{ ...ANN, unskilled: 1 }] },
-      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they lack a required skill, or hold it at too low a level',
+      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they lack a required skill that day, or hold it at too low a level',
+    ],
+    [
+      'SKILL_POLICY',
+      { people: [{ ...ANN, barred: 1 }] },
+      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: a policy requires a skill they do not hold that day',
     ],
     [
       'OVERLAP',

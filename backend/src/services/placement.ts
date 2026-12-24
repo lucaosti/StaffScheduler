@@ -20,7 +20,7 @@ import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
 import { checkCompliance, type ComplianceViolation } from './ComplianceEngine';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { WorkingTimeLimitsService, type WorkingTimeLimits } from './WorkingTimeLimitsService';
 
 export interface Placement {
@@ -31,7 +31,15 @@ export interface Placement {
 type Violation =
   | ComplianceViolation
   | {
-      code: 'SHIFT_GONE' | 'NOT_ACTIVE' | 'ALREADY_ASSIGNED' | 'SHIFT_FULL' | 'ABSENT' | 'MISSING_SKILL' | 'OVERLAP';
+      code:
+        | 'SHIFT_GONE'
+        | 'NOT_ACTIVE'
+        | 'ALREADY_ASSIGNED'
+        | 'SHIFT_FULL'
+        | 'ABSENT'
+        | 'MISSING_SKILL'
+        | 'SKILL_POLICY'
+        | 'OVERLAP';
       message: string;
     };
 
@@ -94,8 +102,7 @@ const readShifts = async (db: Pool | PoolConnection, shiftIds: number[]) => {
 /** The active people among `placements` with what keeps each from their shift, by `keyOf`. */
 const readPeople = async (
   db: Pool | PoolConnection,
-  placements: Placement[],
-  shifts: Map<number, ShiftTimes>
+  placements: Placement[]
 ): Promise<Map<string, RowDataPacket>> => {
   const byShift = new Map<number, number[]>();
   for (const p of placements) append(byShift, p.shiftId, p.userId);
@@ -104,11 +111,13 @@ const readPeople = async (
     const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name,
               EXISTS (SELECT 1 FROM user_unavailability un
-                       WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date) AS absent,
-              ${LACKS_REQUIRED_SKILL_SQL} AS unskilled
+                       WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date) AS absent,
+              ${LACKS_REQUIRED_SKILL_SQL} AS unskilled,
+              ${LACKS_POLICY_SKILL_SQL} AS barred
          FROM users u
+         JOIN shifts s ON s.id = ?
         WHERE u.is_active = 1 AND u.id IN (${inClause(userIds)})`,
-      [shifts.get(shiftId)!.date, shiftId]
+      [shiftId, shiftId]
     );
     for (const row of rows) people.set(keyOf({ shiftId, userId: Number(row.id) }), row);
   }
@@ -237,7 +246,7 @@ export const findUnplaceable = async (
     );
   if (candidates.length === 0) return refused;
 
-  const people = await readPeople(db, candidates, shifts);
+  const people = await readPeople(db, candidates);
   const seats = await readSeats(db, [...shifts.keys()], context);
   const work = await readWork(db, [...new Set(candidates.map((c) => c.userId))], [...shifts.values()], context);
   const limits = await readLimits(db, candidates, shifts);
@@ -257,7 +266,10 @@ export const findUnplaceable = async (
     }
     if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent that day' });
     if (person.unskilled) {
-      violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill, or hold it at too low a level' });
+      violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill that day, or hold it at too low a level' });
+    }
+    if (person.barred) {
+      violations.push({ code: 'SKILL_POLICY', message: 'a policy requires a skill they do not hold that day' });
     }
     const held = work.get(userId) ?? [];
     for (const clash of held.filter((other) => overlap(shift, other))) {

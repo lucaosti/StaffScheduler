@@ -26,6 +26,7 @@ import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
+import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
 import {
   carriedLoads,
   type CategoryLoad,
@@ -344,7 +345,7 @@ export class AutoScheduleInputLoader {
       `SELECT sa.user_id, sa.shift_id, sa.is_pinned, sa.status = 'completed' AS completed,
               (SELECT GROUP_CONCAT(CONCAT(sk.name, ':', COALESCE(us.proficiency_level, '')) ORDER BY sk.name)
                  FROM user_skills us JOIN skills sk ON sk.id = us.skill_id
-                WHERE us.user_id = sa.user_id) AS skill_levels
+                WHERE us.user_id = sa.user_id AND ${SKILL_VALID_SQL}) AS skill_levels
          -- assignments already held on this schedule
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
@@ -374,6 +375,21 @@ export class AutoScheduleInputLoader {
               )`,
       [schedule.department_id, schedule.department_id]
     );
+
+    const barredRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT u.id AS user_id, s.id AS shift_id
+         -- shifts a skill policy or a lapsed skill bars each candidate from
+         FROM users u
+         JOIN shifts s ON s.schedule_id = ?
+        WHERE u.id IN (${ids}) AND (${LACKS_POLICY_SKILL_SQL} OR ${REQUIRED_SKILL_LAPSED_SQL})`,
+      [scheduleId]
+    );
+    const barredShiftsByUser = new Map<number, string[]>();
+    for (const row of barredRows) {
+      const userId = row.user_id as number;
+      barredShiftsByUser.set(userId, [...(barredShiftsByUser.get(userId) ?? []), String(row.shift_id)]);
+    }
 
     // Equity history: category days worked in the window BEFORE this period,
     // from PUBLISHED schedules only — a draft is not what happened, and a
@@ -503,6 +519,7 @@ export class AutoScheduleInputLoader {
       contracts,
       workingTimeLimits,
       unavailableByUser: expandUnavailability(unavailRows),
+      barredShiftsByUser,
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({

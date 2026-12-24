@@ -36,6 +36,7 @@ import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { PolicyService, Policy } from './PolicyService';
 import { PolicyExceptionService } from './PolicyExceptionService';
+import { SKILL_VALID_SQL } from './requiredSkills';
 
 /** `policy_value.skillIds` as a clean number array; malformed/missing reads as empty. */
 const asSkillIds = (value: unknown): number[] => {
@@ -141,12 +142,15 @@ export class PolicyValidator {
     switch (p.policyKey) {
       case 'manual_assignment_locked':
         return 'Manual assignments are locked by policy.';
+      // LACKS_POLICY_SKILL_SQL (requiredSkills.ts) states this rule and its scopes for the engines and placement.ts.
       case 'skill_required': {
         const required = asSkillIds(p.policyValue);
         if (required.length === 0) return null; // malformed/empty config; nothing to enforce
         const [rows] = await db.execute<RowDataPacket[]>(
-          `SELECT skill_id FROM user_skills WHERE user_id = ? AND skill_id IN (${required.map(() => '?').join(', ')})`,
-          [target.userId, ...required]
+          `SELECT us.skill_id FROM user_skills us
+             JOIN shifts s ON s.id = ?
+            WHERE us.user_id = ? AND us.skill_id IN (${required.map(() => '?').join(', ')}) AND ${SKILL_VALID_SQL}`,
+          [target.shiftId, target.userId, ...required]
         );
         const held = new Set(rows.map((r) => r.skill_id as number));
         const missing = required.filter((id) => !held.has(id));

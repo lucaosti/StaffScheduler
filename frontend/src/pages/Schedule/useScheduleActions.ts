@@ -100,21 +100,24 @@ export function useScheduleActions() {
   // A completion message that makes the engine unmistakable: the optimal run is
   // reported plainly, a degraded run is flagged prominently as a draft so it is
   // never mistaken for the optimum (the whole point of the degraded signal).
-  const describeOutcome = (outcome?: OptimizationOutcome): { message: string; degraded: boolean } => {
+  const describeOutcome = (outcome?: OptimizationOutcome): { message: string; warning: boolean } => {
+    if (outcome?.status === 'EMPTY') {
+      return { warning: true, message: t('schedule.emptyOutcome') };
+    }
     if (outcome?.degraded) {
       const reason = outcome.degradedReason ? ` (${outcome.degradedReason})` : '';
-      return { degraded: true, message: t('schedule.draftOutcome', { reason }) };
+      return { warning: true, message: t('schedule.draftOutcome', { reason }) };
     }
     if (outcome?.engine === 'greedy') {
-      return { degraded: false, message: t('schedule.greedyOutcome') };
+      return { warning: false, message: t('schedule.greedyOutcome') };
     }
     if (outcome?.solverStatus === 'FEASIBLE') {
       return {
-        degraded: false,
+        warning: false,
         message: t('schedule.timeLimitedOutcome', { gap: Math.round((outcome.optimalityGap ?? 0) * 100) }),
       };
     }
-    return { degraded: false, message: t('schedule.optimalOutcome') };
+    return { warning: false, message: t('schedule.optimalOutcome') };
   };
 
   const handleGenerateSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -145,12 +148,11 @@ export function useScheduleActions() {
         openReplanReview(selectedScheduleId);
         return;
       }
-      const { message, degraded } = describeOutcome(outcome);
-      // Surface a degraded (draft) run in the prominent page-level alert so it
-      // stays visible after the modal closes and is impossible to miss; an
-      // optimal run uses the normal info banner.
-      if (degraded) setError(message);
-      else setInfo(message);
+      const { message, warning } = describeOutcome(outcome);
+      // A draft, or a run with nothing to schedule, goes in the prominent
+      // page-level alert; it replaces what the last run reported.
+      setError(warning ? message : null);
+      setInfo(warning ? null : message);
     } catch (err) {
       if (isAbort(err)) return; // the page went away; nobody to tell
       setGenerateError(failureMessage(err, t('schedule.generateFailed')));

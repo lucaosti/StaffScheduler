@@ -28,6 +28,7 @@ import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
 import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -226,6 +227,7 @@ export class AssignmentOrchestrator {
         const [userRows] = await connection.execute<RowDataPacket[]>(
           `SELECT DISTINCT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.email
           FROM users u
+          JOIN shifts s ON s.id = ?
           LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
           WHERE u.is_active = 1
           AND ${loanedInCondition}
@@ -240,14 +242,10 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM user_unavailability un
             WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM shift_skills ss
-            WHERE ss.shift_id = ? AND NOT EXISTS (
-              SELECT 1 FROM user_skills us WHERE us.user_id = u.id AND us.skill_id = ss.skill_id
-            )
-          )
+          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
+          AND NOT ${LACKS_POLICY_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
-          [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
+          [shiftId, shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
         );
         return userRows as AvailableEmployee[];
       } catch (error) {

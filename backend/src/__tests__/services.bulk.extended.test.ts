@@ -163,9 +163,9 @@ describe('EmployeeService', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockRejectedValueOnce(new Error('boom2'));
     const svc = new EmployeeService(pool);
-    await svc.addEmployeeSkill(1, 2, 3);
+    await svc.addEmployeeSkill(1, { skillId: 2, proficiencyLevel: 3 });
     await svc.removeEmployeeSkill(1, 2);
-    await expect(svc.addEmployeeSkill(1, 2)).rejects.toThrow(/boom/);
+    await expect(svc.addEmployeeSkill(1, { skillId: 2, proficiencyLevel: 3 })).rejects.toThrow(/boom/);
     await expect(svc.removeEmployeeSkill(1, 2)).rejects.toThrow(/boom2/);
   });
 });

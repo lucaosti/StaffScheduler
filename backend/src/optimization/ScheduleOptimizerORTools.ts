@@ -772,8 +772,8 @@ export class ScheduleOptimizer {
       return false;
     }
 
-    // 3. Declared unavailability
-    if (emp.unavailable_dates.includes(shift.date)) {
+    // 3. Declared unavailability, and shifts the person is barred from
+    if (emp.unavailable_dates.includes(shift.date) || emp.barred_shift_ids?.includes(shift.id)) {
       return false;
     }
 

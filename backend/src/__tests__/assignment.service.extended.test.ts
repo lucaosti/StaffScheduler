@@ -115,6 +115,7 @@ describe('AssignmentService.createAssignment guards', () => {
     ['SHIFT_FULL', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
     ['ABSENT', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
     ['MISSING_SKILL', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+    ['SKILL_POLICY', 409, 'POLICY_SKILL_REQUIRED', 'Policy violation: Ann Lee cannot take the shift: why'],
     ['OVERLAP', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
   ])('refuses %s with %i, and records no rule violation', async (code, status, errorCode, message) => {
     const weekly = { code: 'MAX_WEEKLY_HOURS', message: 'Too many hours', details: {} };

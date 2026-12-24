@@ -50,7 +50,12 @@ export interface WorkingTimeLimits {
   minRestHoursBetweenShifts: number;
   /** Hard upper bound on hours worked in a rolling 7-day window. */
   maxHoursPerWeek: number;
+  /** Hard upper bound on hours in one day. Only a contract states it; absent means no bound. */
+  maxHoursPerDay?: number;
 }
+
+/** The limits every layer can state. */
+type LayeredLimit = Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay'>;
 
 /**
  * Used when nothing more specific is configured. Conservative numbers — the
@@ -68,7 +73,7 @@ export interface ResolvedWorkingTime {
   limits: Map<number, WorkingTimeLimits>;
   /**
    * The contracts read on the way, returned so a caller needing a contract's
-   * OTHER limits (daily cap, days off) does not read them a second time.
+   * OTHER limits (their dates, days off) does not read them a second time.
    */
   contracts: Map<number, DatedLimits[]>;
 }
@@ -144,7 +149,7 @@ export class WorkingTimeLimitsService {
       const contract = contractLimits.get(id);
       const pref = prefs.get(id);
       const covered = fullyCovered.has(id);
-      const field = (key: keyof WorkingTimeLimits, contractValue: Personal, prefValue: Personal) =>
+      const field = (key: LayeredLimit, contractValue: Personal, prefValue: Personal) =>
         resolveField(DIRECTION[key], {
           contract: contractValue,
           preference: prefValue,
@@ -152,11 +157,13 @@ export class WorkingTimeLimitsService {
           fallback: fallback[key],
           contractCoversPeriod: covered,
         });
+      const dailyCaps = (contracts.get(id) ?? []).flatMap((c) => c.maxHoursPerDay ?? []);
       limits.set(id, {
         maxConsecutiveDays: field('maxConsecutiveDays', contract?.maxConsecutiveDays, pref?.max_consecutive_days),
         // user_preferences has no rest column.
         minRestHoursBetweenShifts: field('minRestHoursBetweenShifts', contract?.minHoursBetweenShifts, null),
         maxHoursPerWeek: field('maxHoursPerWeek', contract?.maxHoursPerWeek, pref?.max_hours_per_week),
+        maxHoursPerDay: dailyCaps.length > 0 ? Math.min(...dailyCaps) : undefined,
       });
     }
     return { limits, contracts };
@@ -166,7 +173,7 @@ export class WorkingTimeLimitsService {
 type Personal = number | null | undefined;
 
 /** Which way each limit tightens: a cap by going down, a minimum rest by going up. */
-const DIRECTION: Record<keyof WorkingTimeLimits, 'cap' | 'floor'> = {
+const DIRECTION: Record<LayeredLimit, 'cap' | 'floor'> = {
   maxConsecutiveDays: 'cap',
   maxHoursPerWeek: 'cap',
   minRestHoursBetweenShifts: 'floor',

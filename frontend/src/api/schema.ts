@@ -501,7 +501,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.
+         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.
          */
         get: {
             parameters: {
@@ -3393,7 +3393,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The skills the employee holds, with the level of each. */
+                /** @description The skills the employee holds, with the level of each and the days it is valid. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3410,7 +3410,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Give a skill to an employee, or change its level */
+        /** Give a skill to an employee, or replace its level and the dates it is valid */
         post: {
             parameters: {
                 query?: never;
@@ -3425,6 +3425,8 @@ export interface paths {
                     "application/json": {
                         skillId: number;
                         proficiencyLevel: number;
+                        validFrom?: string | null;
+                        validUntil?: string | null;
                     };
                 };
             };
@@ -13883,6 +13885,8 @@ export interface components {
             name: string;
             description: string | null;
             proficiencyLevel: number;
+            validFrom: string | null;
+            validUntil: string | null;
         };
         TimeOffRequest: {
             id: number;
