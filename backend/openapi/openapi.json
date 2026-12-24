@@ -4903,6 +4903,9 @@
           "200": {
             "description": "Profile."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6073,6 +6076,9 @@
         "responses": {
           "200": {
             "description": "Marked as read."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9227,6 +9233,9 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -11674,6 +11683,9 @@
         "responses": {
           "200": {
             "description": "The override row."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

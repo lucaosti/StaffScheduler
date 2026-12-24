@@ -53,7 +53,7 @@ const id = z.number().int().positive().max(INT_MAX);
 const positiveInt = z.coerce.number().int().positive().max(INT_MAX);
 
 /** An id in a path. Digits only: coercion alone also reads `1e3` as 1000. */
-const pathId = z.string().regex(/^[1-9]\d*$/, 'Must be a positive whole number').pipe(positiveInt);
+const pathId = z.string().regex(/^[1-9]\d*$/, 'Must be a positive whole number').transform(Number).pipe(id);
 
 /** Ids named in a body. Naming one twice means the same as naming it once. */
 const idList = z.array(id).overwrite((ids) => [...new Set(ids)]);
