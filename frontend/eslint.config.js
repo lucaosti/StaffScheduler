@@ -33,6 +33,8 @@ const I18N_ENFORCED_FILES = [
   'src/pages/Settings/WebhookDeliveries.tsx',
   'src/pages/Settings/WebhookModal.tsx',
   'src/pages/Settings/WebhooksSection.tsx',
+  'src/pages/Settings/SsoProviderModal.tsx',
+  'src/pages/Settings/SsoProvidersSection.tsx',
   'src/pages/Kiosk/Kiosk.tsx',
   'src/pages/Assignments/MyAssignments.tsx',
   'src/pages/Assignments/ShiftAssignmentPanel.tsx',

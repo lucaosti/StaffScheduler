@@ -2885,8 +2885,8 @@ describe('SSO sign-in against the real schema (#815)', () => {
       [email]
     );
     const [idp] = await admin.query<mysql.ResultSetHeader>(
-      `INSERT INTO sso_providers (name, issuer, client_id, client_secret, authorization_url, token_url, jwks_url, is_active)
-       VALUES (?, 'https://idp.example.com', 'client', 'secret', 'https://idp.example.com/a', 'https://idp.example.com/t', 'https://idp.example.com/j', 1)`,
+      `INSERT INTO sso_providers (name, issuer, client_id, authorization_url, token_url, jwks_url, is_active)
+       VALUES (?, 'https://idp.example.com', 'client', 'https://idp.example.com/a', 'https://idp.example.com/t', 'https://idp.example.com/j', 1)`,
       [`idp-${tag()}`]
     );
     const { database } = require('../../config/database');

@@ -1432,13 +1432,16 @@ export const assignEmploymentContractBody = z.object({
  */
 const ssoProviderFields = {
   name: shortString,
-  issuer: z.string().max(255),
+  // Never empty: token verification skips the issuer check without one.
+  issuer: z.string().min(1).max(255),
   clientId: z.string().min(1).max(255),
   clientSecret: z.string().min(1).max(255),
   authorizationUrl: url,
   tokenUrl: url,
   jwksUrl: url,
   jitProvisioningEnabled: z.boolean().optional(),
+  /** Accept an address the provider says nothing about; one it calls unverified is still refused. */
+  trustsEmails: z.boolean().optional(),
   defaultRoleId: id.nullable().optional(),
 };
 
@@ -1447,7 +1450,7 @@ export const createSsoProviderBody = z.object(ssoProviderFields);
 export const updateSsoProviderBody = z.object({
   ...ssoProviderFields,
   name: shortString.optional(),
-  issuer: z.string().max(255).optional(),
+  issuer: z.string().min(1).max(255).optional(),
   clientId: z.string().min(1).max(255).optional(),
   clientSecret: z.string().min(1).max(255).optional(),
   authorizationUrl: url.optional(),
@@ -1460,7 +1463,7 @@ export const updateSsoProviderBody = z.object({
  * The identity provider's own redirect back to the callback endpoint.
  * Both are genuinely optional at the schema level — an IdP can redirect back
  * with neither (a user cancelling consent) or with `error`/`error_description`
- * instead, and the route itself is what turns "missing" into a 400.
+ * instead, and the route itself is what refuses a missing one.
  */
 export const ssoCallbackQuery = z.object({
   code: z.string().max(2048).optional(),

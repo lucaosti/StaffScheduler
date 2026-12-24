@@ -138,7 +138,7 @@ answer 404.
 | Kiosk and geofence | a shared tablet for clocking in, and clock-in bound to a place | the mobile app does not ask for the location permission, so people in a geofenced department cannot clock in from it |
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
-| Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
+| Single sign-on | sign-in through OIDC providers | sign-in does not use PKCE yet ([#874](https://github.com/lucaosti/StaffScheduler/issues/874)); not in the mobile app |
 | Integrations | signed webhooks, native push | native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
@@ -427,6 +427,7 @@ Defaults worth knowing:
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
+| `SSO_SECRET_KEY` | unset | 64 hexadecimal digits (`openssl rand -hex 32`) that encrypt the client secrets of the identity providers; single sign-on needs it |
 
 Email, push, tracing, metrics authentication and the read replica are off
 until their variables are set; each is described where it is documented in

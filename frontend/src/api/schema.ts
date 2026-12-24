@@ -1766,7 +1766,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the identity provider. */
+                /** @description Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used. */
                 302: {
                     headers: {
                         [name: string]: unknown;
@@ -1809,14 +1809,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the frontend, session established. */
+                /** @description Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused. */
                 302: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Missing or mismatched state — the login attempt expired or was not started here. */
+                /** @description The id or a query value is malformed. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -8863,7 +8863,7 @@ export interface paths {
         };
         /**
          * List SSO providers
-         * @description Every configured provider, including the client secret — administration only.
+         * @description Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.
          */
         get: {
             parameters: {
@@ -8908,6 +8908,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                     };
                 };
@@ -8923,6 +8924,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -8987,6 +8995,7 @@ export interface paths {
                         /** Format: uri */
                         jwksUrl?: string;
                         jitProvisioningEnabled?: boolean;
+                        trustsEmails?: boolean;
                         defaultRoleId?: number | null;
                         isActive?: boolean;
                     };
@@ -9004,6 +9013,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };

@@ -23,19 +23,21 @@ import KioskDevicesSection from '../Settings/KioskDevicesSection';
 import CostPlansSection from '../Settings/CostPlansSection';
 import WebhooksSection from '../Settings/WebhooksSection';
 import TranslationOverridesSection from '../Settings/TranslationOverridesSection';
+import SsoProvidersSection from '../Settings/SsoProvidersSection';
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
   const { isModuleOn } = useEnabledModules();
   const isAdmin = can(user, 'settings.manage');
   const canManageKiosks = isAdmin && isModuleOn('kiosk');
+  const canManageSso = isAdmin && isModuleOn('sso');
   // Separate from `isAdmin`: deciding what the organization is measured
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
   const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
   const canManageWebhooks = isAdmin && isModuleOn('integrations');
 
-  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations'>('personal');
+  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations' | 'sso'>('personal');
 
   return (
     <div className="container-fluid py-4">
@@ -165,6 +167,16 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
+            {canManageSso && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'sso' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('sso')}
+                >
+                  <i className="bi bi-box-arrow-in-right me-2"></i>Single Sign-On
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       </div>
@@ -192,6 +204,8 @@ const Settings: React.FC = () => {
       {activeTab === 'webhooks' && canManageWebhooks && <WebhooksSection />}
 
       {activeTab === 'translations' && isAdmin && <TranslationOverridesSection />}
+
+      {activeTab === 'sso' && canManageSso && <SsoProvidersSection />}
     </div>
   );
 };

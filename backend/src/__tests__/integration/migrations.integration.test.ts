@@ -186,3 +186,20 @@ describe('one organization per installation (#1059)', () => {
     expect(await read('SELECT help_text AS help FROM employee_field_policies')).toEqual([{ help: 'other' }]);
   });
 });
+
+describe('SSO client secrets (#976)', () => {
+  it('leaves no readable secret behind and keeps the provider', async () => {
+    const files = migrationFiles();
+    const cut = files.indexOf('20261224150000_encrypt_sso_client_secrets.sql');
+    await db.query(migrationUpSql(files.slice(0, cut)));
+    await db.query(
+      `INSERT INTO sso_providers (name, issuer, client_id, client_secret, authorization_url, token_url, jwks_url)
+       VALUES ('IdP', 'https://idp.example.com', 'client', 'plain-text', 'https://idp.example.com/a', 'https://idp.example.com/t', 'https://idp.example.com/j')`
+    );
+
+    await db.query(migrationUpSql(files.slice(cut)));
+
+    const [rows] = await db.query<mysql.RowDataPacket[]>('SELECT name, client_secret FROM sso_providers');
+    expect(rows.map((r) => ({ ...r }))).toEqual([{ name: 'IdP', client_secret: null }]);
+  });
+});

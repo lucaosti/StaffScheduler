@@ -181,6 +181,10 @@ UNION ALL SELECT 'sso_providers', organization_name, COUNT(*) FROM sso_providers
 
 Take a backup and choose the name to keep. Set it on every account (`UPDATE users SET organization_name = 'Kept name'`). In the other tables, delete the rows of the other names that you do not want, and set the kept name on the rest. Two names that hold a value for the same module, field or locale collide there, so keep one of the two. Then run the migration again. If the names are separate organizations that must not see each other's data, install the application once for each.
 
+#### Upgrading to encrypted client secrets
+
+Older versions stored the client secret of each SSO provider in plain text. Migration `20261224150000` deletes these secrets, and nobody can sign in through a provider until an administrator sets `SSO_SECRET_KEY` and enters its secret again in Settings → Single Sign-On. Older backups still contain the deleted secrets, so create new ones at the identity provider.
+
 Demo data (idempotent): `npm run db:seed:demo`
 
 ### Key schema decisions
@@ -617,7 +621,13 @@ section's contract.
 
 Enterprise identity-provider login alongside password auth: `sso_providers` (IdP configuration, administered via `POST/PUT/DELETE /api/sso/providers` behind `settings.manage`) and `sso_identities` (links a `(provider, IdP-subject)` pair to a local account). OIDC is the only supported protocol; SAML is not supported.
 
-**Why a DB table, not `.env` credentials.** Email and push are "one account, one deployment" — a single `.env` credential is right for those. An organization can use several identity providers and change them, so an administrator configures them through the API, the same way a policy or an employment contract is data rather than a deployment setting.
+**Why a DB table, not `.env` credentials.** Email and push are "one account, one deployment" — a single `.env` credential is right for those. An organization can use several identity providers and change them, so an administrator configures them in Settings → Single Sign-On, the same way a policy or an employment contract is data rather than a deployment setting.
+
+**Setting it up.** Set `SSO_SECRET_KEY` and restart, turn on the Single Sign-On module in Settings → Modules, add the provider in Settings → Single Sign-On, then register the callback address shown there at the provider. The login page then has one button for it. The mobile app offers only the password, because its session does not use the browser's cookies.
+
+**Client secrets.** `SSO_SECRET_KEY` (64 hexadecimal digits, `openssl rand -hex 32`) encrypts every client secret with AES-256-GCM before it is stored. Without the key single sign-on is off: no provider is offered on the login page, and saving a client secret answers `409 SSO_NOT_CONFIGURED`. No response carries the secret. `hasClientSecret` says whether the server holds one it can read, and only the token exchange reads it. A `PUT` without `clientSecret` keeps the stored one, except when it changes `tokenUrl`: the secret is sent there, so it has to be entered again.
+
+To change the key, set the new one, restart the backend and enter the client secret of each provider again; until then `hasClientSecret` is `false` and the provider is not offered. An upgrade from a version that stored them in plain text needs the same step (see "Upgrading to encrypted client secrets" in section 3).
 
 **Why hand-rolled OIDC, not `passport`.** `passport`'s strategy model assumes `req.session`/`req.login()`; this application has no `express-session` anywhere — JWT cookies are the entire session model, by design — and every `sso_providers` row is a different IdP configuration resolved at request time, not a strategy registered once at startup the way passport expects. The actual protocol work (build the authorization URL, exchange a code, verify a JWT against a JWKS endpoint) follows the exact `fetch` + `AbortController` shape `WebhookWorker` already uses for its own outbound calls, kept in `SsoAuthService`.
 
@@ -626,7 +636,11 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (IdP
 **The flow** (`routes/auth.ts`, alongside password login so it can reuse the same session-issuance code):
 1. `GET /api/auth/sso/providers` — public; lists active providers (id/name only, never the client secret) for a login page.
 2. `GET /api/auth/sso/:id/login` — redirects to the IdP with a random `state` (CSRF) and `nonce` (ID-token replay protection), each set as a short-lived, path-scoped httpOnly cookie rather than server-side session state, since there is none.
-3. `GET /api/auth/sso/:id/callback` — the IdP redirects the browser back here. Verifies `state` against the cookie, exchanges the code for an ID token, verifies the token, resolves the result to a local account, and issues the SAME `setAccessCookie`/`setRefreshCookie` pair `/login` issues on a password sign-in — this is a top-level browser navigation, not an XHR call, so on success it redirects to the frontend rather than returning JSON.
+3. `GET /api/auth/sso/:id/callback` — the IdP redirects the browser back here. Verifies `state` against the cookie, exchanges the code for an ID token, verifies the token, resolves the result to a local account, and issues the SAME `setAccessCookie`/`setRefreshCookie` pair `/login` issues on a password sign-in — this is a top-level browser navigation, not an XHR call, so it redirects to the frontend rather than returning JSON.
+
+A failure of step 2 or 3 redirects to `/login?ssoError=<code>`, and the sign-in page says what to do next. The codes are `SSO_STATE_MISMATCH` (cancelled, or more than five minutes), `SSO_EMAIL_UNVERIFIED`, `SSO_ACCOUNT_INACTIVE`, `SSO_TWO_FACTOR` and `SSO_NO_ACCOUNT`; the page shows one general message for any other. The URL carries only the code. The backend log has the cause.
+
+The callback address is `<first CORS_ORIGIN entry>/api/v1/auth/sso/<id>/callback`, whatever `Host` header the request carries, so it is right behind a proxy and on any port. `callbackUrl` in the provider responses gives it, to be registered at the identity provider. Sign-in works only when the API is served under the web app's own origin, as the proxy of the stack does, because the callback and its cookies belong to that origin.
 
 **Security properties the ID-token verification depends on, stated explicitly:**
 - Signature verified against the provider's OWN JWKS endpoint (`jwks-rsa`), with the algorithm PINNED to `RS256` rather than trusted from the token's own `alg` header — the standard defense against algorithm-confusion attacks.
@@ -635,9 +649,11 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (IdP
 
 **The state/nonce cookies are `SameSite=Lax`, not `Strict`** — the one deliberate exception to this codebase's usual cookie policy. Every other cookie here is `Strict` (first-party XHR/fetch only), but this cookie must survive the trip TO the identity provider and back: a cross-SITE, top-level redirect FROM the IdP's own domain. `Strict` is never sent on a cross-site navigation, even a top-level GET, so a `Strict` state cookie would make every SSO login fail with a false "state mismatch" — indistinguishable from an actual CSRF attempt. `Lax` is sent on top-level cross-site GETs (exactly what an IdP redirect is) while still refusing it on a cross-site POST or embed.
 
-**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
+**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. A role that holds `role.manage`, `user.manage` or `settings.manage` is refused as the default. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
-Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again.
+Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the sign-in is refused and no link is stored. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again.
+
+Microsoft Entra ID does not send `email_verified`, so its people would always be refused. An administrator can set `trustsEmails` on a provider to state that the organization controls every address in it. A token without the claim is then accepted. One with any value but `true` is still refused. The flag is off by default because it moves the check from the provider to the administrator: with it on, whoever can set an address at that provider can sign in as the account that has the same address.
 
 ### Model
 
@@ -1413,8 +1429,8 @@ convention the old context used) and re-renders every mounted `useTranslation()`
 consumer, including `DirectionSync`.
 
 **Converted pages**: every page under `pages/` routes its user-facing strings through
-`t()` except the Settings page and its sections (`pages/Settings/`), whose strings are
-English literals. Code, comments, and documentation stay English regardless of UI locale,
+`t()` except the Settings page and most of its sections (`pages/Settings/`), whose strings
+are English literals. Work Preferences, Webhooks and Single Sign-On are converted. Code, comments, and documentation stay English regardless of UI locale,
 by convention — only user-facing strings go through the translation layer.
 
 **Lint enforcement**: `frontend/eslint.config.js` enables `eslint-plugin-i18next`'s
@@ -2049,9 +2065,9 @@ CORS_ORIGIN=https://app.example.com
 TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
 ```
 
-Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
-nginx and `backend-lb` pass the first on to the backend, which needs it to build
-an `https` callback address for single sign-on.
+Another proxy must set `X-Forwarded-For`. Links in emails and the callback address
+of single sign-on use the first `CORS_ORIGIN` entry, not the address of the
+request, so that entry must be the address people open.
 
 The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
 nginx configurations overwrote that header with their own `http`, so in
@@ -2708,7 +2724,7 @@ NODE_ENV=test npm run sim:campaign   # many simulations, each on a freshly creat
 
 **Verification.** Every filed request is checked against the database once decided (time off ↔ unavailability, loans in force, swaps ↔ assignment owners), every generated schedule is re-checked against the production `ComplianceEngine`, and the side effects of every other domain are re-read at the end (attendance, on-call, policy exceptions, delegations, pairings, cost plans, notifications read, calendar tokens, imported accounts, preferences), including that no approval created by the run is left pending.
 
-**Operation coverage.** Every response is attributed to its operation in `backend/openapi/openapi.json`. The run fails if any operation is never reached, or is reached but never succeeds unless it is in the reviewed `NEVER_SUCCEEDS` list in `coverage.ts` (each entry states why — e.g. the SSO callback needs a real identity provider; the run proves a forged code is refused). Requests that match no mounted route fail the run too. Destructive administrative operations run in a dedicated final step against entities created for the purpose, each read back afterwards.
+**Operation coverage.** Every response is attributed to its operation in `backend/openapi/openapi.json`. The run fails if any operation is never reached, or is reached but never succeeds unless it is in the reviewed `NEVER_SUCCEEDS` list in `coverage.ts` (each entry states why). Requests that match no mounted route fail the run too. Destructive administrative operations run in a dedicated final step against entities created for the purpose, each read back afterwards.
 
 **Findings.** A non-2xx on an action the actor is entitled to, any 5xx, a scope leak, or a database mismatch is a finding with seed, actor, request and response; the summary lists them deduplicated. Server-side errors (normally silent under `NODE_ENV=test`) are written to `sim-<timestamp>-server-errors.log` next to the run log, keyed by the request id the finding quotes.
 

@@ -3983,7 +3983,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the identity provider."
+            "description": "Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4028,10 +4028,10 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the frontend, session established."
+            "description": "Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused."
           },
           "400": {
-            "description": "Missing or mismatched state — the login attempt expired or was not started here."
+            "description": "The id or a query value is malformed."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -12116,7 +12116,7 @@
           "SSO"
         ],
         "summary": "List SSO providers",
-        "description": "Every configured provider, including the client secret — administration only.",
+        "description": "Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.",
         "responses": {
           "200": {
             "description": "Configured providers."
@@ -12147,6 +12147,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12165,6 +12168,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12193,6 +12197,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {
@@ -12289,6 +12296,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12307,6 +12317,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12335,6 +12346,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {

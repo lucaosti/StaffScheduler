@@ -132,6 +132,18 @@ describe('<Settings />', () => {
     mockModules = [];
   });
 
+  it('shows the Single Sign-On tab only to an administrator with the module on (#886)', async () => {
+    mockModules = ['sso'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Single Sign-On' })).toBeInTheDocument();
+    unmount();
+
+    mockModules = [];
+    renderSettings();
+    expect(screen.queryByRole('button', { name: 'Single Sign-On' })).not.toBeInTheDocument();
+  });
+
   it('hides the System tab for non-admin users', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 2, email: 'mgr@x', role: 'manager' },
