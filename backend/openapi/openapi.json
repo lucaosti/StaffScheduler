@@ -1555,6 +1555,106 @@
           "shifts"
         ],
         "additionalProperties": false
+      },
+      "GenerationResult": {
+        "type": "object",
+        "properties": {
+          "assignmentsCreated": {
+            "type": "integer"
+          },
+          "totalShifts": {
+            "type": "integer"
+          },
+          "coveragePercentage": {
+            "type": "number",
+            "description": "Filled share of the seats the schedule requires (the sum of every shift's minStaff), rounded down. Stays 0 for a PROPOSED plan, which has filled nothing yet."
+          },
+          "status": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "or-tools",
+              "greedy"
+            ],
+            "description": "Engine that produced the schedule: 'or-tools' is the CP-SAT solver, 'greedy' is the best-effort draft engine."
+          },
+          "solverStatus": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE"
+            ],
+            "description": "Present when engine is 'or-tools'. OPTIMAL: proven optimal. FEASIBLE: the best schedule found when the time limit stopped the search."
+          },
+          "optimalityGap": {
+            "type": "number",
+            "description": "Present when engine is 'or-tools'. Relative distance between the schedule's objective and the best one still possible: 0 when OPTIMAL, and it can exceed 1."
+          },
+          "understaffedShifts": {
+            "type": "array",
+            "description": "Shifts the generated plan leaves below their minimum staff.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer"
+                },
+                "missing": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "qualifiedStaffShortfalls": {
+            "type": "array",
+            "description": "Shifts the generated plan leaves without the qualified people a skill requires.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer"
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer"
+                },
+                "missing": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "overCommittedEmployees": {
+            "type": "array",
+            "description": "People whose other work already exceeds a working-time limit, so the run could not use them.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "integer"
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "degraded": {
+            "type": "boolean",
+            "description": "True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum."
+          },
+          "degradedReason": {
+            "type": "string",
+            "description": "Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule)."
+          }
+        }
       }
     },
     "responses": {
@@ -9797,37 +9897,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "assignmentsCreated": {
-                      "type": "integer"
-                    },
-                    "totalShifts": {
-                      "type": "integer"
-                    },
-                    "coveragePercentage": {
-                      "type": "number"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "engine": {
-                      "type": "string",
-                      "enum": [
-                        "or-tools",
-                        "greedy"
-                      ],
-                      "description": "Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine."
-                    },
-                    "degraded": {
-                      "type": "boolean",
-                      "description": "True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum."
-                    },
-                    "degradedReason": {
-                      "type": "string",
-                      "description": "Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule)."
-                    }
-                  }
+                  "$ref": "#/components/schemas/GenerationResult"
                 }
               }
             }
@@ -13847,39 +13917,14 @@
                           "type": "number"
                         },
                         "result": {
-                          "type": "object",
-                          "properties": {
-                            "assignmentsCreated": {
-                              "type": "integer"
-                            },
-                            "totalShifts": {
-                              "type": "integer"
-                            },
-                            "coveragePercentage": {
-                              "type": "number"
-                            },
-                            "status": {
-                              "type": "string"
-                            },
-                            "engine": {
-                              "type": "string",
-                              "enum": [
-                                "or-tools",
-                                "greedy"
-                              ],
-                              "description": "Engine that produced the schedule."
-                            },
-                            "degraded": {
-                              "type": "boolean",
-                              "description": "True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments."
-                            },
-                            "degradedReason": {
-                              "type": "string"
-                            }
-                          }
+                          "$ref": "#/components/schemas/GenerationResult"
                         },
                         "failedReason": {
                           "type": "string"
+                        },
+                        "overdue": {
+                          "type": "boolean",
+                          "description": "True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling."
                         }
                       }
                     }

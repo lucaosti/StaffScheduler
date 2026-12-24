@@ -1243,6 +1243,7 @@
   "schedule.draftOutcome": "تم توليد الجدول كمسودة باستخدام المحرك الاحتياطي البسيط — محرك OR-Tools الأمثل لم يكن متاحًا{{reason}}. أعد التشغيل عند توفره للحصول على جدول أمثل.",
   "schedule.greedyOutcome": "تم توليد الجدول بالمحرك الاحتياطي البسيط.",
   "schedule.optimalOutcome": "اكتمل توليد الجدول بالمحرك الأمثل.",
+  "schedule.timeLimitedOutcome": "تم توليد الجدول: أفضل جدول عُثر عليه ضمن المهلة الزمنية، دون إثبات أنه الأمثل (الفارق {{gap}}%).",
   "schedule.publishSuccess": "تم نشر الجدول.",
   "schedule.publishFailed": "تعذّر نشر الجدول.",
   "schedule.archiveSuccess": "تمت أرشفة الجدول.",

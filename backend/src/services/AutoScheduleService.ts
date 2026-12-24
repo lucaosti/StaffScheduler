@@ -40,6 +40,12 @@
 import { Pool, ResultSetHeader } from 'mysql2/promise';
 import { withNamedLock, withTransaction } from '../utils/transaction';
 import { recordWithheldAssignment } from '../observability/metrics';
+import {
+  coverageShortfalls,
+  findOverCommitments,
+  qualifiedStaffShortfalls,
+  type OverCommitment,
+} from '../optimization/constraintValidator';
 import { ScheduleOptimizer } from '../optimization/ScheduleOptimizerORTools';
 import type { OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { logger } from '../config/logger';
@@ -54,6 +60,7 @@ export interface AutoScheduleResult {
   scheduleId: number;
   assignmentsCreated: number;
   totalShifts: number;
+  /** Filled share of the seats the schedule requires, rounded down so that only a full schedule reads 100. */
   coveragePercentage: number;
   status: string;
   /**
@@ -65,6 +72,19 @@ export interface AutoScheduleResult {
   proposedAssignments?: number;
   /** The engine that actually produced this schedule. */
   engine: 'or-tools' | 'greedy';
+  /**
+   * Set when or-tools produced the schedule: OPTIMAL is proven, FEASIBLE is
+   * the best one found when the time limit stopped the search (#980).
+   */
+  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
+  /** Relative distance from the best objective still possible; 0 when OPTIMAL. */
+  optimalityGap?: number;
+  /** Shifts the generated plan leaves below their minimum staff. */
+  understaffedShifts: Array<{ shiftId: number; missing: number }>;
+  /** Shifts the generated plan leaves without the qualified people a skill requires. */
+  qualifiedStaffShortfalls: Array<{ shiftId: number; skill: string; level: number; missing: number }>;
+  /** People whose other work already exceeds a limit, so this run could not use them. */
+  overCommittedEmployees: Array<{ userId: number } & Pick<OverCommitment, 'rule' | 'detail'>>;
   /**
    * Published assignments this run preserved.
    *
@@ -92,12 +112,10 @@ export interface AutoScheduleResult {
 }
 
 /** Which engine ran, and whether that was the one asked for. */
-interface SolveOutcome {
-  assignments: ScheduleAssignment[];
-  engine: 'or-tools' | 'greedy';
-  degraded: boolean;
-  degradedReason?: string;
-}
+type SolveOutcome = Pick<
+  AutoScheduleResult,
+  'engine' | 'solverStatus' | 'optimalityGap' | 'degraded' | 'degradedReason'
+> & { assignments: ScheduleAssignment[] };
 
 /**
  * How many assignment rows go into one INSERT.
@@ -127,6 +145,9 @@ const outcome = (
   assignmentsCreated: 0,
   totalShifts: 0,
   coveragePercentage: 0,
+  understaffedShifts: [],
+  qualifiedStaffShortfalls: [],
+  overCommittedEmployees: [],
   keptCommitments: 0,
   brokenCommitments: [],
   degraded: false,
@@ -171,13 +192,20 @@ export class AutoScheduleService {
     }
 
     const totalShifts = inputs.shifts.length;
-    const solved = await this.withholdNonCompliant(
+    const problem = buildOptimizationProblem(inputs);
+    const { assignments, ...provenance } = await this.withholdNonCompliant(
       inputs,
-      await this.solve(buildOptimizationProblem(inputs), scheduleId),
+      await this.solve(problem, scheduleId),
       scheduleId
     );
-    const diff = this.diffCommitments(inputs, solved.assignments, scheduleId);
-    const { engine, degraded, degradedReason } = solved;
+    const diff = this.diffCommitments(inputs, assignments, scheduleId);
+    const report = {
+      scheduleId,
+      totalShifts,
+      ...provenance,
+      ...diff,
+      ...this.describeShortfalls(problem, assignments),
+    };
 
     // A PUBLISHED schedule is not re-planned in place; it is PROPOSED.
     //
@@ -195,9 +223,9 @@ export class AutoScheduleService {
       const proposal = await new ReplanProposalService(this.pool).propose({
         scheduleId,
         proposedBy: createdBy,
-        engine,
+        engine: provenance.engine,
         payload: {
-          assignments: solved.assignments.map((a) => ({
+          assignments: assignments.map((a) => ({
             shiftId: Number(a.shiftId),
             userId: Number(a.employeeId),
           })),
@@ -206,38 +234,51 @@ export class AutoScheduleService {
         },
       });
       return outcome({
-        scheduleId,
+        ...report,
         status: 'PROPOSED',
-        totalShifts,
-        engine,
-        degraded,
-        degradedReason,
         proposalId: proposal.id,
         proposedAssignments: proposal.payload.assignments.length,
-        ...diff,
       });
     }
 
-    const assignmentsCreated = await this.insertAssignments(solved.assignments, createdBy);
-    // The schedule's coverage, not this run's share of it: on a re-run of a
-    // draft the rows already held are staffing too, and leaving them out
-    // reported a fully staffed draft as nearly empty.
-    const staffed = assignmentsCreated + fixedOnThisSchedule(inputs).length;
-    const coveragePercentage = Math.min(100, Math.round((staffed / totalShifts) * 100));
+    const assignmentsCreated = await this.insertAssignments(assignments, createdBy);
+    // The schedule's coverage, not this run's share of it: the problem asks
+    // only for the seats a draft's held rows leave open, so what is missing
+    // from it is missing from the schedule. A row the insert skipped filled none.
+    const requiredSeats = inputs.shifts.reduce((sum, s) => sum + s.min_staff, 0);
+    const missingSeats =
+      report.understaffedShifts.reduce((sum, s) => sum + s.missing, 0) + assignments.length - assignmentsCreated;
+    const coveragePercentage =
+      requiredSeats > 0 ? Math.max(0, Math.floor(((requiredSeats - missingSeats) * 100) / requiredSeats)) : 100;
     logger.info(
-      `Auto-schedule done for schedule=${scheduleId}: ${assignmentsCreated}/${totalShifts} (${coveragePercentage}%)`
+      `Auto-schedule done for schedule=${scheduleId}: ${assignmentsCreated} assignments, ` +
+        `${coveragePercentage}% of ${requiredSeats} required seats filled`
     );
-    return outcome({
-      scheduleId,
-      status: 'OK',
-      assignmentsCreated,
-      totalShifts,
-      coveragePercentage,
-      engine,
-      degraded,
-      degradedReason,
-      ...diff,
-    });
+    return outcome({ ...report, status: 'OK', assignmentsCreated, coveragePercentage });
+  }
+
+  /** What the plan leaves short, measured after the compliance check so a withheld assignment counts. */
+  private describeShortfalls(
+    problem: OptimizationProblem,
+    assignments: ScheduleAssignment[]
+  ): Pick<AutoScheduleResult, 'understaffedShifts' | 'qualifiedStaffShortfalls' | 'overCommittedEmployees'> {
+    return {
+      understaffedShifts: coverageShortfalls(problem, assignments).map((s) => ({
+        shiftId: Number(s.shiftId),
+        missing: s.required - s.assigned,
+      })),
+      qualifiedStaffShortfalls: qualifiedStaffShortfalls(problem, assignments).map((s) => ({
+        shiftId: Number(s.shiftId),
+        skill: s.skill,
+        level: s.level,
+        missing: s.required - s.assigned,
+      })),
+      overCommittedEmployees: findOverCommitments(problem).map((o) => ({
+        userId: Number(o.employeeId),
+        rule: o.rule,
+        detail: o.detail,
+      })),
+    };
   }
 
   /**
@@ -281,7 +322,13 @@ export class AutoScheduleService {
     // GREEDY_FALLBACK (#811); listing the failures instead is how an empty
     // MODEL_INVALID answer once passed through here as a success.
     if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') {
-      return { assignments: result.assignments, engine: 'or-tools', degraded: false };
+      return {
+        assignments: result.assignments,
+        engine: 'or-tools',
+        solverStatus: result.status,
+        optimalityGap: result.optimalityGap,
+        degraded: false,
+      };
     }
 
     // optimize() already ran the greedy fallback internally; make that visible

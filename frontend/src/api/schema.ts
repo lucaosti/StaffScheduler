@@ -7264,21 +7264,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            assignmentsCreated?: number;
-                            totalShifts?: number;
-                            coveragePercentage?: number;
-                            status?: string;
-                            /**
-                             * @description Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine.
-                             * @enum {string}
-                             */
-                            engine?: "or-tools" | "greedy";
-                            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
-                            degraded?: boolean;
-                            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
-                            degradedReason?: string;
-                        };
+                        "application/json": components["schemas"]["GenerationResult"];
                     };
                 };
                 /** @description Optimization queued; poll the optimization endpoint for status. */
@@ -10753,21 +10739,10 @@ export interface paths {
                                 /** @enum {string} */
                                 state?: "waiting" | "active" | "completed" | "failed" | "unknown";
                                 progress?: number;
-                                result?: {
-                                    assignmentsCreated?: number;
-                                    totalShifts?: number;
-                                    coveragePercentage?: number;
-                                    status?: string;
-                                    /**
-                                     * @description Engine that produced the schedule.
-                                     * @enum {string}
-                                     */
-                                    engine?: "or-tools" | "greedy";
-                                    /** @description True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments. */
-                                    degraded?: boolean;
-                                    degradedReason?: string;
-                                };
+                                result?: components["schemas"]["GenerationResult"];
                                 failedReason?: string;
+                                /** @description True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling. */
+                                overdue?: boolean;
                             };
                         };
                     };
@@ -13611,6 +13586,47 @@ export interface components {
                     shiftDate: string;
                 }[];
             }[];
+        };
+        GenerationResult: {
+            assignmentsCreated?: number;
+            totalShifts?: number;
+            /** @description Filled share of the seats the schedule requires (the sum of every shift's minStaff), rounded down. Stays 0 for a PROPOSED plan, which has filled nothing yet. */
+            coveragePercentage?: number;
+            status?: string;
+            /**
+             * @description Engine that produced the schedule: 'or-tools' is the CP-SAT solver, 'greedy' is the best-effort draft engine.
+             * @enum {string}
+             */
+            engine?: "or-tools" | "greedy";
+            /**
+             * @description Present when engine is 'or-tools'. OPTIMAL: proven optimal. FEASIBLE: the best schedule found when the time limit stopped the search.
+             * @enum {string}
+             */
+            solverStatus?: "OPTIMAL" | "FEASIBLE";
+            /** @description Present when engine is 'or-tools'. Relative distance between the schedule's objective and the best one still possible: 0 when OPTIMAL, and it can exceed 1. */
+            optimalityGap?: number;
+            /** @description Shifts the generated plan leaves below their minimum staff. */
+            understaffedShifts?: {
+                shiftId?: number;
+                missing?: number;
+            }[];
+            /** @description Shifts the generated plan leaves without the qualified people a skill requires. */
+            qualifiedStaffShortfalls?: {
+                shiftId?: number;
+                skill?: string;
+                level?: number;
+                missing?: number;
+            }[];
+            /** @description People whose other work already exceeds a working-time limit, so the run could not use them. */
+            overCommittedEmployees?: {
+                userId?: number;
+                rule?: string;
+                detail?: string;
+            }[];
+            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
+            degraded?: boolean;
+            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
+            degradedReason?: string;
         };
     };
     responses: {

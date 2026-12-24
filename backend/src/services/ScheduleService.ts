@@ -35,6 +35,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
+import type { AutoScheduleResult } from './AutoScheduleService';
 
 export class ScheduleService {
   private audit: AuditLogService;
@@ -711,14 +712,10 @@ export class ScheduleService {
     return this.orchestrator.duplicateSchedule(scheduleId, newName, newStartDate, newEndDate);
   }
 
-  async generateOptimizedSchedule(scheduleId: number, createdBy: number): Promise<{
-    success: true;
-    scheduleId: number;
-    assignmentsCreated: number;
-    totalShifts: number;
-    coveragePercentage: number;
-    status: string;
-  }> {
+  async generateOptimizedSchedule(
+    scheduleId: number,
+    createdBy: number
+  ): Promise<{ success: true } & AutoScheduleResult> {
     return this.orchestrator.generateOptimizedSchedule(scheduleId, createdBy);
   }
 }

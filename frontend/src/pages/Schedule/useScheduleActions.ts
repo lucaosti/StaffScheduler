@@ -47,7 +47,7 @@ export function useScheduleActions() {
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
 
   // Optimization polling outlives a render but not the page: leaving it
-  // aborts the poll instead of letting it run for up to five minutes against
+  // aborts the poll instead of letting it run until the job ends against
   // an unmounted screen. The job itself keeps running server-side.
   const pollController = useRef<AbortController | null>(null);
   useEffect(() => () => pollController.current?.abort(), []);
@@ -92,6 +92,12 @@ export function useScheduleActions() {
     }
     if (outcome?.engine === 'greedy') {
       return { degraded: false, message: t('schedule.greedyOutcome') };
+    }
+    if (outcome?.solverStatus === 'FEASIBLE') {
+      return {
+        degraded: false,
+        message: t('schedule.timeLimitedOutcome', { gap: Math.round((outcome.optimalityGap ?? 0) * 100) }),
+      };
     }
     return { degraded: false, message: t('schedule.optimalOutcome') };
   };

@@ -55,8 +55,12 @@ interface GenerateScheduleResponse {
   totalShifts: number;
   coveragePercentage: number;
   status: string;
-  /** Engine that produced the schedule: 'or-tools' (optimal) or 'greedy' (draft/fallback). */
+  /** Engine that produced the schedule: 'or-tools' or 'greedy' (draft/fallback). */
   engine?: 'or-tools' | 'greedy';
+  /** With or-tools: OPTIMAL is proven, FEASIBLE is the best schedule found within the time limit. */
+  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
+  /** Relative distance from the best result still possible; 0 when OPTIMAL. */
+  optimalityGap?: number;
   /** True when the optimum was requested but the run fell back to greedy — the result is a draft. */
   degraded?: boolean;
   /** Why the run degraded, when it did (shown to the user). */
@@ -134,6 +138,8 @@ export interface OptimizationStatus {
   progress: number;
   result?: GenerateScheduleResponse;
   failedReason?: string;
+  /** True once a running job has exceeded the time it can legitimately take. */
+  overdue: boolean;
 }
 
 /** Reads the status/progress/result of a schedule's optimization job. */

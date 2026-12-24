@@ -87,6 +87,8 @@ interface SolverResult extends Omit<OptimizationResult, 'status'> {
 interface OptimizationResult {
   status: 'OPTIMAL' | 'FEASIBLE' | 'ERROR' | 'GREEDY_FALLBACK';
   objectiveValue?: number;
+  /** Relative distance from the best objective still possible; 0 for a proven optimum. */
+  optimalityGap?: number;
   solveTimeSeconds: number;
   assignments: ScheduleAssignment[];
   statistics: {
@@ -197,6 +199,7 @@ const mapPythonResult = (raw: Record<string, unknown>): SolverResult => {
   return {
     status: raw.status as SolverStatus,
     objectiveValue: typeof raw.objective_value === 'number' ? raw.objective_value : undefined,
+    optimalityGap: typeof raw.optimality_gap === 'number' ? raw.optimality_gap : undefined,
     solveTimeSeconds: typeof raw.solve_time_seconds === 'number' ? raw.solve_time_seconds : 0,
     error: typeof raw.error === 'string' ? raw.error : undefined,
     assignments: ((raw.assignments ?? []) as Array<Record<string, unknown>>).map((a) => ({

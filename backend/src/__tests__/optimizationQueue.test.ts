@@ -10,8 +10,8 @@
  * Redis.
  */
 
-
 import { config } from '../config';
+
 let redisEnabled = true;
 jest.mock('../config/redis', () => ({
   isRedisConfigured: () => redisEnabled,

@@ -38,6 +38,7 @@ import { logger } from '../config/logger';
 import { eventBus } from './EventBus';
 import { setOptimizationQueueDepth } from '../observability/metrics';
 import type { Pool } from 'mysql2/promise';
+import type { AutoScheduleResult as OptimizationResult } from './AutoScheduleService';
 
 const QUEUE_NAME = 'schedule-optimization';
 /** Keep a finished job for an hour so status/result stays queryable. */
@@ -48,26 +49,14 @@ export interface OptimizationJobData {
   createdBy: number;
 }
 
-export interface OptimizationResult {
-  scheduleId: number;
-  assignmentsCreated: number;
-  totalShifts: number;
-  coveragePercentage: number;
-  status: string;
-  /** Engine that produced the schedule: 'or-tools' (optimal) or 'greedy' (draft/fallback). */
-  engine: 'or-tools' | 'greedy';
-  /** True when the optimum was requested but the run degraded to greedy. */
-  degraded: boolean;
-  /** Human-readable reason for a degraded run, when applicable. */
-  degradedReason?: string;
-}
-
 export interface OptimizationJobStatus {
   jobId: string;
   state: 'waiting' | 'active' | 'completed' | 'failed' | 'unknown';
   progress: number;
   result?: OptimizationResult;
   failedReason?: string;
+  /** True once a running job has had time for a full solve and for the greedy fallback after it. */
+  overdue: boolean;
 }
 
 // A hyphen, not a colon: BullMQ rejects custom ids containing ':' (they collide
@@ -182,6 +171,7 @@ export const getOptimizationStatus = async (
     progress,
     result: job.returnvalue ?? undefined,
     failedReason: job.failedReason ?? undefined,
+    overdue: state === 'active' && Date.now() > job.processedOn! + 2 * config.optimization.timeout,
   };
 };
 

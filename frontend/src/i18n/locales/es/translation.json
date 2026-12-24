@@ -1243,6 +1243,7 @@
   "schedule.draftOutcome": "Horario generado como BORRADOR usando el motor de reserva voraz — el motor óptimo OR-Tools no estaba disponible{{reason}}. Vuelve a ejecutarlo cuando esté disponible para obtener un horario óptimo.",
   "schedule.greedyOutcome": "Horario generado con el motor de borrador voraz.",
   "schedule.optimalOutcome": "Generación del horario completada con el motor óptimo.",
+  "schedule.timeLimitedOutcome": "Horario generado: el mejor encontrado dentro del límite de tiempo, sin demostrar que sea óptimo (diferencia {{gap}}%).",
   "schedule.publishSuccess": "Horario publicado.",
   "schedule.publishFailed": "No se pudo publicar el horario.",
   "schedule.archiveSuccess": "Horario archivado.",
