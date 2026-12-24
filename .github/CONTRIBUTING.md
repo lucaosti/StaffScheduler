@@ -228,6 +228,7 @@ Step-by-step recipes for adding an endpoint, a page or a migration are in
 | Backup and restore | real dump, drop, restore | `backup-restore` workflow | weekly and on change |
 | Production stack | `docker-compose.yml` as deployed, in its own Compose project | `./scripts/smoke-deploy.sh` | Production stack |
 | Repository scripts | the audit gate's decision, the mobile build's API-URL check and native-plugin list, the resolved compose configuration (needs the Docker CLI, no daemon) | `npm run test:scripts` (root) | Backend |
+| Load, race and chaos | the demo-seeded stack behind the load balancer, k6 sessions, outages injected mid-load, invariants in MySQL; not part of CI | `backend/benchmarks/load/run.sh load\|race\|chaos` | — |
 | Simulation harness | a seeded MySQL and Redis; every actor over the real HTTP API; not part of CI | `cd backend && NODE_ENV=test npm run sim:run` | — |
 
 Details of the integration suite, the dead-code tools and the simulation
