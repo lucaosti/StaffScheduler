@@ -40,6 +40,11 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...a: unknown[]) => getDepartments(...a),
 }));
 
+jest.mock('../../services/skillService', () => ({
+  __esModule: true,
+  getSkills: () => Promise.resolve({ success: true, data: [{ id: 1, name: 'ICU' }] }),
+}));
+
 const template = (over: Record<string, unknown> = {}) => ({
   id: 1,
   name: 'Early',
@@ -50,6 +55,7 @@ const template = (over: Record<string, unknown> = {}) => ({
   endTime: '15:00:00',
   minStaff: 2,
   maxStaff: 4,
+  requiredSkills: [{ skillId: 2, skillName: 'Triage' }],
   ...over,
 });
 
@@ -67,6 +73,7 @@ describe('ShiftTemplates', () => {
     expect(await screen.findByRole('cell', { name: 'Early' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '07:00–15:00' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '2–4' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Triage' })).toBeInTheDocument();
   });
 
   it('shows the empty state rather than a bare table', async () => {
@@ -88,6 +95,23 @@ describe('ShiftTemplates', () => {
         expect.objectContaining({ name: 'Late', departmentId: 3, minStaff: 1, maxStaff: 1 })
       )
     );
+  });
+
+  it('creates a template that asks for a skill, and starts the next one without it', async () => {
+    render(<ShiftTemplates />);
+    await screen.findByRole('option', { name: 'ICU' });
+    await userEvent.type(screen.getByLabelText('Name'), 'Night');
+    await userEvent.selectOptions(screen.getByLabelText('Department'), '3');
+    await userEvent.selectOptions(screen.getByLabelText('Add a required skill'), 'ICU');
+    await userEvent.selectOptions(screen.getByLabelText(/^everyone/i), '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Add template' }));
+
+    await waitFor(() =>
+      expect(createShiftTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({ requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 3 }] })
+      )
+    );
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'ICU' })).not.toBeInTheDocument());
   });
 
   describe('retiring', () => {
