@@ -481,6 +481,9 @@ export const employeeSkillSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   proficiencyLevel: z.number().int(),
+  /** First and last day the skill holds; null leaves that end open. */
+  validFrom: z.string().nullable(),
+  validUntil: z.string().nullable(),
 });
 export type EmployeeSkill = z.infer<typeof employeeSkillSchema>;
 

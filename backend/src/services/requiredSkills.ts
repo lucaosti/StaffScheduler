@@ -14,20 +14,37 @@ const TABLES = {
 } as const;
 type OwnerKind = keyof typeof TABLES;
 
+/** True when the skill of a person aliased `us` holds on the day the shift aliased `s` starts. */
+export const SKILL_VALID_SQL = `(
+  (us.valid_from IS NULL OR us.valid_from <= s.date) AND (us.valid_until IS NULL OR us.valid_until >= s.date)
+)`;
+
 /**
  * True when the person aliased `u` lacks a skill the shift (one parameter) asks
- * for, or holds it below the level everyone needs. A level never recorded
- * passes, as in the optimizer: unknown is not low.
+ * for on its day, or holds it below the level everyone needs. A level never
+ * recorded passes, as in the optimizer: unknown is not low.
  */
 export const LACKS_REQUIRED_SKILL_SQL = `EXISTS (
   SELECT 1 FROM shift_skills ss
-    LEFT JOIN user_skills us ON us.skill_id = ss.skill_id AND us.user_id = u.id
+    JOIN shifts s ON s.id = ss.shift_id
+    LEFT JOIN user_skills us ON us.skill_id = ss.skill_id AND us.user_id = u.id AND ${SKILL_VALID_SQL}
    WHERE ss.shift_id = ? AND (us.user_id IS NULL OR us.proficiency_level < ss.min_proficiency)
 )`;
 
 /**
+ * True when the person aliased `u` holds a skill the shift aliased `s` asks for,
+ * but not on its day. The engines compare names and levels themselves; this is
+ * the part they cannot see.
+ */
+export const REQUIRED_SKILL_LAPSED_SQL = `EXISTS (
+  SELECT 1 FROM shift_skills ss
+    JOIN user_skills us ON us.skill_id = ss.skill_id AND us.user_id = u.id
+   WHERE ss.shift_id = s.id AND NOT ${SKILL_VALID_SQL}
+)`;
+
+/**
  * True when a `skill_required` policy bars the person aliased `u` from the
- * shift aliased `s`: it applies to them, they lack one of its skills, and no
+ * shift aliased `s`: it applies to them, they lack one of its skills that day, and no
  * exception for this person on this shift was approved. The scopes are those of
  * `PolicyService.listApplicable`, which a manual assignment goes through.
  */
@@ -43,7 +60,8 @@ export const LACKS_POLICY_SKILL_SQL = `EXISTS (
        OR (p.scope_type = 'org_unit' AND EXISTS (
              SELECT 1 FROM user_org_units uo WHERE uo.user_id = u.id AND uo.org_unit_id = p.scope_id)))
      AND NOT EXISTS (
-           SELECT 1 FROM user_skills held WHERE held.user_id = u.id AND held.skill_id = req.skill_id)
+           SELECT 1 FROM user_skills us
+            WHERE us.user_id = u.id AND us.skill_id = req.skill_id AND ${SKILL_VALID_SQL})
      AND NOT EXISTS (
            SELECT 1 FROM policy_exception_requests ex
             WHERE ex.policy_id = p.id AND ex.status = 'approved'

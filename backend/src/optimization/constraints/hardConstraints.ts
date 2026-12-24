@@ -38,7 +38,7 @@ export interface ConstraintViolation {
     | 'min-rest'
     | 'unavailability'
     | 'skill'
-    | 'policy'
+    | 'barred'
     | 'daily-hours'
     | 'weekly-hours'
     | 'consecutive-days'
@@ -168,7 +168,7 @@ export function findConstraintViolations(
     }));
     const worked = [...decisionShifts, ...externalShifts];
 
-    // Unavailability, policies and skills — single-shift rules, decision shifts only
+    // Unavailability, barred shifts and skills — single-shift rules, decision shifts only
     // (external shifts are immutable facts, not something this run chose).
     for (const shift of decisionShifts) {
       if (emp.unavailable_dates.includes(shift.date)) {
@@ -181,10 +181,10 @@ export function findConstraintViolations(
       }
       if (emp.barred_shift_ids?.includes(shift.id)) {
         violations.push({
-          rule: 'policy',
+          rule: 'barred',
           employeeId: emp.id,
           shiftIds: [shift.id],
-          detail: `a policy keeps employee ${emp.id} off shift ${shift.id}`,
+          detail: `a policy or a lapsed skill keeps employee ${emp.id} off shift ${shift.id}`,
         });
       }
       const empSkills = new Set(emp.skills);

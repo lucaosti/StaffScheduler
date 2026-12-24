@@ -196,7 +196,7 @@ export class AssignmentService {
           [assignmentData.userId, assignmentData.shiftId]
         );
         if (lacking.length > 0) {
-          throw new ConflictError('User does not have all required skills for this shift at the required level');
+          throw new ConflictError('User does not have all required skills for this shift, valid on its date and at the required level');
         }
 
         // Block the assignment if it would exceed configured compliance limits.

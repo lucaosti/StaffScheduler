@@ -76,7 +76,7 @@ interface Fixtures {
   rotationWorked?: Rows;
   /** The post-solve compliance check's own read of everyone's work. */
   recheck?: Rows;
-  /** The shifts a skill policy bars each candidate from. */
+  /** The shifts a skill policy or a lapsed skill bars each candidate from. */
   barred?: Rows;
 }
 
@@ -89,7 +89,7 @@ interface Fixtures {
  * matching on a leading clause rather than the table name.
  */
 const MATCHERS: Array<[keyof Fixtures, string]> = [
-  ['barred', '-- shifts a skill policy bars each candidate from'],
+  ['barred', '-- shifts a skill policy or a lapsed skill bars each candidate from'],
   ['schedule', 'FROM schedules WHERE id = ?'],
   ['predecessor', 'SELECT id FROM schedules'],
   ['deptOrgUnit', 'SELECT org_unit_id FROM departments'],

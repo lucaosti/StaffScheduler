@@ -2428,11 +2428,12 @@ describe('per-employee rest reaches both engines', () => {
 /**
  * A policy can keep one person off one shift, whatever skills the shift itself
  * asks for (#1204). The first person listed is the barred one, so an engine
- * that ignores the policy picks them.
+ * that ignores the bar picks them. A required skill not valid on the shift's day
+ * reaches the engines the same way (#1057).
  */
-describe('a policy keeps a person off a shift in both engines', () => {
-  const day = { date: '2026-03-02', min_staff: 1, max_staff: 1 };
-  const person = { max_hours_per_week: 40, skills: [], unavailable_dates: [] };
+describe('a policy or a lapsed skill keeps a person off a shift in both engines', () => {
+  const day = { date: '2026-03-02', min_staff: 1, max_staff: 1, required_skills: ['RN'] };
+  const person = { max_hours_per_week: 40, skills: ['RN'], unavailable_dates: [] };
   const problem: OptimizationProblem = {
     shifts: [
       { ...day, id: 's1', start_time: '08:00', end_time: '12:00' },
@@ -2451,7 +2452,7 @@ describe('a policy keeps a person off a shift in both engines', () => {
 
   it('the validator reports the barred pair only', () => {
     const violations = findConstraintViolations(problem, [{ employeeId: 'e1', shiftId: 's1' }]);
-    expect(violations.map((v) => [v.rule, v.shiftIds])).toEqual([['policy', ['s1']]]);
+    expect(violations.map((v) => [v.rule, v.shiftIds])).toEqual([['barred', ['s1']]]);
     expect(findConstraintViolations(problem, legal)).toEqual([]);
   });
 

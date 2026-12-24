@@ -134,7 +134,7 @@ export interface ScheduleInputs {
    */
   workingTimeLimits: Map<number, WorkingTimeLimits>;
   unavailableByUser: Map<number, string[]>;
-  /** The shifts a `skill_required` policy keeps each person off. */
+  /** The shifts a `skill_required` policy or a lapsed skill keeps each person off. */
   barredShiftsByUser: Map<number, string[]>;
   externalAssignmentsByUser: Map<
     number,

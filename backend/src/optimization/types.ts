@@ -123,7 +123,7 @@ export interface Employee {
    */
   skill_levels?: Record<string, number>;
   unavailable_dates: string[];
-  /** Shifts a policy keeps this person off, with no approved exception. */
+  /** Shifts this person may not work: a policy without an approved exception, or a required skill not valid that day. */
   barred_shift_ids?: string[];
   max_consecutive_days?: number;
   /**
