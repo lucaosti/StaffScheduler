@@ -262,13 +262,13 @@ describe('ShiftSwapService — audit log', () => {
   afterEach(() => spy.mockRestore());
 
   it('create writes shift_swap.create audit', async () => {
-    const { pool, execute, conn } = makeConnPool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute
+    const { pool, execute } = makeSimplePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null] as Tuple)
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple);
-    execute.mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
+      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
+      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple)
+      .mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
 
     const service = new ShiftSwapService(pool);
     await service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 });
