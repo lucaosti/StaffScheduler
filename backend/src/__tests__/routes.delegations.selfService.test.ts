@@ -56,7 +56,7 @@ const mount = () => {
 const body = {
   delegateeId: 8,
   permissionCodes: ['schedule.manage'],
-  expiresAt: '2026-12-31',
+  expiresAt: '2026-12-31T23:00:00Z',
 };
 
 beforeEach(() => {
