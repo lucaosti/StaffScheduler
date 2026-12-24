@@ -9,7 +9,6 @@
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { NotificationService } from '../services/NotificationService';
 import * as requestDescriptions from '../services/requestDescriptions';
-import { driverDate } from './helpers/driverDate';
 import { stubCancel } from './helpers/stubCancel';
 import { contextOf } from './helpers/approvalContext';
 import { WebhookService } from '../services/WebhookService';
@@ -82,7 +81,7 @@ describe('EmployeeLoanService.listLoansInto', () => {
   ])('returns the approved loans of %s with their days', async (_name, days, bound) => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
-      [{ user_id: 9, start_date: driverDate('2026-08-01'), end_date: driverDate('2026-08-14') }],
+      [{ user_id: 9, start_date: '2026-08-01', end_date: '2026-08-14' }],
       null,
     ] as Tuple);
     const loans = await new EmployeeLoanService(pool).listLoansInto(2, days[0], days[1]);

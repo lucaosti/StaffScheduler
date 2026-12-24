@@ -42,7 +42,6 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { LeaveService } from './LeaveService';
 import { NotificationService } from './NotificationService';
 import { OnCallService } from './OnCallService';
-import { DateUtils } from '../utils';
 import { assertNotCut, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { memberCondition } from './access/AccessPolicy';
 import { DecisionAuthority } from './access/DecisionAuthority';
@@ -111,10 +110,8 @@ const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   id: row.id as number,
   userId: row.user_id as number,
   userName: row.user_name as string,
-  startDate:
-    typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
-  endDate:
-    typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startDate: row.start_date as string,
+  endDate: row.end_date as string,
   startTime: (row.start_time as string | null) ?? null,
   endTime: (row.end_time as string | null) ?? null,
   type: row.type as TimeOffType,
@@ -385,7 +382,7 @@ export class TimeOffService {
     );
     const uncovered = rows.map((r) => ({
       shiftId: r.shift_id as number,
-      date: DateUtils.toDateString(r.date),
+      date: r.date,
       startTime: r.start_time as string,
       endTime: r.end_time as string,
       departmentName: r.department_name as string,

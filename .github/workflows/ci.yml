@@ -345,7 +345,14 @@ jobs:
           # development backend started below reads with a limit of ten, so a
           # shared database left Playwright's first login at 429.
           REDIS_URL: redis://127.0.0.1:6379/1
-        run: npm run test:integration
+          # East of UTC, where a DATE read as a moment becomes the day before
+          # (#1248). MySQL runs in the same zone, as in docker-compose.yml.
+          TZ: Europe/Rome
+        run: |
+          zone() { mysql -h 127.0.0.1 -uroot -pdemo1234 -e "SET GLOBAL time_zone = '$1'"; }
+          zone "$TZ"
+          npm run test:integration
+          zone SYSTEM
 
       - name: Seed demo data
         working-directory: backend

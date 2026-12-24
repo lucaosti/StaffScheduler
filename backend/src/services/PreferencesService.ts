@@ -76,7 +76,7 @@ export class PreferencesService {
 
   /** What is stored for the person, and the limits that apply to them today with where each comes from. */
   async getWithLimits(userId: number): Promise<{ preferences: UserPreferences | null; limits: ExplainedLimits }> {
-    const today = DateUtils.toDateString(new Date());
+    const today = DateUtils.toLocalDateString(new Date());
     const { explained } = await new WorkingTimeLimitsService(this.pool).resolve([userId], today, today);
     return { preferences: await this.getByUserId(userId), limits: explained.get(userId)! };
   }

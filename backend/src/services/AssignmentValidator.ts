@@ -56,7 +56,7 @@ export class AssignmentValidator {
    */
   async checkConflicts(
     userId: number,
-    date: string | Date,
+    date: string,
     startTime: string,
     endTime: string,
     db: Pool | PoolConnection = this.pool

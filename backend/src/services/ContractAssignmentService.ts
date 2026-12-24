@@ -10,7 +10,6 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
-import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 
@@ -82,8 +81,8 @@ export class ContractAssignmentService {
       userId: r.user_id as number,
       contractId: r.contract_id as number,
       contractName: r.contract_name as string,
-      effectiveFrom: DateUtils.toDateString(r.effective_from),
-      effectiveTo: r.effective_to === null ? null : DateUtils.toDateString(r.effective_to),
+      effectiveFrom: r.effective_from,
+      effectiveTo: r.effective_to,
     }));
   }
 

@@ -12,7 +12,6 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import type { OpenShifts } from '@staff-scheduler/shared';
 import { NotFoundError } from '../errors';
 import { ShiftAssignment } from '../types';
-import { DateUtils } from '../utils';
 import { liveShift, SHORT_OF_PEOPLE_SQL } from '../utils/sql';
 import { AssignmentService } from './AssignmentService';
 import { findUnplaceable } from './placement';
@@ -52,7 +51,7 @@ export class OpenShiftService {
       .filter(({ id }) => !refused.has(id))
       .map((row) => ({
         id: row.id,
-        date: DateUtils.toDateString(row.date),
+        date: row.date,
         startTime: row.start_time,
         endTime: row.end_time,
         departmentName: row.department_name,

@@ -38,7 +38,7 @@ export const createPreferencesRouter = (pool: Pool): Router => {
   // Contract, preference, policy and settings resolved, as every schedule check does.
   router.get('/me/limits', async (req: Request, res: Response) => {
     const userId = req.user!.id;
-    const today = DateUtils.toDateString(new Date());
+    const today = DateUtils.toLocalDateString(new Date());
     const { limits } = await new WorkingTimeLimitsService(pool).resolve([userId], today, today);
     res.json({ success: true, data: limits.get(userId) });
   });

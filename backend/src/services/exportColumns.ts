@@ -32,23 +32,6 @@ import type { CsvColumn } from '../utils/csv';
 const shortTime = (value: string | null | undefined): string => (value ? value.slice(0, 5) : '');
 
 /**
- * A date column as its calendar date.
- *
- * MySQL DATE columns arrive as `YYYY-MM-DD` strings, but a DATETIME arrives with
- * a time, and the driver may hand back a `Date` — so a shift's date is sliced
- * rather than assumed short. The same trap the frontend has on the other side:
- * formatting a `Date` through UTC would move a European date back a day.
- */
-const dateOnly = (value: string | Date | undefined | null): string => {
-  if (!value) return '';
-  if (typeof value === 'string') return value.slice(0, 10);
-  const y = value.getFullYear();
-  const m = String(value.getMonth() + 1).padStart(2, '0');
-  const d = String(value.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
-/**
  * Also the fairness export's columns, deliberately and not by accident.
  *
  * The fairness report exports its per-user breakdown, not its summary
@@ -86,7 +69,7 @@ export const employeeColumns: readonly CsvColumn<User>[] = [
 
 export const shiftColumns: readonly CsvColumn<Shift>[] = [
   { header: 'ID', value: (r) => r.id },
-  { header: 'Date', value: (r) => dateOnly(r.date as unknown as string | Date) },
+  { header: 'Date', value: (r) => r.date },
   { header: 'Start', value: (r) => shortTime(r.startTime) },
   { header: 'End', value: (r) => shortTime(r.endTime) },
   { header: 'Department', value: (r) => r.departmentName ?? r.departmentId },
@@ -100,7 +83,7 @@ export const shiftColumns: readonly CsvColumn<Shift>[] = [
 
 export const assignmentColumns: readonly CsvColumn<ShiftAssignment>[] = [
   { header: 'ID', value: (r) => r.id },
-  { header: 'Date', value: (r) => dateOnly(r.shiftDate as unknown as string | Date) },
+  { header: 'Date', value: (r) => r.shiftDate },
   { header: 'Start', value: (r) => shortTime(r.startTime) },
   { header: 'End', value: (r) => shortTime(r.endTime) },
   { header: 'Employee', value: (r) => r.userName ?? r.userId },
@@ -159,8 +142,8 @@ export const timeOffColumns: readonly CsvColumn<TimeOffExportRow>[] = [
   { header: 'ID', value: (r) => r.id },
   { header: 'Employee ID', value: (r) => r.userId },
   { header: 'Employee', value: (r) => r.userName },
-  { header: 'Start Date', value: (r) => dateOnly(r.startDate) },
-  { header: 'End Date', value: (r) => dateOnly(r.endDate) },
+  { header: 'Start Date', value: (r) => r.startDate },
+  { header: 'End Date', value: (r) => r.endDate },
   { header: 'Start Time', value: (r) => shortTime(r.startTime) },
   { header: 'End Time', value: (r) => shortTime(r.endTime) },
   { header: 'Type', value: (r) => r.type },

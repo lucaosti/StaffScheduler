@@ -8,7 +8,6 @@
 
 import { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError, ValidationError } from '../errors';
-import { DateUtils } from '../utils';
 import { lockOpenSchedule } from './archivedSchedules';
 
 /** Checks the given fields only: an edit may leave the day alone, and never changes the department. */
@@ -24,7 +23,7 @@ export const assertFitsSchedule = async (
   }
   if (
     date !== undefined &&
-    (date < DateUtils.toDateString(schedule.start_date) || date > DateUtils.toDateString(schedule.end_date))
+    (date < schedule.start_date || date > schedule.end_date)
   ) {
     throw new ValidationError("The date must be within the schedule's period");
   }

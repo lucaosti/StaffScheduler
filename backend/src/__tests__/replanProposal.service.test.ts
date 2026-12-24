@@ -16,7 +16,6 @@ import { AuditLogService } from '../services/AuditLogService';
 import { assertPlaceable, lockPersons } from '../services/placement';
 import { lockOpenShifts } from '../services/archivedSchedules';
 import { ConflictError, NotFoundError, PlacementRefusedError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
 jest.mock('../services/archivedSchedules', () => ({ lockOpenSchedule: async () => undefined, lockOpenShifts: jest.fn() }));
@@ -367,7 +366,7 @@ describe('auditing broken commitments', () => {
   });
 
   it('formats a date the driver hands back as a Date', async () => {
-    await applyWith([lost({ date: driverDate('2033-04-01') })]);
+    await applyWith([lost({ date: '2033-04-01' })]);
     expect(auditWrite.mock.calls[0][0].description).toContain('2033-04-01');
   });
 

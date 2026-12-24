@@ -30,7 +30,6 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
@@ -89,7 +88,7 @@ const WINDOW_DAYS = 14;
 const keyOf = (p: Placement): string => `${p.shiftId}:${p.userId}`;
 
 const timesOf = (row: RowDataPacket): ShiftTimes => ({
-  date: DateUtils.toDateString(row.date),
+  date: row.date,
   start_time: row.start_time,
   end_time: row.end_time,
 });

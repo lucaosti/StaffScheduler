@@ -30,7 +30,6 @@ import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
 import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
 import { findUnplaceable } from './placement';
-import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
   private loans: EmployeeLoanService;
@@ -213,7 +212,7 @@ export class AssignmentOrchestrator {
         );
         if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
         const shift = shiftRows[0];
-        const shiftDate = DateUtils.toDateString(shift.date as string | Date);
+        const shiftDate = shift.date as string;
 
         // Department members, PLUS anyone on an approved loan into the
         // department's org unit for this shift's date — see EmployeeLoanService.

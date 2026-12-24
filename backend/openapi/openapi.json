@@ -381,12 +381,10 @@
             "type": "string"
           },
           "startDate": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "endDate": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "status": {
             "type": "string",
@@ -500,8 +498,7 @@
             "type": "string"
           },
           "date": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "startTime": {
             "type": "string"
@@ -587,8 +584,7 @@
             "type": "string"
           },
           "shiftDate": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "startTime": {
             "type": "string"
@@ -1568,12 +1564,10 @@
             "type": "string"
           },
           "startDate": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "endDate": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "status": {
             "type": "string",

@@ -86,7 +86,7 @@ interface Notice {
 }
 
 const timesOf = (row: RowDataPacket): Times => ({
-  date: DateUtils.toDateString(row.date),
+  date: row.date as string,
   startTime: row.start_time,
   endTime: row.end_time,
 });
@@ -114,8 +114,7 @@ const mapPeriod = (row: RowDataPacket): OnCallPeriod => ({
   scheduleId: (row.schedule_id as number | null) ?? null,
   departmentId: row.department_id as number,
   departmentName: (row.department_name as string | undefined) ?? undefined,
-  date:
-    typeof row.date === 'string' ? row.date : DateUtils.fromMySQLDate(row.date as Date),
+  date: row.date as string,
   startTime: row.start_time as string,
   endTime: row.end_time as string,
   minStaff: row.min_staff as number,
@@ -332,7 +331,7 @@ export class OnCallService {
       const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
       if (shift) {
         throw new ConflictError(
-          `${name} works a shift at that time: ${DateUtils.toDateString(shift.shiftDate)} ${hoursOf(shift)}`
+          `${name} works a shift at that time: ${shift.shiftDate} ${hoursOf(shift)}`
         );
       }
     }

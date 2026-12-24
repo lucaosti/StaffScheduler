@@ -66,8 +66,6 @@ export const timeToMinutes = (time: string): number => {
  *
  * Anchored to UTC on purpose: these values are only ever compared with each
  * other, so a consistent origin matters and the host's timezone must not.
- * Reading them back as local dates is the separate trap `DateUtils
- * .fromMySQLDate` exists for.
  */
 export const dateToMs = (date: string): number => new Date(`${date}T00:00:00Z`).getTime();
 

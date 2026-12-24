@@ -47,7 +47,6 @@ import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
-import { DateUtils } from '../utils';
 import { lockOpenSchedule, lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { assertPlaceable, lockPersons } from './placement';
@@ -331,7 +330,7 @@ export class ReplanProposalService {
           entityId: row.id as number,
           description:
             `Commitment broken by replan proposal #${proposal.id}: user ${row.user_id} ` +
-            `removed from shift ${row.shift_id} on ${DateUtils.toDateString(row.date)}`,
+            `removed from shift ${row.shift_id} on ${row.date}`,
           before: { userId: row.user_id, shiftId: row.shift_id, isPinned: true },
           throwOnFailure: true,
         },

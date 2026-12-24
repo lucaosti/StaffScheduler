@@ -17,7 +17,6 @@
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
-import { DateUtils } from '../utils';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
 import { logger } from '../config/logger';
@@ -79,7 +78,7 @@ const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
   targetId: row.target_id as number,
   shift: row.shift_date
     ? {
-        date: DateUtils.toDateString(row.shift_date),
+        date: row.shift_date,
         startTime: row.start_time as string,
         endTime: row.end_time as string,
         departmentName: row.department_name as string,

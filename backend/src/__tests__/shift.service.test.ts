@@ -3,7 +3,6 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
-import { driverDate } from './helpers/driverDate';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
 jest.mock('../services/archivedSchedules', () => ({
@@ -40,8 +39,8 @@ const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
 const scheduleRow = {
   department_id: 3,
   status: 'draft',
-  start_date: driverDate('2026-05-01'),
-  end_date: driverDate('2026-05-31'),
+  start_date: '2026-05-01',
+  end_date: '2026-05-31',
 };
 
 const makePool = () => {
@@ -159,7 +158,7 @@ describe('ShiftService.createShift', () => {
   it('inserts and links required skills', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ ...scheduleRow, end_date: driverDate('2026-05-01') }], null]) // a one-day schedule
+      .mockResolvedValueOnce([[{ ...scheduleRow, end_date: '2026-05-01' }], null]) // a one-day schedule
       .mockResolvedValueOnce([[{ id: 3 }], null]) // department
       .mockResolvedValueOnce([{ insertId: 11 }, null]) // shift insert
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // skill link

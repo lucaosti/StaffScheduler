@@ -29,7 +29,7 @@ const sampleEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => (
 
 /** Read back on the clock of the process: CI runs the suite in UTC and in two zones that change it. */
 describe('shiftToEventTimes', () => {
-  const clock = (moment: Date) => `${DateUtils.toDateString(moment)} ${moment.toTimeString().slice(0, 5)}`;
+  const clock = (moment: Date) => `${DateUtils.toLocalDateString(moment)} ${moment.toTimeString().slice(0, 5)}`;
 
   it.each(['2026-01-15', '2026-07-15'])('keeps the clock times of a shift on %s (#1194)', (date) => {
     const { start, end } = shiftToEventTimes(date, '09:00', '17:00:00');
@@ -39,7 +39,7 @@ describe('shiftToEventTimes', () => {
   it('ends a night shift on the next day, also on the nights the clocks change', () => {
     const hours = new Set<number>();
     for (let day = 1; day <= 365; day++) {
-      const { start, end } = shiftToEventTimes(new Date(2026, 0, day), '22:00', '06:00');
+      const { start, end } = shiftToEventTimes(new Date(Date.UTC(2026, 0, day)).toISOString().slice(0, 10), '22:00', '06:00');
       expect(start).toEqual(new Date(2026, 0, day, 22));
       expect(end).toEqual(new Date(2026, 0, day + 1, 6));
       hours.add((end.getTime() - start.getTime()) / 3_600_000);

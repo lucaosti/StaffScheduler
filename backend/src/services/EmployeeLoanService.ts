@@ -28,7 +28,6 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { describeRequest, withNote } from './requestDescriptions';
 import { AuditLogService } from './AuditLogService';
-import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 
 type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -74,10 +73,8 @@ const mapRow = (row: RowDataPacket): EmployeeLoan => ({
   userId: row.user_id as number,
   fromOrgUnitId: row.from_org_unit_id as number,
   toOrgUnitId: row.to_org_unit_id as number,
-  startDate:
-    typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
-  endDate:
-    typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startDate: row.start_date as string,
+  endDate: row.end_date as string,
   reason: (row.reason as string | null) ?? null,
   status: row.status as LoanStatus,
   requestedBy: row.requested_by as number,
@@ -234,8 +231,8 @@ export class EmployeeLoanService {
     );
     return rows.map((r) => ({
       userId: r.user_id as number,
-      startDate: DateUtils.toDateString(r.start_date),
-      endDate: DateUtils.toDateString(r.end_date),
+      startDate: r.start_date,
+      endDate: r.end_date,
     }));
   }
 

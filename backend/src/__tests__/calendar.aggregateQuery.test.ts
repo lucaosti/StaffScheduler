@@ -11,7 +11,6 @@
  */
 
 import { CalendarService } from '../services/CalendarService';
-import { driverDate } from './helpers/driverDate';
 import { icsMoment } from './helpers/icsMoment';
 import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 
@@ -179,7 +178,7 @@ describe('the events it emits', () => {
   });
 
   it('writes the hours of the shift as moments in UTC (#1194)', async () => {
-    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ date: driverDate('2026-07-30') })]);
+    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ date: '2026-07-30' })]);
     expect(result.body).toContain(`DTSTART:${icsMoment(new Date(2026, 6, 30, 8))}`);
     expect(result.body).toContain(`DTEND:${icsMoment(new Date(2026, 6, 30, 16))}`);
   });

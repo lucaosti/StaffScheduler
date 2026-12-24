@@ -6,7 +6,6 @@
 
 import { NotificationService } from '../services/NotificationService';
 import { startSkillExpiryWorker, stopSkillExpiryWorker, warnOfExpiringSkillsOnce } from '../services/SkillExpiryWorker';
-import { driverDate } from './helpers/driverDate';
 
 const execute = jest.fn();
 const conn = {
@@ -33,7 +32,7 @@ afterEach(() => {
 });
 
 it('tells the person the last day of the skill and records which date it was about', async () => {
-  execute.mockResolvedValueOnce([[{ id: 3, user_id: 7, valid_until: driverDate('2027-01-31'), name: 'Triage' }]]);
+  execute.mockResolvedValueOnce([[{ id: 3, user_id: 7, valid_until: '2027-01-31', name: 'Triage' }]]);
   execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
 
   await expect(warnOfExpiringSkillsOnce(pool)).resolves.toBe(1);

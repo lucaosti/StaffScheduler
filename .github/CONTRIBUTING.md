@@ -193,10 +193,10 @@ The rules below are enforced by review; several are also enforced by lint.
   Permission checks are always by code; there are no role checks.
 - **Logging**: Winston `logger` only; no `console.*` in backend code.
 - **Database**: raw SQL through `mysql2/promise`, no ORM.
-- **Dates**: a `DATE` column is a calendar day. Read it with
-  `DateUtils.toDateString`, never `toISOString()`; do day arithmetic on
-  `YYYY-MM-DD` strings anchored to UTC (`dateToMs`, `DAY_MS`). In the frontend
-  use `todayIso` / `toLocalDateString`.
+- **Dates**: a `DATE` column is a calendar day and is read as a `YYYY-MM-DD`
+  string. Take the day of a moment with `DateUtils.toLocalDateString`, never
+  `toISOString()`; do day arithmetic on the strings, anchored to UTC
+  (`dateToMs`, `DAY_MS`). In the frontend use `todayIso` / `toLocalDateString`.
 - **Frontend state**: server state lives in TanStack Query hooks under
   `src/hooks/`, not in component state. Forms use React Hook Form with
   `zodResolver` over the shared schema. Async regions are wrapped in
@@ -244,11 +244,9 @@ the code currently does. In practice:
 - **Assert the outcome, not that code ran.** A test whose only assertion is a
   returned id, or a mock's call count, protects nothing. Assert the values that
   were written, returned or rendered.
-- **Fixtures have the shape the real dependency produces.** `mysql2` returns a
-  `DATE` column as a `Date` at local midnight: build it with
-  `driverDate('2026-05-01')` from `src/__tests__/helpers/driverDate`, never
-  `new Date('2026-05-01')`. A fixture in a shape the driver never produces can
-  hide a defect and assert it at the same time.
+- **Fixtures have the shape the real dependency produces.** The pool returns a
+  `DATE` column as `'2026-05-01'` and a `TIMESTAMP` as a `Date`. A fixture in a
+  shape the driver never produces can hide a defect and assert it at the same time.
 - **Check the contract when the service is mocked.** A page test that mocks its
   service must assert that the submitted body satisfies the shared schema the
   route validates with:
@@ -269,8 +267,7 @@ the code currently does. In practice:
 ### Conventions
 
 - Backend tests live in `backend/src/__tests__/`; shared helpers in
-  `__tests__/helpers/` (`mountRouter`, `permissions`, `driverDate`,
-  `openapiEnvelope`).
+  `__tests__/helpers/` (`mountRouter`, `permissions`, `openapiEnvelope`).
 - A test file with top-level `const`s and no `import`/`export` is a global
   script under ts-jest and collides with other suites: add `export {};`.
 - Frontend tests sit next to the file they test. Anything that renders a
@@ -283,7 +280,8 @@ the code currently does. In practice:
 
 The suites must pass in any timezone. CI runs in UTC, where a date handled on
 the wrong calendar is indistinguishable from a correct one, so both jobs run
-the suite again under `America/Los_Angeles` and `Pacific/Auckland`. Reproduce
+the suite again under `America/Los_Angeles` and `Pacific/Auckland`. The
+integration suite runs once, with Node and MySQL in `Europe/Rome`. Reproduce
 locally with:
 
 ```bash

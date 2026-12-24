@@ -13,7 +13,6 @@
 import { stubCancel } from './helpers/stubCancel';
 import { stubWorkflow } from './helpers/stubWorkflow';
 import { TimeOffService } from '../services/TimeOffService';
-import { driverDate } from './helpers/driverDate';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -105,7 +104,7 @@ describe('TimeOffService.getById', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([
-        [buildRow({ start_date: driverDate('2026-05-10'), end_date: driverDate('2026-05-15') })],
+        [buildRow({ start_date: '2026-05-10', end_date: '2026-05-15' })],
         null,
       ] as Tuple);
     const svc = new TimeOffService(pool);

@@ -24,7 +24,6 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { AssignmentValidator } from './AssignmentValidator';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { findUnplaceable } from './placement';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
@@ -119,9 +118,8 @@ export class ShiftSwapOfferService {
     }
     // A shift that has already run cannot be swapped — same reasoning as
     // SwapCandidateService's own horizon filter.
-    const date = typeof rows[0].date === 'string' ? rows[0].date : DateUtils.fromMySQLDate(rows[0].date as Date);
     const [todayRows] = await this.pool.execute<RowDataPacket[]>(`SELECT CURDATE() AS today`);
-    if (date < (todayRows[0].today as string)) {
+    if (rows[0].date < todayRows[0].today) {
       throw new ConflictError('Cannot offer a shift that has already passed');
     }
 
@@ -193,7 +191,7 @@ export class ShiftSwapOfferService {
       ...mapOfferRow(row),
       userName: row.user_name as string,
       shiftId: row.shift_id as number,
-      date: DateUtils.toDateString(row.date as string | Date),
+      date: row.date as string,
       startTime: row.start_time as string,
       endTime: row.end_time as string,
       departmentName: row.department_name as string,

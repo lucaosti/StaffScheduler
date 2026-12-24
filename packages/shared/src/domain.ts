@@ -13,10 +13,8 @@
  * backend receives `Date` objects from mysql2, the frontend receives ISO
  * strings over JSON. Rather than pick one and force casts on the other side (or
  * introduce a generic that infects every consumer), the shared type admits
- * both. This is not a new compromise: `Schedule.startDate` was already declared
- * `string | Date` in *both* copies, so this simply makes the existing,
- * pragmatic convention explicit and uniform. Consumers that need a concrete
- * type narrow at the point of use.
+ * both. Consumers that need a concrete type narrow at the point of use. A
+ * calendar day is not a moment: it is a `YYYY-MM-DD` string on both sides.
  *
  * Both `types/index.ts` barrels re-export these, so no call site had to change
  * when they moved here.
@@ -123,7 +121,7 @@ export const shiftSchema = z.object({
   templateId: z.number().int().optional(),
   templateName: z.string().optional(),
   /** Calendar date, `YYYY-MM-DD`. */
-  date: timestamp,
+  date: z.string(),
   /** `HH:MM` (24h). */
   startTime: z.string(),
   /** `HH:MM` (24h). */
@@ -149,8 +147,10 @@ export type Shift = z.infer<typeof shiftSchema>;
 export const scheduleSchema = z.object({
   id: z.number().int(),
   name: z.string(),
-  startDate: timestamp,
-  endDate: timestamp,
+  /** Calendar date, `YYYY-MM-DD`. */
+  startDate: z.string(),
+  /** Calendar date, `YYYY-MM-DD`. */
+  endDate: z.string(),
   status: z.enum(['draft', 'published', 'archived']),
   departmentId: z.number().int().optional(),
   departmentName: z.string().optional(),
@@ -495,7 +495,8 @@ export const shiftAssignmentSchema = z.object({
   userId: z.number().int(),
   userName: z.string().optional(),
   userEmail: z.string().optional(),
-  shiftDate: timestamp.optional(),
+  /** Calendar date, `YYYY-MM-DD`. */
+  shiftDate: z.string().optional(),
   startTime: z.string().optional(),
   endTime: z.string().optional(),
   departmentId: z.number().int().optional(),

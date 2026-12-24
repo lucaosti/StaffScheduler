@@ -15,7 +15,6 @@
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { Unavailability } from '@staff-scheduler/shared';
 import { ConflictError, NotFoundError } from '../errors';
-import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { NotificationService } from './NotificationService';
@@ -50,8 +49,8 @@ export class UnavailabilityService {
       id: row.id,
       userId: row.user_id,
       userName: row.user_name,
-      startDate: DateUtils.toDateString(row.start_date),
-      endDate: DateUtils.toDateString(row.end_date),
+      startDate: row.start_date,
+      endDate: row.end_date,
       reason: row.reason,
     }));
   }
@@ -132,7 +131,7 @@ export class UnavailabilityService {
         userId: declared.user_id,
         type: 'unavailability.removed',
         title: 'Days you cannot work were removed',
-        body: `You can be planned again from ${DateUtils.toDateString(declared.start_date)} to ${DateUtils.toDateString(declared.end_date)}.`,
+        body: `You can be planned again from ${declared.start_date} to ${declared.end_date}.`,
         link: '/time-off',
       });
     });

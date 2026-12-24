@@ -7,7 +7,6 @@
 import { AuditLogService } from '../services/AuditLogService';
 import { NotificationService } from '../services/NotificationService';
 import { UnavailabilityService } from '../services/UnavailabilityService';
-import { driverDate } from './helpers/driverDate';
 
 const DAYS = { startDate: '2033-04-01', endDate: '2033-04-02' };
 
@@ -92,7 +91,7 @@ describe('UnavailabilityService.list', () => {
   ])('returns calendar days of the caller and of %s', async (_name, units, where, params) => {
     const row = {
       id: 3, user_id: 7, user_name: 'Ada Byron', reason: null,
-      start_date: driverDate(DAYS.startDate), end_date: driverDate(DAYS.endDate),
+      start_date: DAYS.startDate, end_date: DAYS.endDate,
     };
     const execute = jest.fn().mockResolvedValue([[row], null]);
     expect(await new UnavailabilityService({ execute } as never).list(7, units)).toEqual([
@@ -104,7 +103,7 @@ describe('UnavailabilityService.list', () => {
 
 describe('UnavailabilityService.remove', () => {
   const remove = (actorId: number, affectedRows = 1) => {
-    const row = { user_id: 7, start_date: driverDate(DAYS.startDate), end_date: driverDate(DAYS.endDate) };
+    const row = { user_id: 7, start_date: DAYS.startDate, end_date: DAYS.endDate };
     const conn = {
       beginTransaction: jest.fn(),
       commit: jest.fn(),

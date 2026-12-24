@@ -162,6 +162,7 @@ async function main(): Promise<void> {
     connectionLimit: Math.max(a.concurrency + 5, 10),
     queueLimit: 0,
     connectTimeout: config.database.connectTimeout,
+    dateStrings: ['DATE'],
   });
 
   const { buildApp } = await import('../../src/app');

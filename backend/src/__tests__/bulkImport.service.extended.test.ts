@@ -8,13 +8,12 @@
 import { BulkImportService } from '../services/BulkImportService';
 import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 import { NotFoundError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 /** An unscoped importer: the scope check passes without a query. */
 const UNSCOPED = { id: 1, ...orgWide(['shift.manage']) } as never;
 
 const JUNE = [
-  [{ department_id: 2, status: 'draft', start_date: driverDate('2026-06-01'), end_date: driverDate('2026-06-30') }],
+  [{ department_id: 2, status: 'draft', start_date: '2026-06-01', end_date: '2026-06-30' }],
   null,
 ];
 const ACTIVE = [[{ id: 2 }], null];

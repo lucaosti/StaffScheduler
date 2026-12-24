@@ -25,6 +25,7 @@ const connection = {
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
+  dateStrings: ['DATE' as const], // as the app's own pool reads them
 };
 
 beforeAll(async () => {

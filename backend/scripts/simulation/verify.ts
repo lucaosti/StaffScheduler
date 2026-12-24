@@ -12,12 +12,8 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../../src/utils';
 import { Ledger, SubmittedRequest } from './requests';
 import { World } from './world';
-
-const toDateString = (raw: unknown): string =>
-  typeof raw === 'string' ? raw.slice(0, 10) : DateUtils.fromMySQLDate(raw as Date);
 
 const midpointDate = (start: string, end: string): string => {
   const s = Date.parse(`${start}T00:00:00Z`);
@@ -49,7 +45,7 @@ async function verifyTimeOff(world: World, ledger: Ledger, req: SubmittedRequest
   }
   if (status !== 'approved') return world.dbFinding(subject, `unexpected status "${status}"`);
   const [u] = await rows(world.pool, 'SELECT user_id, start_date, end_date FROM user_unavailability WHERE id = ?', [row.unavailability_id]);
-  const ok = !!u && u.user_id === req.userId && toDateString(u.start_date) === req.startDate && toDateString(u.end_date) === req.endDate;
+  const ok = !!u && u.user_id === req.userId && u.start_date === req.startDate && u.end_date === req.endDate;
   check(world, ok, subject, `approved; unavailability #${row.unavailability_id} covers ${req.startDate}..${req.endDate}`, `approved but unavailability is ${JSON.stringify(u ?? null)}`);
 }
 

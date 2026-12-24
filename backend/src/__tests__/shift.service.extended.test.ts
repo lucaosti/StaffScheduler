@@ -14,7 +14,6 @@ import { ShiftService } from '../services/ShiftService';
 import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
 import { lockOpenShifts } from '../services/archivedSchedules';
 import { NotFoundError, PlacementRefusedError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -146,8 +145,8 @@ describe('ShiftService.getAllShifts', () => {
 });
 
 describe('ShiftService.updateShift', () => {
-  const STORED = { schedule_id: 1, date: driverDate('2026-05-01'), start_time: '08:00:00', end_time: '16:00:00' };
-  const OPEN_MAY = { status: 'draft', start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+  const STORED = { schedule_id: 1, date: '2026-05-01', start_time: '08:00:00', end_time: '16:00:00' };
+  const OPEN_MAY = { status: 'draft', start_date: '2026-05-01', end_date: '2026-05-31' };
 
   it('updates dynamic fields and refreshes', async () => {
     const { pool, conn, execute } = makePool();
@@ -314,8 +313,8 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   const draft = {
     department_id: 3,
     status: 'draft',
-    start_date: driverDate('2026-03-01'),
-    end_date: driverDate('2026-05-31'),
+    start_date: '2026-03-01',
+    end_date: '2026-05-31',
   };
   /** The reads in the order the service makes them, then every write. */
   const poolWith = ({ schedule = {}, template = [templateRow], skills = [], taken = [] }: {
@@ -348,7 +347,7 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   });
 
   it('skips and reports a day that already has a shift of the template', async () => {
-    const { svc, conn } = poolWith({ taken: [{ date: driverDate('2026-03-23') }] });
+    const { svc, conn } = poolWith({ taken: [{ date: '2026-03-23' }] });
     const result = await svc.createShiftsFromTemplate(5, mondays, 9);
     expect(inserted(conn, 'shifts').map((params) => params[3])).toEqual(['2026-03-30']);
     expect(result.skippedDates).toEqual(['2026-03-23']);
@@ -365,8 +364,8 @@ describe('ShiftService.createShiftsFromTemplate', () => {
     ["another department's template", { template: [{ ...templateRow, department_id: 4 }] }, /schedule's department/],
     ['a published schedule', { schedule: { status: 'published' } }, /draft/],
     ['an archived schedule', { schedule: { status: 'archived' } }, /draft/],
-    ['a range starting before the schedule', { schedule: { start_date: driverDate('2026-03-24') } }, /schedule's period/],
-    ['a range ending after the schedule', { schedule: { end_date: driverDate('2026-04-04') } }, /schedule's period/],
+    ['a range starting before the schedule', { schedule: { start_date: '2026-03-24' } }, /schedule's period/],
+    ['a range ending after the schedule', { schedule: { end_date: '2026-04-04' } }, /schedule's period/],
   ])('refuses %s and writes nothing', async (_case, rows, message) => {
     const { svc, conn } = poolWith(rows);
     await expect(svc.createShiftsFromTemplate(5, mondays, 9)).rejects.toThrow(message);
@@ -381,7 +380,7 @@ describe('ShiftService.createShiftsFromTemplate', () => {
   });
 
   it('refuses more shifts than one call may create', async () => {
-    const { svc } = poolWith({ schedule: { end_date: driverDate('2027-12-31') } });
+    const { svc } = poolWith({ schedule: { end_date: '2027-12-31' } });
     const everyDay = { ...mondays, endDate: '2027-12-31', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] };
     await expect(svc.createShiftsFromTemplate(5, everyDay, 9)).rejects.toThrow(/At most 366/);
   });

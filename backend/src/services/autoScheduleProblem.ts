@@ -21,7 +21,6 @@
  */
 
 import type { ShiftPreference, TimeOfDay } from '../schemas';
-import { DateUtils } from '../utils';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { dateToMs } from '../optimization/shiftTime';
 import type { OptimizationProblem, Preference, Shift } from '../optimization/types';
@@ -37,7 +36,7 @@ import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
  */
 export interface ShiftInputRow {
   id: number;
-  date: string | Date;
+  date: string;
   start_time: string;
   end_time: string;
   min_staff: number;
@@ -73,16 +72,12 @@ export interface CategoryLoad {
 
 /**
  * The schedule being generated, as the row carries it.
- *
- * Dates stay `string | Date` because most of them are handed straight back to
- * MySQL as bind parameters; only the two lookups that need a `YYYY-MM-DD`
- * string convert, once each.
  */
 export interface ScheduleRow {
   id: number;
   department_id: number;
-  start_date: string | Date;
-  end_date: string | Date;
+  start_date: string;
+  end_date: string;
   status?: string;
   previous_schedule_id?: number | null;
 }
@@ -291,7 +286,7 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
     const taken = holders.length;
     return {
       id: String(s.id),
-      date: DateUtils.toDateString(s.date),
+      date: s.date,
       start_time: s.start_time,
       end_time: s.end_time,
       min_staff: Math.max(0, s.min_staff - taken),
@@ -316,8 +311,8 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
 
   return {
     period: {
-      start: DateUtils.toDateString(inputs.schedule.start_date),
-      end: DateUtils.toDateString(inputs.schedule.end_date),
+      start: inputs.schedule.start_date,
+      end: inputs.schedule.end_date,
     },
     shifts,
     employees: inputs.employees.map((e) => {

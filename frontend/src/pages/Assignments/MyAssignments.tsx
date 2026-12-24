@@ -25,7 +25,7 @@ import DateRangeFields, { type DateRange } from '../../components/DateRangeField
 import QueryState from '../../components/QueryState';
 import { useMyAssignmentsQuery, useAssignmentMutations } from '../../hooks/useAssignments';
 import type { ShiftAssignment } from '../../types';
-import { formatTime, todayIso } from '../../utils/format';
+import { formatDate, formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import OpenShifts from './OpenShifts';
 
@@ -38,16 +38,6 @@ const STATUS_BADGE: Record<string, string> = {
   completed: 'bg-secondary',
   cancelled: 'bg-danger',
 };
-
-const formatDate = (value?: string | Date | null): string => {
-  if (!value) return '—';
-  try {
-    return new Date(value).toLocaleDateString();
-  } catch {
-    return String(value);
-  }
-};
-
 
 const MyAssignments: React.FC = () => {
   const { t } = useTranslation();
@@ -99,7 +89,7 @@ const MyAssignments: React.FC = () => {
             <tbody>
               {(assignments.data ?? []).map((assignment: ShiftAssignment) => (
                 <tr key={String(assignment.id)}>
-                  <td>{formatDate(assignment.shiftDate)}</td>
+                  <td>{formatDate(assignment.shiftDate) || t('common.emptyValue')}</td>
                   <td>
                     {t('common.timeRange', { start: shiftTime(assignment.startTime), end: shiftTime(assignment.endTime) })}
                   </td>

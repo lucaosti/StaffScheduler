@@ -13,7 +13,6 @@
  */
 
 import { ScheduleService } from '../services/ScheduleService';
-import { driverDate } from './helpers/driverDate';
 
 type Tuple = [unknown, unknown];
 
@@ -158,7 +157,7 @@ describe('ScheduleService.updateSchedule', () => {
 
   it('does not check the period again when the dates are the stored ones', async () => {
     const { pool, conn, execute } = makePool();
-    const stored = { start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+    const stored = { start_date: '2026-05-01', end_date: '2026-05-31' };
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, ...stored }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
@@ -170,7 +169,7 @@ describe('ScheduleService.updateSchedule', () => {
   it('refuses a period that leaves shifts outside', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, start_date: driverDate('2026-05-01') }], null])
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, start_date: '2026-05-01' }], null])
       .mockResolvedValueOnce([[], null]) // no overlap
       .mockResolvedValueOnce([[{ outside: 2 }], null]);
     await expect(new ScheduleService(pool).updateSchedule(1, { endDate: '2026-05-10' })).rejects.toMatchObject({
@@ -265,7 +264,7 @@ describe('ScheduleService.getScheduleShifts', () => {
     const { pool, execute } = makePool();
     const shift = {
       schedule_id: 1,
-      date: driverDate('2026-08-06'),
+      date: '2026-08-06',
       start_time: '09:00:00',
       end_time: '17:00:00',
       min_staff: 1,
@@ -368,7 +367,7 @@ describe('ScheduleService.duplicateSchedule', () => {
       const { pool, conn, execute } = makePool();
       conn.execute
         .mockResolvedValueOnce([
-          [{ id: 1, name: 'Old', department_id: 3, created_by: 1, start_date: driverDate(sourceStart) }],
+          [{ id: 1, name: 'Old', department_id: 3, created_by: 1, start_date: sourceStart }],
           null,
         ])
         .mockResolvedValueOnce([[{ id: 3 }], null]) // department exists
@@ -380,7 +379,7 @@ describe('ScheduleService.duplicateSchedule', () => {
               id: 5,
               department_id: 3,
               template_id: null,
-              date: driverDate(shiftDay),
+              date: shiftDay,
               start_time: '08:00',
               end_time: '16:00',
               min_staff: 1,

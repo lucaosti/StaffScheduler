@@ -14570,9 +14570,7 @@ export interface components {
         Schedule: {
             id: number;
             name: string;
-            /** Format: date-time */
             startDate: string;
-            /** Format: date-time */
             endDate: string;
             /** @enum {string} */
             status: "draft" | "published" | "archived";
@@ -14600,7 +14598,6 @@ export interface components {
             departmentName?: string;
             templateId?: number;
             templateName?: string;
-            /** Format: date-time */
             date: string;
             startTime: string;
             endTime: string;
@@ -14621,7 +14618,6 @@ export interface components {
             userId: number;
             userName?: string;
             userEmail?: string;
-            /** Format: date-time */
             shiftDate?: string;
             startTime?: string;
             endTime?: string;
@@ -14814,9 +14810,7 @@ export interface components {
         ScheduleWithShifts: {
             id: number;
             name: string;
-            /** Format: date-time */
             startDate: string;
-            /** Format: date-time */
             endDate: string;
             /** @enum {string} */
             status: "draft" | "published" | "archived";

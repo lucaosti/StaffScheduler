@@ -13,7 +13,6 @@
 
 import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
 import { WorkingTimeLimitsService, type WorkingTimeLimits } from '../services/WorkingTimeLimitsService';
-import { driverDate } from './helpers/driverDate';
 
 jest.mock('../services/WorkingTimeLimitsService', () => ({
   ...jest.requireActual('../services/WorkingTimeLimitsService'),
@@ -40,14 +39,14 @@ type Row = Record<string, unknown>;
 
 const shift = (id: number, date: string, start_time: string, end_time: string, max_staff = 5): Row => ({
   id,
-  date: driverDate(date),
+  date: date,
   start_time: `${start_time}:00`,
   end_time: `${end_time}:00`,
   max_staff,
 });
 const work = (user_id: number, date: string, start_time: string, end_time: string): Row => ({
   user_id,
-  date: driverDate(date),
+  date: date,
   start_time,
   end_time,
 });

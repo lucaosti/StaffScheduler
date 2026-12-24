@@ -31,9 +31,7 @@ const localIso = (d: Date): string => {
  * range that silently starts a day early is the kind of defect nobody reports
  * because it looks like the app just chose a different default.
  *
- * The backend documents the same trap on `DateUtils.fromMySQLDate` and reads
- * local calendar components for exactly this reason; this is the browser half
- * of that rule.
+ * The backend follows the same rule in `DateUtils.toLocalDateString`.
  *
  * It lives beside the formatters rather than in a file of its own because
  * discoverability is what failed: people wrote their own because they did not
@@ -64,8 +62,6 @@ export const todayIso = (offsetDays = 0): string => {
  * parsed as UTC midnight, so re-formatting it locally would move it back a day
  * in a NEGATIVE offset. The string is already the calendar date the server
  * meant, and the correct thing to do with it is nothing.
- *
- * Mirrors the backend's `DateUtils.toDateString`, which exists for this reason.
  */
 export const toLocalDateString = (value: string | Date | null | undefined): string => {
   if (!value) return '';

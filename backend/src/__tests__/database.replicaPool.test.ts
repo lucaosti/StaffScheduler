@@ -79,6 +79,7 @@ describe('createReadPool', () => {
         password: 'replica-pass',
         database: 'replica-db',
         connectionLimit: 7,
+        dateStrings: ['DATE'],
       })
     );
     jest.dontMock('mysql2/promise');

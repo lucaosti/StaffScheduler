@@ -82,8 +82,9 @@ describe('MyAssignments', () => {
     await waitFor(() => expect(getMyAssignments).toHaveBeenLastCalledWith(5, { startDate: undefined, endDate: '2026-01-31' }));
   });
 
-  it('shows the shift with its times', async () => {
+  it('shows the shift with its day and times', async () => {
     render(<MyAssignments />);
+    expect(await screen.findByText('Apr 1, 2033')).toBeInTheDocument();
     expect(await screen.findByText('09:00–17:00')).toBeInTheDocument();
   });
 

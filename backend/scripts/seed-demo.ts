@@ -54,6 +54,7 @@ import { findUnplaceable, type Placement } from '../src/services/placement';
 import { PolicyExceptionService } from '../src/services/PolicyExceptionService';
 import { ShiftSwapService } from '../src/services/ShiftSwapService';
 import { TimeOffService } from '../src/services/TimeOffService';
+import { DateUtils } from '../src/utils';
 
 dotenv.config();
 
@@ -135,12 +136,13 @@ const dbConfig = {
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'staff_scheduler',
+  dateStrings: ['DATE' as const], // as the app's own pool reads them
 };
 
 const dateOffset = (daysFromNow = 0): string => {
   const d = new Date();
   d.setDate(d.getDate() + daysFromNow);
-  return d.toISOString().slice(0, 10);
+  return DateUtils.toLocalDateString(d);
 };
 
 const sha256 = (raw: string): string =>
@@ -427,8 +429,8 @@ const insertDelegations = async (
         delegatorId,
         delegateeId,
         JSON.stringify(delegation.permissionCodes),
-        startsAt.toISOString().slice(0, 19).replace('T', ' '),
-        expiresAt.toISOString().slice(0, 19).replace('T', ' '),
+        startsAt,
+        expiresAt,
       ]
     );
   }

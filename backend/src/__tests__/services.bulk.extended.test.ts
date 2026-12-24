@@ -15,7 +15,6 @@ import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { NotificationService } from '../services/NotificationService';
-import { driverDate } from './helpers/driverDate';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -449,14 +448,14 @@ describe('ShiftSwapService', () => {
       {
         assignment_id: 10,
         user_id: 1,
-        date: driverDate('2026-05-10'),
+        date: '2026-05-10',
         start_time: '08',
         end_time: '16',
       },
       {
         assignment_id: 20,
         user_id: 2,
-        date: driverDate('2026-05-11'),
+        date: '2026-05-11',
         start_time: '08',
         end_time: '16',
       },

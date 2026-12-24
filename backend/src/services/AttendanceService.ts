@@ -453,7 +453,7 @@ export class AttendanceService {
     );
     const records = rows.map(mapRow);
     const replaced = records.find((r) => r.id === replacedId);
-    const days = [new Date(replaced?.clockIn ?? clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
+    const days = [new Date(replaced?.clockIn ?? clockIn), clockIn].map((moment) => DateUtils.toLocalDateString(moment));
     const [closed] = await conn.execute<RowDataPacket[]>(
       `SELECT p.id FROM attendance_periods p
          JOIN attendance_period_lines l ON l.period_id = p.id
@@ -477,7 +477,7 @@ export class AttendanceService {
   async add(userId: number, reviewerId: number, times: AttendanceCorrection): Promise<AttendanceRecord> {
     if (userId === reviewerId) throw new ForbiddenError('Forbidden: cannot add your own attendance record');
     const { clockIn, clockOut, reason } = times;
-    const shiftAssignmentId = await this.findAssignment(userId, DateUtils.toDateString(clockIn));
+    const shiftAssignmentId = await this.findAssignment(userId, DateUtils.toLocalDateString(clockIn));
 
     const id = await withTransaction(this.pool, async (conn) => {
       await this.checkTimes(conn, userId, times);
@@ -517,7 +517,7 @@ export class AttendanceService {
     if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
     const shiftAssignmentId = await this.findAssignment(
       target.userId,
-      DateUtils.toDateString(clockIn),
+      DateUtils.toLocalDateString(clockIn),
       target.shiftAssignmentId
     );
 

@@ -8,11 +8,10 @@
 import { AssignmentService } from '../services/AssignmentService';
 import { OpenShiftService } from '../services/OpenShiftService';
 import * as placement from '../services/placement';
-import { driverDate } from './helpers/driverDate';
 
 const shiftRow = (id: number) => ({
   id,
-  date: driverDate('2033-04-01'),
+  date: '2033-04-01',
   start_time: '09:00:00',
   end_time: '17:00:00',
   department_name: 'Ward A',
