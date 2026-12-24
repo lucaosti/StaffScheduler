@@ -2059,7 +2059,7 @@ describe('the period rules hold for every way to place a schedule', () => {
     ]);
   });
 
-  it('refuses a copy onto an occupied or reversed period', async () => {
+  it('copies onto a single day, and refuses an occupied or reversed period', async () => {
     const source = await makeSchedule('2045-01-01', '2045-01-31');
     const cookie = await authCookie();
     const duplicate = (startDate: string, endDate: string) =>
@@ -2069,7 +2069,8 @@ describe('the period rules hold for every way to place a schedule', () => {
         .send({ name: 'copy', startDate, endDate });
 
     expect((await duplicate('2045-01-31', '2045-02-28')).status).toBe(409);
-    expect((await duplicate('2045-02-01', '2045-02-01')).status).toBe(409);
+    expect((await duplicate('2045-02-02', '2045-02-01')).status).toBe(400);
+    expect((await duplicate('2045-02-01', '2045-02-01')).status).toBe(201);
   });
 
   it('copies every skill requirement and names the caller as author', async () => {
