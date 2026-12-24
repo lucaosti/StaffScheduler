@@ -971,6 +971,7 @@ Bridge: `ScheduleOptimizer.optimize()` serializes the problem as JSON, spawns `p
 | `python3` not found (ENOENT) | `spawn` emits `error` → `optimize()` logs a warning and falls back to greedy |
 | Exit code 2 (the script's `ERROR` JSON, e.g. an objective that would overflow) | Rejected promise → `optimize()` logs a warning and falls back to greedy |
 | Exit code 1 with status `INFEASIBLE`, `UNKNOWN` (time limit, no solution) or `MODEL_INVALID` | No schedule in the result → `optimize()` logs a warning and falls back to greedy; the reason names the status |
+| Status `FEASIBLE` (time limit, best schedule found so far) that leaves more required places unfilled than the greedy schedule | `optimize()` returns the greedy schedule; the reason gives both counts. Seats and qualified staff count alike, as in the solver's objective, and on a tie the solver's schedule is kept |
 | Any other non-zero exit code | Rejected promise → `optimize()` logs a warning and falls back to greedy |
 | Timeout (`OPTIMIZATION_TIMEOUT` ms, default 300 000 ms) | SIGTERM → SIGKILL after 5 s if the process has not exited → `optimize()` falls back to greedy |
 | The child exits before reading the problem (e.g. `python3` without ortools), so writing it fails with `EPIPE` | Handled on stdin → `optimize()` falls back to greedy. Unhandled, the stream error was thrown as an uncaught exception and took the backend down (#836). The error is recorded and the run settles on the child's `close`, so the degraded reason is the child's own stderr (`ModuleNotFoundError: No module named 'ortools'`), not the `EPIPE` that nearly always reaches Node first; a 2 s timer terminates the child and settles with the `EPIPE` only if it does not exit. A crash reason is the last 500 characters of stderr; on exit 0 with unreadable stdout it is the parse error, not the progress log |
@@ -1017,7 +1018,8 @@ Only `OPTIMAL` and `FEASIBLE` count as an OR-Tools result. Every other solver
 status arrives with no assignments, and passing it through used to hand the
 planner an empty schedule reported as the optimum — on a published schedule, a
 replan proposal with zero assignments (#811). The `optimize()` return status is
-therefore `GREEDY_FALLBACK` whenever the solver produced no schedule, whatever
+therefore `GREEDY_FALLBACK` whenever the solver produced no schedule, or a
+time-limited one that covers less than the greedy schedule, whatever
 the cause; `AutoScheduleService` turns that into a surfaced `engine: "greedy"`,
 `degraded: true` result with the reason, rather than a silent substitution.
 
