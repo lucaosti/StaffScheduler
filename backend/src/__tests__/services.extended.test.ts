@@ -1199,6 +1199,15 @@ describe('OrgUnitService extended', () => {
     expect(execute.mock.calls[2][0]).toMatch(/DELETE FROM org_units/);
   });
 
+  it('remove refuses a unit that is still in use', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[orgUnitRow()], null] as Tuple)
+      .mockResolvedValueOnce([[{ in_use: 1 }], null] as Tuple);
+    await expect(new OrgUnitService(pool).remove(1)).rejects.toThrow(/cannot be deleted/);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('listMembers, listForUser, getPrimary', async () => {
     const { pool, execute } = makePool();
     execute
