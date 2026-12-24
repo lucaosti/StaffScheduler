@@ -25,7 +25,7 @@ import { useShift, useShiftsPageData, useDeleteShift, useSaveShift } from '../..
 import { useFinishedOptimizationRefresh } from '../../hooks/useSchedulePage';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import ShiftAssignmentPanel from '../Assignments/ShiftAssignmentPanel';
+import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import { todayIso } from '../../utils/format';
@@ -315,37 +315,7 @@ const Shifts: React.FC = () => {
         />
       )}
 
-      {staffingShift && (
-        <div
-          className="modal d-block"
-          role="dialog"
-          tabIndex={-1}
-          style={{ backgroundColor: 'rgba(0,0,0,.5)' }}
-        >
-          <div className="modal-dialog modal-lg" role="document">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title h5">
-                  {t('shifts.staffModalTitle', {
-                    date: String(staffingShift.date).slice(0, 10),
-                    startTime: staffingShift.startTime,
-                    endTime: staffingShift.endTime,
-                  })}
-                </h2>
-                <button
-                  type="button"
-                  className="btn-close"
-                  aria-label={t('common.close')}
-                  onClick={() => setSearchParams({})}
-                />
-              </div>
-              <div className="modal-body">
-                <ShiftAssignmentPanel shiftId={Number(staffingShift.id)} canManage={canAssign} />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {staffingShift && <ShiftStaffingModal shift={staffingShift} onClose={() => setSearchParams({})} />}
 
       <ConfirmModal
         show={confirm.show}

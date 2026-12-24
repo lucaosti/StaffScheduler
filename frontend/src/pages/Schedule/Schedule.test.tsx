@@ -47,6 +47,11 @@ jest.mock('../../services/shiftService', () => ({
   createShiftsFromTemplate: (...args: unknown[]) => mockCreateShiftsFromTemplate(...args),
 }));
 
+jest.mock('../../services/assignmentService', () => ({
+  ...jest.requireActual('../../services/assignmentService'),
+  getAssignments: () => Promise.resolve({ success: true, data: [] }),
+}));
+
 jest.mock('../../services/departmentService', () => ({
   __esModule: true,
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
@@ -92,6 +97,25 @@ const scheduleWithAssignment = (id: number, shiftDate: string): ScheduleWithShif
     },
   ],
 });
+
+/** One shift without people, on the Thursday of the week that the clock shows. */
+const showEmptyShift = () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+  const schedule = scheduleWithAssignment(1, '2026-08-06');
+  mockGetScheduleWithShifts.mockResolvedValue(
+    ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
+  );
+};
+
+const openStaffingFromTheGrid = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Assign Staff' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('heading')).toHaveTextContent('2026-08-06 08:00–16:00');
+  expect(await dialog.findByRole('button', { name: 'Assign someone' })).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+};
 
 /** The single shift every month-grid assertion is written against. */
 let monthShiftFixture: Record<string, unknown>;
@@ -186,12 +210,7 @@ describe('<Schedule />', () => {
   });
 
   it('invites only those who may assign people to staff an empty cell', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
-    const schedule = scheduleWithAssignment(1, '2026-08-06');
-    mockGetScheduleWithShifts.mockResolvedValue(
-      ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
-    );
+    showEmptyShift();
 
     mockPermissions = ['schedule.read'];
     render(<Schedule />);
@@ -201,7 +220,7 @@ describe('<Schedule />', () => {
 
     mockPermissions = ['schedule.read', 'assignment.manage'];
     render(<Schedule />);
-    expect(await screen.findByText('Assign Staff')).toBeInTheDocument();
+    await openStaffingFromTheGrid();
   });
 
   it('covers create modal validation + success path', async () => {
@@ -606,6 +625,12 @@ describe('<Schedule />', () => {
       // No wide multi-column grid at all — one card per day instead.
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+    });
+
+    it('opens the staffing of an empty shift', async () => {
+      showEmptyShift();
+      render(<Schedule />);
+      await openStaffingFromTheGrid();
     });
 
     it('renders the month view as a day list instead of a 7-column grid', async () => {
