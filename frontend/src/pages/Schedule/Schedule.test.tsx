@@ -168,15 +168,22 @@ describe('<Schedule />', () => {
   });
 
   it('invites only those who may assign people to staff an empty cell', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+    const schedule = scheduleWithAssignment(1, '2026-08-06');
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
+    );
+
     mockPermissions = ['schedule.read'];
     render(<Schedule />);
-    await screen.findByRole('heading', { name: 'Recent Schedules' });
+    await screen.findByText('2026-08-06');
     expect(screen.queryByText('Assign Staff')).not.toBeInTheDocument();
     cleanup();
 
     mockPermissions = ['schedule.read', 'assignment.manage'];
     render(<Schedule />);
-    expect((await screen.findAllByText('Assign Staff')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Assign Staff')).toBeInTheDocument();
   });
 
   it('covers create modal validation + success path', async () => {
