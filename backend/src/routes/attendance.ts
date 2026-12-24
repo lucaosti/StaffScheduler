@@ -7,9 +7,10 @@
  * - GET    /api/attendance/:id                 read one (own or approver)
  * - POST   /api/attendance/:id/approve         requires attendance.approve
  * - POST   /api/attendance/:id/reject          requires attendance.approve
- * - GET    /api/attendance/cost-estimate       planned vs. actual cost (payroll module)
+ * - GET    /api/attendance/cost-estimate       planned vs. actual cost (budgets module)
  *
- * Gated by the `attendance` module: routes 404 for orgs where it's disabled.
+ * Attendance is core; the kiosk punch and the cost estimate belong to the optional
+ * modules `kiosk` and `budgets` and answer 404 while those are off.
  *
  * @author Luca Ostinelli
  */
@@ -54,7 +55,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
    */
   router.post(
     '/kiosk/punch',
-    requireModule('attendance'),
+    requireModule('kiosk'),
     authenticateKiosk,
     validateBody(kioskPunchBody),
     async (req: Request, res: Response) => {
@@ -87,7 +88,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     };
   };
 
-  router.use(authenticate, requireModuleForUser('attendance'));
+  router.use(authenticate);
 
   router.post('/clock-in', validateBody(clockInBody), async (req: Request, res: Response) => {
     const { notes, latitude, longitude } = res.locals.body;
@@ -102,7 +103,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     res.json({ success: true, data: updated });
   });
 
-  router.get('/cost-estimate', requireModuleForUser('payroll'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
+  router.get('/cost-estimate', requireModuleForUser('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
     const { startDate, endDate, departmentId } = res.locals.query;
     const estimate = await service.getCostEstimate({
       startDate,

@@ -118,4 +118,12 @@ compose up --detach --wait backend
 # Retried: nginx may hold the backend's previous address for a few seconds.
 request "$api/schedules/$schedule" --retry 10 --retry-delay 2
 
+step "rolling deploy with a pending migration"
+export COMPOSE_PROJECT_NAME=staffscheduler-smoke COMPOSE_ENV_FILES="$work/.env" \
+  COMPOSE_FILE=docker-compose.yml:docker-compose.scale.yml
+docker compose up --detach --wait --scale backend=2
+docker compose run --rm migrate rollback
+ops/deploy/rolling-deploy.sh 2
+docker compose run --rm migrate status --exit-code
+
 step "passed"

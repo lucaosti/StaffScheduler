@@ -24,6 +24,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
@@ -34,9 +35,9 @@ const UserAccounts: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canRead = permissions.includes('user.read') || permissions.includes('user.read_all');
-  const canManage = permissions.includes('user.manage');
+  const canRead = can(user, 'user.read', 'user.read_all');
+  const canManage = can(user, 'user.manage');
+  const canListRoles = can(user, 'role.manage');
 
   const [search, setSearch] = useState('');
   const [email, setEmail] = useState('');
@@ -46,7 +47,7 @@ const UserAccounts: React.FC = () => {
   const [roleId, setRoleId] = useState('');
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
-  const rbac = useRolesAndPermissionsQuery();
+  const rbac = useRolesAndPermissionsQuery(canListRoles);
   const { create, update, deactivate } = useUserAccountMutations();
 
 
@@ -147,20 +148,22 @@ const UserAccounts: React.FC = () => {
               required
             />
           </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="account-role">{t('admin.userAccounts.form.role')}</label>
-            <select
-              id="account-role"
-              className="form-select"
-              value={roleId}
-              onChange={(e) => setRoleId(e.target.value)}
-            >
-              <option value="">{t('admin.userAccounts.form.noRole')}</option>
-              {(rbac.data?.roles ?? []).map((r) => (
-                <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
-              ))}
-            </select>
-          </div>
+          {canListRoles && (
+            <div className="col-md-2">
+              <label className="form-label" htmlFor="account-role">{t('admin.userAccounts.form.role')}</label>
+              <select
+                id="account-role"
+                className="form-select"
+                value={roleId}
+                onChange={(e) => setRoleId(e.target.value)}
+              >
+                <option value="">{t('admin.userAccounts.form.noRole')}</option>
+                {(rbac.data?.roles ?? []).map((r) => (
+                  <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="col-auto">
             <button type="submit" className="btn btn-primary" disabled={create.isPending}>
               {t('admin.userAccounts.form.createAccount')}

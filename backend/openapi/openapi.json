@@ -621,6 +621,37 @@
         ],
         "additionalProperties": false
       },
+      "EmployeeSkill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proficiencyLevel": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "proficiencyLevel"
+        ],
+        "additionalProperties": false
+      },
       "TimeOffRequest": {
         "type": "object",
         "properties": {
@@ -1597,6 +1628,16 @@
             }
           }
         }
+      },
+      "ReferenceNotFound": {
+        "description": "A record named in the request does not exist (`REFERENCE_NOT_FOUND`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
       }
     },
     "parameters": {
@@ -2388,7 +2429,7 @@
           "Assignments"
         ],
         "summary": "Available employees for shift",
-        "description": "Returns users in the shift's department who have no conflicting assignment.",
+        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.",
         "parameters": [
           {
             "name": "shiftId",
@@ -2480,7 +2521,13 @@
                 "type": "object",
                 "properties": {
                   "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "confirmed",
+                      "completed",
+                      "cancelled"
+                    ]
                   },
                   "notes": {
                     "type": "string"
@@ -2497,6 +2544,9 @@
         "responses": {
           "200": {
             "description": "Updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -2953,7 +3003,7 @@
           "Audit Logs"
         ],
         "summary": "Get a single audit log entry",
-        "description": "Module `audit` must be enabled; requires `audit.read`.",
+        "description": "Requires `audit.read`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -4313,6 +4363,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -5233,7 +5286,25 @@
         ],
         "responses": {
           "200": {
-            "description": "Skill list."
+            "description": "The skills the employee holds, with the level of each.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmployeeSkill"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5247,7 +5318,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Add skill to employee",
+        "summary": "Give a skill to an employee, or change its level",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5281,7 +5352,7 @@
         },
         "responses": {
           "201": {
-            "description": "Skill added."
+            "description": "Skill saved."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5720,7 +5791,6 @@
           "Notifications"
         ],
         "summary": "List own notifications",
-        "description": "Module `notifications` must be enabled (404 otherwise).",
         "responses": {
           "200": {
             "description": "OK."
@@ -5775,7 +5845,6 @@
           "Notifications"
         ],
         "summary": "Count own unread notifications",
-        "description": "Module `notifications` must be enabled (404 otherwise).",
         "responses": {
           "200": {
             "description": "OK."
@@ -7179,6 +7248,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -7559,6 +7631,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },
@@ -10981,6 +11056,9 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -11332,6 +11410,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -11478,6 +11559,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -11979,7 +12063,7 @@
           "Attendance"
         ],
         "summary": "Planned vs. actual labor cost for a date range",
-        "description": "Requires `attendance.read` and the `payroll` module.",
+        "description": "Requires `attendance.read` and the `budgets` module.",
         "parameters": [
           {
             "name": "startDate",
@@ -12862,6 +12946,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -13818,6 +13905,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -15707,6 +15797,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -15989,7 +16082,7 @@
           "Notifications"
         ],
         "summary": "Get the VAPID public key for Web Push subscription",
-        "description": "Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature. Module `notifications` must be enabled (404 otherwise).",
+        "description": "Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature.",
         "responses": {
           "200": {
             "description": "`{ enabled, publicKey }` — publicKey is null when Web Push is not configured."
@@ -16006,7 +16099,7 @@
           "Notifications"
         ],
         "summary": "Register or reactivate a device's push subscription",
-        "description": "Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row. Module `notifications` must be enabled (404 otherwise).",
+        "description": "Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row.",
         "responses": {
           "201": {
             "description": "The stored subscription."
@@ -16061,7 +16154,7 @@
           "Notifications"
         ],
         "summary": "Deactivate a device's push subscription",
-        "description": "Deactivates rather than deletes — same audit-trail reasoning as the email outbox. Module `notifications` must be enabled (404 otherwise).",
+        "description": "Deactivates rather than deletes — same audit-trail reasoning as the email outbox.",
         "responses": {
           "200": {
             "description": "Deactivated."
@@ -16100,7 +16193,7 @@
           "Notifications"
         ],
         "summary": "Register or reactivate a mobile client's native push device token",
-        "description": "A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `notifications` must be enabled (404 otherwise).",
+        "description": "A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `integrations` must be enabled (404 otherwise).",
         "responses": {
           "201": {
             "description": "The stored device token."
@@ -16145,7 +16238,7 @@
           "Notifications"
         ],
         "summary": "Deactivate a mobile client's native push device token",
-        "description": "Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `notifications` must be enabled (404 otherwise).",
+        "description": "Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `integrations` must be enabled (404 otherwise).",
         "responses": {
           "200": {
             "description": "Deactivated."

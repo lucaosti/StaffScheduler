@@ -45,8 +45,9 @@ interface RolesAndPermissions {
 }
 
 /** The roles catalog and the full permission list, loaded together. */
-export function useRolesAndPermissionsQuery() {
+export function useRolesAndPermissionsQuery(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: rbacKeys.rolesAndPerms,
     queryFn: async (): Promise<RolesAndPermissions> => {
       const [rolesRes, permsRes] = await Promise.all([listRoles(), listPermissions()]);

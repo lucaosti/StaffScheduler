@@ -12,6 +12,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Department, OrgUnit } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { useDeleteDepartment, useDepartmentsQuery } from '../../hooks/useDepartments';
 import { usePeopleQuery } from '../../hooks/useEmployees';
 import { ApiError } from '../../services/apiUtils';
@@ -32,13 +33,12 @@ interface Props {
 const DepartmentsTab: React.FC<Props> = ({ units }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const can = (code: string) => user?.permissions?.includes(code) ?? false;
-  const isAdmin = can('settings.manage');
-  const canListPeople = can('employee.read');
-  const canManage = (d: Department) => isAdmin || (can('department.manage') && d.managerId === user?.id);
+  const isAdmin = can(user, 'settings.manage');
+  const canListPeople = can(user, 'employee.read');
+  const canManage = (d: Department) => isAdmin || (can(user, 'department.manage') && d.managerId === user?.id);
   // Without `settings.manage` the list holds only the caller's own departments,
   // so whoever created one there would never see it again.
-  const canCreate = isAdmin && can('department.manage');
+  const canCreate = isAdmin && can(user, 'department.manage');
 
   const departmentsQuery = useDepartmentsQuery();
   const departments = (departmentsQuery.data ?? []).filter((d) => d.isActive);
