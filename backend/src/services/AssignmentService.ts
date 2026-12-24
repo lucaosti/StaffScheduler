@@ -42,7 +42,7 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { limitOffsetClause } from '../utils/sql';
-import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
+import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { logger } from '../config/logger';
@@ -50,6 +50,7 @@ import { evaluateAssignmentCompliance, recordComplianceViolations } from './Comp
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
+import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
@@ -245,18 +246,20 @@ export class AssignmentService {
         // published between the read and the write would produce an unpinned
         // commitment. `shifts.schedule_id` is NOT NULL, so the join always
         // matches and the row is always inserted.
-        const [result] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO shift_assignments (shift_id, user_id, status, notes, is_pinned)
-           SELECT ?, ?, 'pending', ?, sc.status = 'published'
-             FROM shifts s
-             JOIN schedules sc ON sc.id = s.schedule_id
-            WHERE s.id = ?`,
-          [
-            assignmentData.shiftId,
-            assignmentData.userId,
-            assignmentData.notes || null,
-            assignmentData.shiftId,
-          ]
+        const [result] = await withShiftNotices(this.pool, connection, [assignmentData.shiftId], assignmentData.actorId, () =>
+          connection.execute<ResultSetHeader>(
+            `INSERT INTO shift_assignments (shift_id, user_id, status, notes, is_pinned)
+             SELECT ?, ?, 'pending', ?, sc.status = 'published'
+               FROM shifts s
+               JOIN schedules sc ON sc.id = s.schedule_id
+              WHERE s.id = ?`,
+            [
+              assignmentData.shiftId,
+              assignmentData.userId,
+              assignmentData.notes || null,
+              assignmentData.shiftId,
+            ]
+          )
         );
 
         const assignmentId = result.insertId;
@@ -426,9 +429,8 @@ export class AssignmentService {
       try {
         await connection.beginTransaction();
         await assertNoRecords(connection, 'sa.id', id);
-        const [result] = await connection.execute<ResultSetHeader>(
-          'DELETE FROM shift_assignments WHERE id = ?',
-          [id]
+        const [result] = await withShiftNotices(this.pool, connection, snapshot ? [snapshot.shiftId] : [], actorId, () =>
+          connection.execute<ResultSetHeader>('DELETE FROM shift_assignments WHERE id = ?', [id])
         );
         if (result.affectedRows === 0) throw new NotFoundError('Assignment not found');
         await connection.commit();
@@ -451,24 +453,14 @@ export class AssignmentService {
     });
   }
 
-  async updateAssignment(id: number, updateData: { status?: string; notes?: string; actorId?: number; reason?: string }): Promise<ShiftAssignment> {
+  async updateAssignment(id: number, updateData: { notes?: string; actorId?: number; reason?: string }): Promise<ShiftAssignment> {
     try {
       const existing = await this.getAssignmentById(id);
       if (!existing) throw new NotFoundError('Assignment not found');
 
-      const updates: string[] = [];
-      const values: SqlParam[] = [];
+      if (updateData.notes === undefined) return existing;
 
-      if (updateData.status) { updates.push('status = ?'); values.push(updateData.status); }
-      if (updateData.notes !== undefined) { updates.push('notes = ?'); values.push(updateData.notes); }
-
-      if (updates.length === 0) return existing;
-
-      values.push(id);
-      await this.pool.execute(
-        `UPDATE shift_assignments SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        values
-      );
+      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');
@@ -480,8 +472,8 @@ export class AssignmentService {
         entityId: id,
         description: `Assignment updated`,
         justification: updateData.reason ?? null,
-        before: existing ? { status: existing.status, notes: existing.notes } : null,
-        after: { status: updated.status, notes: updated.notes },
+        before: { notes: existing.notes },
+        after: { notes: updated.notes },
       });
       return updated;
     } catch (error) {
@@ -565,7 +557,7 @@ export class AssignmentService {
 
   async cancelAssignment(id: number, actorId?: number, reason?: string): Promise<ShiftAssignment> {
     const snapshot = await this.getAssignmentById(id);
-    const result = await this.orchestrator.cancelAssignment(id);
+    const result = await this.orchestrator.cancelAssignment(id, actorId);
     await this.audit.write({
       actorId: actorId ?? null,
       action: 'assignment.cancel',
@@ -580,7 +572,7 @@ export class AssignmentService {
   }
 
   async declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
-    const result = await this.orchestrator.declineAssignment(id);
+    const result = await this.orchestrator.declineAssignment(id, actorId);
     await this.audit.write({
       actorId: actorId ?? null,
       action: 'assignment.decline',
@@ -593,6 +585,8 @@ export class AssignmentService {
   }
 
   async completeAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
+    const existing = await this.getAssignmentById(id);
+    if (existing?.status === 'completed') return existing;
     const result = await this.orchestrator.completeAssignment(id);
     await this.audit.write({
       actorId: actorId ?? null,

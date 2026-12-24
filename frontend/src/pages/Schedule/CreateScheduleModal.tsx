@@ -1,5 +1,8 @@
 /**
- * CreateScheduleModal — modal form for creating a new schedule.
+ * CreateScheduleModal — modal form for creating a schedule, and for editing or
+ * copying the one given as `source`. The department of an existing schedule
+ * never changes, and the server writes the notes of a copy, so those fields
+ * are not offered there.
  *
  * WHY REACT HOOK FORM + THE SHARED ZOD SCHEMA
  * -------------------------------------------
@@ -12,7 +15,7 @@
  * state, wiring and error display so the component holds no manual value state.
  *
  * The parent still owns the async concerns (submitting flag, server error), so
- * this component takes `isCreating`/`createError` and hands validated, typed
+ * this component takes `isSaving`/`createError` and hands validated, typed
  * values to `onSubmit` — it never touches the API itself.
  *
  * @author Luca Ostinelli
@@ -25,13 +28,31 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { createScheduleBody } from '@staff-scheduler/shared';
 import type { Department } from '../../services/departmentService';
+import type { Schedule } from '../../types';
 
 export type CreateScheduleValues = z.infer<typeof createScheduleBody>;
 
+export interface ScheduleSource {
+  mode: 'edit' | 'duplicate';
+  schedule: Schedule;
+}
+
+const EMPTY = { name: '', startDate: '', endDate: '', notes: '' };
+
+/** A copy starts without dates: its period has to be another one. */
+const initialValues = (source: ScheduleSource | null) => {
+  if (!source) return EMPTY;
+  const { name, departmentId, startDate, endDate, notes } = source.schedule;
+  return source.mode === 'duplicate'
+    ? { ...EMPTY, name, departmentId }
+    : { name, departmentId, startDate: String(startDate).slice(0, 10), endDate: String(endDate).slice(0, 10), notes: notes ?? '' };
+};
+
 interface Props {
   show: boolean;
+  source: ScheduleSource | null;
   departments: Department[];
-  isCreating: boolean;
+  isSaving: boolean;
   createError: string | null;
   onClose: () => void;
   onSubmit: (values: CreateScheduleValues) => void;
@@ -39,8 +60,9 @@ interface Props {
 
 const CreateScheduleModal: React.FC<Props> = ({
   show,
+  source,
   departments,
-  isCreating,
+  isSaving,
   createError,
   onClose,
   onSubmit,
@@ -53,14 +75,20 @@ const CreateScheduleModal: React.FC<Props> = ({
     formState: { errors },
   } = useForm<CreateScheduleValues>({
     resolver: zodResolver(createScheduleBody),
-    defaultValues: { name: '', startDate: '', endDate: '', notes: '' },
+    defaultValues: EMPTY,
   });
+  const editing = source?.mode === 'edit';
+  const title = editing
+    ? t('schedule.createModal.editTitle')
+    : source
+      ? t('schedule.createModal.duplicateTitle')
+      : t('schedule.createModal.title');
 
   // Reset the fields whenever the modal is (re)opened so a previous draft or the
   // last submission never leaks into a fresh create.
   useEffect(() => {
-    if (show) reset({ name: '', startDate: '', endDate: '', notes: '' });
-  }, [show, reset]);
+    if (show) reset(initialValues(source));
+  }, [show, source, reset]);
 
   if (!show) return null;
 
@@ -76,13 +104,13 @@ const CreateScheduleModal: React.FC<Props> = ({
         <div className="modal-content">
           <div className="modal-header">
             <h5 className="modal-title" id="create-schedule-title">
-              {t('schedule.createModal.title')}
+              {title}
             </h5>
             <button
               type="button"
               className="btn-close"
               aria-label={t('common.close')}
-              disabled={isCreating}
+              disabled={isSaving}
               onClick={onClose}
             ></button>
           </div>
@@ -102,7 +130,7 @@ const CreateScheduleModal: React.FC<Props> = ({
                   type="text"
                   className={`form-control${errors.name ? ' is-invalid' : ''}`}
                   placeholder={t('schedule.createModal.namePlaceholder')}
-                  disabled={isCreating}
+                  disabled={isSaving}
                   {...register('name')}
                 />
                 {errors.name && <div className="invalid-feedback">{errors.name.message}</div>}
@@ -116,7 +144,7 @@ const CreateScheduleModal: React.FC<Props> = ({
                     id="schedule-start"
                     type="date"
                     className={`form-control${errors.startDate ? ' is-invalid' : ''}`}
-                    disabled={isCreating}
+                    disabled={isSaving}
                     {...register('startDate')}
                   />
                   {errors.startDate && (
@@ -131,7 +159,7 @@ const CreateScheduleModal: React.FC<Props> = ({
                     id="schedule-end"
                     type="date"
                     className={`form-control${errors.endDate ? ' is-invalid' : ''}`}
-                    disabled={isCreating}
+                    disabled={isSaving}
                     {...register('endDate')}
                   />
                   {errors.endDate && (
@@ -139,66 +167,62 @@ const CreateScheduleModal: React.FC<Props> = ({
                   )}
                 </div>
               </div>
-              <div className="mb-3">
-                <label htmlFor="schedule-department" className="form-label">
-                  {t('schedule.createModal.department')}
-                </label>
-                <select
-                  id="schedule-department"
-                  className={`form-select${errors.departmentId ? ' is-invalid' : ''}`}
-                  disabled={isCreating || departments.length === 0}
-                  defaultValue=""
-                  {...register('departmentId', { valueAsNumber: true })}
-                >
-                  <option value="" disabled>
-                    {departments.length === 0
-                      ? t('schedule.createModal.noDepartmentsAvailable')
-                      : t('schedule.createModal.selectDepartment')}
-                  </option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={String(d.id)}>
-                      {d.name}
+              {!source && (
+                <div className="mb-3">
+                  <label htmlFor="schedule-department" className="form-label">
+                    {t('schedule.createModal.department')}
+                  </label>
+                  <select
+                    id="schedule-department"
+                    className={`form-select${errors.departmentId ? ' is-invalid' : ''}`}
+                    disabled={isSaving || departments.length === 0}
+                    defaultValue=""
+                    {...register('departmentId', { valueAsNumber: true })}
+                  >
+                    <option value="" disabled>
+                      {departments.length === 0
+                        ? t('schedule.createModal.noDepartmentsAvailable')
+                        : t('schedule.createModal.selectDepartment')}
                     </option>
-                  ))}
-                </select>
-                {errors.departmentId && (
-                  <div className="invalid-feedback">{t('schedule.createModal.departmentRequired')}</div>
-                )}
-              </div>
-              <div className="mb-3">
-                <label htmlFor="schedule-description" className="form-label">
-                  {t('schedule.createModal.description')}
-                </label>
-                <textarea
-                  id="schedule-description"
-                  className="form-control"
-                  rows={2}
-                  placeholder={t('schedule.createModal.descriptionPlaceholder')}
-                  disabled={isCreating}
-                  {...register('notes')}
-                />
-              </div>
+                    {departments.map((d) => (
+                      <option key={d.id} value={String(d.id)}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.departmentId && (
+                    <div className="invalid-feedback">{t('schedule.createModal.departmentRequired')}</div>
+                  )}
+                </div>
+              )}
+              {source?.mode !== 'duplicate' && (
+                <div className="mb-3">
+                  <label htmlFor="schedule-description" className="form-label">
+                    {t('schedule.createModal.description')}
+                  </label>
+                  <textarea
+                    id="schedule-description"
+                    className="form-control"
+                    rows={2}
+                    placeholder={t('schedule.createModal.descriptionPlaceholder')}
+                    disabled={isSaving}
+                    {...register('notes')}
+                  />
+                </div>
+              )}
             </div>
             <div className="modal-footer">
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={onClose}
-                disabled={isCreating}
+                disabled={isSaving}
               >
                 {t('common.cancel')}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={isCreating}>
-                {isCreating ? (
-                  <>
-                    <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                    {t('schedule.createModal.creating')}
-                  </>
-                ) : (
-                  <>
-                    <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>{t('schedule.createModal.title')}
-                  </>
-                )}
+              <button type="submit" className="btn btn-primary" disabled={isSaving}>
+                {isSaving && <span className="spinner-border spinner-border-sm me-2" role="status"></span>}
+                {editing ? t('common.save') : title}
               </button>
             </div>
           </form>

@@ -116,14 +116,17 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     '/import-vcard',
     requirePermission('user.manage'),
     validateBody(importVcardBody),
+    scope.reach('user.manage', 'orgUnit', 'body.orgUnitId'),
     async (req: Request, res: Response) => {
-      const { vcf, defaultPassword, sendInvitation } = res.locals.body as {
+      const { vcf, orgUnitId, defaultPassword, sendInvitation } = res.locals.body as {
         vcf: string;
+        orgUnitId: number;
         defaultPassword?: string;
         sendInvitation?: boolean;
       };
       const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
       const out = await service.importVcf(vcf, {
+        orgUnitId,
         defaultPasswordHash: passwordHash,
         sendInvitations: sendInvitation,
         createdBy: req.user!.id,

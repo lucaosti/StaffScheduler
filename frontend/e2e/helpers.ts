@@ -82,7 +82,7 @@ export async function rowsOf<T>(page: Page, path: string): Promise<T[]> {
 }
 
 /**
- * A new account holding `role`, in one org unit when named, and a page signed
+ * A new account holding `role`, for one org unit when named, and a page signed
  * in as them: for specs that change the account or need a scope no demo account has.
  */
 export async function newAccountPage(
@@ -94,14 +94,15 @@ export async function newAccountPage(
   const idOf = async (path: string, name: string) =>
     (await rowsOf<{ id: number; name: string }>(admin, path)).find((row) => row.name === name)!.id;
   const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
+  const orgUnitId = await idOf('org/units', unitName ?? 'Surgery');
   const created = await admin.request.post('/api/v1/users', {
-    data: { ...account, firstName: 'New', lastName: role },
+    data: { ...account, firstName: 'New', lastName: role, orgUnitId },
   });
   expect(created.status()).toBe(201);
   const granted = await admin.request.post(`/api/v1/roles/users/${(await created.json()).data.id}`, {
     data: {
       roleId: await idOf('roles', role),
-      scopeOrgUnitId: unitName ? await idOf('org/units', unitName) : null,
+      scopeOrgUnitId: unitName ? orgUnitId : null,
     },
   });
   expect(granted.status()).toBe(201);

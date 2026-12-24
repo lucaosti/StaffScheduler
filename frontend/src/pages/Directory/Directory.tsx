@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import CredentialChoice from '../../components/CredentialChoice';
 import InvitationNotice from '../../components/InvitationNotice';
+import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -60,6 +61,7 @@ const Directory: React.FC = () => {
   const [vcfFileName, setVcfFileName] = useState('');
   const [preview, setPreview] = useState<VcardImportPreviewRow[] | null>(null);
   const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
+  const [orgUnitId, setOrgUnitId] = useState<number>();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
@@ -81,7 +83,8 @@ const Directory: React.FC = () => {
   const doPreview = () =>
     act(previewImport.mutateAsync(vcfText as string).then((result) => setPreview(result.data?.rows ?? [])));
 
-  const doImport = () => act(runImport.mutateAsync({ vcf: vcfText as string, credential }));
+  const doImport = () =>
+    act(runImport.mutateAsync({ vcf: vcfText as string, orgUnitId: orgUnitId as number, credential }));
 
   const resetImport = () => {
     setVcfText(null);
@@ -339,6 +342,9 @@ const Directory: React.FC = () => {
                   {willCreate > 0 && (
                     <div className="row g-2 align-items-end">
                       <div className="col-md-4">
+                        <OrgUnitSelect value={orgUnitId} onChange={setOrgUnitId} />
+                      </div>
+                      <div className="col-md-4">
                         <CredentialChoice value={credential} onChange={setCredential} />
                       </div>
                       <div className="col-auto">
@@ -346,7 +352,7 @@ const Directory: React.FC = () => {
                           type="button"
                           className="btn btn-primary"
                           onClick={doImport}
-                          disabled={runImport.isPending || ('password' in credential && credential.password.length < 8)}
+                          disabled={runImport.isPending || !orgUnitId || ('password' in credential && credential.password.length < 8)}
                         >
                           {t('directory.bulkImport.confirmImport', {
                             count: willCreate,

@@ -4,10 +4,9 @@
  * The structure an HR administrator would create on day one: per department
  * spec (`name:count`) an org unit, a head whose Manager role is SCOPED to that
  * unit, a department bridged to the unit, and a roster created through
- * `POST /employees/batch` and placed in the unit. Every step is a real
- * request with the administrator's own session, so the setup itself
- * exercises employee creation, role grants, org-unit membership and
- * department membership.
+ * `POST /employees/batch`, which places it in the department's unit. Every
+ * step is a real request with the administrator's own session, so the setup
+ * itself exercises employee creation, role grants and department membership.
  *
  * Everything the simulation creates is named `SIM <name>` and every
  * synthetic account is `sim.<slug>.<n>@simulation.local` — deterministic, so
@@ -120,7 +119,7 @@ async function createAccounts(
   world: World,
   accounts: Array<{ email: string; firstName: string; lastName: string; employeeId: string; position: string }>,
   employeeRoleId: number,
-  departmentId: number | null
+  placement: { departmentIds: number[] } | { orgUnitId: number }
 ): Promise<Map<string, number>> {
   const ids = new Map<string, number>();
   for (let i = 0; i < accounts.length; i += BATCH) {
@@ -133,7 +132,7 @@ async function createAccounts(
           password: SIM_PASSWORD,
           roleIds: [employeeRoleId],
           hourlyRate: 20,
-          ...(departmentId ? { departmentIds: [departmentId] } : {}),
+          ...placement,
         })),
       }
     );
@@ -156,7 +155,7 @@ async function ensureHead(world: World, spec: DepartmentSpec, orgUnitId: number,
       world,
       [{ email, firstName: 'Head', lastName: spec.name, employeeId: `SIM-${slug}-HEAD`, position: `[SIM] ${spec.name} head` }],
       roles.employee,
-      null
+      { orgUnitId }
     );
     headId = created.get(email) ?? null;
     if (headId === null) throw new Error(`cannot create head for ${spec.name}`);
@@ -169,14 +168,12 @@ async function ensureHead(world: World, spec: DepartmentSpec, orgUnitId: number,
     justification: '[SIM] department head',
   });
   world.outcome(admin, grant, 'setup.grant_manager');
-  const member = await admin.client.post(`/org/units/${orgUnitId}/members`, { userId: headId, isPrimary: true });
-  world.outcome(admin, member, 'setup.head_membership');
   const unit = await admin.client.put(`/org/units/${orgUnitId}`, { managerUserId: headId });
   world.expectOk(admin, unit, 'setup.unit_manager');
   return headId;
 }
 
-export async function setupSimOrgs(world: World, specs: DepartmentSpec[], concurrency: number): Promise<void> {
+export async function setupSimOrgs(world: World, specs: DepartmentSpec[]): Promise<void> {
   world.log.section('SETUP: simulated organization (administrator, over HTTP)');
   const roles = await roleIds(world);
 
@@ -203,20 +200,8 @@ export async function setupSimOrgs(world: World, specs: DepartmentSpec[], concur
       };
     });
     const missing = wanted.filter((w) => !existing.has(w.email));
-    const created = await createAccounts(world, missing, roles.employee, departmentId);
-    // Placed concurrently, as an HR team working in parallel would. A failure
-    // is a finding, and is then retried on its own: a person left without a
-    // primary unit would make every later request of theirs unroutable, and
-    // the run would report that consequence instead of continuing to test.
-    const failed: typeof missing = [];
-    await runWithConcurrency(missing.filter((m) => created.has(m.email)), concurrency, async (m) => {
-      const res = await world.admin.client.post(`/org/units/${orgUnitId}/members`, { userId: created.get(m.email), isPrimary: true });
-      if (!world.expectOk(world.admin, res, 'setup.employee_membership')) failed.push(m);
-    });
-    for (const m of failed) {
-      const res = await world.admin.client.post(`/org/units/${orgUnitId}/members`, { userId: created.get(m.email), isPrimary: true });
-      world.expectOk(world.admin, res, 'setup.employee_membership.retry');
-    }
+    // The department's org unit becomes their primary one.
+    const created = await createAccounts(world, missing, roles.employee, { departmentIds: [departmentId] });
     world.log.info(
       `Department "${name}": unit #${orgUnitId}, department #${departmentId}, head #${headId}, ` +
         `${existing.size} existing + ${created.size} new employee account(s).`

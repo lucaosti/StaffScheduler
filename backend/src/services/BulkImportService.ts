@@ -211,8 +211,11 @@ export const mapShiftRows = (rows: string[][]): { rows: ShiftRow[]; errors: Impo
 export class BulkImportService {
   constructor(private pool: Pool) {}
 
-  /** Without a `defaultPassword` every person imported is invited to choose their own. */
-  async importEmployees(csv: string, defaultPassword: string | undefined, actor: User): Promise<ImportResult> {
+  /**
+   * Everyone imported belongs to `orgUnitId`. Without a `defaultPassword` they
+   * are invited to choose their own.
+   */
+  async importEmployees(csv: string, orgUnitId: number, defaultPassword: string | undefined, actor: User): Promise<ImportResult> {
     const parsed = parseCsv(csv);
     const { rows, errors } = mapEmployeeRows(parsed);
     if (errors.length > 0) return { inserted: 0, errors };
@@ -270,6 +273,10 @@ export class BulkImportService {
           await conn.execute(
             `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES (?, ?, NULL)`,
             [userRes.insertId, roleId]
+          );
+          await conn.execute(
+            'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
+            [userRes.insertId, orgUnitId]
           );
           if (defaultPassword === undefined) {
             const link = await invitations.invite(userRes.insertId, conn);

@@ -23,8 +23,8 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
-import { ConflictError, NotFoundError } from '../errors';
+import { inClause, limitOffsetClause } from '../utils/sql';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
 import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
@@ -85,6 +85,15 @@ export class UserService {
             userData.departmentIds.flatMap(deptId => [userId, deptId])
           );
         }
+        const unitIds = await this.unitsOf(connection, userData);
+        if (unitIds.length > 0) {
+          await connection.execute(
+            `INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES ${unitIds.map(() => '(?, ?, ?)').join(', ')}`,
+            unitIds.flatMap((unitId, i) => [userId, unitId, i === 0 ? 1 : 0])
+          );
+        } else if (userData.orgUnitId !== null) {
+          throw new ValidationError('Choose an org unit, or a department that belongs to one');
+        }
         if (userData.skillIds && userData.skillIds.length > 0) {
           const ph = userData.skillIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -119,6 +128,22 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** The org units a new account belongs to, the primary one first: the chosen one, then its departments'. */
+  private async unitsOf(
+    connection: PoolConnection,
+    { orgUnitId, departmentIds = [] }: CreateUserRequest
+  ): Promise<number[]> {
+    const units = orgUnitId ? [orgUnitId] : [];
+    if (departmentIds.length > 0) {
+      const ids = inClause(departmentIds);
+      const [rows] = await connection.execute<RowDataPacket[]>(
+        `SELECT org_unit_id FROM departments WHERE id IN (${ids}) AND org_unit_id IS NOT NULL ORDER BY FIELD(id, ${ids})`
+      );
+      units.push(...rows.map((r) => r.org_unit_id as number));
+    }
+    return [...new Set(units)];
   }
 
   async getUserById(id: number): Promise<User | null> {

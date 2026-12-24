@@ -297,7 +297,8 @@ async function webhooks(world: World, tag: string, state: AdminState): Promise<v
   const adminRole = listOf<{ id: number; name: string }>(roles.body.data).find((r) => r.name === 'Administrator');
   if (!adminRole) return world.dbFinding('roles', 'no Administrator role listed');
   const email = `sim.integrations.${tag}@simulation.local`;
-  const created = await c.post<{ id: number }>('/employees', { email, password: SIM_PASSWORD, firstName: 'Integration', lastName: 'Admin', roleIds: [adminRole.id] });
+  const { orgUnitId } = world.departments[0];
+  const created = await c.post<{ id: number }>('/employees', { email, password: SIM_PASSWORD, firstName: 'Integration', lastName: 'Admin', roleIds: [adminRole.id], orgUnitId });
   if (!world.expectOk(world.admin, created, 'admin.integration_admin.create')) return;
   world.expectOk(world.admin, await c.put(`/users/${created.body.data.id}`, { organizationName: `SIM Org ${tag}` }), 'admin.integration_admin.org');
   const owner = await login(world, 'ADMIN', email, SIM_PASSWORD);
@@ -318,13 +319,14 @@ async function webhooks(world: World, tag: string, state: AdminState): Promise<v
 /** Accounts imported by CSV and vCard, recorded for verification. */
 export async function importAccounts(world: World, tag: string, ledgerImported: Set<string>): Promise<void> {
   const c = world.admin.client;
+  const { orgUnitId } = world.departments[0];
   const csvEmail = `sim.import.${tag}@simulation.local`;
-  const csv = await c.post('/import/employees', { csv: `email,firstName,lastName,role\n${csvEmail},Imported,CSV,Employee`, defaultPassword: SIM_PASSWORD });
+  const csv = await c.post('/import/employees', { csv: `email,firstName,lastName,role\n${csvEmail},Imported,CSV,Employee`, orgUnitId, defaultPassword: SIM_PASSWORD });
   if (world.expectOk(world.admin, csv, 'admin.import.csv')) ledgerImported.add(csvEmail);
   const vcfEmail = `sim.vcard.${tag}@simulation.local`;
   const vcf = `BEGIN:VCARD\nVERSION:3.0\nFN:Imported VCard\nN:VCard;Imported;;;\nEMAIL:${vcfEmail}\nEND:VCARD`;
   world.expectOk(world.admin, await c.post('/directory/import-vcard/preview', { vcf }), 'admin.import.vcard_preview');
-  if (world.expectOk(world.admin, await c.post('/directory/import-vcard', { vcf, defaultPassword: SIM_PASSWORD }), 'admin.import.vcard')) {
+  if (world.expectOk(world.admin, await c.post('/directory/import-vcard', { vcf, orgUnitId, defaultPassword: SIM_PASSWORD }), 'admin.import.vcard')) {
     ledgerImported.add(vcfEmail);
   }
 }
@@ -369,7 +371,8 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
   world.expectOk(admin, await c.post('/approval-workflows/escalate'), 'admin.escalate');
   if (thorough) {
     const exp = await c.post<{ id: number }>('/integrations/payroll/export', { startDate: ctx.periodStart, endDate: ctx.periodEnd });
-    if (world.expectOk(admin, exp, 'admin.payroll.create')) {
+    // Refused while no attendance period of these days is closed.
+    if (world.outcome(admin, exp, 'admin.payroll.create') && exp.body.data) {
       world.expectOk(admin, await c.get(`/integrations/payroll/export/${exp.body.data.id}`), 'admin.payroll.get');
     }
     world.expectOk(admin, await c.get('/integrations/payroll/export'), 'admin.payroll.list');
@@ -489,6 +492,7 @@ export async function destroy(world: World, state: AdminState, tag: string, sche
     password: SIM_PASSWORD,
     firstName: 'Temp',
     lastName: 'User',
+    orgUnitId: dept.orgUnitId,
   });
   if (world.expectOk(admin, user, 'admin.user.create')) state.disposable.push(['DELETE', `/users/${user.body.data.id}`]);
   const emp = await c.post<{ id: number }>('/employees', {

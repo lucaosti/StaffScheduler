@@ -19,6 +19,7 @@ test('an invited person chooses a password and signs in', async ({ browser, brow
   await admin.locator('#account-email').fill(email);
   await admin.getByLabel('First name').fill('Invited');
   await admin.getByLabel('Last name').fill('Person');
+  await admin.getByLabel('Org unit').selectOption({ index: 1 });
   await admin.getByRole('button', { name: 'Create account' }).click();
   const link = new URL(await admin.getByLabel(`Give ${email} this one-time link`).inputValue());
   await admin.context().close();

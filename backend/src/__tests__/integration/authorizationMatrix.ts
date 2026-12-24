@@ -109,9 +109,15 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /attendance/{id}': owned('the punching user, or attendance.read/approve over their unit'),
   'POST /attendance/{id}/approve': unit('attendance.approve'),
   'POST /attendance/{id}/reject': unit('attendance.approve'),
+  'POST /attendance/{id}/correct': unit('attendance.approve'),
   'POST /attendance/{id}/clock-out': self('the caller\'s own open punch'),
   'POST /attendance/clock-in': self('the caller\'s own punch'),
   'GET /attendance/cost-estimate': mod('budgets', unit('attendance.read')),
+  'GET /attendance/timesheet': unit('attendance.read'),
+  'GET /attendance/periods': filtered('attendance.read'),
+  'POST /attendance/periods': unit('attendance.approve'),
+  'DELETE /attendance/periods/{id}': unit('attendance.approve'),
+  'GET /attendance/periods/{id}/export': unit('attendance.read'),
   'POST /attendance/kiosk/punch': mod('kiosk', pub('kiosk device credential, bound to one department')),
 
   'GET /audit-logs': org(AUDIT, 'audit.read'),
@@ -175,7 +181,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /departments/{id}/users': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
   'DELETE /departments/{id}/users/{userId}': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
 
-  'POST /directory/import-vcard': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'user.manage'),
+  'POST /directory/import-vcard': unit('user.manage'),
   'POST /directory/import-vcard/preview': org('parses a file of accounts for the whole organization; writes nothing', 'user.manage'),
   'GET /directory/me': self('the caller\'s own profile'),
   'GET /directory/users/{id}': unit('user.read'),
@@ -229,7 +235,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   // CSV rows of employees name no unit (accounts are created in none, roles go
   // through UserAuthorityService); CSV rows of shifts name a schedule and a
   // department, each checked against the importer's scope.
-  'POST /import/employees': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'employee.manage'),
+  'POST /import/employees': unit('employee.manage'),
   'POST /import/shifts': unit('shift.manage'),
 
   'GET /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
@@ -387,7 +393,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /shift-swap/open': self('offers within the caller\'s units'),
   'POST /shift-swap/open': self('the caller must own the offered assignment'),
   'POST /shift-swap/open/{id}/cancel': self('the offerer only'),
-  'POST /shift-swap/open/{id}/claim': self('a claimant within the offer\'s units'),
+  'POST /shift-swap/open/{id}/claim': owned('someone in the units that see the offer, giving an assignment of their own'),
 
   'GET /shifts': filtered('schedule.read'),
   'GET /shifts/export': filtered('schedule.read'),
@@ -418,8 +424,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /sso/providers/{id}': mod('sso', org(CONFIG, 'settings.manage')),
   'GET /system/info': pub('version information'),
 
-  'GET /time-off': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
-  'GET /time-off/export': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
+  'GET /time-off': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
+  'GET /time-off/export': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
   'POST /time-off': owned('a request for the caller themselves, or an absence recorded with timeoff.approve over the person\'s unit'),
   'GET /time-off/{id}': owned('the requester, or timeoff.approve over their unit'),
   'POST /time-off/{id}/approve': unit('timeoff.approve'),

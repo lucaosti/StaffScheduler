@@ -7,33 +7,26 @@
  * nothing here knows or asks who is acting, and nothing here writes an audit
  * row. `AssignmentService` supplies both.
  *
- * WHY EACH TRANSITION GUARDS ON THE CURRENT STATUS IN THE `WHERE` CLAUSE
- * (`... WHERE id = ? AND status = 'pending'`) RATHER THAN READING THEN
- * WRITING. Read-check-write is racy: two concurrent confirmations both read
- * `pending` and both write, and the second silently succeeds. Folding the
- * precondition into the UPDATE makes the check and the write one atomic
- * statement, so `affectedRows === 0` is an unambiguous "the assignment was not
- * in a state this transition applies to" — reported as `NotFoundError` rather
- * than a false success. The same reasoning is why `pending_approvals` keeps its
- * raw `WHERE status = 'pending'` guard alongside the ApprovalStateMachine.
+ * Every status change goes through `transition`: `AssignmentStateMachine` says
+ * whether it is legal, and the UPDATE repeats the status it was read in, so a
+ * concurrent change makes it match no row and answer 409 instead of being
+ * overwritten.
  *
- * `declineAssignment` deliberately delegates to `cancelAssignment`: declining
- * and cancelling reach the same terminal state and the same row shape. They are
- * kept as separate entry points because the CALLER's intent differs (the
- * employee refused vs a manager withdrew it), and that distinction is preserved
- * where it matters — in the audit action the service records — rather than by
- * duplicating identical SQL here.
+ * Declining and cancelling reach the same status. They are separate because the
+ * intent differs: a refusal of confirmed work is something the manager must hear.
  *
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { ShiftAssignment } from '../types';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
+import { AssignmentAction, nextState } from './AssignmentStateMachine';
+import { noticeDeclined, withShiftNotices } from './shiftNotices';
 import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { DateUtils } from '../utils';
 
@@ -79,78 +72,60 @@ export class AssignmentOrchestrator {
     };
   }
 
-  async confirmAssignment(id: number): Promise<ShiftAssignment> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        const [result] = await connection.execute<ResultSetHeader>(
+  /**
+   * Applies `action` to the assignment. `around` receives the write and may add
+   * work to its transaction.
+   */
+  private async transition(
+    id: number,
+    action: AssignmentAction,
+    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = (
+      _conn,
+      _before,
+      write
+    ) => write()
+  ): Promise<ShiftAssignment> {
+    const before = await this.fetchById(id);
+    if (!before) throw new NotFoundError('Assignment not found');
+    const status = nextState(before.status, action);
+
+    await withTransaction(this.pool, (conn) =>
+      around(conn, before, async () => {
+        const [result] = await conn.execute<ResultSetHeader>(
           `UPDATE shift_assignments
-          SET status = 'confirmed', confirmed_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND status = 'pending'`,
-          [id]
+              SET status = ?${status === 'confirmed' ? ', confirmed_at = CURRENT_TIMESTAMP' : ''}
+            WHERE id = ? AND status = ?`,
+          [status, id, before.status]
         );
-        if (result.affectedRows === 0) throw new NotFoundError('Assignment not found or already confirmed');
-        await connection.commit();
-        logger.info(`Assignment confirmed successfully: ${id}`);
-        const confirmed = await this.fetchById(id);
-        if (!confirmed) throw new NotFoundError('Assignment not found after confirmation');
-        return confirmed;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to confirm assignment:', error);
-        throw error;
-      }
+        if (result.affectedRows === 0) throw new ConflictError(`The assignment is no longer ${before.status}`);
+      })
+    );
+    logger.info(`Assignment ${id} is now ${status}`);
+
+    const after = await this.fetchById(id);
+    if (!after) throw new NotFoundError('Assignment not found');
+    return after;
+  }
+
+  confirmAssignment(id: number): Promise<ShiftAssignment> {
+    return this.transition(id, 'confirm');
+  }
+
+  cancelAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
+    return this.transition(id, 'cancel', (conn, before, write) =>
+      withShiftNotices(this.pool, conn, [before.shiftId], actorId, write)
+    );
+  }
+
+  declineAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
+    return this.transition(id, 'cancel', async (conn, before, write) => {
+      await withShiftNotices(this.pool, conn, [before.shiftId], actorId, write);
+      if (before.status === 'confirmed') await noticeDeclined(this.pool, conn, before, actorId);
     });
   }
 
-  async cancelAssignment(id: number): Promise<ShiftAssignment> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        const [result] = await connection.execute<ResultSetHeader>(
-          `UPDATE shift_assignments
-          SET status = 'cancelled'
-          WHERE id = ? AND status IN ('pending', 'confirmed')`,
-          [id]
-        );
-        if (result.affectedRows === 0) throw new NotFoundError('Assignment not found or already cancelled');
-        await connection.commit();
-        logger.info(`Assignment cancelled successfully: ${id}`);
-        const cancelled = await this.fetchById(id);
-        if (!cancelled) throw new NotFoundError('Assignment not found after cancellation');
-        return cancelled;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to cancel assignment:', error);
-        throw error;
-      }
-    });
-  }
-
-  async declineAssignment(id: number): Promise<ShiftAssignment> {
-    return this.cancelAssignment(id);
-  }
-
-  async completeAssignment(id: number): Promise<ShiftAssignment> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        const existing = await this.fetchById(id);
-        if (!existing) throw new NotFoundError('Assignment not found');
-        if (existing.status === 'completed') return existing;
-        if (existing.status !== 'confirmed') throw new ConflictError('Only confirmed assignments can be marked as completed');
-        await connection.execute(
-          'UPDATE shift_assignments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-          ['completed', id]
-        );
-        const updated = await this.fetchById(id);
-        if (!updated) throw new Error('Failed to retrieve completed assignment');
-        logger.info(`Assignment ${id} marked as completed`);
-        return updated;
-      } catch (error) {
-        logger.error('Error completing assignment:', error);
-        throw error;
-      }
-    });
+  completeAssignment(id: number): Promise<ShiftAssignment> {
+    return this.transition(id, 'complete');
   }
 
   async getAssignmentStatistics(scheduleId: number): Promise<{

@@ -154,6 +154,8 @@ export interface CreateUserRequest {
   position?: string;
   hourlyRate?: number;
   departmentIds?: number[];
+  /** The primary org unit; absent, the first department's. `null`: nobody is there to choose one. */
+  orgUnitId?: number | null;
   skillIds?: number[];
 }
 
@@ -244,7 +246,6 @@ export interface UpdateScheduleRequest {
   name?: string;
   startDate?: string;
   endDate?: string;
-  status?: 'draft' | 'published' | 'archived';
   departmentId?: number;
   notes?: string;
   /** Schedule this one continues from; null restores the default. */

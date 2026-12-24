@@ -274,6 +274,7 @@ export class SsoAuthService {
       firstName: profile.givenName || givenFallback || 'SSO',
       lastName: profile.familyName || familyFallback.join(' ') || 'User',
       roleIds: provider.defaultRoleId ? [provider.defaultRoleId] : undefined,
+      orgUnitId: null,
     });
     if (provider.organizationName) {
       await userService.updateUser(created.id as number, { organizationName: provider.organizationName });

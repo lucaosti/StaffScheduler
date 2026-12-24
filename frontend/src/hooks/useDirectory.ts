@@ -67,8 +67,8 @@ export function useDirectoryMutations() {
       mutationFn: (vcf: string) => previewVcardImport(vcf),
     }),
     runImport: useMutation({
-      mutationFn: ({ vcf, credential }: { vcf: string; credential: InitialCredential }) =>
-        importVcard(vcf, credential),
+      mutationFn: ({ vcf, orgUnitId, credential }: { vcf: string; orgUnitId: number; credential: InitialCredential }) =>
+        importVcard(vcf, orgUnitId, credential),
       onSuccess: invalidate,
     }),
   };

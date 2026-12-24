@@ -505,6 +505,13 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
   `sendInvitation: true`, on `POST /users`, `POST /employees` and its batch, and
   (as `defaultPassword`) on the CSV and vCard imports. An invited account gets a
   random password nobody knows until its owner chooses one.
+- **A new account always has a primary org unit**, since its manager decides the
+  person's requests: `orgUnitId` if given, otherwise the unit of the first
+  department in `departmentIds` that belongs to one; the units of the other
+  departments are added as secondary memberships. With neither, the answer is
+  `400`. The imports take one required `orgUnitId` for the whole file. Accounts
+  provisioned by SSO are the exception: nobody is there to choose, so an
+  administrator places them afterwards.
 - **With email configured** the link is sent, and `invitationLink` is `null`.
   **Without it** the response carries the link once, for the administrator to
   hand over; self-service reset is then unavailable, which `GET /system/info`
@@ -666,13 +673,13 @@ A role granted with `user_roles.scope_org_unit_id = X` gives its permissions ove
 
 **Where a row lives.** Departments and org units are separate hierarchies bridged by `departments.org_unit_id`: a schedule, shift, assignment (through its shift) or cost plan is in scope when its department's org unit is; a person, their time-off requests and attendance records are in scope when any org unit they belong to (`user_org_units`) is; a loan is decided by its receiving unit; a shift swap spans both assignments' units and an employee pairing both people, and each is reachable only when **both** are in scope; an on-call period or a shift template is in scope through its department; a policy exception through its target shift (or, for other targets, its requester). `department.manage` granted for a unit reaches the departments of that unit; granted for the whole organization, it reaches only those its holder heads, and `settings.manage` reaches the rest. A department whose org unit is `NULL` is reachable only by unscoped callers — which is why a scoped manager cannot create a department in no org unit. A **person** in no org unit is likewise reachable only by unscoped callers — "in no unit" is not "in mine" — with one explicit opt-in for account creation and placement: a scoped manager may add such a person to their own org unit (`POST /org/units/:id/members`) or to a department in their scope (`POST /departments/:id/users`), and may edit such an account through the anti-escalation guard below, which keeps its permission-subset rule. Every other write about a person — preferences, contract assignment, skills, on-call, shift assignments, pairings, loans — answers 404 for an unassigned person to a scoped caller. A loan must also lend a member of its source unit (`400` otherwise).
 
-**How routes declare it.** Routes keep `requirePermission` and add a declaration from `middleware/accessScope.ts` after their `validate*` middleware — `scope.reach('schedule.manage', 'schedule', 'params.id')` for a row, `scope.ownerOr('assignment.manage', 'assignment', 'params.id')` where the owner passes without the permission. Ids named in request bodies are declared the same way (`body.shiftId`, `body.userId`, `body.departmentId`, `body.assignments[].shiftId`), so a record cannot be created in, or moved into, another unit — this covers `POST /users` and `POST /employees` (`departmentIds`), department writes (`PUT /departments/:id` with a new `orgUnitId`, `POST /departments`, adding or removing a department member), and `POST /import/shifts`, which requires `shift.manage` and checks every CSV row's schedule and department before writing anything. On-call periods (create, edit, delete, assign), shift templates, a person's contract assignment and preferences, employee pairings, and the decisions on policy exceptions are scoped the same way. An id list is resolved in chunks of 1,000, so a large import stays far below MySQL's placeholder limit. A guard reading a value that has not been parsed yet, or that is not an id, fails closed with a `500` rather than checking nothing. All ids at one path cost one query; batch endpoints with one outcome per row resolve the whole batch once and check each row against it. List and aggregate endpoints (schedules, shifts, assignments, employees, accounts, departments, time-off, attendance, loans, cost plans, pairings, policy exceptions, reports, the dashboard, the timeline and the aggregate calendar feed) pass `scopeFilter(user, code)` (or `scopeFor`) to the service, and an empty scope matches no rows.
+**How routes declare it.** Routes keep `requirePermission` and add a declaration from `middleware/accessScope.ts` after their `validate*` middleware — `scope.reach('schedule.manage', 'schedule', 'params.id')` for a row, `scope.ownerOr('assignment.manage', 'assignment', 'params.id')` where the owner passes without the permission. Ids named in request bodies are declared the same way (`body.shiftId`, `body.userId`, `body.departmentId`, `body.assignments[].shiftId`), so a record cannot be created in, or moved into, another unit — this covers `POST /users` and `POST /employees` (`departmentIds`, `orgUnitId`), both account imports (`orgUnitId`), department writes (`PUT /departments/:id` with a new `orgUnitId`, `POST /departments`, adding or removing a department member), and `POST /import/shifts`, which requires `shift.manage` and checks every CSV row's schedule and department before writing anything. On-call periods (create, edit, delete, assign), shift templates, a person's contract assignment and preferences, employee pairings, and the decisions on policy exceptions are scoped the same way. An id list is resolved in chunks of 1,000, so a large import stays far below MySQL's placeholder limit. A guard reading a value that has not been parsed yet, or that is not an id, fails closed with a `500` rather than checking nothing. All ids at one path cost one query; batch endpoints with one outcome per row resolve the whole batch once and check each row against it. List and aggregate endpoints (schedules, shifts, assignments, employees, accounts, departments, time-off, attendance, loans, cost plans, pairings, policy exceptions, reports, the dashboard, the timeline and the aggregate calendar feed) pass `scopeFilter(user, code)` (or `scopeFor`) to the service, and an empty scope matches no rows.
 
 **A draft is hidden by its state, not by a permission.** Every employee holds `schedule.read`, so a schedule that was never published (a draft, or a draft archived without publishing) is shown only to holders of a planning permission (`schedule.manage`, `schedule.publish`, `schedule.optimize`, `shift.manage`, `assignment.manage`) in the units where they hold it. `AccessPolicy.draftUnits(user)` returns those units and `AccessPolicy.visibleSchedule(...)` is the SQL condition that the schedule, shift and assignment lists, the timeline, the dashboard and the aggregate calendar feed all use. A single row is checked by the same guards as its scope, so a hidden draft answers `404`, and so do confirming, declining and swapping an assignment on it. The personal and department calendar feeds, shift swaps, department shift counts and the shift linked to a clock-in use published schedules only, for everyone.
 
 **Out of scope is `404`, not `403`.** An out-of-scope row — in the path or in the body — gets exactly the response a missing one gets, so a scoped caller cannot enumerate other units' ids or learn which unit owns them. `403` stays for what the caller already knows about themselves: lacking the permission, or acting on someone else's record without the authority to.
 
-Every mounted operation's permission, ownership and scope rule is declared in `backend/src/__tests__/integration/authorizationMatrix.ts`, and `authorization.integration.test.ts` holds the real app to it for an Administrator, a scoped and an unscoped Manager, an Employee, a delegatee and an unauthenticated caller — including other units' ids in paths and bodies. A route (or a method on it) without an entry fails that suite, every `unit` operation must be probed with another unit's ids and every `filtered` one list-probed, and `org` and `shared` entries must state their reason. `shared` is allowed only on reads, and a signed-in operation with no route gate that is neither self-service nor owner-decided must declare the codes its handler checks.
+Every mounted operation's permission, ownership and scope rule is declared in `backend/src/__tests__/integration/authorizationMatrix.ts`, and `authorization.integration.test.ts` holds the real app to it for an Administrator, a scoped and an unscoped Manager, an Employee, a delegatee and an unauthenticated caller — including other units' ids in paths and bodies. A route (or a method on it) without an entry fails that suite, every `unit` operation must be probed with another unit's ids, every `filtered` one list-probed, every `self` one on an id tried on someone else's row, every permission checked in a handler tried without it, and `org` and `shared` entries must state their reason. `shared` is allowed only on reads, and a signed-in operation with no route gate that is neither self-service nor owner-decided must declare the codes its handler checks.
 
 `RbacService.getDescendantOrgUnitIds(rootId)` uses a single `WITH RECURSIVE` CTE. No N+1 queries.
 
@@ -712,7 +719,7 @@ One rule, enforced by `UserAuthorityService` on every surface that writes accoun
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
 - **The default role**: an account created without `roleIds` (the Employees page, `POST /users`, a new SSO account whose provider has no default role) gets the role marked as default, organization-wide. It is `Employee` until an administrator picks another in Roles & Permissions (`PUT /roles/:id` with `isDefault: true`), and it cannot be deleted while it is the default. An administrator chose it, so a scoped actor may create such an account, but the actor must hold every permission of that role (`403` otherwise). `roleIds: []` still creates an account with no role. The CSV import requires a role per row, and a vCard without `X-ROLE` creates an account with none.
-- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all: the accounts they create, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
+- **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all, such as one provisioned by SSO, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
 - **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
 - Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules — scope included, since `role.manage` already admits `/roles/users/:id`, which assigns any role organization-wide. Refusals are `403 FORBIDDEN`; an account outside the actor's scope is `404`, as for any out-of-scope row.
@@ -1172,7 +1179,13 @@ GET  /api/attendance                     list (own for employees, all for holder
 GET  /api/attendance/:id                 read one (own or approver)
 POST /api/attendance/:id/approve         requires attendance.approve
 POST /api/attendance/:id/reject          requires attendance.approve
+POST /api/attendance/:id/correct         requires attendance.approve
 GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the budgets module and attendance.read
+GET  /api/attendance/timesheet           hours per person of an org unit, requires attendance.read
+GET  /api/attendance/periods             closed periods, requires attendance.read
+POST /api/attendance/periods             close a period, requires attendance.approve
+DELETE /api/attendance/periods/:id       reopen a period, requires attendance.approve
+GET  /api/attendance/periods/:id/export  hours of a closed period as CSV or XLSX, requires attendance.read
 ```
 
 **Lifecycle**: `clock-in` creates a record with `clock_out = NULL, status = 'pending'`. `clock-out` fills `clock_out`. Only a clocked-out record (`clock_out IS NOT NULL`) can be approved; a still-open record can only be rejected outright.
@@ -1181,11 +1194,17 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 **Punch source**: each record stores `source` (`self` or `kiosk`) and, for a kiosk punch, `kiosk_device_id` — where the record was opened. The `attendance.clock_in` and `attendance.clock_out` audit entries carry the same pair in their `after` payload, since a record opened at a kiosk can be closed elsewhere.
 
-**Separation of duties**: a reviewer holding `attendance.approve` still cannot approve or reject their own record — `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
+**Separation of duties**: a reviewer holding `attendance.approve` still cannot approve, reject or correct their own record. `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
+
+**Corrections**: a reviewer changes the times of a wrong or unfinished punch with `POST /api/attendance/:id/correct`, which takes `clockIn`, `clockOut` (ISO 8601 with an offset) and a required `reason`. The record is `pending` afterwards, whatever its status was, so corrected hours count only once they are approved. The clock-out cannot be in the future, and the times cannot overlap another record of the same person that is not rejected (`409`). The person's records are locked during the check, so two corrections at the same time cannot overlap either. The `attendance.correct` audit entry holds the old and the new times, the reviewer and the reason, and is written in the same transaction: a correction never exists without it.
+
+**Timesheets and closed periods (#1030)**: `GET /api/attendance/timesheet` gives the hours per person of an org unit between two days, from approved records only. Total hours are ordinary plus overtime, where overtime is what exceeds the weekly hours of the person's contract (40 without one) from Monday to Sunday; a week that starts before the range counts its earlier days towards the limit. Night hours (22:00 to 06:00) and Sunday hours are parts of the total and can overlap. A record belongs to the day it starts, also when it ends after midnight. Durations are elapsed time, so a night with a clock change counts the hours worked; days, nights and Sundays follow the time zone of the backend process. There is no category for public holidays.
+
+Closing (`POST /api/attendance/periods`) stores those hours per person in `attendance_period_lines`. It is refused before the period has ended, while a record in it is pending or open, and when it overlaps another closed period of the unit. A record in a closed period cannot be corrected, and a correction cannot move a record into one (`409`). Closing and correcting lock the same attendance records before they read anything else, so of two at the same time the second sees the result of the first. A person who belongs to two units is counted in the one that closes first. Reopening (`DELETE`) removes the stored hours and keeps them in the `attendance.period_reopen` audit entry. An org unit with closed periods cannot be deleted.
 
 **Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `budgets` module and by `attendance.read`.
 
-Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
+Required permissions: `attendance.approve` (approve/reject/correct, close and reopen periods), `attendance.read` (view others' records, timesheets and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
 **Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry against the `user` entity, since a rejected punch creates no record) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. The coordinates are used for that check only and never stored (#1051): an accepted punch keeps the id of the fence that contained it (`attendance_records.geofence_id`, `NULL` when no fence was checked), and a rejected one keeps only the audit entry. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
 
@@ -1209,7 +1228,7 @@ POST   /api/attendance/kiosk/punch                punch (toggle) by employee id 
 
 `POST /kiosk/punch` is mounted ahead of `authenticate` in `routes/attendance.ts` so it never runs through user auth: `authenticateKiosk` (`middleware/kioskAuth.ts`) is the only gate. It resolves the employee id to a user scoped to the device's own department (`KioskService.resolveEmployee`, an active `users` row joined to `user_departments`), then calls `AttendanceService.punch(userId, deviceId)`, which toggles — clocks in if the user has no open record, clocks out the open one otherwise — so the same button on the tablet serves both directions without the employee having to remember their current state. A punch arriving less than 10 seconds after that user's previous one is treated as a double tap (or a client retry): nothing is recorded and the earlier punch is returned, so a double tap at the end of a shift does not clock the person back in. Of two simultaneous taps the second gets a `409`. Kiosk punches are **exempt from the geofence**: the device is bound to one department and physically placed there, and it sends no coordinates, so checking the fence rejected every kiosk clock-in in a fenced department. Self punches are always checked. Each kiosk punch records `source = 'kiosk'` and the device id on the record and in its audit entry.
 
-Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person.
+Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` (that settings tab shows the full address to open on the tablet) — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person.
 
 ---
 
@@ -1256,6 +1275,10 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 - **Native push**: `device_push_tokens` (per-device registration) + `native_push_outbox` (delivery queue) — `NativePushService`/`NativePushWorker`, gated by `isNativePushConfigured()`. See below.
 
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
+
+**Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
+
+**Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. When someone declines a shift they had confirmed, the department manager is told as well. An on-call assignment sends its own notice. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
 
 ```text
 GET    /api/notifications/push/public-key     VAPID public key + `enabled` flag (always 200, never 404 — an
@@ -1309,11 +1332,11 @@ All routes require `settings.manage` and are scoped to the caller's own `organiz
 
 ## 7e. Payroll export
 
-`POST /api/integrations/payroll/export` (`payroll.manage`, behind the `integrations` module) queues a `payroll_export_jobs` row for a pay period; it never blocks on an outbound call itself. `PayrollExportWorker` delivers it — same shape as `WebhookWorker` (interval poll, `FOR UPDATE SKIP LOCKED`, unref'd timer, exponential backoff up to `MAX_ATTEMPTS = 6`), reused rather than a second delivery mechanism, since a payroll export is exactly the same kind of thing a webhook delivery is: an outbound call to a third party that can be slow or transiently down.
+`POST /api/integrations/payroll/export` (`payroll.manage`, behind the `integrations` module) queues a `payroll_export_jobs` row for a range of days; it never blocks on an outbound call itself. `PayrollExportWorker` delivers it — same shape as `WebhookWorker` (interval poll, `FOR UPDATE SKIP LOCKED`, unref'd timer, exponential backoff up to `MAX_ATTEMPTS = 6`), reused rather than a second delivery mechanism, since a payroll export is exactly the same kind of thing a webhook delivery is: an outbound call to a third party that can be slow or transiently down.
 
 **The provider abstraction is additive by design**: `PayrollProvider` (`services/PayrollProvider.ts`) declares one method, `export(batch): Promise<{ providerReference }>`; a new vendor (ADP, Workday) is a new class implementing it plus one entry in the worker's provider registry, never a change to the queue, the route, or the batch-building logic. **Gusto is the first provider**, chosen over ADP/Workday because its REST API is reachable with a developer sandbox rather than an enterprise partner agreement. No production credentials ship with this repository — `isGustoConfigured()` gates every export attempt on `GUSTO_API_KEY`/`GUSTO_COMPANY_ID` and fails loudly rather than silently when unset, the same posture `EmailCodeProvider` takes for an unconfigured delivery channel. Employees are matched to Gusto by **email**, not a stored Gusto employee id — there is no id-mapping table; email is the one identifier both systems already agree on.
 
-**The batch is rebuilt at delivery time, not stored on the job row**: hours and gross pay per employee come from confirmed/completed `shift_assignments` and `users.hourly_rate`, the same overnight-safe hours expression `ReportsService`/`AttendanceService` already use. The source data stays authoritative if it changes before the job runs, avoiding the question of whether a late correction should retroactively change an already-queued export.
+**The batch comes from closed attendance periods** ([7a](#7a-attendance-tracking)): total, overtime, night and Sunday hours per person, summed over the periods closed inside the requested range. A range without closed hours is refused with `409`. Hours are sent by category and pay is never calculated here. The batch is read at delivery time, so a job that waits while a period is reopened and closed again sends the new hours.
 
 ---
 
@@ -1791,7 +1814,7 @@ POST   /api/shift-swap/open/:id/cancel    withdraw the caller's own open offer (
 
 **Who can take whose shift.** Each person must be free on the day of the shift they would take and hold every skill it requires, at the level it asks of everyone, as for a manual assignment (`AssignmentValidator.canTake`). The candidate list leaves out exchanges that fail this, claiming an offer refuses them, and approval checks again, together with the working-time limits, since a shift or a person may have changed in between.
 
-**Open shift board.** A targeted swap requires already knowing who to ask; `shift_swap_offers` adds a discovery layer on top of the same machinery, not a second approval path. `ShiftSwapService.createOpenOffer` posts one of the caller's own live (`pending`/`confirmed`), not-yet-past assignments as `open`, refusing a second concurrent open offer on the same assignment. `listOpenOffers` scopes the board to the org units the caller may see — the same scope `SwapCandidateService` uses for its own candidate search — enriched with the offered shift's details for display; `mine=1` shows the caller's own posted offers instead of excluding them. Claiming (`claimOpenOffer`) pairs the offer with one of the claimer's own assignments and inserts the resulting `shift_swap_requests` row directly at `pending`, skipping `pending_target`: offering a specific assignment back *is* the claimer's consent, so unlike the targeted flow there is no separate accept step. The offer owner is the row's `requesterUserId` and the approval workflow is resolved from their org unit, matching `create()`'s convention that the requester is whoever's ask a swap traces back to. The claim runs inside a transaction that re-locks the offer row before inserting, so two people racing to claim the same offer cannot both succeed; if approver resolution changes between the pre-transaction dry run and the workflow attachment that follows it, the whole claim is undone — the swap request is cancelled and the offer returns to `open` — rather than leaving a `pending` swap with no pending-approval row and nobody able to act on it.
+**Open shift board.** A targeted swap requires already knowing who to ask; `shift_swap_offers` adds a discovery layer on top of the same machinery, not a second approval path. `ShiftSwapService.createOpenOffer` posts one of the caller's own live (`pending`/`confirmed`), not-yet-past assignments as `open`, refusing a second concurrent open offer on the same assignment. `listOpenOffers` scopes the board to the org units the caller may see — the same scope `SwapCandidateService` uses for its own candidate search — enriched with the offered shift's details for display; `mine=1` shows the caller's own posted offers instead of excluding them. A claim uses the same condition, so an offer the board does not show the caller answers `404`. Claiming (`claimOpenOffer`) pairs the offer with one of the claimer's own assignments and inserts the resulting `shift_swap_requests` row directly at `pending`, skipping `pending_target`: offering a specific assignment back *is* the claimer's consent, so unlike the targeted flow there is no separate accept step. The offer owner is the row's `requesterUserId` and the approval workflow is resolved from their org unit, matching `create()`'s convention that the requester is whoever's ask a swap traces back to. The claim runs inside a transaction that re-locks the offer row before inserting, so two people racing to claim the same offer cannot both succeed; if approver resolution changes between the pre-transaction dry run and the workflow attachment that follows it, the whole claim is undone — the swap request is cancelled and the offer returns to `open` — rather than leaving a `pending` swap with no pending-approval row and nobody able to act on it.
 
 ---
 
@@ -1884,6 +1907,9 @@ logged in as the application's database user.
   the shared `backend_logs` volume and ships it to Loki, so logs are queryable in
   Grafana alongside the metrics.
 
+The backend also writes its log to the console, one JSON object per line, so
+`docker compose logs backend` works without this profile.
+
 The bundled profile leaves `METRICS_TOKEN` unset and relies on network isolation.
 To require a token, set `METRICS_TOKEN` and add a matching `authorization` block
 to `ops/prometheus/prometheus.yml`.
@@ -1948,8 +1974,17 @@ failures is visible only there and in the age of the newest dump.
    curl -fsS http://localhost:3001/api/v1/health
    ```
 
-To validate a backup **without** touching production data, point `DB_NAME` at a
-scratch database before running `restore.sh`.
+To validate a backup **without** touching production data, restore one of the
+dumps listed in step 1 into a scratch database. Name the file: `--latest` looks
+for dumps of the database it restores into. Connect as root, because the
+application user has no rights on any other database:
+
+```bash
+docker compose exec -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD=<MYSQL_ROOT_PASSWORD> \
+  backup /scripts/restore.sh /backups/staff_scheduler_YYYYMMDDTHHMMSSZ.sql.gz
+```
+
+Drop `restore_check` when done.
 
 **Restores are tested, not assumed.** The `.github/workflows/backup-restore.yml`
 job runs weekly (and whenever the backup scripts or migrations change): it applies
@@ -2026,6 +2061,32 @@ nginx configurations overwrote that header with their own `http`, so in
 production every API call was redirected, with or without TLS in front (#924).
 The backend cannot tell whether a deployment has TLS at all, so the redirect
 belongs to the proxy that does.
+
+### Time zone
+
+`TZ` in the root `.env` is the time zone of the organization, by its IANA name
+(`Europe/Rome`). MySQL, the backend and the seed all run in it. Without it, or
+with a name that does not exist, they run in UTC and report no error. To check:
+
+```bash
+docker compose exec mysql date
+docker compose exec backend node -p "new Date().toString()"
+```
+
+Shifts are stored as clock times and punches as moments. The day of a punch,
+late arrivals and "today" come from reading both in this zone, so set it before
+the first use.
+
+To change it later, edit `.env` and run `docker compose up --detach`. Shifts keep
+their clock times, so an 08:00 shift is still at 08:00, in the new zone. Punches
+keep their moment, so their clock time moves, and reports on past periods can
+change. Open sessions can expire earlier or later by the difference between the
+two zones.
+
+When summer time ends, one hour repeats. The database driver reads and writes
+clock times, so a punch within that hour can be off by one hour.
+
+A read replica must run in the same zone.
 
 ### Hardware-aware defaults
 

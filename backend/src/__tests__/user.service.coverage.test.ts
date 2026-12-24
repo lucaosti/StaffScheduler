@@ -73,6 +73,7 @@ describe('UserService.createUser with roleIds', () => {
       firstName: 'A',
       lastName: 'B',
       roleIds: [1, 2],
+      orgUnitId: 4,
     } as never);
     expect(out.id).toBe(1);
     // Verify the role INSERT was called (third conn.execute call)
@@ -92,7 +93,7 @@ describe('UserService.createUser with roleIds', () => {
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
 
-    await new UserService(pool).createUser({ email: 'a@b', firstName: 'A', lastName: 'B', roleIds } as never);
+    await new UserService(pool).createUser({ email: 'a@b', firstName: 'A', lastName: 'B', roleIds, orgUnitId: 4 } as never);
     const defaults = conn.execute.mock.calls.filter(([sql]) => String(sql).includes('FROM roles WHERE is_default'));
     expect(defaults).toHaveLength(grants);
   });

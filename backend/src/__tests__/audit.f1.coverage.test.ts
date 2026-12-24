@@ -17,6 +17,11 @@ import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
 import * as Compliance from '../services/ComplianceEngine';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 jest.mock('../services/ComplianceEngine', () => ({
   ...jest.requireActual('../services/ComplianceEngine'),
   evaluateAssignmentCompliance: jest.fn(),
@@ -387,17 +392,17 @@ describe('AssignmentService — audit log', () => {
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
-      .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple); // getAssignmentById refresh
+      .mockResolvedValueOnce([[assignmentRow({ notes: 'Bring keys' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);
-    await service.updateAssignment(1, { status: 'confirmed', actorId: 5, reason: 'Manual confirm' });
+    await service.updateAssignment(1, { notes: 'Bring keys', actorId: 5, reason: 'Reminder' });
 
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({
       action: 'assignment.update',
       entityType: 'shift_assignment',
       entityId: 1,
       actorId: 5,
-      justification: 'Manual confirm',
+      justification: 'Reminder',
     }));
   });
 

@@ -32,8 +32,8 @@ const poolWith = (conn: ReturnType<typeof makeConn>, batchRows: unknown[] = []) 
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   provider: 'gusto',
-  range_start: '2026-05-01',
-  range_end: '2026-05-31',
+  range_start: driverDate('2026-05-01'),
+  range_end: driverDate('2026-05-31'),
   attempts: 0,
   ...overrides,
 });
@@ -42,11 +42,14 @@ const batchLine = (overrides: Record<string, unknown> = {}) => ({
   user_id: 7,
   full_name: 'Anna Demo',
   email: 'anna@example.com',
-  hours: '40.00',
-  gross_pay: '800.00',
+  total_hours: '45.50',
+  overtime_hours: '5.50',
+  night_hours: '8.00',
+  sunday_hours: '0.00',
   ...overrides,
 });
 
+import { driverDate } from './helpers/driverDate';
 import {
   processPayrollExportOutboxOnce,
   startPayrollExportWorker,
@@ -88,8 +91,9 @@ describe('processPayrollExportOutboxOnce', () => {
     // The batch actually reached the provider.
     const [, init] = (global.fetch as jest.Mock).mock.calls[0];
     const body = JSON.parse(init.body);
+    expect(body.pay_period).toEqual({ start_date: '2026-05-01', end_date: '2026-05-31' });
     expect(body.employee_compensations).toEqual([
-      { employee_email: 'anna@example.com', hours: 40, gross_pay_cents: 80000 },
+      { employee_email: 'anna@example.com', hours: 45.5, overtime_hours: 5.5, night_hours: 8, sunday_hours: 0 },
     ]);
   });
 
@@ -134,22 +138,6 @@ describe('processPayrollExportOutboxOnce', () => {
     const params = conn.execute.mock.calls[0][1];
     expect(params[2]).toMatch(/No payroll provider registered/);
     expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('coerces a non-string range_start/range_end (a real driver returns Date columns) before building the batch', async () => {
-    const conn = makeConn([
-      row({ range_start: new Date('2026-05-01T00:00:00Z'), range_end: new Date('2026-05-31T00:00:00Z') }),
-    ]);
-    const pool = poolWith(conn, [batchLine()]);
-    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ id: 'run_1' }) });
-
-    await processPayrollExportOutboxOnce(pool);
-
-    expect(conn.commit).toHaveBeenCalled();
-    // buildBatch received strings, not Date objects, as its range params.
-    const batchQueryParams = (pool as { execute: jest.Mock }).execute.mock.calls[0][1] as unknown[];
-    expect(typeof batchQueryParams[0]).toBe('string');
-    expect(typeof batchQueryParams[1]).toBe('string');
   });
 
   it('stringifies a non-Error throw from the provider as the recorded failure message', async () => {

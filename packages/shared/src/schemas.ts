@@ -199,6 +199,8 @@ export const createUserBody = z.object({
   position: z.string().max(100).optional(),
   hourlyRate: money.optional(),
   departmentIds: idList.optional(),
+  /** The primary org unit. Required unless a chosen department belongs to one. */
+  orgUnitId: id.optional(),
   skillIds: idList.optional(),
 }).refine((data) => oneCredential(data.password, data.sendInvitation), {
   message: ONE_CREDENTIAL_MESSAGE,
@@ -374,18 +376,18 @@ export const updateUserBody = z.object({
   organizationName: z.string().max(120).nullable().optional(),
 });
 
-export const updateScheduleBody = z.object({
+/** Strict: a `status` is refused, because only publish and archive change it. */
+export const updateScheduleBody = z.strictObject({
   name: name.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional(),
   departmentId: id.optional(),
   notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
-export const updateAssignmentBody = z.object({
-  status: assignmentStatus.optional(),
+/** Strict: a `status` is refused, because only confirm, decline and complete change it. */
+export const updateAssignmentBody = z.strictObject({
   notes: note.optional(),
   reason: note.optional(),
 });
@@ -494,12 +496,8 @@ export const reportRangeQuery = z.object({
   ...exportFormatQuery,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
-/**
- * The fairness export's own query contract: just the format, since the
- * schedule id already arrives as a path parameter (`scheduleIdParam`) and the
- * report itself takes no filters.
- */
-export const fairnessExportQuery = z.object({
+/** The query of an export whose only filter is the id in its path. */
+export const exportQuery = z.object({
   ...exportFormatQuery,
 });
 
@@ -807,6 +805,12 @@ export const costEstimateQuery = z.object({
   departmentId: positiveInt.optional(),
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
+export const timesheetQuery = z.object({
+  orgUnitId: positiveInt,
+  startDate: dateString,
+  endDate: dateString,
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 /**
  * Query filters accepted by `GET /assignments`.
  *
@@ -914,6 +918,21 @@ export const clockInBody = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
 });
+
+export const correctAttendanceBody = z.object({
+  clockIn: timestamp,
+  clockOut: timestamp,
+  reason: note.trim().min(1, 'A reason is required'),
+}).refine((times) => times.clockIn < times.clockOut, {
+  message: 'clockOut must be after clockIn',
+  path: ['clockOut'],
+});
+
+export const closeAttendancePeriodBody = z.object({
+  orgUnitId: id,
+  startDate: dateString,
+  endDate: dateString,
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const createShiftSwapBody = z.object({
   requesterAssignmentId: id,
@@ -1209,6 +1228,7 @@ export const respondToShiftSwapBody = z.object({
 
 export const bulkImportEmployeesBody = z.object({
   csv: z.string().min(1, 'csv is required'),
+  orgUnitId: id,
   defaultPassword: newPassword.optional(),
   sendInvitation: z.boolean().optional(),
 }).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {
@@ -1222,6 +1242,7 @@ export const bulkImportShiftsBody = z.object({
 
 export const importVcardBody = z.object({
   vcf: z.string().min(1, 'vcf is required'),
+  orgUnitId: id,
   defaultPassword: newPassword.optional(),
   sendInvitation: z.boolean().optional(),
 }).refine((data) => oneCredential(data.defaultPassword, data.sendInvitation), {

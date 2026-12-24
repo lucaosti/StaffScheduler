@@ -13,6 +13,11 @@
 import { ShiftService } from '../services/ShiftService';
 import { driverDate } from './helpers/driverDate';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({

@@ -286,11 +286,12 @@ export class AuditLogService {
    * By default the write is fire-and-forget: errors are logged but never
    * propagated so audit failures never break the primary operation. Set
    * `throwOnFailure: true` for actions where a missing audit record must
-   * abort the entire transaction.
+   * abort the entire transaction, and pass that transaction's connection as
+   * `db` so the entry commits or rolls back with it.
    */
-  async write(input: WriteAuditLogInput): Promise<void> {
+  async write(input: WriteAuditLogInput, db: Pick<Pool, 'execute'> = this.pool): Promise<void> {
     try {
-      await this.pool.execute<ResultSetHeader>(
+      await db.execute<ResultSetHeader>(
         `INSERT INTO audit_logs
            (user_id, on_behalf_of_user_id, action, entity_type, entity_id,
             description, justification, before_snapshot, after_snapshot,

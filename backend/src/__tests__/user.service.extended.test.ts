@@ -79,6 +79,8 @@ describe('UserService.createUser', () => {
       .mockResolvedValueOnce([[], null]) // existing email
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT user
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept
+      .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // skill
     execute
       .mockResolvedValueOnce([[userRow], null] as Tuple) // getUserById select
@@ -107,7 +109,7 @@ describe('UserService.createUser', () => {
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new UserService(pool);
     await expect(
-      svc.createUser({ email: 'a@b', password: 'p', firstName: 'A', lastName: 'B', role: 'employee' } as never)
+      svc.createUser({ email: 'a@b', password: 'p', firstName: 'A', lastName: 'B', orgUnitId: 4 })
     ).rejects.toThrow(/Failed to retrieve created user/);
   });
 });
@@ -347,7 +349,7 @@ describe('UserService invitations', () => {
     conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 1 }, null]);
     answerUser(execute, userRow);
 
-    const created = await new UserService(pool).createUser({ email: 'a@b', sendInvitation: true, firstName: 'A', lastName: 'B' });
+    const created = await new UserService(pool).createUser({ email: 'a@b', sendInvitation: true, firstName: 'A', lastName: 'B', orgUnitId: 4 });
 
     expect((bcrypt.hash as jest.Mock).mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
     expect(invite).toHaveBeenCalledWith(1, conn);

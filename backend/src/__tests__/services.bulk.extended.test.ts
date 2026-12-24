@@ -306,6 +306,7 @@ describe('OnCallService', () => {
 
     conn.execute
       .mockResolvedValueOnce([[{ id: 1, max_staff: 5, assigned_count: 0 }], null])
+      .mockResolvedValueOnce([[{ id: 9 }], null]) // already assigned
       .mockResolvedValueOnce([{ insertId: 9 }, null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([
