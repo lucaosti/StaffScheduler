@@ -432,13 +432,4 @@ export class CalendarService {
     }
     return out;
   }
-
-  /**
-   * Backwards-compatible alias used by older tests/callers; routes the
-   * old `.buildFeed(userId)` signature through the new feed result.
-   */
-  async buildFeed(userId: number): Promise<string> {
-    const result = await this.buildUserFeed(userId);
-    return result.body;
-  }
 }

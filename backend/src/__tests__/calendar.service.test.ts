@@ -201,7 +201,7 @@ describe('CalendarService.resolveToken', () => {
   });
 });
 
-describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () => {
+describe('CalendarService.buildUserFeed (per-user, with on-call + colleagues)', () => {
   it('emits an empty calendar when the user has no assignments', async () => {
     const { pool, execute } = makePool();
     // Service order: shifts → colleagues (skipped if shifts empty) → on-call
@@ -209,7 +209,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
       .mockResolvedValueOnce([[], null]) // shift assignments
       .mockResolvedValueOnce([[], null]); // on-call assignments
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('BEGIN:VCALENDAR');
     expect(ics).not.toContain('BEGIN:VEVENT');
   });
@@ -254,7 +254,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
       ]) // colleagues
       .mockResolvedValueOnce([[], null]); // on-call (none)
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect((ics.match(/BEGIN:VEVENT/g) || []).length).toBe(2);
     expect(ics).toContain('SUMMARY:Emergency (confirmed)');
     expect(ics).toContain('SUMMARY:Emergency (pending)');
@@ -280,7 +280,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
         null,
       ]);
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('CATEGORIES:ON-CALL');
     expect(ics).toContain('SUMMARY:Emergency (on-call)');
   });
@@ -320,7 +320,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
         null,
       ]);
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('SUMMARY:Shift (confirmed)');
     expect(ics).toContain('SUMMARY:On-call (on-call)');
     expect(ics).toContain('DESCRIPTION:On-call period');
