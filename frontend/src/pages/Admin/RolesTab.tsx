@@ -141,7 +141,7 @@ const RolesTab: React.FC = () => {
         error={rolesQuery.error}
         onRetry={() => rolesQuery.refetch()}
         isEmpty={roles.length === 0}
-        empty={<p className="text-muted text-center py-4 mb-0">{t('admin.rbac.roles.noRoles', 'No roles yet.')}</p>}
+        empty={<p className="text-muted text-center py-4 mb-0">{t('admin.rbac.roles.noRoles')}</p>}
       >
         <div className="table-responsive">
           <table className="table table-hover">

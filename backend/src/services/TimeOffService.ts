@@ -42,7 +42,7 @@ import { LeaveService } from './LeaveService';
 import { NotificationService } from './NotificationService';
 import { OnCallService } from './OnCallService';
 import { DateUtils } from '../utils';
-import { UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
+import { assertNotCut, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { memberCondition } from './access/AccessPolicy';
 import { DecisionAuthority } from './access/DecisionAuthority';
 import { describeAbsence, describeShift, withNote } from './requestDescriptions';
@@ -101,7 +101,7 @@ interface ListTimeOffFilters {
   callerId?: number;
   userId?: number;
   status?: TimeOffStatus;
-  /** When set, only return requests overlapping this window. */
+  /** Only the requests that overlap these days; each side may be open. */
   rangeStart?: string;
   rangeEnd?: string;
 }
@@ -293,9 +293,13 @@ export class TimeOffService {
       conditions.push('r.status = ?');
       params.push(filters.status);
     }
-    if (filters.rangeStart && filters.rangeEnd) {
-      conditions.push('r.start_date <= ? AND r.end_date >= ?');
-      params.push(filters.rangeEnd, filters.rangeStart);
+    if (filters.rangeStart) {
+      conditions.push('r.end_date >= ?');
+      params.push(filters.rangeStart);
+    }
+    if (filters.rangeEnd) {
+      conditions.push('r.start_date <= ?');
+      params.push(filters.rangeEnd);
     }
     const scope = memberCondition('r.user_id', filters.orgUnitIds);
     if (scope) {
@@ -307,9 +311,10 @@ export class TimeOffService {
     const step = filters.callerId && (await this.authority.openStep('time_off_request_id', filters.callerId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT ${REQUEST_COLUMNS}, ${step ? step.sql : 'NULL'} AS pending_approval_id
-         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC LIMIT 500`,
+         ${REQUEST_FROM}${where} ORDER BY r.start_date DESC ${UNPAGINATED_LIMIT}`,
       [...(step ? step.params : []), ...params]
     );
+    assertNotCut(rows, 'time-off requests');
     const requests = rows.map(mapRow);
     if (!filters.callerId) return requests;
     const toDecide = requests.filter((r) => r.status === 'pending' && r.type === 'vacation');
