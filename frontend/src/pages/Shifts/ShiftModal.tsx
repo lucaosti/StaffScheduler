@@ -89,7 +89,7 @@ const ShiftModal: React.FC<Props> = ({
                       editingShift?.scheduleId ? String(editingShift.scheduleId) : ''
                     }
                     required
-                    disabled={submitting || schedules.length === 0}
+                    disabled={submitting || !!editingShift || schedules.length === 0}
                   >
                     <option value="" disabled>
                       {schedules.length === 0 ? t('shifts.form.noSchedulesAvailable') : t('shifts.form.selectSchedule')}
@@ -112,7 +112,7 @@ const ShiftModal: React.FC<Props> = ({
                     value={departmentId}
                     onChange={(e) => setDepartmentId(e.target.value)}
                     required
-                    disabled={submitting || departments.length === 0}
+                    disabled={submitting || !!editingShift || departments.length === 0}
                   >
                     <option value="" disabled>
                       {departments.length === 0

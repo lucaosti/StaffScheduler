@@ -605,9 +605,15 @@ const insertPreferences = async (
  *   Hospital
  *   ├─ Clinical Area
  *   │   ├─ Emergency Department  (managed by emergency.manager)
- *   │   └─ ICU
+ *   │   ├─ ICU
+ *   │   ├─ Surgery               (managed by surgery.manager)
+ *   │   ├─ Pediatrics            (managed by pediatrics.manager)
+ *   │   └─ Nursing
  *   └─ Operations Area
  *       └─ Operations
+ *
+ * Each department is linked to its unit, and everyone's primary unit is that of
+ * their first department: without one, no approver resolves for their requests.
  */
 const insertOrgTreeAndPolicies = async (
   conn: mysql.Connection,
@@ -619,7 +625,6 @@ const insertOrgTreeAndPolicies = async (
     userIds.get('emergency.manager@demo.staffscheduler.local') ??
     userIds.get('surgery.manager@demo.staffscheduler.local') ??
     adminId;
-  const employeeId = userIds.get('emp01@demo.staffscheduler.local') ?? null;
   const opsLeadId = userIds.get('ops001@demo.staffscheduler.local') ?? null;
 
   const insertUnit = async (
@@ -640,36 +645,37 @@ const insertOrgTreeAndPolicies = async (
   const operationsAreaId  = await insertUnit('Operations Area', hospitalId, adminId);
   const emergencyUnitId   = await insertUnit('Emergency Department', clinicalId, managerId);
   const icuId             = await insertUnit('ICU', clinicalId, managerId);
+  const surgeryUnitId     = await insertUnit('Surgery', clinicalId, userIds.get('surgery.manager@demo.staffscheduler.local') ?? adminId);
+  const pediatricsUnitId  = await insertUnit('Pediatrics', clinicalId, userIds.get('pediatrics.manager@demo.staffscheduler.local') ?? adminId);
+  const nursingUnitId     = await insertUnit('Nursing', clinicalId, adminId);
   const operationsUnitId  = await insertUnit('Operations', operationsAreaId, opsLeadId ?? adminId);
 
-  const memberships: Array<[number, number, boolean]> = [
-    [adminId, hospitalId, true],
-    [managerId, emergencyUnitId, true],
-    [managerId, icuId, false],
-  ];
-  if (employeeId) memberships.push([employeeId, emergencyUnitId, true]);
-  for (const [uid, unitId, isPrimary] of memberships) {
-    await conn.execute(
-      'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, ?)',
-      [uid, unitId, isPrimary ? 1 : 0]
-    );
-  }
-  if (opsLeadId) {
-    await conn.execute(
-      'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
-      [opsLeadId, operationsUnitId]
-    );
+  const unitByDepartment: Record<string, number> = {
+    Emergency: emergencyUnitId,
+    Surgery: surgeryUnitId,
+    Pediatrics: pediatricsUnitId,
+    Nursing: nursingUnitId,
+    [BULK_DEPT_NAME]: operationsUnitId,
+  };
+  for (const [name, deptId] of deptIds) {
+    const unitId = unitByDepartment[name];
+    if (!unitId) throw new Error(`No org unit for demo department: ${name}`);
+    await conn.execute('UPDATE departments SET org_unit_id = ? WHERE id = ?', [unitId, deptId]);
   }
 
-  for (let i = 2; i <= 50; i++) {
-    const padded = String(i).padStart(3, '0');
-    const uid = userIds.get(`ops${padded}@demo.staffscheduler.local`);
-    if (!uid) continue;
-    await conn.execute(
-      'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
-      [uid, operationsUnitId]
-    );
-  }
+  await conn.execute(
+    `INSERT INTO user_org_units (user_id, org_unit_id, is_primary)
+     SELECT ud.user_id, d.org_unit_id,
+            ud.id = (SELECT MIN(f.id) FROM user_departments f WHERE f.user_id = ud.user_id)
+       FROM user_departments ud
+       JOIN departments d ON d.id = ud.department_id
+      WHERE ud.user_id <> ?`,
+    [adminId]
+  );
+  await conn.execute(
+    'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1), (?, ?, 0)',
+    [adminId, hospitalId, managerId, icuId]
+  );
 
   await conn.execute(
     `INSERT INTO policies
@@ -725,7 +731,6 @@ const insertOrgTreeAndPolicies = async (
   );
 
   logger.info('Demo seed: org tree, memberships, policies, loans, exceptions inserted.');
-  void deptIds;
 };
 
 // ── Time-off requests ─────────────────────────────────────────────────────────

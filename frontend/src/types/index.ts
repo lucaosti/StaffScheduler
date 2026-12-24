@@ -101,6 +101,8 @@ export interface Employee {
   position?: string;
   /** Display name of the primary department, joined by the list endpoints. */
   department?: string;
+  /** Every department, the primary one first, from the employee list. */
+  departmentIds?: number[];
   hourlyRate?: number;
   maxHoursPerWeek?: number;
   skills?: string[];
@@ -121,8 +123,11 @@ export interface AttendanceRecord {
   shiftAssignmentId?: ID | null;
   clockIn: string | Date;
   clockOut?: string | Date | null;
-  latitude?: number | null;
-  longitude?: number | null;
+  /** The geofence that contained the punch; null when none was checked. */
+  geofenceId?: ID | null;
+  /** Where the record was opened: the employee's own device or a shared kiosk. */
+  source?: 'self' | 'kiosk';
+  kioskDeviceId?: ID | null;
   status: 'pending' | 'approved' | 'rejected';
   reviewerId?: ID | null;
   reviewedAt?: string | Date | null;
@@ -172,7 +177,7 @@ export interface LoginRequest {
   /** Second-factor code/assertion, or a recovery code; required when the account has 2FA enabled. */
   code?: string;
   /** Which enrolled method `code` is for. Defaults to 'totp' server-side when omitted. */
-  methodType?: 'totp' | 'webauthn' | 'email' | 'sms';
+  methodType?: 'totp' | 'webauthn' | 'email';
   rememberMe?: boolean;
 }
 

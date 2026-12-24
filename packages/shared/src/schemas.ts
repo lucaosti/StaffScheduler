@@ -278,9 +278,10 @@ export const updateUserBody = z.object({
   lastName: z.string().min(1).optional(),
   roleIds: z.array(z.number().int().positive()).optional(),
   employeeId: z.string().optional(),
-  phone: z.string().optional(),
-  position: z.string().optional(),
-  hourlyRate: z.number().nonnegative().optional(),
+  phone: z.string().nullable().optional(),
+  position: z.string().nullable().optional(),
+  hourlyRate: z.number().nonnegative().nullable().optional(),
+  departmentIds: z.array(z.number().int().positive()).optional(),
   isActive: z.boolean().optional(),
   organizationName: z.string().max(120).nullable().optional(),
 });
@@ -823,7 +824,7 @@ export const clockInBody = z.object({
   // (see AttendanceService.clockIn) is per-caller: it activates only when the
   // caller's departments have at least one active geofence, so a deployment
   // that never configures one sees no change in behavior with or without
-  // these fields.
+  // these fields. They are used for that check only and never stored (#1051).
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
 });
@@ -965,7 +966,7 @@ export const updatePolicyBody = z.object({
  * which is the actual source of truth (a Zod-only definition here would be
  * one more place the set of methods could drift from what's registered).
  */
-export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email', 'sms']);
+export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email']);
 
 export const twoFactorSetupBody = z.object({
   methodType: twoFactorMethodType.optional(),
