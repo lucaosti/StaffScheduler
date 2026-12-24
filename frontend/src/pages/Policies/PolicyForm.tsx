@@ -5,13 +5,16 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createPolicyBody, policyKeysFor, type PolicyKey } from '@staff-scheduler/shared';
 import type { CreatePolicyInput, PolicyScope } from '../../services/policyService';
 import ErrorAlert from '../../components/ErrorAlert';
+import OrgUnitSelect from '../../components/OrgUnitSelect';
+import { useSchedulePageData } from '../../hooks/useSchedulePage';
+import { useShiftTemplatesQuery } from '../../hooks/useShiftTemplates';
 import { useSkillsQuery } from '../../hooks/useSkills';
 
 // Kept as identifiers (not JSX literals) so the option `value`s stay the raw
@@ -36,6 +39,58 @@ const EMPTY: Partial<CreatePolicyInput> = {
   policyKey: undefined,
   policyValue: {},
   description: '',
+};
+
+interface TargetProps {
+  value: number | undefined;
+  onChange: (id: number | undefined) => void;
+}
+
+interface NameSelectProps extends TargetProps {
+  label: string;
+  options: Array<{ id: string | number; name: string }> | undefined;
+  error: unknown;
+}
+
+const NameSelect: React.FC<NameSelectProps> = ({ label, options, error, value, onChange }) => {
+  const { t } = useTranslation();
+  const id = useId();
+  if (error) return <ErrorAlert error={error} />;
+  return (
+    <>
+      <label className="form-label" htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        className="form-select"
+        value={value ?? ''}
+        onChange={(e) => onChange(Number(e.target.value) || undefined)}
+        required
+      >
+        <option value="">{t('policies.list.form.choose')}</option>
+        {(options ?? []).map((option) => (
+          <option key={option.id} value={option.id}>{option.name}</option>
+        ))}
+      </select>
+    </>
+  );
+};
+
+const ScheduleSelect: React.FC<TargetProps> = (props) => {
+  const { t } = useTranslation();
+  const { data, error } = useSchedulePageData().query;
+  return <NameSelect label={t('policies.list.scopes.schedule')} options={data?.schedules} error={error} {...props} />;
+};
+
+const ShiftTemplateSelect: React.FC<TargetProps> = (props) => {
+  const { t } = useTranslation();
+  const { data, error } = useShiftTemplatesQuery();
+  return <NameSelect label={t('policies.list.scopes.shiftTemplate')} options={data} error={error} {...props} />;
+};
+
+const TARGET_SELECTS: Partial<Record<PolicyScope, React.FC<TargetProps>>> = {
+  org_unit: OrgUnitSelect,
+  schedule: ScheduleSelect,
+  shift_template: ShiftTemplateSelect,
 };
 
 const SkillsField: React.FC<{ onChange: (skillIds: number[]) => void }> = ({ onChange }) => {
@@ -68,15 +123,16 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
   const { register, handleSubmit, reset, resetField, setValue, getValues, getFieldState, control, formState } =
     useForm<CreatePolicyInput>({ resolver: zodResolver(createPolicyBody), defaultValues: EMPTY });
   const scopeType = useWatch({ control, name: 'scopeType' });
+  const scopeId = useWatch({ control, name: 'scopeId' });
   const policyKey = useWatch({ control, name: 'policyKey' });
+  const TargetSelect = TARGET_SELECTS[scopeType];
   const numberField = NUMBER_FIELDS[policyKey];
   const numberError = numberField && getFieldState(`policyValue.${numberField}`, formState).error?.message;
 
   const onKeyChange = () => setValue('policyValue', {});
   const onScopeChange = () => {
-    const scope = getValues('scopeType');
-    if (scope === 'global') setValue('scopeId', null);
-    if (!policyKeysFor(scope).includes(getValues('policyKey'))) {
+    setValue('scopeId', null);
+    if (!policyKeysFor(getValues('scopeType')).includes(getValues('policyKey'))) {
       resetField('policyKey');
       onKeyChange();
     }
@@ -84,7 +140,7 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
 
   return (
     <form
-      className="row g-2 mb-3"
+      className="row g-2 mb-3 align-items-end"
       onSubmit={handleSubmit(async (values) => {
         if (await onCreate(values)) reset();
       })}
@@ -100,16 +156,11 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
           ))}
         </select>
       </div>
-      <div className="col-md-1">
-        <input
-          type="number"
-          className="form-control"
-          placeholder={t('policies.list.form.scopeIdPlaceholder')}
-          disabled={scopeType === 'global'}
-          required
-          {...register('scopeId', { setValueAs: (value) => (value ? Number(value) : null) })}
-        />
-      </div>
+      {TargetSelect && (
+        <div className="col-md-3">
+          <TargetSelect value={scopeId ?? undefined} onChange={(id) => setValue('scopeId', id ?? null)} />
+        </div>
+      )}
       <div className="col-md-3">
         <select
           className="form-select"
@@ -119,7 +170,7 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
         >
           <option value="">{t('policies.list.form.pickKey')}</option>
           {policyKeysFor(scopeType).map((key) => (
-            <option key={key} value={key}>{key}</option>
+            <option key={key} value={key}>{t(`policies.keys.${key}`)}</option>
           ))}
         </select>
       </div>

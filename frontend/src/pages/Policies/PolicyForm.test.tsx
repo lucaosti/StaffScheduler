@@ -11,18 +11,27 @@ import PolicyForm from './PolicyForm';
 
 const mockSkills = jest.fn();
 jest.mock('../../hooks/useSkills', () => ({ useSkillsQuery: () => mockSkills() }));
+jest.mock('../../hooks/useOrg', () => ({
+  useOrgUnitsQuery: () => ({ data: { units: [{ id: 4, name: 'Ward A', isActive: true }] } }),
+}));
+const mockSchedules = jest.fn();
+jest.mock('../../hooks/useSchedulePage', () => ({ useSchedulePageData: () => ({ query: mockSchedules() }) }));
+jest.mock('../../hooks/useShiftTemplates', () => ({
+  useShiftTemplatesQuery: () => ({ data: [{ id: 6, name: 'Night' }] }),
+}));
 
 const onCreate = jest.fn();
 const add = () => userEvent.click(screen.getByRole('button', { name: 'Add' }));
 const pickKey = (key: string) => userEvent.selectOptions(screen.getByLabelText('Key'), key);
 const pickScope = (scope: string) => userEvent.selectOptions(screen.getByLabelText('Scope'), scope);
 const keys = () =>
-  within(screen.getByLabelText('Key')).getAllByRole('option').slice(1).map((option) => option.textContent);
+  within(screen.getByLabelText('Key')).getAllByRole('option').slice(1).map((option) => option.getAttribute('value'));
 
 describe('<PolicyForm />', () => {
   beforeEach(() => {
     onCreate.mockReset().mockResolvedValue(true);
     mockSkills.mockReturnValue({ data: [{ id: 3, name: 'First aid' }, { id: 4, name: 'Triage' }] });
+    mockSchedules.mockReturnValue({ data: { schedules: [{ id: 5, name: 'January' }] } });
     render(<PolicyForm busy={false} onCreate={onCreate} />);
   });
 
@@ -76,14 +85,28 @@ describe('<PolicyForm />', () => {
     expect(keys()).toEqual([
       'min_rest_hours', 'max_hours_week', 'max_consecutive_days', 'manual_assignment_locked', 'skill_required',
     ]);
-    expect(screen.getByPlaceholderText('Scope id')).toBeDisabled();
+    expect(within(screen.getByLabelText('Key')).getByText('Minimum rest between shifts')).toBeInTheDocument();
 
     await pickScope('org_unit');
     expect(keys()).toEqual(['manual_assignment_locked', 'skill_required']);
-    await userEvent.type(screen.getByPlaceholderText('Scope id'), '4');
+  });
+
+  it.each([
+    ['org_unit', 'Org unit', 'Ward A', 4],
+    ['schedule', 'Schedule', 'January', 5],
+    ['shift_template', 'Shift template', 'Night', 6],
+  ])('asks for the %s by name', async (scopeType, label, name, scopeId) => {
+    await pickScope(scopeType);
+    await userEvent.selectOptions(screen.getByLabelText(label), name);
     await pickKey('manual_assignment_locked');
     await add();
-    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ scopeType: 'org_unit', scopeId: 4 }));
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ scopeType, scopeId }));
+  });
+
+  it('says when the schedules cannot be read', async () => {
+    mockSchedules.mockReturnValue({ error: new Error('No access') });
+    await pickScope('schedule');
+    expect(screen.getByRole('alert')).toHaveTextContent('No access');
   });
 
   it('drops what the new scope or policy does not take', async () => {
@@ -94,8 +117,10 @@ describe('<PolicyForm />', () => {
 
     await pickScope('org_unit');
     expect(screen.getByLabelText('Key')).toHaveValue('');
-    await userEvent.type(screen.getByPlaceholderText('Scope id'), '4');
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Ward A');
     await pickKey('manual_assignment_locked');
+    await pickScope('schedule');
+    expect(screen.getByLabelText('Schedule')).toHaveValue('');
     await pickScope('global');
     expect(screen.getByLabelText('Key')).toHaveValue('manual_assignment_locked');
     await add();

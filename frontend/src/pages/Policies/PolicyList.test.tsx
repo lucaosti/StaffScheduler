@@ -57,7 +57,7 @@ describe('<PolicyList />', () => {
       makePolicy({ id: 2, policyKey: 'skill_required' }),
     ];
     render(<PolicyList {...defaultProps} policies={policies} />);
-    expect(screen.getByRole('cell', { name: 'min_rest_hours' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Minimum rest between shifts' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'skill_required' })).toBeInTheDocument();
   });
 

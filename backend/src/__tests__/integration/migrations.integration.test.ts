@@ -110,3 +110,42 @@ describe('employment contracts imported from user_preferences', () => {
     expect(await contractOf(changed)).toMatchObject({ max: 30, min: 10 });
   });
 });
+
+describe('policies saved with a value their rule cannot use (#1203)', () => {
+  const files = migrationFiles();
+  const cleanup = files.indexOf('20261224030000_deactivate_unusable_policies.sql');
+
+  it('switches them off and leaves the others alone', async () => {
+    await db.query(migrationUpSql(files.slice(0, cleanup)));
+    const [user] = await db.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('a@example.com', 'x', 'Test', 'Person')`
+    );
+    const saved: Array<[string, unknown, boolean]> = [
+      ['min_rest_hours', { hours: 11 }, true],
+      ['max_hours_week', { hours: 37.5 }, true],
+      ['max_consecutive_days', { days: 6 }, true],
+      ['skill_required', { skillIds: [3] }, true],
+      ['manual_assignment_locked', null, true],
+      ['min_rest_hours', { minRestHours: 11 }, false],
+      ['min_rest_hours', { hours: 0 }, false],
+      ['max_hours_week', { hours: '40' }, false],
+      ['max_consecutive_days', { days: 5.5 }, false],
+      ['max_consecutive_days', null, false],
+      ['skill_required', { skillIds: [] }, false],
+      ['rest_hours', { hours: 11 }, false],
+    ];
+    for (const [key, value] of saved) {
+      await db.query(
+        'INSERT INTO policies (policy_key, policy_value, imposed_by_user_id) VALUES (?, ?, ?)',
+        [key, value === null ? null : JSON.stringify(value), user.insertId]
+      );
+    }
+
+    await db.query(migrationUpSql(files.slice(cleanup)));
+
+    const [rows] = await db.query<mysql.RowDataPacket[]>(
+      'SELECT policy_key, policy_value, is_active FROM policies ORDER BY id'
+    );
+    expect(rows.map((r) => [r.policy_key, r.policy_value, Boolean(r.is_active)])).toEqual(saved);
+  });
+});

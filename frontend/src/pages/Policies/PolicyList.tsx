@@ -62,7 +62,8 @@ const PolicyList: React.FC<Props> = ({
                   {p.scopeType}
                   {p.scopeId !== null && `(${p.scopeId})`}
                 </td>
-                <td>{p.policyKey}</td>
+                {/* A row saved before the keys were checked can have one without a name. */}
+                <td>{t(`policies.keys.${p.policyKey}`, p.policyKey)}</td>
                 <td className="font-monospace small">{JSON.stringify(p.policyValue)}</td>
                 <td>{p.imposedByUserId}</td>
                 <td>
