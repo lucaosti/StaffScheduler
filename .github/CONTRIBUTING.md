@@ -100,7 +100,8 @@ npm start                               # SPA on http://localhost:3000
 ```
 
 The dev server proxies `/api/*` to the backend. Startup modes, the demo stack
-and production seeding are described in the [README](../README.md#quick-start).
+and the production installation are described in the
+[README](../README.md#install-with-docker).
 
 ## Repository map
 
@@ -228,6 +229,7 @@ Step-by-step recipes for adding an endpoint, a page or a migration are in
 | Backup and restore | real dump, drop, restore | `backup-restore` workflow | weekly and on change |
 | Production stack | `docker-compose.yml` as deployed, in its own Compose project | `./scripts/smoke-deploy.sh` | Production stack |
 | Repository scripts | the audit gate's decision, the mobile build's API-URL check and native-plugin list, the resolved compose configuration (needs the Docker CLI, no daemon) | `npm run test:scripts` (root) | Backend |
+| Load, race and chaos | the demo-seeded stack behind the load balancer, k6 sessions, outages injected mid-load, invariants in MySQL; not part of CI | `backend/benchmarks/load/run.sh load\|race\|chaos` | — |
 | Simulation harness | a seeded MySQL and Redis; every actor over the real HTTP API; not part of CI | `cd backend && NODE_ENV=test npm run sim:run` | — |
 
 Details of the integration suite, the dead-code tools and the simulation
@@ -382,7 +384,7 @@ the gate is run on a host toolchain (the Docker gate runs both):
 | Backend | ruff on the solver, dependency audit, ESLint, knip, madge, type-check, build, OpenAPI drift, Jest with the coverage gate and `REQUIRE_ORTOOLS=1`, timezone matrix |
 | Frontend | dependency audit, ESLint, knip, `tsc --noEmit`, generated-client drift, Jest with coverage, timezone matrix, production build |
 | Frontend e2e (Playwright) [required] | MySQL and Redis services, migrations applied then rolled back and re-applied, backend integration suite, demo seed, Playwright against the running stack |
-| Production stack | `scripts/smoke-deploy.sh`: builds the production images from a clean clone |
+| Production stack | `scripts/smoke-deploy.sh`: installs the production stack from a clean clone, signs in as the seeded administrator and requires a schedule solved by OR-Tools; then runs `scripts/demo.sh up` |
 
 [`backup-restore.yml`](./workflows/backup-restore.yml) proves weekly that a
 backup restores. [`mobile-android-build.yml`](./workflows/mobile-android-build.yml)

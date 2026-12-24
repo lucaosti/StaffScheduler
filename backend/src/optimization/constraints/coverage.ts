@@ -11,6 +11,7 @@
 
 import type { OptimizationProblem } from '../types';
 import { DAY_MS, dateToMs, exceedsHours, formatHours, shiftMinutes } from '../shiftTime';
+import { dailyBudgetHours } from './hardConstraints';
 import type { ValidatedAssignment } from './hardConstraints';
 
 /**
@@ -77,7 +78,6 @@ export function findOverCommitments(problem: OptimizationProblem): OverCommitmen
     const external = emp.existing_assignments ?? [];
     if (external.length === 0) continue;
 
-    const dailyBudget = emp.max_hours_per_day ?? Math.max(8, emp.max_hours_per_week / 5);
     // In exact minutes, like findConstraintViolations and both engines — a
     // diagnosis in another unit would keep an employee whom the constraints
     // then cannot place (see shiftMinutes).
@@ -86,6 +86,7 @@ export function findOverCommitments(problem: OptimizationProblem): OverCommitmen
       minutesByDate.set(ext.date, (minutesByDate.get(ext.date) ?? 0) + shiftMinutes(ext));
     }
     for (const [date, minutes] of [...minutesByDate].sort()) {
+      const dailyBudget = dailyBudgetHours(emp, date);
       if (exceedsHours(minutes, dailyBudget)) {
         findings.push({
           employeeId: emp.id,

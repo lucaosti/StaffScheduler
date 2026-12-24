@@ -108,16 +108,6 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
     app.set('trust proxy', config.server.trustProxyHops);
   }
 
-  // HTTPS redirect for production deployments behind a reverse proxy.
-  if (config.server.env === 'production') {
-    app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (req.headers['x-forwarded-proto'] === 'http') {
-        return res.redirect(301, `https://${req.headers.host}${req.url}`);
-      }
-      next();
-    });
-  }
-
   app.use(
     helmet({
       contentSecurityPolicy: {
