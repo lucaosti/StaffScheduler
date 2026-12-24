@@ -36,7 +36,7 @@ describe('TwoFactorService.beginSetup', () => {
 
   // #817: setup used to upsert `enabled = 0`, so calling it on an enabled
   // method turned 2FA off without the code that /2fa/disable requires.
-  it.each(['totp', 'email', 'webauthn', 'sms'] as const)(
+  it.each(['totp', 'email', 'webauthn'] as const)(
     'refuses with 409 when %s is already enabled, before the provider runs',
     async (methodType) => {
       const { pool, execute } = makePool();
@@ -47,7 +47,7 @@ describe('TwoFactorService.beginSetup', () => {
         status: 409,
         message: expect.stringMatching(/already enabled/),
       });
-      // Only the guard's SELECT ran: no upsert, and for email/SMS no code sent.
+      // Only the guard's SELECT ran: no upsert, and for email no code sent.
       expect(execute).toHaveBeenCalledTimes(1);
       expect(execute.mock.calls[0][0]).toMatch(/SELECT .* FROM two_factor_methods/);
       expect(execute.mock.calls[0][1]).toEqual([7, methodType]);

@@ -82,8 +82,9 @@ export function useShiftsPageData() {
   });
 }
 
-/** Payload accepted by both create and update. */
-type ShiftPayload = Parameters<typeof shiftService.createShift>[0];
+type SaveShiftInput =
+  | { id: string | number; data: shiftService.UpdateShiftData }
+  | { id?: undefined; data: shiftService.CreateShiftData };
 
 export function useDeleteShift() {
   const queryClient = useQueryClient();
@@ -97,8 +98,10 @@ export function useDeleteShift() {
 export function useSaveShift() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id?: string | number; data: ShiftPayload }) =>
-      id !== undefined ? shiftService.updateShift(id, data) : shiftService.createShift(data),
+    mutationFn: (input: SaveShiftInput) =>
+      input.id !== undefined
+        ? shiftService.updateShift(input.id, input.data)
+        : shiftService.createShift(input.data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shiftsPageKey }),
   });
 }
