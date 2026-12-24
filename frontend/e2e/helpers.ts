@@ -83,7 +83,7 @@ export async function inboxRow(page: Page, entity: string, id: number): Promise<
   await page.goto('/approvals/pending');
   // Loaded, so that an absent row means "not yours" and not "not yet".
   await expect(page.getByRole('table').or(page.getByText('No pending approvals for you.'))).toBeVisible();
-  return page.getByRole('row').filter({ hasText: new RegExp(`${entity} #${id}\\b`) });
+  return page.getByRole('row').filter({ has: page.getByRole('cell', { name: `${entity} #${id}`, exact: true }) });
 }
 
 type Account = { email: string; password: string };
