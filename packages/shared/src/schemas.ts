@@ -1445,7 +1445,8 @@ export const createPayrollExportBody = z.object({
  */
 const ssoProviderFields = {
   name: shortString,
-  issuer: z.string().max(255),
+  // Never empty: token verification skips the issuer check without one.
+  issuer: z.string().min(1).max(255),
   clientId: z.string().min(1).max(255),
   clientSecret: z.string().min(1).max(255),
   authorizationUrl: url,
@@ -1462,7 +1463,7 @@ export const createSsoProviderBody = z.object(ssoProviderFields);
 export const updateSsoProviderBody = z.object({
   ...ssoProviderFields,
   name: shortString.optional(),
-  issuer: z.string().max(255).optional(),
+  issuer: z.string().min(1).max(255).optional(),
   clientId: z.string().min(1).max(255).optional(),
   clientSecret: z.string().min(1).max(255).optional(),
   authorizationUrl: url.optional(),

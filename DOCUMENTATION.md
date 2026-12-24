@@ -622,7 +622,9 @@ section's contract.
 
 Enterprise identity-provider login alongside password auth: `sso_providers` (IdP configuration, administered via `POST/PUT/DELETE /api/sso/providers` behind `settings.manage`) and `sso_identities` (links a `(provider, IdP-subject)` pair to a local account). OIDC is the only supported protocol; SAML is not supported.
 
-**Why a DB table, not `.env` credentials.** Email/push/Gusto are "one account, one deployment" — a single `.env` credential is right for those. An organization can use several identity providers and change them, so an administrator configures them through the API, the same way a policy or an employment contract is data rather than a deployment setting.
+**Why a DB table, not `.env` credentials.** Email/push/Gusto are "one account, one deployment" — a single `.env` credential is right for those. An organization can use several identity providers and change them, so an administrator configures them in Settings → Single Sign-On, the same way a policy or an employment contract is data rather than a deployment setting.
+
+**Setting it up.** Set `SSO_SECRET_KEY` and restart, turn on the Single Sign-On module in Settings → Modules, add the provider in Settings → Single Sign-On, then register the callback address shown there at the provider. The login page then has one button for it. The mobile app offers only the password, because its session does not use the browser's cookies.
 
 **Client secrets.** `SSO_SECRET_KEY` (64 hexadecimal digits, `openssl rand -hex 32`) encrypts every client secret with AES-256-GCM before it is stored. Without the key single sign-on is off: no provider is offered on the login page, and saving a client secret answers `409 SSO_NOT_CONFIGURED`. No response carries the secret. `hasClientSecret` says whether the server holds one it can read, and only the token exchange reads it. A `PUT` without `clientSecret` keeps the stored one, except when it changes `tokenUrl`: the secret is sent there, so it has to be entered again.
 
@@ -1438,8 +1440,8 @@ convention the old context used) and re-renders every mounted `useTranslation()`
 consumer, including `DirectionSync`.
 
 **Converted pages**: every page under `pages/` routes its user-facing strings through
-`t()` except the Settings page and its sections (`pages/Settings/`), whose strings are
-English literals. Code, comments, and documentation stay English regardless of UI locale,
+`t()` except the Settings page and most of its sections (`pages/Settings/`), whose strings
+are English literals. Work Preferences and Single Sign-On are converted. Code, comments, and documentation stay English regardless of UI locale,
 by convention — only user-facing strings go through the translation layer.
 
 **Lint enforcement**: `frontend/eslint.config.js` enables `eslint-plugin-i18next`'s
