@@ -19,8 +19,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScheduleAssignment } from '../../types';
-import { useScheduleAssignments, useSchedulePageData } from '../../hooks/useSchedulePage';
+import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
@@ -35,10 +34,18 @@ import ErrorAlert from '../../components/ErrorAlert';
 import { toLocalDateString } from '../../utils/format';
 import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
+/** The day before `date` and the seven days of the week it falls in, Sunday first. */
+const weekWithEve = (date: Date): Date[] =>
+  Array.from({ length: 8 }, (_, i) => {
+    const day = new Date(date);
+    day.setDate(date.getDate() - date.getDay() - 1 + i);
+    return day;
+  });
+
 const Schedule: React.FC = () => {
   const { t } = useTranslation();
-  // Server state is owned by the hooks in hooks/useSchedulePage: the four page
-  // lists here, the visible week's assignments below, and the mutations inside
+  // Server state is owned by the hooks in hooks/useSchedulePage: the page
+  // lists here, the visible week's shifts below, and the mutations inside
   // useScheduleActions. Only genuinely local UI state lives in this component.
   // A week/month grid with a column per day genuinely cannot be reflowed into
   // something usable at phone width by CSS alone — the columns themselves
@@ -52,7 +59,6 @@ const Schedule: React.FC = () => {
   // arrays every render and churn the useMemo hooks that depend on them.
   const schedules = useMemo(() => pageData?.schedules ?? [], [pageData]);
   const employees = useMemo(() => pageData?.employees ?? [], [pageData]);
-  const shifts = useMemo(() => pageData?.shifts ?? [], [pageData]);
   const departments = useMemo(() => pageData?.departments ?? [], [pageData]);
 
   const actions = useScheduleActions();
@@ -60,18 +66,6 @@ const Schedule: React.FC = () => {
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [selectedDepartment, setSelectedDepartment] = useState('');
-
-  const generateWeekDates = (startDate: Date) => {
-    const dates: Date[] = [];
-    const start = new Date(startDate);
-    start.setDate(start.getDate() - start.getDay());
-    for (let i = 0; i < 7; i++) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + i);
-      dates.push(date);
-    }
-    return dates;
-  };
 
   const formatDate = (date: Date) =>
     date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -85,57 +79,27 @@ const Schedule: React.FC = () => {
   const formatMonthHeading = (date: Date) =>
     date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
-  const departmentNameById = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const d of departments) map.set(d.id, d.name);
-    return map;
-  }, [departments]);
+  const [eve, ...weekDates] = weekWithEve(selectedWeek);
+  const eveKey = toLocalDateString(eve);
+  const weekStartKey = toLocalDateString(weekDates[0]);
+  const weekEndKey = toLocalDateString(weekDates[6]);
 
-  const filteredShifts = useMemo(
+  const weekQuery = useScheduleShifts(schedules, { startDate: eveKey, endDate: weekEndKey });
+
+  // The visible week's shifts, each with the day it is shown under: the day it
+  // starts, or the first of the week when it runs over from the night before.
+  const weekShifts = useMemo(
     () =>
-      shifts.filter(
-        (shift) =>
-          !selectedDepartment ||
-          String(shift.departmentId) === selectedDepartment
-      ),
-    [shifts, selectedDepartment]
+      weekQuery.shifts
+        .filter((shift) => !selectedDepartment || String(shift.departmentId) === selectedDepartment)
+        .map((shift) => {
+          const runsOver = shift.endTime < shift.startTime && shift.endTime !== '00:00:00';
+          return { shift, day: shift.date === eveKey && runsOver ? weekStartKey : shift.date };
+        })
+        .filter(({ day }) => day >= weekStartKey && day <= weekEndKey)
+        .sort((a, b) => `${a.day}${a.shift.startTime}`.localeCompare(`${b.day}${b.shift.startTime}`)),
+    [weekQuery.shifts, selectedDepartment, eveKey, weekStartKey, weekEndKey]
   );
-
-  const weekDates = generateWeekDates(selectedWeek);
-
-  // Assignments of every schedule overlapping the visible week, not only the
-  // first schedule's (#844) — see useScheduleAssignments.
-  const { assignments } = useScheduleAssignments(schedules, {
-    startDate: toLocalDateString(weekDates[0]),
-    endDate: toLocalDateString(weekDates[weekDates.length - 1]),
-  });
-
-  // Pre-index assignments by "dateStr|shiftId" so each cell lookup is O(1)
-  // instead of scanning the full assignments array for every shift × date cell.
-  const assignmentIndex = useMemo(() => {
-    const index = new Map<string, ScheduleAssignment[]>();
-    for (const a of assignments) {
-      const key = `${a.shiftDate}|${a.shiftId}`;
-      const bucket = index.get(key);
-      if (bucket) {
-        bucket.push(a);
-      } else {
-        index.set(key, [a]);
-      }
-    }
-    return index;
-  }, [assignments]);
-
-  const getAssignmentsForDateAndShift = (date: Date, shiftId: string | number): ScheduleAssignment[] => {
-    // toLocalDateString (local calendar day), not toISOString: `date` carries
-    // the real time-of-day it was constructed at (see weekDates/
-    // generateWeekDates above), so a UTC-based key can land one day off from
-    // the column header — which renders the same `date` with
-    // toLocaleDateString (local) — near local midnight, dropping an
-    // assignment out of its visible cell.
-    const dateStr = toLocalDateString(date);
-    return assignmentIndex.get(`${dateStr}|${String(shiftId)}`) ?? [];
-  };
 
   const navigateWeek = (direction: 'prev' | 'next') => {
     const newDate = new Date(selectedWeek);
@@ -286,7 +250,7 @@ const Schedule: React.FC = () => {
           </select>
         </div>
         <div className="col-md-3">
-          <StatsBadge shiftCount={filteredShifts.length} employeeCount={employees.length} />
+          <StatsBadge shiftCount={viewMode === 'week' ? weekShifts.length : monthShifts.length} employeeCount={employees.length} />
         </div>
       </div>
 
@@ -299,14 +263,20 @@ const Schedule: React.FC = () => {
       )}
 
       {viewMode === 'week' && (
-        <WeekView
-          isNarrow={isNarrow}
-          weekDates={weekDates}
-          filteredShifts={filteredShifts}
-          departmentNameById={departmentNameById}
-          getAssignmentsForDateAndShift={getAssignmentsForDateAndShift}
-          formatDate={formatDate}
-        />
+        <QueryState
+          isLoading={weekQuery.isLoading}
+          isError={Boolean(weekQuery.error)}
+          error={weekQuery.error}
+          onRetry={loadData}
+          loadingMessage={t('common.loading')}
+        >
+          <WeekView
+            isNarrow={isNarrow}
+            weekDates={weekDates}
+            weekShifts={weekShifts}
+            formatDate={formatDate}
+          />
+        </QueryState>
       )}
 
       {viewMode === 'month' && (
