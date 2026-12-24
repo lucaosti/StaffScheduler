@@ -1982,6 +1982,32 @@ production every API call was redirected, with or without TLS in front (#924).
 The backend cannot tell whether a deployment has TLS at all, so the redirect
 belongs to the proxy that does.
 
+### Time zone
+
+`TZ` in the root `.env` is the time zone of the organization, by its IANA name
+(`Europe/Rome`). MySQL, the backend and the seed all run in it. Without it, or
+with a name that does not exist, they run in UTC and report no error. To check:
+
+```bash
+docker compose exec mysql date
+docker compose exec backend node -p "new Date().toString()"
+```
+
+Shifts are stored as clock times and punches as moments. The day of a punch,
+late arrivals and "today" come from reading both in this zone, so set it before
+the first use.
+
+To change it later, edit `.env` and run `docker compose up --detach`. Shifts keep
+their clock times, so an 08:00 shift is still at 08:00, in the new zone. Punches
+keep their moment, so their clock time moves, and reports on past periods can
+change. Open sessions can expire earlier or later by the difference between the
+two zones.
+
+When summer time ends, one hour repeats. The database driver reads and writes
+clock times, so a punch within that hour can be off by one hour.
+
+A read replica must run in the same zone.
+
 ### Hardware-aware defaults
 
 `DB_POOL_LIMIT`, `DB_QUEUE_LIMIT`, `DB_REPLICA_POOL_LIMIT`, and the simulation
