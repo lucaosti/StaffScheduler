@@ -10043,7 +10043,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The new period overlaps another draft or published schedule of the department, or does not end after it starts (`CONFLICT`)."
+            "description": "The new period overlaps another draft or published schedule of the department (`CONFLICT`)."
           }
         }
       }
