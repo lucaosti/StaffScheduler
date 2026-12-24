@@ -45,8 +45,8 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
   await expect(shift).toBeHidden();
 }
 
-/** Opens the editor or the staffing panel of the department's only shift. */
-export async function openShift(planner: Page, department: string, action: 'Edit' | 'Staff'): Promise<Locator> {
+/** Opens the editor, the staffing panel or the cancel question of the department's only shift. */
+export async function openShift(planner: Page, department: string, action: 'Edit' | 'Staff' | 'Cancel shift'): Promise<Locator> {
   await planner.goto('/shifts');
   await planner.locator('.card', { hasText: department }).getByRole('button', { name: 'Shift actions' }).click();
   await planner.getByRole('menuitem', { name: action }).click();

@@ -159,6 +159,14 @@ describe('findUnplaceable', () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a cancelled shift, whoever asks (#1289)', async () => {
+    const { db } = dbWith({ shifts: [{ ...MORNING, status: 'cancelled' }] });
+    expect(codes(await findUnplaceable(db, [on(10), on(10, 2)]))).toEqual([
+      [10, ['SHIFT_CANCELLED']],
+      [10, ['SHIFT_CANCELLED']],
+    ]);
+  });
+
   it('fills a shift up to its maximum, counting worked and open assignments and its own placements', async () => {
     const { db } = dbWith({
       shifts: [shift(10, '2026-05-01', '08:00', '16:00', 2)],

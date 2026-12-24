@@ -251,9 +251,31 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
-    await expect(svc.updateShift(1, { status: 'cancelled' } as never)).rejects.toThrow(
+    await expect(svc.updateShift(1, { status: 'open' })).rejects.toThrow(
       /Shift not found after update/
     );
+  });
+
+  it('takes everyone off a shift it cancels, unless it was worked (#1289)', async () => {
+    const { pool, conn, execute } = makePool();
+    const cancel = (worked: unknown[]) => {
+      conn.execute
+        .mockResolvedValueOnce([[STORED], null])
+        .mockResolvedValueOnce([[OPEN_MAY], null])
+        .mockResolvedValueOnce([[buildShiftRow()], null]) // the entry of the audit log
+        .mockResolvedValueOnce([worked, null]);
+      execute.mockResolvedValueOnce([[buildShiftRow({ status: 'cancelled' })], null] as Tuple).mockResolvedValue([[], null] as Tuple);
+      return new ShiftService(pool).updateShift(1, { status: 'cancelled' });
+    };
+    const freed = () => conn.execute.mock.calls.filter(([sql]) => String(sql).startsWith('UPDATE shift_assignments'));
+
+    await expect(cancel([{ 1: 1 }])).rejects.toThrow(/already worked this shift/);
+    expect(freed()).toEqual([]);
+    expect(conn.rollback).toHaveBeenCalled();
+
+    expect((await cancel([])).status).toBe('cancelled');
+    expect(freed()).toHaveLength(1);
+    expect(assertPlaceable).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a shift that is not there', async () => {

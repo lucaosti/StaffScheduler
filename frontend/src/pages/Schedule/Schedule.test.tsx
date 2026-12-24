@@ -114,12 +114,12 @@ const scheduleWithAssignment = (id: number, shiftDate: string): ScheduleWithShif
 });
 
 /** One shift without people, on the Thursday of the week that the clock shows. */
-const showEmptyShift = () => {
+const showEmptyShift = (status: 'open' | 'cancelled' = 'open') => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
   const schedule = scheduleWithAssignment(1, '2026-08-06');
   mockGetScheduleWithShifts.mockResolvedValue(
-    ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
+    ok({ ...schedule, shifts: [{ ...schedule.shifts[0], status, assignedStaff: 0, assignments: [] }] })
   );
 };
 
@@ -130,6 +130,21 @@ const openStaffingFromTheGrid = async () => {
   expect(await dialog.findByRole('button', { name: 'Assign someone' })).toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+};
+
+/** In the week and in the month: named as cancelled, short of nobody, open to nobody and not counted (#1289). */
+const expectCancelledIsNoWork = async () => {
+  showEmptyShift('cancelled');
+  mockGetShifts.mockResolvedValue(ok([{ ...monthShiftFixture, date: '2026-08-06', status: 'cancelled' }]));
+  render(<Schedule />);
+  expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+  expect(screen.queryByText(/need 2 more/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Assign Staff' })).not.toBeInTheDocument();
+  expect(screen.getByText(/^0 shifts/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /month/i }));
+  expect(await screen.findByText(/Cancelled$/)).toBeInTheDocument();
+  expect(screen.getByText(/^0 shifts/)).toBeInTheDocument();
 };
 
 /** The single shift every month-grid assertion is written against. */
@@ -723,6 +738,8 @@ describe('<Schedule />', () => {
     expect(within(table).getAllByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes('08:00')).length).toBeGreaterThan(0);
   });
 
+  it('shows a cancelled shift as cancelled', expectCancelledIsNoWork);
+
   it('names the arrows after the period they move by', async () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -890,6 +907,8 @@ describe('<Schedule />', () => {
       render(<Schedule />);
       await openStaffingFromTheGrid();
     });
+
+    it('shows a cancelled shift as cancelled', expectCancelledIsNoWork);
 
     it('renders the month view as a day list instead of a 7-column grid', async () => {
       render(<Schedule />);

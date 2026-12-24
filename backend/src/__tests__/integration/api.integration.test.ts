@@ -7366,6 +7366,7 @@ describe('a cancelled shift is not work (#1289)', () => {
       requesterAssignmentId: own.insertId, targetAssignmentId: other.insertId,
     });
     expect(swap.status).toBe(409);
+    expect(swap.body.error.message).toMatch(/cancelled/);
   });
 
   it('is refused once somebody has worked it', async () => {

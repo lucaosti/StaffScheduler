@@ -1,6 +1,6 @@
 /**
  * An employee does not see a shift while its schedule is a draft, sees it once
- * published, and is told when the planner moves it or takes it away (#1213).
+ * published, and is told when the planner moves it, takes it away or cancels it (#1213).
  *
  * @author Luca Ostinelli
  */
@@ -51,6 +51,15 @@ test('an employee sees a shift once it is published, and is told when it changes
   await expect(panel.getByText('Nobody is assigned to this shift.')).toBeVisible();
 
   await (await notice(page, `No longer assigned to you: ${date} 10:00–18:00`)).click();
+  await expect(page.getByText('You have no shifts in these dates.')).toBeVisible();
+
+  // Back on the shift, they are taken off it when it is cancelled.
+  await planner.reload();
+  await assign(planner.getByRole('dialog'), person);
+  const question = await openShift(planner, department, 'Cancel shift');
+  await question.getByRole('button', { name: 'Cancel shift' }).click();
+  await expect(planner.locator('.card', { hasText: department })).toContainText('Cancelled');
+  await page.goto('/my-shifts');
   await expect(page.getByText('You have no shifts in these dates.')).toBeVisible();
   await planner.context().close();
 });

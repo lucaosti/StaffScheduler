@@ -3,6 +3,7 @@ import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createShiftBody, updateShiftBody } from '@staff-scheduler/shared';
+import { ApiError } from '../../services/apiUtils';
 import { todayIso } from '../../utils/format';
 
 const mockGetShifts = jest.fn();
@@ -259,6 +260,31 @@ describe('<Shifts />', () => {
     expect(screen.getByText('Staffed')).toBeInTheDocument();
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
     expect(screen.queryByText('open')).not.toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: /shift actions/i })[2]);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete']);
+  });
+
+  it('cancels a shift once it is confirmed, and says why it could not (#1289)', async () => {
+    renderPage();
+    const cancel = async () => {
+      await userEvent.click((await screen.findAllByRole('button', { name: /shift actions/i }))[0]);
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Cancel shift' }));
+      return within(screen.getByRole('dialog'));
+    };
+    await userEvent.click((await cancel()).getByRole('button', { name: 'Keep shift' }));
+    expect(mockUpdateShift).not.toHaveBeenCalled();
+
+    mockUpdateShift.mockRejectedValueOnce(new ApiError('Somebody has already worked this shift', 409));
+    await userEvent.click((await cancel()).getByRole('button', { name: 'Cancel shift' }));
+    expect(await screen.findByText('Somebody has already worked this shift')).toBeInTheDocument();
+
+    mockUpdateShift.mockRejectedValueOnce(new Error('offline'));
+    await userEvent.click((await cancel()).getByRole('button', { name: 'Cancel shift' }));
+    expect(await screen.findByText('Failed to cancel shift.')).toBeInTheDocument();
+
+    await userEvent.click((await cancel()).getByRole('button', { name: 'Cancel shift' }));
+    expect(await screen.findByText('Shift cancelled.')).toBeInTheDocument();
+    expect(mockUpdateShift).toHaveBeenLastCalledWith(expect.anything(), { status: 'cancelled' });
   });
 
   it('keeps the shift actions closed until the ⋯ button opens them, and closes after a choice', async () => {
