@@ -176,7 +176,7 @@ describe('AssignmentService.createAssignment guards', () => {
 
     const sql = conn.execute.mock.calls.map(([statement]) => String(statement));
     expect(sql[0]).toMatch(/FROM shifts WHERE id = \? FOR UPDATE/);
-    expect(sql[1]).toMatch(/FROM users WHERE id = \? AND is_active = 1 FOR UPDATE/);
+    expect(sql[1]).toMatch(/FROM users WHERE id IN \(7\) AND is_active = 1 ORDER BY id FOR UPDATE/);
     expect(sql[2]).toMatch(/COUNT\(\*\)/);
   });
 

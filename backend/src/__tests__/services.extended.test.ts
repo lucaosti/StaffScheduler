@@ -1244,7 +1244,9 @@ describe('OrgUnitService extended', () => {
 
   it('addMember (non-primary) does not demote', async () => {
     const { pool, execute, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[{ id: 7 }], null]) // lock the person
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT
     execute.mockResolvedValueOnce([[memberRow({ is_primary: 0 })], null] as Tuple);
     const svc = new OrgUnitService(pool);
     const r = await svc.addMember(7, 1, false);

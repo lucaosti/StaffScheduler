@@ -91,7 +91,7 @@ describe('notification links (#1009)', () => {
       .readdirSync(services)
       .filter((file) => file.endsWith('.ts'))
       .flatMap((file) => [...fs.readFileSync(path.join(services, file), 'utf8').matchAll(/\blink: ['"`](\/[^'"`]*)['"`]/g)])
-      .map((m) => m[1]);
+      .map((m) => m[1].split('?')[0]);
     expect(links).toEqual(expect.arrayContaining(['/my-shifts', '/on-call']));
     expect(links.filter((link) => !pages.includes(link))).toEqual([]);
   });
