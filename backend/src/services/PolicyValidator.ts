@@ -32,10 +32,11 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { policyValues } from '../schemas';
 import { PolicyService, Policy } from './PolicyService';
+import { SKILL_VALID_SQL } from './requiredSkills';
 
 interface PolicyViolation {
   policyId: number;
@@ -59,14 +60,14 @@ interface ValidateAssignmentResult {
 }
 
 export class PolicyValidator {
-  private policies: PolicyService;
+  constructor(private pool: Pool) {}
 
-  constructor(private pool: Pool) {
-    this.policies = new PolicyService(pool);
-  }
-
-  async validateAssignment(input: ValidateAssignmentInput): Promise<ValidateAssignmentResult> {
-    const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
+  /** `db`: the transaction's connection when the caller holds locks, so it never waits for a second one. */
+  async validateAssignment(
+    input: ValidateAssignmentInput,
+    db: Pool | PoolConnection = this.pool
+  ): Promise<ValidateAssignmentResult> {
+    const [shiftRows] = await db.execute<RowDataPacket[]>(
       `SELECT s.id, s.schedule_id, s.template_id, s.department_id, s.date,
               s.start_time, s.end_time
          FROM shifts s
@@ -76,11 +77,11 @@ export class PolicyValidator {
     if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
     const shift = shiftRows[0];
 
-    const [orgRows] = await this.pool.execute<RowDataPacket[]>(
+    const [orgRows] = await db.execute<RowDataPacket[]>(
       `SELECT org_unit_id FROM user_org_units WHERE user_id = ?`,
       [input.userId]
     );
-    const applicable = await this.policies.listApplicable({
+    const applicable = await new PolicyService(db).listApplicable({
       orgUnitIds: orgRows.map((r) => r.org_unit_id as number),
       scheduleId: (shift.schedule_id as number | null) ?? null,
       shiftTemplateId: (shift.template_id as number | null) ?? null,
@@ -88,9 +89,9 @@ export class PolicyValidator {
 
     const violations: PolicyViolation[] = [];
     for (const p of applicable) {
-      const message = await this.evaluate(p, { userId: input.userId, shiftId: input.shiftId });
+      const message = await this.evaluate(p, { userId: input.userId, shiftId: input.shiftId }, db);
       if (!message) continue;
-      const hasApprovedException = await this.hasApprovedException(p.id, input);
+      const hasApprovedException = await this.hasApprovedException(p.id, input, db);
       violations.push({
         policyId: p.id,
         policyKey: p.policyKey,
@@ -105,8 +106,12 @@ export class PolicyValidator {
     return { ok, violations };
   }
 
-  private async hasApprovedException(policyId: number, { shiftId, userId }: ValidateAssignmentInput): Promise<boolean> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  private async hasApprovedException(
+    policyId: number,
+    { shiftId, userId }: ValidateAssignmentInput,
+    db: Pool | PoolConnection
+  ): Promise<boolean> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT 1 FROM policy_exception_requests
         WHERE policy_id = ? AND target_type = 'shift_assignment' AND target_id = ? AND user_id = ? AND status = 'approved'
         LIMIT 1`,
@@ -127,16 +132,23 @@ export class PolicyValidator {
    * here only flag violations this method can decide for itself from one
    * candidate (user, shift) pair.
    */
-  private async evaluate(p: Policy, target: { userId: number; shiftId: number }): Promise<string | null> {
+  private async evaluate(
+    p: Policy,
+    target: { userId: number; shiftId: number },
+    db: Pool | PoolConnection
+  ): Promise<string | null> {
     switch (p.policyKey) {
       case 'manual_assignment_locked':
         return 'Manual assignments are locked by policy.';
+      // LACKS_POLICY_SKILL_SQL (requiredSkills.ts) states this rule and its scopes for the engines and placement.ts.
       case 'skill_required': {
         const required = policyValues.skill_required.safeParse(p.policyValue).data?.skillIds;
         if (!required) return null; // saved before the value was checked
-        const [rows] = await this.pool.execute<RowDataPacket[]>(
-          `SELECT skill_id FROM user_skills WHERE user_id = ? AND skill_id IN (${required.map(() => '?').join(', ')})`,
-          [target.userId, ...required]
+        const [rows] = await db.execute<RowDataPacket[]>(
+          `SELECT us.skill_id FROM user_skills us
+             JOIN shifts s ON s.id = ?
+            WHERE us.user_id = ? AND us.skill_id IN (${required.map(() => '?').join(', ')}) AND ${SKILL_VALID_SQL}`,
+          [target.shiftId, target.userId, ...required]
         );
         const held = new Set(rows.map((r) => r.skill_id as number));
         const missing = required.filter((id) => !held.has(id));

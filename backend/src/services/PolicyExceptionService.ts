@@ -16,6 +16,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
@@ -254,9 +255,10 @@ export class PolicyExceptionService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${SELECT_EXCEPTIONS}${where} ORDER BY e.created_at DESC, e.id DESC LIMIT 500`,
+      `${SELECT_EXCEPTIONS}${where} ORDER BY e.created_at DESC, e.id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'exception requests');
     return rows.map(mapRow);
   }
 
@@ -271,8 +273,7 @@ export class PolicyExceptionService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -290,8 +291,7 @@ export class PolicyExceptionService {
         reviewerId,
         'approved',
         notes,
-        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db),
-        organizationName
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db)
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -307,7 +307,7 @@ export class PolicyExceptionService {
     if (!refreshed) throw new Error('Failed to refresh exception');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedByUserId, note, organizationName)
+        this.approve(id, existing.requestedByUserId, note)
       );
     }
     await this.audit.write({
@@ -331,8 +331,7 @@ export class PolicyExceptionService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<PolicyExceptionRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Exception request not found');
@@ -350,8 +349,7 @@ export class PolicyExceptionService {
         reviewerId,
         'rejected',
         notes,
-        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db),
-        organizationName
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db)
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE policy_exception_requests

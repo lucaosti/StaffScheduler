@@ -201,6 +201,12 @@ describe('EmployeeLoanService.cancel — null paths', () => {
 
 jest.mock('../services/UserService');
 import { UserService } from '../services/UserService';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 describe('EmployeeService.countEmployees — error path', () => {
   it('bubbles errors from userService.countUsers', async () => {

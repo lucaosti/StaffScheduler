@@ -12,6 +12,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AvailableEmployee, ShiftAssignment } from '../types';
+import type { DateRange } from '../components/DateRangeFields';
 import { schedulePageKey } from './useSchedulePage';
 import {
   AssignmentFilters,
@@ -27,15 +28,16 @@ import {
 
 const assignmentKeys = {
   all: ['assignments'] as const,
-  mine: (userId: number) => ['assignments', 'mine', userId] as const,
+  mine: (userId: number, range?: DateRange) => ['assignments', 'mine', userId, range] as const,
   list: (filters: AssignmentFilters) => ['assignments', filters] as const,
   available: (shiftId: number) => ['assignments', 'available', shiftId] as const,
 };
 
-export function useAssignmentsQuery(filters: AssignmentFilters = {}) {
+export function useAssignmentsQuery(filters: AssignmentFilters, enabled = true) {
   return useQuery({
     queryKey: assignmentKeys.list(filters),
     queryFn: async (): Promise<ShiftAssignment[]> => (await getAssignments(filters)).data ?? [],
+    enabled,
   });
 }
 
@@ -48,17 +50,17 @@ export function useAssignmentsQuery(filters: AssignmentFilters = {}) {
  * their own. Reaching for the collection with a `userId` filter looks
  * equivalent and fails for precisely the audience this serves.
  */
-export function useMyAssignmentsQuery(userId: number | null) {
+export function useMyAssignmentsQuery(userId: number | null, range?: DateRange) {
   return useQuery({
-    queryKey: assignmentKeys.mine(userId ?? 0),
+    queryKey: assignmentKeys.mine(userId ?? 0, range),
     queryFn: async (): Promise<ShiftAssignment[]> =>
-      (await getMyAssignments(userId as number)).data ?? [],
+      (await getMyAssignments(userId as number, range)).data ?? [],
     enabled: userId !== null,
   });
 }
 
 /**
- * Who may still be put on this shift.
+ * Who could be put on this shift, and why the others cannot.
  *
  * Gated with `enabled` rather than a conditional effect: the picker is only
  * open some of the time, and asking the server who is available for a shift
@@ -70,6 +72,8 @@ export function useAvailableEmployeesQuery(shiftId: number | null) {
     queryFn: async (): Promise<AvailableEmployee[]> =>
       (await getAvailableEmployees(shiftId as number)).data ?? [],
     enabled: shiftId !== null,
+    // The answer disables people, and a limit, an absence or a skill changed on another page alters it.
+    staleTime: 0,
   });
 }
 

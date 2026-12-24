@@ -36,8 +36,9 @@ test.describe('time off', () => {
     const [from, to] = [todayIso(firstDay), todayIso(firstDay + 2)];
 
     await employee.goto('/time-off');
-    await employee.getByLabel('From', { exact: true }).fill(from);
-    await employee.getByLabel('To', { exact: true }).fill(to);
+    const form = employee.getByRole('form', { name: 'Request' });
+    await form.getByLabel('From', { exact: true }).fill(from);
+    await form.getByLabel('To', { exact: true }).fill(to);
     const [response] = await Promise.all([
       employee.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/time-off')),
       employee.getByRole('button', { name: 'Request', exact: true }).click(),

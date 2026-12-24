@@ -9,6 +9,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import DecisionButtons from '../../components/DecisionButtons';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import QueryState from '../../components/QueryState';
 import type { ShiftSwapRequest } from '../../types';
 import { useSwapMutations, useSwapRequestsQuery } from '../../hooks/useShiftSwaps';
@@ -33,13 +34,24 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
 
 interface Props {
   requestsQuery: ReturnType<typeof useSwapRequestsQuery>;
+  /** The days of the shifts whose requests are listed. */
+  range: DateRange;
+  onRangeChange: (range: DateRange) => void;
   myId: number | null;
   respond: ReturnType<typeof useSwapMutations>['respond'];
   cancel: ReturnType<typeof useSwapMutations>['cancel'];
   act: (action: Promise<unknown>) => Promise<boolean>;
 }
 
-const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, respond, cancel, act }) => {
+const SwapRequestsTable: React.FC<Props> = ({
+  requestsQuery,
+  range,
+  onRangeChange,
+  myId,
+  respond,
+  cancel,
+  act,
+}) => {
   const { t } = useTranslation();
 
   const personCell = (userId: number, name: string, shift: ShiftSwapRequest['requesterShift']) => (
@@ -54,6 +66,9 @@ const SwapRequestsTable: React.FC<Props> = ({ requestsQuery, myId, respond, canc
   return (
     <>
       <h2 className="h6 mt-4">{t('shiftSwaps.swapRequests')}</h2>
+      <div className="mb-3">
+        <DateRangeFields value={range} onChange={onRangeChange} />
+      </div>
       <QueryState
         isLoading={requestsQuery.isLoading}
         isError={requestsQuery.isError}

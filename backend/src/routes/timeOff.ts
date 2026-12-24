@@ -4,6 +4,7 @@
  * - POST   /api/time-off                       create a request (authenticated), or record
  *                                              an absence for `userId` (manager only)
  * - GET    /api/time-off                       list (own for employees, all for managers)
+ * - GET    /api/time-off/leave                 what a period uses of a person's yearly leave
  * - GET    /api/time-off/:id                   read one (own or manager)
  * - POST   /api/time-off/:id/approve           manager only
  * - POST   /api/time-off/:id/reject            manager only
@@ -16,7 +17,8 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { createTimeOffBody, optionalNotesBody, idParam, timeOffListQuery } from '../schemas';
+import { createTimeOffBody, leaveUsageQuery, optionalNotesBody, idParam, timeOffListQuery } from '../schemas';
+import { LeaveService } from '../services/LeaveService';
 import { TimeOffService } from '../services/TimeOffService';
 import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
@@ -32,6 +34,7 @@ const respondError = (res: Response, status: number, code: string, message: stri
 export const createTimeOffRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new TimeOffService(pool);
+  const leave = new LeaveService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
   const scope = accessScope(pool);
 
@@ -43,11 +46,11 @@ export const createTimeOffRouter = (pool: Pool): Router => {
    * can download other people's stated reasons for absence.
    */
   const listFilters = (req: Request, query: z.infer<typeof timeOffListQuery>) => {
-    const { userId, status } = query;
+    const { userId, status, startDate: rangeStart, endDate: rangeEnd } = query;
     const isManager = userHasPermission(req.user, 'timeoff.approve');
     return isManager
-      ? { userId, status: status as never, orgUnitIds: scopeFilter(req.user!, 'timeoff.approve') }
-      : { userId: req.user!.id, status: status as never };
+      ? { userId, status: status as never, rangeStart, rangeEnd, orgUnitIds: scopeFilter(req.user!, 'timeoff.approve') }
+      : { userId: req.user!.id, status: status as never, rangeStart, rangeEnd };
   };
 
   router.use(authenticate);
@@ -68,7 +71,13 @@ export const createTimeOffRouter = (pool: Pool): Router => {
     res.json({ success: true, data: list });
   });
 
-  // Before `/:id`, so "export" is not read as a request id.
+  // This and `/export` before `/:id`, so neither is read as a request id.
+  router.get('/leave', validateQuery(leaveUsageQuery), scope.ownerOr('timeoff.approve', 'user', 'query.userId'), async (req: Request, res: Response) => {
+    const { userId = req.user!.id, startDate, endDate, partOfDay = false } = res.locals.query as z.infer<typeof leaveUsageQuery>;
+    const [years] = await leave.usage([{ userId, startDate, endDate, partOfDay }]);
+    res.json({ success: true, data: years });
+  });
+
   router.get('/export', validateQuery(timeOffListQuery), async (req: Request, res: Response) => {
     const filters = listFilters(req, res.locals.query);
     const rows = await service.list(filters);
@@ -90,13 +99,13 @@ export const createTimeOffRouter = (pool: Pool): Router => {
 
   router.post('/:id/approve', requirePermission('timeoff.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('timeoff.approve', 'timeOff', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.approve(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
   router.post('/:id/reject', requirePermission('timeoff.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('timeoff.approve', 'timeOff', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
-    const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 

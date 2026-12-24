@@ -48,6 +48,8 @@ describe('date columns', () => {
   it('shortens times to HH:MM', () => {
     expect(cell(shiftColumns, 'Start', { startTime: '08:00:00' } as never)).toBe('08:00');
     expect(cell(shiftColumns, 'End', {} as never)).toBe('');
+    expect(cell(timeOffColumns, 'Start Time', { startTime: '08:00:00' } as never)).toBe('08:00');
+    expect(cell(timeOffColumns, 'End Time', { endTime: null } as never)).toBe('');
   });
 });
 

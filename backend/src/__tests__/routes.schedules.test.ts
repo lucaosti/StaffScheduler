@@ -568,6 +568,18 @@ describe('schedules router POST /:id/generate', () => {
     expect(res.body.success).toBe(true);
   });
 
+  it('refuses an archived schedule before anything is queued', async () => {
+    (ScheduleService.prototype.getScheduleById as jest.Mock) = jest
+      .fn()
+      .mockResolvedValue({ id: 5, status: 'archived' });
+    const generate = ((ScheduleService.prototype.generateOptimizedSchedule as jest.Mock) = jest.fn());
+
+    const res = await request(mountApp()).post('/api/schedules/5/generate');
+
+    expect(res.status).toBe(409);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('returns 404 when schedule not found before generation', async () => {
     (ScheduleService.prototype.getScheduleById as jest.Mock) = jest
       .fn()

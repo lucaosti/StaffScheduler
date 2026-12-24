@@ -122,6 +122,40 @@ describe('the global policy is a ceiling', () => {
     });
     expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 9 });
   });
+
+  it('applies as it is when nothing personal is set', async () => {
+    const limits = await resolve({
+      policies: [
+        policy('max_hours_week', { hours: 48 }),
+        policy('max_consecutive_days', { days: 6 }),
+        policy('min_rest_hours', { hours: 11 }),
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 48, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 11 });
+  });
+
+  it('leaves the rest between shifts to the setting when neither a policy nor a contract states it', async () => {
+    const limits = await resolve({ settings: [{ key: 'min_hours_between_shifts', value: '12' }] });
+    expect(limits.minRestHoursBetweenShifts).toBe(12);
+  });
+});
+
+describe('a policy value in the wrong shape', () => {
+  it('is ignored', async () => {
+    const limits = await resolve({
+      policies: [
+        { policy_key: 'max_hours_week', policy_value: 'not-an-object' },
+        { policy_key: 'min_rest_hours', policy_value: { hours: 0 } },
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 });
+  });
+});
+
+it('takes the daily hours from the contract, the lowest when there are two (#1202)', async () => {
+  const contracts = [contract({ max_hours_per_day: 10 }), contract({ max_hours_per_day: 8 }), contract({})];
+  expect((await resolve({ contracts })).maxHoursPerDay).toBe(8);
+  expect((await resolve({ contracts: [contract({})] })).maxHoursPerDay).toBeUndefined();
 });
 
 describe('a contract covering only part of the period', () => {
@@ -169,5 +203,30 @@ describe('a contract covering only part of the period', () => {
     });
     // Before the 10th the 8 h default applies, and it is the tighter.
     expect(limits.minRestHoursBetweenShifts).toBe(8);
+  });
+});
+
+describe('the source of each limit', () => {
+  const explain = async (fixtures: Parameters<typeof poolWith>[0]) =>
+    (await new WorkingTimeLimitsService(poolWith(fixtures)).resolve([7], '2026-10-01', '2026-10-01')).explained.get(7)!;
+  const stored = [{ user_id: 7, max_hours_per_week: 32, max_consecutive_days: 3 }];
+
+  it('is the default when nothing is set', async () => {
+    expect((await explain({})).maxHoursPerWeek).toEqual({ value: 40, source: 'default' });
+  });
+
+  it('is the contract where it states the limit, and the person where it does not', async () => {
+    const limits = await explain({ preferences: stored, contracts: [contract({ max_hours_per_week: 38 })] });
+    expect(limits.maxHoursPerWeek).toEqual({ value: 38, source: 'contract' });
+    expect(limits.maxConsecutiveDays).toEqual({ value: 3, source: 'person' });
+  });
+
+  it('is the policy unless the person is held to something stricter', async () => {
+    const limits = await explain({
+      preferences: stored,
+      policies: [policy('max_hours_week', { hours: 30 }), policy('max_consecutive_days', { days: 6 })],
+    });
+    expect(limits.maxHoursPerWeek).toEqual({ value: 30, source: 'policy' });
+    expect(limits.maxConsecutiveDays).toEqual({ value: 3, source: 'person' });
   });
 });

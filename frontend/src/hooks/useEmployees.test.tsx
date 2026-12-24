@@ -91,7 +91,7 @@ describe('useDepartmentsQuery (from useEmployees)', () => {
 });
 
 describe('useDeleteEmployee', () => {
-  it('invalidates the employees cache on success', async () => {
+  it('refreshes every page on success, because it frees shifts', async () => {
     (employeeService.deleteEmployee as jest.Mock).mockResolvedValue({ success: true, data: undefined });
     const client = makeClient();
     const spy = jest.spyOn(client, 'invalidateQueries');
@@ -100,7 +100,7 @@ describe('useDeleteEmployee', () => {
     result.current.mutate(1);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['employees'] });
+    expect(spy).toHaveBeenCalledWith();
   });
 });
 

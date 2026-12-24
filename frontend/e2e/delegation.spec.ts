@@ -116,8 +116,9 @@ test('a deputy decides while the approver is away, until the delegation is revok
 
   const askForTimeOff = async (day: string) => {
     await requester.page.goto('/time-off');
-    await requester.page.getByLabel('From', { exact: true }).fill(day);
-    await requester.page.getByLabel('To', { exact: true }).fill(day);
+    const form = requester.page.getByRole('form', { name: 'Request' });
+    await form.getByLabel('From', { exact: true }).fill(day);
+    await form.getByLabel('To', { exact: true }).fill(day);
     await requester.page.getByRole('button', { name: 'Request', exact: true }).click();
     await expect(requester.page.getByRole('row').filter({ hasText: day })).toContainText('pending');
     return `${requester.name} asks for time off (vacation) from ${day} to ${day}`;

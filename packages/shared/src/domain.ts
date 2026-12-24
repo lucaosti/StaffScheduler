@@ -216,10 +216,12 @@ export const userSchema = z.object({
   roles: z.array(userRoleAssignmentSchema).optional(),
   /** Flattened, de-duplicated effective permission codes (e.g. `schedule.manage`). */
   permissions: z.array(z.string()).optional(),
-  /** Named org for per-org module overrides; null when the user has none. */
-  organizationName: z.string().nullable().optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
+  /** When the personal data was erased; such an account is anonymous and stays inactive. */
+  erasedAt: timestamp.optional(),
+  /** Shifts ahead that deactivating the account would leave without the person. Only on `GET /users/{id}`. */
+  futureShifts: z.number().int().min(0).optional(),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -316,6 +318,18 @@ export const costPlanSchema = z.object({
 });
 export type CostPlan = z.infer<typeof costPlanSchema>;
 
+/** What a period of vacation uses of one year's leave. */
+export const leaveYearSchema = z.object({
+  year: z.number().int(),
+  /** Null while nobody has set one. */
+  entitlement: z.number().nullable(),
+  /** Days of approved vacation in the year. */
+  taken: z.number(),
+  /** Days this period uses in the year. */
+  requested: z.number(),
+});
+export type LeaveYear = z.infer<typeof leaveYearSchema>;
+
 /**
  * A time-off request.
  *
@@ -329,11 +343,16 @@ export const timeOffRequestSchema = z.object({
   userName: z.string(),
   startDate: z.string(),
   endDate: z.string(),
+  /** The hours away when it takes a part of one day, null for whole days. */
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']),
   reason: z.string().nullable(),
   status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
   /** Only on lists: the open step the caller may decide, null when it is not theirs. */
   pendingApprovalId: z.number().int().nullable().optional(),
+  /** Only on lists, for a pending vacation request: what it uses of each year's leave. */
+  leave: z.array(leaveYearSchema).optional(),
   reviewerId: z.number().int().nullable(),
   reviewedAt: timestamp.nullable(),
   reviewNotes: z.string().nullable(),
@@ -505,6 +524,9 @@ export const employeeSkillSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   proficiencyLevel: z.number().int(),
+  /** First and last day the skill holds; null leaves that end open. */
+  validFrom: z.string().nullable(),
+  validUntil: z.string().nullable(),
 });
 export type EmployeeSkill = z.infer<typeof employeeSkillSchema>;
 
@@ -526,12 +548,14 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
 
-/** A person who can still be put on a shift. */
+/** A person of the department, or on loan to it, who is not on the shift. */
 export const availableEmployeeSchema = z.object({
   userId: z.number().int(),
   firstName: z.string(),
   lastName: z.string(),
   email: z.string(),
+  /** Why the shift cannot be given to them; null when it can. */
+  unavailableReason: z.string().nullable(),
 });
 export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
 
@@ -581,6 +605,19 @@ export const generationResultSchema = z.object({
 });
 export type GenerationResult = z.infer<typeof generationResultSchema>;
 
+/** A soft rule that one person's assignments on a schedule break. */
+export const softRuleBreachSchema = z.object({
+  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow', 'weeklyHours']),
+  userId: z.number().int(),
+  userName: z.string(),
+  /** The first day of the week, or the day of the shift, the breach is about; null when it is the whole schedule. */
+  date: z.string().nullable(),
+  /** What the rule asks for, and what the person has: days, hours or schedules in a row. */
+  required: z.number(),
+  actual: z.number(),
+});
+export type SoftRuleBreach = z.infer<typeof softRuleBreachSchema>;
+
 /**
  * The envelope every paginated listing returns alongside `data`.
  *
@@ -605,7 +642,6 @@ export type PaginationMeta = z.infer<typeof paginationMetaSchema>;
 
 export const webhookSubscriptionSchema = z.object({
   id: z.number().int(),
-  organizationName: z.string(),
   url: z.string(),
   eventTypes: z.array(z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided'])),
   isActive: z.boolean(),

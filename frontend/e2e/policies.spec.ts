@@ -60,6 +60,8 @@ test('a manager staffs a locked shift once the exception is approved', async ({ 
   const panel = manager.getByRole('dialog');
   const assign = async () => {
     await manager.goto('/shifts');
+    await manager.getByLabel('To', { exact: true }).fill(date);
+    await manager.getByLabel('From', { exact: true }).fill(date);
     await manager.locator('.card', { hasText: name }).getByRole('button', { name: 'Shift actions' }).click();
     await manager.getByRole('menuitem', { name: 'Staff' }).click();
     await panel.getByRole('button', { name: 'Assign someone' }).click();

@@ -9,9 +9,20 @@ import { useTranslation } from 'react-i18next';
 import { Schedule } from '../../types';
 import ConfirmModal from '../../components/ConfirmModal';
 import EmptyState from '../../components/EmptyState';
+import { formatTime, toLocalDateString, todayIso } from '../../utils/format';
+import type { ScheduleShift } from '../../hooks/useSchedulePage';
+import ShiftLinks from './ShiftLinks';
+import SoftRuleBreaches from './SoftRuleBreaches';
 
 interface Props {
   schedules: Schedule[];
+  /** Shifts of any of these schedules that still need people. */
+  shortShifts?: ScheduleShift[];
+  /** Shifts of any of these schedules, each with only the people on it who lack a skill it requires. */
+  unskilledShifts?: ScheduleShift[];
+  canAssign?: boolean;
+  /** Whether to say which soft rules the schedules not over yet break. */
+  showSoftRules?: boolean;
   /** Each action is offered only when its handler is given. */
   onFillFromTemplate?: (schedule: Schedule) => void;
   onGenerate?: (schedule: Schedule) => void;
@@ -24,12 +35,22 @@ interface Props {
   onCreateNew?: () => void;
 }
 
+const times = (shift: ScheduleShift) => ({
+  date: shift.date,
+  start: formatTime(shift.startTime),
+  end: formatTime(shift.endTime),
+});
+
 // The badge shows the raw status word (draft/published/archived), which the
 // existing test suite asserts on verbatim (`getByText('draft')`, etc.) — kept
 // untranslated on purpose rather than routed through `t()`, unlike the
 // prose labels elsewhere on this page.
 const ScheduleList: React.FC<Props> = ({
   schedules,
+  shortShifts = [],
+  unskilledShifts = [],
+  canAssign = false,
+  showSoftRules = false,
   onFillFromTemplate,
   onGenerate,
   onReviewReplan,
@@ -42,6 +63,7 @@ const ScheduleList: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState<Schedule | null>(null);
+  const [archiving, setArchiving] = useState<Schedule | null>(null);
 
   if (schedules.length === 0) {
     return (
@@ -88,6 +110,33 @@ const ScheduleList: React.FC<Props> = ({
                   </>
                 )}
               </p>
+              <ShiftLinks
+                title={(total) => t('schedule.shortShifts.title', { total })}
+                entries={shortShifts
+                  .filter((s) => s.scheduleId === schedule.id)
+                  .map((s) => ({
+                    key: s.id,
+                    shiftId: s.id,
+                    label: t('schedule.shortShifts.shift', { ...times(s), assigned: s.assignedStaff, min: s.minStaff }),
+                  }))}
+                canAssign={canAssign}
+              />
+              <ShiftLinks
+                title={(total) => t('schedule.unskilled.title', { total })}
+                entries={unskilledShifts
+                  .filter((s) => s.scheduleId === schedule.id)
+                  .flatMap((s) =>
+                    s.assignments.map((a) => ({
+                      key: a.id,
+                      shiftId: s.id,
+                      label: t('schedule.unskilled.person', { ...times(s), name: a.userName }),
+                    }))
+                  )}
+                canAssign={canAssign}
+              />
+              {showSoftRules && schedule.status !== 'archived' && toLocalDateString(schedule.endDate) >= todayIso() && (
+                <SoftRuleBreaches scheduleId={schedule.id} />
+              )}
               <div className="d-flex flex-wrap gap-2">
                 {schedule.status === 'draft' && onFillFromTemplate && (
                   <button
@@ -98,7 +147,7 @@ const ScheduleList: React.FC<Props> = ({
                     <i className="bi bi-calendar-plus me-1" aria-hidden="true"></i>{t('schedule.fill.open')}
                   </button>
                 )}
-                {onGenerate && (
+                {schedule.status !== 'archived' && onGenerate && (
                   <button
                     className="btn btn-sm btn-outline-success"
                     type="button"
@@ -129,7 +178,7 @@ const ScheduleList: React.FC<Props> = ({
                   <button
                     className="btn btn-sm btn-outline-secondary"
                     type="button"
-                    onClick={() => onArchive(schedule.id)}
+                    onClick={() => setArchiving(schedule)}
                   >
                     <i className="bi bi-archive me-1"></i>{t('schedule.list.archive')}
                   </button>
@@ -177,6 +226,18 @@ const ScheduleList: React.FC<Props> = ({
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
+      />
+      <ConfirmModal
+        show={archiving !== null}
+        title={t('schedule.list.archiveTitle')}
+        message={t('schedule.list.archiveMessage', { name: archiving?.name })}
+        confirmLabel={t('schedule.list.archive')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          onArchive!(archiving!.id);
+          setArchiving(null);
+        }}
+        onCancel={() => setArchiving(null)}
       />
     </div>
   );

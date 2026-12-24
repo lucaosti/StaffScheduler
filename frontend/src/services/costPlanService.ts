@@ -2,8 +2,8 @@
  * Cost plan service — wraps `/api/cost-plans`.
  *
  * A cost plan is the fixed labor-cost target an administrator sets for one
- * department over one period; `/dashboard/stats`' `monthlyCostPlan` is the
- * read-only sum of whichever plans overlap the current month. This is the
+ * department over one period; `/dashboard/stats` compares the share of the
+ * current month with the actual cost. This is the
  * CRUD side: reading needs `report.read`, writing needs `report.manage`.
  *
  * @author Luca Ostinelli

@@ -9,14 +9,14 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 
-/** Adds the department `name`, in a unit of the demo organization. */
-export async function addDepartment(planner: Page, name: string): Promise<void> {
+/** Adds the department `name`, in this unit of the demo organization. */
+export async function addDepartment(planner: Page, name: string, unit = 'Surgery'): Promise<void> {
   await planner.goto('/org');
   await planner.getByRole('button', { name: 'Departments', exact: true }).click();
   await planner.getByRole('button', { name: 'New department' }).click();
   const dialog = planner.getByRole('dialog', { name: 'New department' });
   await dialog.getByLabel('Name', { exact: true }).fill(name);
-  await dialog.getByLabel('Org unit').selectOption('Surgery');
+  await dialog.getByLabel('Org unit').selectOption(unit);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(planner.getByRole('row').filter({ hasText: name })).toBeVisible();
 }
@@ -38,7 +38,6 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
   await planner.getByRole('button', { name: 'Add New Shift' }).click();
   const shift = planner.getByRole('dialog', { name: 'Add New Shift' });
   await shift.getByLabel('Schedule *').selectOption(name);
-  await shift.getByLabel('Department *').selectOption(name);
   await shift.getByLabel('Date *').fill(date);
   await shift.getByLabel('Start Time *').fill('08:30');
   await shift.getByLabel('End Time *').fill('16:30');

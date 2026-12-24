@@ -15,6 +15,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
@@ -25,6 +26,7 @@ import { AuditLogService } from './AuditLogService';
 import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { findUnplaceable } from './placement';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
 import { describeSwap } from './requestDescriptions';
 
@@ -164,7 +166,8 @@ export class ShiftSwapOfferService {
    * `SwapCandidateService` uses; an empty array means nothing visible. `mine`,
    * when true, restricts to the caller's own offers, in any unit, instead of
    * excluding them (there is no reason to show someone their own offer as
-   * something to claim).
+   * something to claim). Of the others it lists those the caller can take for
+   * one of their own shifts, judged as the approval of the swap judges them.
    */
   async listOpenOffers(
     callerId: number,
@@ -181,10 +184,12 @@ export class ShiftSwapOfferService {
         WHERE o.status = 'open' AND ${board.sql}
           AND o.user_id ${mine ? '=' : '!='} ?
         ORDER BY s.date ASC, s.start_time ASC
-        LIMIT 200`,
+        ${UNPAGINATED_LIMIT}`,
       [...board.params, callerId]
     );
-    return rows.map((row) => ({
+    assertNotCut(rows, 'open shifts');
+    const takeable = mine ? rows : await this.takeableBy(callerId, rows);
+    return takeable.map((row) => ({
       ...mapOfferRow(row),
       userName: row.user_name as string,
       shiftId: row.shift_id as number,
@@ -193,6 +198,29 @@ export class ShiftSwapOfferService {
       endTime: row.end_time as string,
       departmentName: row.department_name as string,
     }));
+  }
+
+  private async takeableBy(userId: number, offers: RowDataPacket[]): Promise<RowDataPacket[]> {
+    if (offers.length === 0) return [];
+    const [own] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT sa.id
+         FROM shift_assignments sa
+         JOIN shifts s ON s.id = sa.shift_id
+        WHERE sa.user_id = ? AND sa.status IN ('pending', 'confirmed')
+          AND s.date >= CURDATE() AND ${visibleSchedule([])}`,
+      [userId]
+    );
+    const refusals = await findUnplaceable(
+      this.pool,
+      offers.map((offer) => ({ userId, shiftId: offer.shift_id as number })),
+      {
+        moving: offers.map((offer) => offer.assignment_id as number),
+        choices: true,
+        givesBack: own.map((assignment) => assignment.id as number),
+      }
+    );
+    const refused = new Set(refusals.map((refusal) => refusal.shiftId));
+    return offers.filter((offer) => !refused.has(offer.shift_id as number));
   }
 
   async cancelOpenOffer(id: number, userId: number): Promise<ShiftSwapOffer> {
@@ -265,7 +293,7 @@ export class ShiftSwapOfferService {
       !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
       !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
     ) {
-      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill that it or a policy requires');
     }
 
     const workflow = await this.workflows.requireWorkflow('ShiftSwap.Request');

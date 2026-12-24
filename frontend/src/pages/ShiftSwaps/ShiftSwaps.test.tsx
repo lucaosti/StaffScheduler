@@ -13,9 +13,10 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
+import { todayIso } from '../../utils/format';
 import ShiftSwaps from './ShiftSwaps';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -147,6 +148,16 @@ beforeEach(() => {
   createOpenOffer.mockReset().mockImplementation(() => okResponse(offer()));
   claimOpenOffer.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'pending' })));
   cancelOpenOffer.mockReset().mockImplementation(() => okResponse(offer({ status: 'cancelled' })));
+});
+
+it('lists the requests for shifts from today, and for the dates the person asks for (#1215)', async () => {
+  render(<ShiftSwaps />);
+  await waitFor(() => expect(getSwapRequests).toHaveBeenLastCalledWith({ startDate: todayIso() }));
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-01-31' } });
+  await waitFor(() =>
+    expect(getSwapRequests).toHaveBeenLastCalledWith({ startDate: '2026-01-01', endDate: '2026-01-31' })
+  );
 });
 
 describe('proposing', () => {

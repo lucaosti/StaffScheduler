@@ -12,8 +12,14 @@ import * as requestDescriptions from '../services/requestDescriptions';
 import { driverDate } from './helpers/driverDate';
 import { stubCancel } from './helpers/stubCancel';
 import { contextOf } from './helpers/approvalContext';
+import { WebhookService } from '../services/WebhookService';
 
 const requester = contextOf(5);
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -308,12 +314,12 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
 
 describe('EmployeeLoanService.cancel', () => {
   it.each([
-    ['ended', 1],
-    ['cancelled', 0],
-  ])('a loan that is now %s: the person gets %i notices', async (status, notices) => {
+    ['approved', '2026-05-01T08:00:00.000Z', 1],
+    ['pending', null, 0],
+  ])('cancels a loan that was %s: the person is told only of an approved one', async (_, reviewed_at, notices) => {
     const { pool, execute } = makePool();
     stubCancel(true);
-    execute.mockResolvedValueOnce([[loanRow({ status })], null]);
+    execute.mockResolvedValueOnce([[loanRow({ status: 'cancelled', reviewed_at })], null]);
     jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
     const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
     notifyAsync.mockClear();

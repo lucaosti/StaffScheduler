@@ -395,7 +395,7 @@ export class ResponsibilityRuleService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT * FROM responsibility_rules
         WHERE is_active = TRUE
-        ORDER BY permission_code ASC, subject_type ASC, created_at DESC`
+        ORDER BY permission_code ASC, subject_type ASC, created_at DESC, id DESC`
     );
 
     const map = new Map<string, MatrixEntry>();

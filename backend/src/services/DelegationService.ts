@@ -170,7 +170,7 @@ export class DelegationService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `${SELECT_DELEGATIONS}
         WHERE (dg.delegator_id = ? OR dg.delegatee_id = ?)
-        ORDER BY dg.created_at DESC`,
+        ORDER BY dg.created_at DESC, dg.id DESC`,
       [userId, userId]
     );
     return rows.map((r: any) => this.mapRow(r));

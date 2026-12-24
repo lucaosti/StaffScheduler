@@ -36,6 +36,29 @@
 
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
+import { ServiceUnavailableError } from '../errors';
+
+const effects = new WeakMap<PoolConnection, Array<() => void>>();
+
+/** Runs `effect` once the transaction on `conn` has been committed with `commit`. */
+export const afterCommit = (conn: PoolConnection, effect: () => void): void => {
+  effects.set(conn, [...(effects.get(conn) ?? []), effect]);
+};
+
+/** Commits, then runs what the transaction registered with `afterCommit`. */
+export const commit = async (conn: PoolConnection): Promise<void> => {
+  await conn.commit();
+  const due = effects.get(conn) ?? [];
+  effects.delete(conn);
+  for (const effect of due) {
+    try {
+      effect();
+    } catch (error) {
+      // The change is saved: what follows it must not fail the request.
+      logger.error('An effect after a commit failed', { error: (error as Error).message });
+    }
+  }
+};
 
 /**
  * Runs `work` with a connection borrowed from `pool`, releasing it afterwards
@@ -54,9 +77,31 @@ export const usingConnection = async <T>(
   try {
     return await work(conn);
   } finally {
+    // Left over after a rollback, and not for the next user of the connection.
+    effects.delete(conn);
     conn.release();
   }
 };
+
+/** How many times `withTransaction` runs a unit of work that keeps losing lock conflicts. */
+export const TRANSACTION_ATTEMPTS = 3;
+
+/** Base of the pause before a retry; each attempt waits longer, with jitter. */
+const RETRY_BASE_DELAY_MS = 20;
+
+/**
+ * InnoDB's two lock-conflict outcomes: ER_LOCK_DEADLOCK (1213) — it picked
+ * this transaction as a deadlock victim and rolled it back — and
+ * ER_LOCK_WAIT_TIMEOUT (1205) — a lock was not granted within
+ * `innodb_lock_wait_timeout`. Matched on the driver's code and errno, never
+ * on the message.
+ */
+const isLockConflict = (error: unknown): boolean => {
+  const { code, errno } = (error ?? {}) as { code?: unknown; errno?: unknown };
+  return code === 'ER_LOCK_DEADLOCK' || code === 'ER_LOCK_WAIT_TIMEOUT' || errno === 1213 || errno === 1205;
+};
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Runs `work` inside a transaction: commits when it resolves, rolls back and
@@ -65,8 +110,34 @@ export const usingConnection = async <T>(
  * Used by `Database.transaction()` and available to any new call site whose
  * unit of work genuinely ends at the commit. Existing sites were deliberately
  * NOT migrated onto it — see the module header for why.
+ *
+ * A lock conflict is retried (#964): InnoDB rolled back one of two correct
+ * transactions, and the documented remedy is to run it again. The whole of
+ * `work` runs again, so its side effects must stay inside the transaction. The
+ * retries are few and jittered; one that keeps losing answers 503, not 500.
  */
-export const withTransaction = <T>(
+export const withTransaction = async <T>(
+  pool: Pool,
+  work: (conn: PoolConnection) => Promise<T>
+): Promise<T> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runTransaction(pool, work);
+    } catch (error) {
+      if (!isLockConflict(error)) throw error;
+      if (attempt >= TRANSACTION_ATTEMPTS) {
+        logger.warn('Transaction kept losing lock conflicts; giving up', {
+          attempts: attempt,
+          code: (error as { code?: string }).code,
+        });
+        throw new ServiceUnavailableError('The request conflicted with concurrent changes; please retry');
+      }
+      await pause(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1) * (0.5 + Math.random()));
+    }
+  }
+};
+
+const runTransaction = <T>(
   pool: Pool,
   work: (conn: PoolConnection) => Promise<T>
 ): Promise<T> =>
@@ -74,7 +145,7 @@ export const withTransaction = <T>(
     try {
       await conn.beginTransaction();
       const result = await work(conn);
-      await conn.commit();
+      await commit(conn);
       return result;
     } catch (error) {
       // WHY THE ROLLBACK IS ITSELF GUARDED. `rollback()` talks to the server,

@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import ScheduleList from './ScheduleList';
 import type { Schedule } from '../../types';
 
@@ -124,19 +124,24 @@ describe('<ScheduleList />', () => {
     expect(screen.queryByRole('button', { name: /archive/i })).not.toBeInTheDocument();
   });
 
-  it('calls onArchive with the schedule id when Archive is clicked', () => {
+  it('archives a schedule only once confirmed', () => {
     const schedule = makeSchedule({ id: 7, status: 'draft' });
     render(<ScheduleList {...defaultProps} schedules={[schedule]} />);
-    fireEvent.click(screen.getByRole('button', { name: /archive/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(defaultProps.onArchive).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/cannot be undone/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
     expect(defaultProps.onArchive).toHaveBeenCalledWith(7);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it.each([
-    ['draft', ['Edit', 'Duplicate', 'Delete']],
-    ['published', ['Edit', 'Duplicate']],
+    ['draft', ['Generate', 'Edit', 'Duplicate', 'Delete']],
+    ['published', ['Generate', 'Edit', 'Duplicate']],
     ['archived', ['Duplicate']],
   ] as const)('offers on a %s schedule only what the server allows', (status, expected) => {
-    const handlers = { onEdit: jest.fn(), onDuplicate: jest.fn(), onDelete: jest.fn() };
+    const handlers = { onGenerate: jest.fn(), onEdit: jest.fn(), onDuplicate: jest.fn(), onDelete: jest.fn() };
     render(<ScheduleList schedules={[makeSchedule({ status })]} {...handlers} />);
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(expected);
   });

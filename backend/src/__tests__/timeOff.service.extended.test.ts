@@ -11,8 +11,15 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { stubWorkflow } from './helpers/stubWorkflow';
 import { TimeOffService } from '../services/TimeOffService';
 import { driverDate } from './helpers/driverDate';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -81,8 +88,8 @@ describe('TimeOffService.create extra branches', () => {
 
   it('throws when post-insert fetch fails', async () => {
     const { pool, execute } = makePool();
+    stubWorkflow();
     execute
-      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found (checked before insert)
       .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT time_off_requests
       .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new TimeOffService(pool);
@@ -123,6 +130,15 @@ describe('TimeOffService.list', () => {
     expect(out.length).toBe(1);
   });
 
+  it.each([
+    [{ rangeStart: '2026-05-01' }, 'WHERE r.end_date >= ? ORDER', ['2026-05-01']],
+    [{ rangeEnd: '2026-05-31' }, 'WHERE r.start_date <= ? ORDER', ['2026-05-31']],
+  ])('keeps the requests that overlap %j, open on the other side', async (filters, where, params) => {
+    const { pool, execute } = makePool();
+    await new TimeOffService(pool).list(filters);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining(where), params);
+  });
+
   it('returns rows when no filters are provided', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildRow()], null] as Tuple);
@@ -155,6 +171,7 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[], null]) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[], null]); // no shifts on those days
     const svc = new TimeOffService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Failed to retrieve approved request/);

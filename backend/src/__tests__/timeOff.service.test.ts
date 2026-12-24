@@ -16,8 +16,14 @@ import { stubCancel } from './helpers/stubCancel';
 import { stubWorkflow } from './helpers/stubWorkflow';
 import { TimeOffService } from '../services/TimeOffService';
 import { contextOf } from './helpers/approvalContext';
+import { WebhookService } from '../services/WebhookService';
 
 const requester = contextOf(7, { orgUnitId: 3 });
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -194,6 +200,7 @@ describe('TimeOffService.approve', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple) // not on call on those days
       .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
@@ -374,7 +381,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute).toHaveBeenCalledTimes(1); // the person's lock
   });
 
@@ -464,6 +471,7 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[], null]); // no shifts on those days
     execute
       .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 88 })], null]) // final getById
@@ -476,7 +484,7 @@ describe('TimeOffService — residual arms', () => {
     const approved = await service.approve(1, 99, 'enjoy');
 
     expect(approved.status).toBe('approved');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'enjoy', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'enjoy', expect.any(Function));
     expect(conn.commit).toHaveBeenCalled();
   });
 
@@ -492,6 +500,7 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[shift], null]) // shifts on those days
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE shift_assignments
       .mockResolvedValueOnce([{ insertId: 5 }, null]); // INSERT notifications
@@ -502,13 +511,65 @@ describe('TimeOffService — residual arms', () => {
     expect(recorded.uncoveredShifts).toEqual([
       { shiftId: 30, date: '2026-05-10', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward' },
     ]);
-    expect(conn.execute.mock.calls[6]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
-    expect(conn.execute.mock.calls[7][1]).toEqual([
+    expect(conn.execute.mock.calls[7]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
+    expect(conn.execute.mock.calls[8][1]).toEqual([
       99,
       'shift.uncovered',
       'Shifts to cover',
       'Ada Byron is absent and no longer works: 2026-05-10 08:00-16:00 Ward.',
       '/shifts?staff=30',
+    ]);
+  });
+
+  it('record keeps the hours of an absence that takes a part of a day', async () => {
+    const { pool, execute, conn } = makePool();
+    const hours = { start_time: '08:00:00', end_time: '12:00:00' };
+    conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person exists
+      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT time_off_requests
+      .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
+      .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call in that time
+      .mockResolvedValueOnce([[], null]); // no shifts in that time
+    execute.mockResolvedValueOnce([[buildRow({ status: 'approved', end_date: '2026-05-10', ...hours })], null]); // getById
+    const service = new TimeOffService(pool);
+    const notify = jest.spyOn((service as any).notifications, 'notify').mockResolvedValue(undefined);
+
+    const recorded = await service.record(
+      { userId: 7, startDate: '2026-05-10', endDate: '2026-05-10', startTime: '08:00', endTime: '12:00' },
+      99
+    );
+
+    expect(recorded).toMatchObject({ startTime: '08:00:00', endTime: '12:00:00' });
+    expect(conn.execute.mock.calls[1][1]).toEqual([7, '2026-05-10', '2026-05-10', '08:00', '12:00', 'vacation', null]);
+    expect(conn.execute.mock.calls[3][1].slice(0, 5)).toEqual([7, '2026-05-10', '2026-05-10', '08:00', '12:00']);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'An absence from 2026-05-10 08:00 to 2026-05-10 12:00 was recorded for you.' })
+    );
+  });
+
+  it('list adds the leave of pending vacation requests for someone who may decide them', async () => {
+    const { pool, execute } = makePool();
+    const service = new TimeOffService(pool);
+    jest.spyOn((service as any).authority, 'openStep').mockResolvedValue({ sql: 'NULL', params: [] });
+    execute.mockResolvedValueOnce([
+      [
+        buildRow({ id: 1 }),
+        buildRow({ id: 2, type: 'sick' }),
+        buildRow({ id: 3, status: 'approved' }),
+        buildRow({ id: 4, end_date: '2026-05-10', start_time: '08:00:00', end_time: '12:00:00' }),
+      ],
+      null,
+    ]);
+
+    const list = await service.list({ callerId: 99 });
+
+    expect(list.map((r) => r.leave)).toEqual([
+      [{ year: 2026, entitlement: null, taken: 0, requested: 6 }],
+      undefined,
+      undefined,
+      [{ year: 2026, entitlement: null, taken: 0, requested: 0.5 }],
     ]);
   });
 

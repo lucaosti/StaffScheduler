@@ -37,9 +37,9 @@ const makeWrapper = (client: QueryClient) => {
 beforeEach(() => jest.clearAllMocks());
 
 describe('useMyAttendanceQuery', () => {
-  it('passes userId through and defaults to empty', async () => {
+  it('passes the filters through and defaults to empty', async () => {
     (getAttendanceRecords as jest.Mock).mockResolvedValue({ data: undefined });
-    const { result } = renderHook(() => useMyAttendanceQuery(9), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useMyAttendanceQuery({ userId: 9 }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(getAttendanceRecords).toHaveBeenCalledWith({ userId: 9 });
     expect(result.current.data).toEqual([]);
@@ -48,13 +48,13 @@ describe('useMyAttendanceQuery', () => {
 
 describe('useAttendanceReviewQuery', () => {
   it('does not fetch when disabled (non-approver)', () => {
-    renderHook(() => useAttendanceReviewQuery(false, 'pending'), { wrapper: makeWrapper(makeClient()) });
+    renderHook(() => useAttendanceReviewQuery(false, { status: 'pending' }), { wrapper: makeWrapper(makeClient()) });
     expect(getAttendanceRecords).not.toHaveBeenCalled();
   });
 
   it('fetches the queue when enabled', async () => {
     (getAttendanceRecords as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
-    const { result } = renderHook(() => useAttendanceReviewQuery(true, 'pending'), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useAttendanceReviewQuery(true, { status: 'pending' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(getAttendanceRecords).toHaveBeenCalledWith({ status: 'pending' });
     expect(result.current.data).toEqual([{ id: 1 }]);

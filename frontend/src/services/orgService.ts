@@ -119,6 +119,34 @@ export const updateUnit = (id: number, patch: UpdateUnitInput): Promise<ApiRespo
 export const deleteUnit = (id: number): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/org/units/{id}'>('/org/units/{id}', { params: { id } });
 
+// -------- Public holidays --------
+
+export interface PublicHoliday {
+  id: number;
+  orgUnitId: number;
+  orgUnitName: string;
+  date: string;
+  name: string;
+}
+
+export type AddHolidayInput = NonNullable<
+  paths['/org/units/{id}/holidays']['post']['requestBody']
+>['content']['application/json'];
+
+/** The holidays of a unit, those it takes from the units above included. */
+export const listHolidays = (orgUnitId: number): Promise<ApiResponse<PublicHoliday[]>> =>
+  apiClient.get<PublicHoliday[], '/org/units/{id}/holidays'>('/org/units/{id}/holidays', {
+    params: { id: orgUnitId },
+  });
+
+export const addHoliday = (orgUnitId: number, body: AddHolidayInput): Promise<ApiResponse<{ id: number }>> =>
+  apiClient.post<{ id: number }, '/org/units/{id}/holidays'>('/org/units/{id}/holidays', body, {
+    params: { id: orgUnitId },
+  });
+
+export const removeHoliday = (id: number): Promise<ApiResponse<null>> =>
+  apiClient.delete<null, '/org/holidays/{id}'>('/org/holidays/{id}', { params: { id } });
+
 // -------- Memberships --------
 
 export const listMembers = (orgUnitId: number): Promise<ApiResponse<UserOrgUnit[]>> =>

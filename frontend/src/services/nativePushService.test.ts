@@ -57,7 +57,7 @@ const registrationHandler = () =>
 
 const tapHandler = () =>
   addListenerMock.mock.calls.find((c) => c[0] === 'pushNotificationActionPerformed')?.[1] as
-    | (() => void)
+    | ((action: { notification: { data?: { link?: string } } }) => void)
     | undefined;
 
 const originalNativePush = process.env.REACT_APP_NATIVE_PUSH;
@@ -164,15 +164,19 @@ describe('registerForNativePush — native platform', () => {
     });
   });
 
-  it('navigates to the notifications list on a notification tap', async () => {
+  it.each([
+    [{ link: '/my-shifts' }, '/my-shifts'],
+    [{}, '/'],
+    [undefined, '/'],
+  ])('a tap on a notification with data %j opens %s', async (data, page) => {
     await registerForNativePush();
 
     const handler = tapHandler();
     expect(handler).toBeDefined();
 
-    handler!();
+    handler!({ notification: { data } });
 
-    expect(navigateBrowserMock).toHaveBeenCalledWith('/notifications');
+    expect(navigateBrowserMock).toHaveBeenCalledWith(page);
   });
 
   it('does not throw when the permission request itself rejects', async () => {

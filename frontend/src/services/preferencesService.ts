@@ -1,7 +1,8 @@
 /**
  * User preferences service.
  *
- * Wraps `GET /api/preferences/me` and `PUT /api/preferences/me`.
+ * Wraps `/api/preferences/me` (update), `/api/preferences/me/limits` and, for a
+ * manager, `/api/preferences/{userId}`.
  *
  * Routed through the generated client so path, method and body are checked
  * against the OpenAPI contract at compile time; the request body is derived
@@ -36,8 +37,38 @@ export type UpsertPreferencesInput = NonNullable<
   paths['/preferences/me']['put']['requestBody']
 >['content']['application/json'];
 
-export const getMyPreferences = (): Promise<ApiResponse<UserPreferences>> =>
-  apiClient.get<UserPreferences, '/preferences/me'>('/preferences/me');
+/** The limits every schedule check applies to the caller today. */
+export interface WorkingTimeLimits {
+  maxHoursPerWeek: number;
+  maxConsecutiveDays: number;
+  minRestHoursBetweenShifts: number;
+}
+
+export const getMyWorkingTimeLimits = (): Promise<ApiResponse<WorkingTimeLimits>> =>
+  apiClient.get<WorkingTimeLimits, '/preferences/me/limits'>('/preferences/me/limits');
+
+interface PersonLimits {
+  /** What is stored for the person, or null when nothing is. */
+  preferences: UserPreferences | null;
+  /** What applies to them today, and the layer it comes from. */
+  limits: Record<
+    keyof WorkingTimeLimits,
+    { value: number; source: 'policy' | 'contract' | 'person' | 'default' }
+  >;
+}
+
+export type SavePersonLimitsBody = NonNullable<
+  paths['/preferences/{userId}']['put']['requestBody']
+>['content']['application/json'];
+
+export const getPersonLimits = (userId: number): Promise<ApiResponse<PersonLimits>> =>
+  apiClient.get<PersonLimits, '/preferences/{userId}'>('/preferences/{userId}', { params: { userId } });
+
+export const savePersonLimits = (
+  userId: number,
+  body: SavePersonLimitsBody
+): Promise<ApiResponse<UserPreferences>> =>
+  apiClient.put<UserPreferences, '/preferences/{userId}'>('/preferences/{userId}', body, { params: { userId } });
 
 export const updateMyPreferences = (
   input: UpsertPreferencesInput

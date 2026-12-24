@@ -171,6 +171,8 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'schedules',
     'user_preferences',
     'user_unavailability',
+    'leave_entitlements',
+    'public_holidays',
     'user_custom_fields',
     'user_skills',
     'user_departments',
@@ -695,6 +697,12 @@ const insertOrgTreeAndPolicies = async (
     [adminId, hospitalId, managerId, icuId]
   );
 
+  const year = new Date().getFullYear();
+  await conn.execute('INSERT INTO public_holidays (org_unit_id, date, name) VALUES (?, ?, ?)', [
+    hospitalId, `${year}-12-25`, 'Christmas Day',
+  ]);
+  await conn.execute('INSERT INTO leave_entitlements (user_id, year, days) SELECT id, ?, 25 FROM users', [year]);
+
   await conn.execute(
     `INSERT INTO policies
        (scope_type, scope_id, policy_key, policy_value, description,
@@ -858,23 +866,23 @@ const insertOnCallCoverage = async (
     deptIds.values().next().value as number;
   const adminId = userIds.get('admin@demo.staffscheduler.local')!;
 
-  const entries: Array<{ daysFromNow: number; status: 'open' | 'assigned' }> = [
-    { daysFromNow: 0, status: 'assigned' },
-    { daysFromNow: 1, status: 'assigned' },
-    { daysFromNow: 2, status: 'open' },
-    { daysFromNow: 3, status: 'open' },
+  const entries = [
+    { daysFromNow: 0, staffed: true },
+    { daysFromNow: 1, staffed: true },
+    { daysFromNow: 2, staffed: false },
+    { daysFromNow: 3, staffed: false },
   ];
 
   for (const entry of entries) {
     const [periodRes] = await conn.execute<mysql.ResultSetHeader>(
       `INSERT INTO on_call_periods
          (schedule_id, department_id, date, start_time, end_time,
-          min_staff, max_staff, status, notes)
-       VALUES (NULL, ?, ?, '20:00:00', '08:00:00', 1, 2, ?, '[DEMO] Overnight on-call')`,
-      [emergencyId, dateOffset(entry.daysFromNow), entry.status]
+          min_staff, max_staff, notes)
+       VALUES (NULL, ?, ?, '20:00:00', '08:00:00', 1, 2, '[DEMO] Overnight on-call')`,
+      [emergencyId, dateOffset(entry.daysFromNow)]
     );
 
-    if (entry.status === 'assigned') {
+    if (entry.staffed) {
       // LIMIT/OFFSET literals — mysql2 prepared statements do not support ? in LIMIT/OFFSET.
       const offset = entry.daysFromNow;
       const [usersRes] = await conn.execute<mysql.RowDataPacket[]>(
@@ -888,8 +896,8 @@ const insertOnCallCoverage = async (
       if (userId) {
         await conn.execute(
           `INSERT INTO on_call_assignments
-             (period_id, user_id, status, assigned_by, notes)
-           VALUES (?, ?, 'confirmed', ?, '[DEMO] Confirmed on-call')`,
+             (period_id, user_id, assigned_by, notes)
+           VALUES (?, ?, ?, '[DEMO] On call')`,
           [periodRes.insertId, userId, adminId]
         );
       }

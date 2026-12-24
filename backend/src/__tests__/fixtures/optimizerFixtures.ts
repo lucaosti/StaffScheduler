@@ -117,6 +117,22 @@ export const feasibleFixtures: OptimizerFixture[] = [
       constraints: { min_hours_between_shifts: 0 },
     },
   },
+  {
+    // Each is free only for the shift the other cannot work, on one date (#1055).
+    name: 'an absence of some hours blocks a shift, not the day',
+    fullyCoverable: true,
+    problem: {
+      shifts: [
+        { id: 's1', date: '2026-03-02', start_time: '08:00', end_time: '12:00', min_staff: 1, max_staff: 1 },
+        { id: 's2', date: '2026-03-02', start_time: '14:00', end_time: '18:00', min_staff: 1, max_staff: 1 },
+      ],
+      employees: [
+        { id: 'e1', max_hours_per_week: 40, skills: [], unavailable_dates: [], unavailable_shift_ids: ['s1'] },
+        { id: 'e2', max_hours_per_week: 40, skills: [], unavailable_dates: [], unavailable_shift_ids: ['s2'] },
+      ],
+      constraints: CONSTRAINTS,
+    },
+  },
 ];
 
 /**

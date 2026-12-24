@@ -39,7 +39,8 @@ interface Props {
 
 /** A component of its own so that only callers who may name others load the list. */
 const OtherPeople: React.FC<Pick<Props, 'currentUserId'>> = ({ currentUserId }) => {
-  const people = usePeopleQuery().data ?? [];
+  const { data: people = [], error } = usePeopleQuery();
+  if (error) return <option disabled>{error.message}</option>;
   return <PersonOptions people={people.filter((p) => String(p.id) !== String(currentUserId))} />;
 };
 

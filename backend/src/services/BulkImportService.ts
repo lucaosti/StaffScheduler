@@ -254,7 +254,7 @@ export class BulkImportService {
       await grantRoles(conn, userId, roleIds);
       await conn.execute('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [userId, orgUnitId]);
       if (defaultPassword === undefined) {
-        const link = await invitations.invite(userId, conn);
+        const link = await invitations.sendLink(userId, 'invitation', conn);
         if (link) invitationLinks.push({ email: r.email, link });
       }
     });

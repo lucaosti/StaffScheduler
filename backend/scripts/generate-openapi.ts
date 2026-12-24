@@ -113,7 +113,6 @@ const ROUTE_MOUNTS: Array<{ file: string; variable: string; prefix: string }> = 
   { file: 'directory.ts', variable: 'router', prefix: '/directory' },
   { file: 'skillGap.ts', variable: 'router', prefix: '/skill-gap' },
   { file: 'reports.ts', variable: 'router', prefix: '/reports' },
-  { file: 'integrations.ts', variable: 'router', prefix: '/integrations' },
   { file: 'sso.ts', variable: 'router', prefix: '/sso' },
   { file: 'i18nOverrides.ts', variable: 'router', prefix: '/i18n' },
   { file: 'notifications.ts', variable: 'router', prefix: '/notifications' },
@@ -303,6 +302,7 @@ const DOMAIN_COMPONENTS: Record<string, z.ZodType> = {
   ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
   GenerationResult: sharedSchemas.generationResultSchema,
   AvailableEmployee: sharedSchemas.availableEmployeeSchema,
+  SoftRuleBreach: sharedSchemas.softRuleBreachSchema,
 };
 
 const main = (): void => {

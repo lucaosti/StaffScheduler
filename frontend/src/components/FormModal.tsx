@@ -12,10 +12,10 @@ import ErrorAlert from './ErrorAlert';
 
 interface Props {
   title: string;
+  /** What the submit button says; "Save" by default. */
+  submitLabel?: string;
   error: unknown;
   isSaving: boolean;
-  /** Defaults to Save. */
-  submitLabel?: string;
   canSubmit?: boolean;
   onSubmit: React.FormEventHandler;
   onClose: () => void;
