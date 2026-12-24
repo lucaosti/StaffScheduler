@@ -130,7 +130,7 @@ renders, and a re-render silently undoes them (#840).
 | `org_units` | Hierarchical organizational tree (self-referencing via `parent_id`) |
 | `schedules` | Period-based plan for a department (draft → published → archived) |
 | `shifts` | Single time-slot within a schedule; has min/max staffing |
-| `shift_assignments` | User assigned to a shift (pending / confirmed / cancelled) |
+| `shift_assignments` | User assigned to a shift (pending / confirmed / completed / cancelled) |
 | `roles` | Configurable bundles of permissions (data, not code) |
 | `permissions` | Fixed capability codes that application code checks |
 | `user_roles` | Scoped, time-bound role grants to users |
@@ -758,7 +758,7 @@ proposed** (#963). Both engines are held to the validator, which proves only tha
 they obeyed the problem they were given; this check guards against the problem
 itself having left out work ComplianceEngine counts. So it reads nothing the
 problem was built from: `generatedScheduleCompliance.ts` loads, with its own
-query, every pending/confirmed assignment of the people the run assigns within
+query, every active assignment of the people the run assigns within
 14 days of each candidate, resolves their limits through WorkingTimeLimitsService
 on the candidate's own date, and runs ComplianceEngine's own `checkCompliance`
 over every assignment the run would add — exactly what `evaluateAssignmentCompliance`
@@ -766,8 +766,8 @@ does for a manual assignment, with **one documented difference**: rows on a
 same-department schedule that never happened (a draft other than this one and its
 chosen predecessor, or an archived schedule never published) are excluded, since a
 department's drafts are alternative versions of a period and at most one happens.
-On a published schedule its own rows are excluded too, as its proposal replaces
-them. An assignment the check refuses is **withheld**, never written, and the run
+On a published schedule its own open rows are excluded too, as its proposal
+replaces them; its completed rows count, because nothing replaces a worked shift. An assignment the check refuses is **withheld**, never written, and the run
 reports `degraded: true` with a `degradedReason` naming the first five (user,
 shift, rule), logs the first twenty with the total, and counts each on
 `optimization_withheld_assignments_total{rule}`. Withholding was chosen over
@@ -1277,6 +1277,8 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 
 **Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
 
+**Which assignments count.** Two fragments in `backend/src/utils/sql.ts` hold the answer. `ACTIVE_ASSIGNMENT` (pending, confirmed, completed) is what takes a seat and a person's time: capacity, overlaps, rest, consecutive days, weekly hours, generation, calendars. `WORKED_ASSIGNMENT` (confirmed, completed) is what the hours and cost reports and the dashboard hours add up. A query names statuses itself only where the row can still be changed, as in swaps and re-plans.
+
 **Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. When someone declines a shift they had confirmed, the department manager is told as well. An on-call assignment sends its own notice. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
 
 ```text
@@ -1663,8 +1665,14 @@ GET    /calendar/aggregate.ics?token=…  shifts filtered by departments, roles,
   manager of that department; the aggregate feed re-resolves the owner's
   permissions and org-unit scope on every fetch, so a subscription never
   outlives the authority it was created with.
-- Personal and department feeds send `ETag` and
-  `Cache-Control: private, max-age=300` and honour `If-None-Match`.
+- The times of a feed are moments in UTC, which the calendar application shows
+  in its own zone. They come from the clock times of the shifts read in the
+  time zone of the installation (`TZ`, §10a).
+- The page builds the address from `REACT_APP_API_URL`. When that is only a
+  path, the address takes the host the page was opened from, so create a feed
+  from the address the calendar application can reach.
+- The three feeds send `ETag` and `Cache-Control: private, max-age=300` and
+  honour `If-None-Match`. The `ETag` changes when any event of the feed does.
 
 iCal is poll-based; how often a feed refreshes is decided by the client:
 

@@ -61,8 +61,12 @@ export async function revokeCalendarToken(id: number): Promise<void> {
   });
 }
 
+/** Another device opens the address, so it needs the host that `API_BASE_URL` can leave out. */
+const feedUrl = (file: string, query: string): string =>
+  new URL(`${API_BASE_URL}/calendar/${file}?${query}`, window.location.origin).href;
+
 export function buildFeedUrl(token: string): string {
-  return `${API_BASE_URL}/calendar/feed.ics?token=${encodeURIComponent(token)}`;
+  return feedUrl('feed.ics', `token=${encodeURIComponent(token)}`);
 }
 
 /**
@@ -110,5 +114,5 @@ export function buildAggregateFeedUrl(token: string, filters: AggregateFeedFilte
   if (filters.pastDays !== undefined) query.set('pastDays', String(filters.pastDays));
   if (filters.futureDays !== undefined) query.set('futureDays', String(filters.futureDays));
 
-  return `${API_BASE_URL}/calendar/aggregate.ics?${query.toString()}`;
+  return feedUrl('aggregate.ics', query.toString());
 }

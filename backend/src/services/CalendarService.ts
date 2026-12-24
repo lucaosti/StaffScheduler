@@ -19,9 +19,8 @@
  * revokes every active subscription for that user.
  *
  * Push freshness (F04++): we emit X-PUBLISHED-TTL and REFRESH-INTERVAL
- * so clients poll roughly every 15 minutes, plus an ETag based on the
- * latest schedule.updated_at so well-behaved clients can avoid the body
- * download with a conditional request.
+ * so clients poll roughly every 15 minutes, plus an ETag of the events so
+ * well-behaved clients can avoid the body download with a conditional request.
  *
  * @author Luca Ostinelli
  */
@@ -29,6 +28,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
@@ -88,25 +88,24 @@ export const buildIcs = (events: CalendarEvent[], calendarName = 'Staff Schedule
   return lines.join('\r\n') + '\r\n';
 };
 
-/** Builds the absolute event timestamps, accounting for overnight wrap. */
+/** The moments a shift starts and ends. Its clock times are in the zone of the process (`TZ`). */
 export const shiftToEventTimes = (
-  date: string,
+  date: string | Date,
   startTime: string,
   endTime: string
 ): { start: Date; end: Date } => {
-  const norm = (t: string): string => (t.length === 5 ? `${t}:00` : t);
-  const start = new Date(`${date}T${norm(startTime)}Z`);
-  let end = new Date(`${date}T${norm(endTime)}Z`);
-  if (end <= start) end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+  const [start, end] = DateUtils.shiftBounds(date, startTime, endTime).map(
+    // Without an offset, a date and time in this form is local time.
+    (clock) => new Date(clock.replace(' ', 'T'))
+  );
   return { start, end };
 };
 
-const computeEtag = (...parts: Array<string | number | null | undefined>): string => {
-  const h = createHash('sha1');
-  for (const p of parts) h.update(String(p ?? ''));
-  return `"${h.digest('hex').slice(0, 16)}"`;
-};
-
+/** The ETag is taken from the events because the body changes at every fetch (DTSTAMP). */
+const toFeed = (events: CalendarEvent[], calendarName: string): FeedResult => ({
+  body: buildIcs(events, calendarName),
+  etag: `"${createHash('sha1').update(JSON.stringify([calendarName, events])).digest('hex').slice(0, 16)}"`,
+});
 
 /** A feed token as its owner sees it — never including the raw value. */
 export interface CalendarToken {
@@ -118,7 +117,7 @@ export interface CalendarToken {
 }
 
 export class CalendarService {
-  // listTokens/resolveToken/the feed builders/loadColleagues are read-only
+  // listTokens/resolveToken/the feed builders/loadPeople are read-only
   // and go through readPool (a replica when #323 configures one, otherwise
   // the same pool as always — see config/database.ts's createReadPool);
   // createToken/revokeToken always use the primary pool.
@@ -207,41 +206,37 @@ export class CalendarService {
       `SELECT sa.id AS assignment_id, sa.status,
               s.id AS shift_id, s.date, s.start_time, s.end_time, s.notes,
               sch.name AS schedule_name,
-              d.name AS department_name,
-              s.updated_at AS shift_updated
+              d.name AS department_name
          FROM shift_assignments sa
          JOIN shifts s ON sa.shift_id = s.id
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
         WHERE sa.user_id = ?
-          AND sa.status IN ('pending', 'confirmed')
+          AND ${ACTIVE_ASSIGNMENT}
           AND ${visibleSchedule([])}
-        ORDER BY s.date ASC, s.start_time ASC`,
+        ORDER BY s.date ASC, s.start_time ASC, s.id ASC`,
       [userId]
     );
 
     const shiftIds = shiftRows.map((r) => r.shift_id as number);
-    const colleaguesByShift = await this.loadColleagues(shiftIds, userId);
+    const colleaguesByShift = await this.loadPeople(shiftIds, userId);
 
     const [onCallRows] = await this.readPool.execute<RowDataPacket[]>(
       `SELECT a.id AS assignment_id, p.id AS period_id,
               p.date, p.start_time, p.end_time, p.notes,
-              d.name AS department_name,
-              p.updated_at AS period_updated
+              d.name AS department_name
          FROM on_call_assignments a
          JOIN on_call_periods p ON a.period_id = p.id
          LEFT JOIN departments d ON p.department_id = d.id
         WHERE a.user_id = ? AND a.status IN ('pending', 'confirmed')
-        ORDER BY p.date ASC, p.start_time ASC`,
+        ORDER BY p.date ASC, p.start_time ASC, p.id ASC`,
       [userId]
     );
 
     const events: CalendarEvent[] = [];
-    let latestUpdated = '';
 
     for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
-      const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
+      const { start, end } = shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string);
       const colleagues = colleaguesByShift.get(row.shift_id as number) ?? [];
       const description = [
         row.notes || row.schedule_name,
@@ -257,12 +252,10 @@ export class CalendarService {
         end,
         location: (row.department_name as string) || '',
       });
-      if ((row.shift_updated as string) > latestUpdated) latestUpdated = row.shift_updated as string;
     }
 
     for (const row of onCallRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
-      const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
+      const { start, end } = shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string);
       events.push({
         uid: `oncall-${row.assignment_id}@staffscheduler`,
         summary: `${row.department_name ?? 'On-call'} (on-call)`,
@@ -272,11 +265,9 @@ export class CalendarService {
         location: (row.department_name as string) || '',
         categories: ['ON-CALL'],
       });
-      if ((row.period_updated as string) > latestUpdated) latestUpdated = row.period_updated as string;
     }
 
-    const etag = computeEtag(userId, latestUpdated, shiftRows.length, onCallRows.length);
-    return { body: buildIcs(events, 'My Schedule'), etag };
+    return toFeed(events, 'My Schedule');
   }
 
   /**
@@ -322,7 +313,7 @@ export class CalendarService {
     // A scope that resolves to nothing shows nothing. Falling through to an
     // unfiltered query here is how a restriction becomes its opposite.
     if (Array.isArray(visibleOrgUnitIds) && visibleOrgUnitIds.length === 0) {
-      return { body: buildIcs([], 'Staff Scheduler — Filtered'), etag: computeEtag('empty-scope') };
+      return toFeed([], 'Staff Scheduler — Filtered');
     }
 
     const conditions: string[] = [
@@ -344,151 +335,94 @@ export class CalendarService {
       // rows would keep the shift and drop the other assignees from its
       // description, so the event would understate who is on duty.
       conditions.push(
-        `EXISTS (SELECT 1 FROM shift_assignments fa
-                  WHERE fa.shift_id = s.id AND fa.status IN ('pending','confirmed')
-                    AND fa.user_id IN (${options.userIds.map(() => '?').join(',')}))`
+        `EXISTS (SELECT 1 FROM shift_assignments sa
+                  WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
+                    AND sa.user_id IN (${options.userIds.map(() => '?').join(',')}))`
       );
       params.push(...options.userIds);
     }
     if (options.roleIds && options.roleIds.length > 0) {
       conditions.push(
-        `EXISTS (SELECT 1 FROM shift_assignments ra
-                   JOIN user_roles ur ON ur.user_id = ra.user_id
+        `EXISTS (SELECT 1 FROM shift_assignments sa
+                   JOIN user_roles ur ON ur.user_id = sa.user_id
                                      AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
-                  WHERE ra.shift_id = s.id AND ra.status IN ('pending','confirmed')
+                  WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
                     AND ur.role_id IN (${options.roleIds.map(() => '?').join(',')}))`
       );
       params.push(...options.roleIds);
     }
 
-    const [shiftRows] = await this.readPool.query<RowDataPacket[]>(
-      `SELECT s.id AS shift_id, s.date, s.start_time, s.end_time, s.notes,
-              sch.name AS schedule_name,
-              d.name AS department_name,
-              s.updated_at AS shift_updated,
-              GROUP_CONCAT(DISTINCT CONCAT_WS(' ', u.first_name, u.last_name) ORDER BY u.last_name) AS assignees
-         FROM shifts s
-         JOIN schedules sch ON s.schedule_id = sch.id
-         LEFT JOIN departments d ON s.department_id = d.id
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending','confirmed')
-         LEFT JOIN users u ON sa.user_id = u.id
-        WHERE ${conditions.join(' AND ')}
-        GROUP BY s.id
-        ORDER BY s.date ASC, s.start_time ASC`,
-      params
-    );
-
-    const events: CalendarEvent[] = [];
-    let latestUpdated = '';
-
-    for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
-      const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
-      const assignees = (row.assignees as string | null)?.split(',').filter(Boolean) ?? [];
-      events.push({
-        // Distinct from the department feed's UID: subscribing to both must not
-        // make a client treat the two events as one and drop whichever arrived
-        // second.
-        uid: `agg-shift-${row.shift_id}@staffscheduler`,
-        summary: `${row.department_name ?? 'Shift'} — ${assignees.length} on duty`,
-        description: [
-          row.notes || row.schedule_name,
-          assignees.length > 0 ? `Assigned: ${assignees.join(', ')}` : 'Unassigned',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        start,
-        end,
-        location: (row.department_name as string) || '',
-      });
-      if ((row.shift_updated as string) > latestUpdated) latestUpdated = row.shift_updated as string;
-    }
-
-    // The filters are part of the ETag: two different filtered feeds must not
-    // answer 304 to each other's If-None-Match.
-    const etag = computeEtag(
-      'agg',
-      (visibleOrgUnitIds ?? ['all']).join('.'),
-      (options.departmentIds ?? []).join('.'),
-      (options.roleIds ?? []).join('.'),
-      (options.userIds ?? []).join('.'),
-      `${pastDays}-${futureDays}`,
-      latestUpdated,
-      shiftRows.length
-    );
-    return { body: buildIcs(events, 'Staff Scheduler — Filtered'), etag };
+    return toFeed(await this.loadShiftEvents('agg', conditions, params), 'Staff Scheduler — Filtered');
   }
 
   /** Aggregated feed for an entire department, published schedules only. Manager / admin only. */
   async buildDepartmentFeed(departmentId: number, options: { rangeDays?: number } = {}): Promise<FeedResult> {
-    const days = options.rangeDays ?? 30;
-    const [shiftRows] = await this.readPool.execute<RowDataPacket[]>(
-      `SELECT s.id AS shift_id, s.date, s.start_time, s.end_time, s.notes,
-              sch.name AS schedule_name,
-              d.name AS department_name,
-              s.updated_at AS shift_updated,
-              GROUP_CONCAT(DISTINCT CONCAT_WS(' ', u.first_name, u.last_name) ORDER BY u.last_name) AS assignees
-         FROM shifts s
-         JOIN schedules sch ON s.schedule_id = sch.id
-         LEFT JOIN departments d ON s.department_id = d.id
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending','confirmed')
-         LEFT JOIN users u ON sa.user_id = u.id
-        WHERE s.department_id = ?
-          AND ${visibleSchedule([])}
-          AND s.date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
-        GROUP BY s.id
-        ORDER BY s.date ASC, s.start_time ASC`,
-      [departmentId, days]
+    const events = await this.loadShiftEvents(
+      'dept',
+      [
+        's.department_id = ?',
+        visibleSchedule([]),
+        's.date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)',
+      ],
+      [departmentId, options.rangeDays ?? 30]
     );
-
-    const events: CalendarEvent[] = [];
-    let latestUpdated = '';
-
-    for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
-      const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
-      const assignees = (row.assignees as string | null)?.split(',').filter(Boolean) ?? [];
-      const description = [
-        row.notes || row.schedule_name,
-        assignees.length > 0 ? `Assigned: ${assignees.join(', ')}` : 'Unassigned',
-      ]
-        .filter(Boolean)
-        .join('\n');
-      events.push({
-        uid: `dept-shift-${row.shift_id}@staffscheduler`,
-        summary: `${row.department_name ?? 'Shift'} — ${assignees.length} on duty`,
-        description,
-        start,
-        end,
-        location: (row.department_name as string) || '',
-      });
-      if ((row.shift_updated as string) > latestUpdated) latestUpdated = row.shift_updated as string;
-    }
-
-    const etag = computeEtag(departmentId, latestUpdated, shiftRows.length);
-    return { body: buildIcs(events, `${shiftRows[0]?.department_name ?? 'Department'} — Schedule`), etag };
+    return toFeed(events, `${events[0]?.location || 'Department'} — Schedule`);
   }
 
   /**
-   * Loads "colleagues" — other assigned users — for a list of shift ids,
-   * excluding the requesting user.
+   * One event per shift that meets the conditions, naming the people on it.
+   *
+   * `feed` keeps the UIDs of the feeds apart: a client subscribed to two of them
+   * would otherwise treat the same shift as one event and drop one.
    */
-  private async loadColleagues(
-    shiftIds: number[],
-    excludeUserId: number
-  ): Promise<Map<number, string[]>> {
+  private async loadShiftEvents(
+    feed: 'agg' | 'dept',
+    conditions: string[],
+    params: Array<number | string>
+  ): Promise<CalendarEvent[]> {
+    const [rows] = await this.readPool.query<RowDataPacket[]>(
+      `SELECT s.id AS shift_id, s.date, s.start_time, s.end_time, s.notes,
+              sch.name AS schedule_name,
+              d.name AS department_name
+         FROM shifts s
+         JOIN schedules sch ON s.schedule_id = sch.id
+         LEFT JOIN departments d ON s.department_id = d.id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY s.date ASC, s.start_time ASC, s.id ASC`,
+      params
+    );
+    const peopleByShift = await this.loadPeople(rows.map((row) => row.shift_id as number));
+
+    return rows.map((row) => {
+      const people = peopleByShift.get(row.shift_id as number) ?? [];
+      return {
+        uid: `${feed}-shift-${row.shift_id}@staffscheduler`,
+        summary: `${row.department_name ?? 'Shift'} — ${people.length} on duty`,
+        description: [
+          row.notes || row.schedule_name,
+          people.length > 0 ? `Assigned: ${people.join(', ')}` : 'Unassigned',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        ...shiftToEventTimes(row.date as string | Date, row.start_time as string, row.end_time as string),
+        location: (row.department_name as string) || '',
+      };
+    });
+  }
+
+  /** The names of the people on each shift, without `exceptUserId`. */
+  private async loadPeople(shiftIds: number[], exceptUserId = 0): Promise<Map<number, string[]>> {
     const out = new Map<number, string[]>();
     if (shiftIds.length === 0) return out;
-    const placeholders = shiftIds.map(() => '?').join(',');
-    const [rows] = await this.readPool.execute<RowDataPacket[]>(
+    const [rows] = await this.readPool.query<RowDataPacket[]>(
       `SELECT sa.shift_id, CONCAT_WS(' ', u.first_name, u.last_name) AS full_name
          FROM shift_assignments sa
          JOIN users u ON sa.user_id = u.id
-        WHERE sa.shift_id IN (${placeholders})
-          AND sa.status IN ('pending', 'confirmed')
+        WHERE sa.shift_id IN (${inClause(shiftIds)})
+          AND ${ACTIVE_ASSIGNMENT}
           AND sa.user_id != ?
-        ORDER BY u.last_name`,
-      [...shiftIds, excludeUserId]
+        ORDER BY u.last_name, u.first_name, u.id`,
+      [exceptUserId]
     );
     for (const r of rows) {
       const shiftId = r.shift_id as number;
@@ -497,14 +431,5 @@ export class CalendarService {
       out.set(shiftId, list);
     }
     return out;
-  }
-
-  /**
-   * Backwards-compatible alias used by older tests/callers; routes the
-   * old `.buildFeed(userId)` signature through the new feed result.
-   */
-  async buildFeed(userId: number): Promise<string> {
-    const result = await this.buildUserFeed(userId);
-    return result.body;
   }
 }
