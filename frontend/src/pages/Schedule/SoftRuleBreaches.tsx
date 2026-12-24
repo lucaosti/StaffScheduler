@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import QueryState from '../../components/QueryState';
 import { useSoftRuleBreaches } from '../../hooks/useSchedulePage';
-import type { SoftRuleBreach } from '../../types';
+import type { Schedule, SoftRuleBreach } from '../../types';
 
 const MESSAGE_KEYS: Record<SoftRuleBreach['rule'], string> = {
   consecutiveDaysOff: 'schedule.softRules.consecutiveDaysOff',
@@ -19,7 +19,7 @@ const MESSAGE_KEYS: Record<SoftRuleBreach['rule'], string> = {
   nightsInARow: 'schedule.softRules.nightsInARow',
 };
 
-const SoftRuleBreaches: React.FC<{ scheduleId: string | number }> = ({ scheduleId }) => {
+const SoftRuleBreaches: React.FC<{ scheduleId: Schedule['id'] }> = ({ scheduleId }) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const { data: breaches = [], isLoading, isError, refetch } = useSoftRuleBreaches(scheduleId, isOpen);
