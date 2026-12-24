@@ -118,7 +118,7 @@ describe('AuditLogService.list', () => {
     expect(sqlCount).toMatch(/entity_type = \?/);
     expect(sqlCount).toMatch(/entity_id = \?/);
     expect(sqlCount).toMatch(/created_at >= \?/);
-    expect(sqlCount).toMatch(/created_at <= \?/);
+    expect(sqlCount).toContain('created_at < DATE_ADD(?, INTERVAL 1 DAY)');
     expect(sqlCount).toMatch(/request_id = \?/);
     expect(execute.mock.calls[0][1]).toEqual([
       5, 7, 'login', 'auth', 99, '2026-04-01', '2026-04-30', 'req-xyz',

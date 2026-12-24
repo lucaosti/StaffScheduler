@@ -111,6 +111,47 @@ const mapRow = (row: RowDataPacket): AuditLogEntry => ({
 // Wider than the general page bounds: an audit trail is read in long runs.
 const AUDIT_PAGE_BOUNDS = { defaultLimit: 100, maxLimit: 500 };
 
+/** The conditions of the list and of the export, which must select the same entries. */
+const whereOf = (filters: AuditLogFilters): { where: string; params: Array<string | number> } => {
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (filters.userId !== undefined) {
+    conditions.push('user_id = ?');
+    params.push(filters.userId);
+  }
+  if (filters.onBehalfOfUserId !== undefined) {
+    conditions.push('on_behalf_of_user_id = ?');
+    params.push(filters.onBehalfOfUserId);
+  }
+  if (filters.action) {
+    conditions.push('action = ?');
+    params.push(filters.action);
+  }
+  if (filters.entityType) {
+    conditions.push('entity_type = ?');
+    params.push(filters.entityType);
+  }
+  if (filters.entityId !== undefined) {
+    conditions.push('entity_id = ?');
+    params.push(filters.entityId);
+  }
+  if (filters.fromDate) {
+    conditions.push('created_at >= ?');
+    params.push(filters.fromDate);
+  }
+  // `created_at` has a time, so the whole of the last day is before the next one.
+  if (filters.toDate) {
+    conditions.push('created_at < DATE_ADD(?, INTERVAL 1 DAY)');
+    params.push(filters.toDate);
+  }
+  if (filters.requestId) {
+    conditions.push('request_id = ?');
+    params.push(filters.requestId);
+  }
+  return { where: conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '', params };
+};
+
 export class AuditLogService {
   // list/getById/exportAll are read-only and go through readPool (a replica
   // when #323 configures one, otherwise the same pool as always — see
@@ -119,42 +160,7 @@ export class AuditLogService {
   constructor(private pool: Pool, private readPool: Pool = pool) {}
 
   async list(filters: AuditLogFilters = {}): Promise<AuditLogPage> {
-    const conditions: string[] = [];
-    const params: Array<string | number> = [];
-
-    if (filters.userId !== undefined) {
-      conditions.push('user_id = ?');
-      params.push(filters.userId);
-    }
-    if (filters.onBehalfOfUserId !== undefined) {
-      conditions.push('on_behalf_of_user_id = ?');
-      params.push(filters.onBehalfOfUserId);
-    }
-    if (filters.action) {
-      conditions.push('action = ?');
-      params.push(filters.action);
-    }
-    if (filters.entityType) {
-      conditions.push('entity_type = ?');
-      params.push(filters.entityType);
-    }
-    if (filters.entityId !== undefined) {
-      conditions.push('entity_id = ?');
-      params.push(filters.entityId);
-    }
-    if (filters.fromDate) {
-      conditions.push('created_at >= ?');
-      params.push(filters.fromDate);
-    }
-    if (filters.toDate) {
-      conditions.push('created_at <= ?');
-      params.push(filters.toDate);
-    }
-    if (filters.requestId) {
-      conditions.push('request_id = ?');
-      params.push(filters.requestId);
-    }
-    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const { where, params } = whereOf(filters);
 
     const [countRows] = await this.readPool.execute<RowDataPacket[]>(
       `SELECT COUNT(*) AS c FROM audit_logs${where}`,
@@ -206,19 +212,7 @@ export class AuditLogService {
    * @throws ValidationError when the result would exceed EXPORT_MAX_ROWS.
    */
   async exportAll(filters: Omit<AuditLogFilters, 'limit' | 'offset'> = {}): Promise<AuditLogEntry[]> {
-    const conditions: string[] = [];
-    const params: Array<string | number> = [];
-
-    if (filters.userId !== undefined) { conditions.push('user_id = ?'); params.push(filters.userId); }
-    if (filters.onBehalfOfUserId !== undefined) { conditions.push('on_behalf_of_user_id = ?'); params.push(filters.onBehalfOfUserId); }
-    if (filters.action) { conditions.push('action = ?'); params.push(filters.action); }
-    if (filters.entityType) { conditions.push('entity_type = ?'); params.push(filters.entityType); }
-    if (filters.entityId !== undefined) { conditions.push('entity_id = ?'); params.push(filters.entityId); }
-    if (filters.fromDate) { conditions.push('created_at >= ?'); params.push(filters.fromDate); }
-    if (filters.toDate) { conditions.push('created_at <= ?'); params.push(filters.toDate); }
-    if (filters.requestId) { conditions.push('request_id = ?'); params.push(filters.requestId); }
-
-    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const { where, params } = whereOf(filters);
     // Fetch one row beyond the cap: its presence is the overflow signal, and it
     // costs one row rather than a second COUNT(*) pass over the table.
     const [rows] = await this.readPool.execute<RowDataPacket[]>(

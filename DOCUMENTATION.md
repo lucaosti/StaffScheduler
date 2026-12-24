@@ -1860,7 +1860,7 @@ An import writes one entry with its totals (`user.import`, `shift.import`), not 
 
 `before_snapshot` and `after_snapshot` (JSON) hold what changed, where the action has a state to compare.
 
-`GET /api/audit-logs` supports filtering by `userId`, `action`, `entityType`, `entityId`, `fromDate`, `toDate`, `limit`, `offset`. No `DELETE` endpoint exists.
+`GET /api/audit-logs` supports filtering by `userId`, `onBehalfOfUserId`, `action`, `entityType`, `entityId`, `fromDate`, `toDate`, `requestId`, `limit`, `offset`. Both dates are included. No `DELETE` endpoint exists.
 
 `GET /api/audit-logs/export` returns every matching entry (same filters, no `limit`/`offset` paging). Supported formats: `?format=csv` (returns `text/csv` with `Content-Disposition: attachment`) and `?format=json` (default). Requires `audit.read` permission.
 

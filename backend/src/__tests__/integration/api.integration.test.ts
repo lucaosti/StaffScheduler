@@ -1739,6 +1739,20 @@ describe('creating shifts from a template (#752)', () => {
   });
 });
 
+it('includes the whole last day in the audit list and its export (#1297)', async () => {
+  const action = `itest.today-${Date.now()}`;
+  await admin.query('INSERT INTO audit_logs (user_id, action) VALUES (?, ?)', [userId, action]);
+  const [[{ today }]] = await admin.query<mysql.RowDataPacket[]>(`SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today`);
+  const cookie = await authCookie();
+  const query = { action, fromDate: today, toDate: today };
+
+  const list = await request(app).get('/api/v1/audit-logs').set('Cookie', cookie).query(query);
+  expect(list.body.data.items).toEqual([expect.objectContaining({ action, userId })]);
+  const file = await request(app).get('/api/v1/audit-logs/export').set('Cookie', cookie).query({ ...query, format: 'csv' });
+  expect(file.status).toBe(200);
+  expect(file.text).toContain(action);
+});
+
 describe('audit entries of planning (#1292)', () => {
   const name = `audit-planning-${Date.now()}`;
   let cookie: string;
