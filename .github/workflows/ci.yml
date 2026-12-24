@@ -435,3 +435,11 @@ jobs:
 
       - name: Install the stack from a clean clone
         run: ./scripts/smoke-deploy.sh
+
+      - name: Start the demo stack
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_PASSWORD: ci-app
+          JWT_SECRET: ci-jwt
+          GRAFANA_ADMIN_PASSWORD: ci-grafana
+        run: ./scripts/demo.sh up
