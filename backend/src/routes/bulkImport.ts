@@ -8,7 +8,7 @@
  * Body is plain JSON with the CSV text inside (multipart upload would add
  * dependency surface for marginal benefit at this scope).
  *
- * No try/catch: per-row problems are part of the result (400 with `errors`),
+ * No try/catch: rejected rows are part of the result (400 `IMPORT_INVALID`),
  * a typed refusal (e.g. a role grant the actor may not make → 403) renders
  * with its own status, and anything else is an internal fault for the
  * central errorHandler (generic 500 + request id). The previous catch-all
