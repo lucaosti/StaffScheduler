@@ -1,6 +1,6 @@
 /**
- * usePolicyActions — create/toggle/delete handlers, the create-policy form
- * state, and the compliance-preset apply flow. Extracted out of Policies.tsx;
+ * usePolicyActions — create/toggle/delete handlers and the
+ * compliance-preset apply flow. Extracted out of Policies.tsx;
  * the shared error banner and confirm modal stay owned by the page since
  * they are visible across both tabs.
  *
@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as policyService from '../../services/policyService';
-import type { Policy, PolicyScope, CompliancePreset } from '../../services/policyService';
+import type { CreatePolicyInput, Policy, CompliancePreset } from '../../services/policyService';
 
 interface ConfirmState {
   show: boolean;
@@ -19,14 +19,6 @@ interface ConfirmState {
   onConfirm: () => void;
 }
 
-const EMPTY_POLICY_FORM = {
-  scopeType: 'global' as PolicyScope,
-  scopeId: '',
-  policyKey: '',
-  policyValue: '{}',
-  description: '',
-};
-
 export function usePolicyActions(
   presets: CompliancePreset[],
   refresh: () => void,
@@ -34,7 +26,6 @@ export function usePolicyActions(
   setConfirm: (state: ConfirmState) => void
 ) {
   const { t } = useTranslation();
-  const [policyForm, setPolicyForm] = useState(EMPTY_POLICY_FORM);
   const [selectedPreset, setSelectedPreset] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -68,28 +59,16 @@ export function usePolicyActions(
     });
   };
 
-  const handleCreatePolicy = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreatePolicy = async (input: CreatePolicyInput): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
-      let value: unknown = policyForm.policyValue;
-      try {
-        value = JSON.parse(policyForm.policyValue);
-      } catch {
-        // Keep as string if not valid JSON.
-      }
-      await policyService.createPolicy({
-        scopeType: policyForm.scopeType,
-        scopeId: policyForm.scopeId ? Number(policyForm.scopeId) : null,
-        policyKey: policyForm.policyKey,
-        policyValue: value,
-        description: policyForm.description || null,
-      });
-      setPolicyForm(EMPTY_POLICY_FORM);
+      await policyService.createPolicy({ ...input, description: input.description || null });
       await refresh();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -130,8 +109,6 @@ export function usePolicyActions(
   };
 
   return {
-    policyForm,
-    setPolicyForm,
     selectedPreset,
     setSelectedPreset,
     busy,

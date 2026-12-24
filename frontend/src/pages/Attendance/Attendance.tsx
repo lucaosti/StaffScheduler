@@ -15,6 +15,7 @@ import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import {
   useMyAttendanceQuery,
   useAttendanceReviewQuery,
@@ -24,7 +25,7 @@ import {
 import { useEnabledModules } from '../../hooks/useModules';
 import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import type { AttendanceRecord } from '../../types';
-import CorrectRecordModal from './CorrectRecordModal';
+import RecordModal from './RecordModal';
 import Timesheets from './Timesheets';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -32,6 +33,9 @@ const STATUS_BADGE: Record<string, string> = {
   approved: 'bg-success',
   rejected: 'bg-danger',
 };
+
+/** The period the histories open on. */
+const lastMonth = (): DateRange => ({ startDate: todayIso(-30) });
 
 const formatDateTime = (value?: string | Date | null): string => {
   if (!value) return '—';
@@ -50,18 +54,24 @@ const Attendance: React.FC = () => {
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
+  const [range, setRange] = useState(lastMonth);
   const [reviewStatus, setReviewStatus] = useState<AttendanceRecord['status']>('pending');
-  const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
+  // Open at first: a punch that waits for a decision must show however old it is.
+  const [reviewRange, setReviewRange] = useState<DateRange>({});
+  // The open form: with a record it corrects it, without one it adds one.
+  const [editing, setEditing] = useState<{ record?: AttendanceRecord } | null>(null);
 
   // Server state via TanStack Query; queries are gated by permission so a
   // non-approver never fetches the queue and a caller without attendance.read never fetches
   // the estimate. Mutations invalidate the attendance keys, so an action
   // refreshes exactly the affected lists.
   const userId = user?.id ? Number(user.id) : undefined;
-  const recordsQuery = useMyAttendanceQuery(userId);
-  const reviewQuery = useAttendanceReviewQuery(canApprove, reviewStatus);
+  const recordsQuery = useMyAttendanceQuery({ userId, ...range });
+  // Read on its own: it may have started before the dates of the list.
+  const openQuery = useMyAttendanceQuery({ userId, open: true });
+  const reviewQuery = useAttendanceReviewQuery(canApprove, { status: reviewStatus, ...reviewRange });
   const costQuery = useAttendanceCostQuery(canReadCost, todayIso(-30), todayIso());
-  const { clockInMutation, clockOutMutation, decisionMutation, correctMutation } = useAttendanceMutations();
+  const { clockInMutation, clockOutMutation, decisionMutation, saveMutation } = useAttendanceMutations();
 
   const myRecords = recordsQuery.data ?? [];
   const toReview = reviewQuery.data ?? [];
@@ -70,7 +80,7 @@ const Attendance: React.FC = () => {
   const costError = costQuery.isError ? (costQuery.error as Error).message : null;
   const acting = clockInMutation.isPending || clockOutMutation.isPending || decisionMutation.isPending;
 
-  const openRecord = myRecords.find((r) => !r.clockOut) ?? null;
+  const openRecord = openQuery.data?.[0] ?? null;
 
   /**
    * Best-effort geolocation: if the browser or the user denies it, clock-in
@@ -121,9 +131,9 @@ const Attendance: React.FC = () => {
     }
   };
 
-  const openCorrection = (record: AttendanceRecord) => {
-    correctMutation.reset();
-    setCorrecting(record);
+  const openForm = (record?: AttendanceRecord) => {
+    saveMutation.reset();
+    setEditing({ record });
   };
 
   return (
@@ -136,7 +146,11 @@ const Attendance: React.FC = () => {
           </div>
           {/* An approver exports what their filters select; everyone else gets
               their own records, which the endpoint enforces rather than trusts. */}
-          <ExportCsvLink path="/attendance/export" disabled={myRecords.length === 0} />
+          <ExportCsvLink
+            path="/attendance/export"
+            params={{ ...range }}
+            disabled={!canApprove && !canRead && myRecords.length === 0}
+          />
         </div>
       </div>
 
@@ -168,6 +182,9 @@ const Attendance: React.FC = () => {
       <div className="card mb-4">
         <div className="card-header">{t('attendance.recentPunches')}</div>
         <div className="card-body p-0">
+          <div className="p-3">
+            <DateRangeFields value={range} onChange={setRange} />
+          </div>
           <QueryState
             isLoading={recordsQuery.isLoading}
             isError={recordsQuery.isError}
@@ -202,13 +219,20 @@ const Attendance: React.FC = () => {
 
       {canApprove && (
         <div className="card mb-4">
-          <div className="card-header d-flex justify-content-between align-items-center">
-            {t('attendance.review')}
+          <div className="card-header d-flex align-items-center gap-2">
+            <span className="me-auto">{t('attendance.review')}</span>
+            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => openForm()}>
+              {t('attendance.addRecord')}
+            </button>
             <select
               className="form-select form-select-sm w-auto"
               aria-label={t('attendance.columns.status')}
               value={reviewStatus}
-              onChange={(e) => setReviewStatus(e.target.value as AttendanceRecord['status'])}
+              onChange={(e) => {
+                const status = e.target.value as AttendanceRecord['status'];
+                setReviewStatus(status);
+                setReviewRange(status === 'pending' ? {} : lastMonth());
+              }}
             >
               {Object.keys(STATUS_BADGE).map((status) => (
                 <option key={status} value={status}>{t(`attendance.status.${status}`)}</option>
@@ -216,6 +240,9 @@ const Attendance: React.FC = () => {
             </select>
           </div>
           <div className="card-body p-0">
+            <div className="p-3">
+              <DateRangeFields value={reviewRange} onChange={setReviewRange} />
+            </div>
             <QueryState
               isLoading={reviewQuery.isLoading}
               isError={reviewQuery.isError}
@@ -248,7 +275,7 @@ const Attendance: React.FC = () => {
                           <button
                             className="btn btn-sm btn-outline-secondary me-1"
                             disabled={acting}
-                            onClick={() => openCorrection(r)}
+                            onClick={() => openForm(r)}
                             aria-label={t('attendance.correctRecord', { id: r.id })}
                           >
                             <i className="bi bi-pencil" aria-hidden="true"></i>
@@ -284,14 +311,14 @@ const Attendance: React.FC = () => {
         </div>
       )}
 
-      {correcting && (
-        <CorrectRecordModal
-          record={correcting}
-          isSaving={correctMutation.isPending}
-          error={correctMutation.error}
-          onClose={() => setCorrecting(null)}
-          onSubmit={(correction) =>
-            correctMutation.mutate({ id: correcting.id, correction }, { onSuccess: () => setCorrecting(null) })
+      {editing && (
+        <RecordModal
+          record={editing.record}
+          isSaving={saveMutation.isPending}
+          error={saveMutation.error}
+          onClose={() => setEditing(null)}
+          onSubmit={(personId, times) =>
+            saveMutation.mutate({ id: editing.record?.id, userId: personId, times }, { onSuccess: () => setEditing(null) })
           }
         />
       )}

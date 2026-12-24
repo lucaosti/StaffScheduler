@@ -3,6 +3,7 @@ import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createShiftBody, updateShiftBody } from '@staff-scheduler/shared';
+import { todayIso } from '../../utils/format';
 
 const mockGetShifts = jest.fn();
 const mockGetShift = jest.fn();
@@ -120,7 +121,7 @@ describe('<Shifts />', () => {
         },
       ])
     );
-    mockGetShift.mockResolvedValue(ok({ id: 5, requiredSkills: [] }));
+    mockGetShift.mockResolvedValue(ok({ id: 5, scheduleId: 1, date: '2026-04-02', startTime: '22:00', endTime: '06:00', requiredSkills: [] }));
     mockCreateShift.mockResolvedValue(ok({ id: 99 }));
     mockUpdateShift.mockResolvedValue(ok({ id: 5 }));
     mockDeleteShift.mockResolvedValue(ok(undefined));
@@ -439,7 +440,27 @@ describe('<Shifts />', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('asks for four weeks from today, and for the dates the person chooses (#1208)', async () => {
+    renderPage();
+    await screen.findByText(/Emergency Medicine 2026-04-02/i);
+    expect(mockGetShifts).toHaveBeenLastCalledWith({ startDate: todayIso(), endDate: todayIso(27) });
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-04-01' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-04-30' } });
+    await waitFor(() => expect(mockGetShifts).toHaveBeenLastCalledWith({ startDate: '2026-04-01', endDate: '2026-04-30' }));
+    const link = await screen.findByRole('link', { name: /export csv/i });
+    expect(link).toHaveAttribute('href', expect.stringContaining('startDate=2026-04-01&endDate=2026-04-30'));
+  });
+
+  it('says so when the shift a link names cannot be read', async () => {
+    mockGetShift.mockRejectedValue(new Error('Shift not found'));
+    renderPage('/shifts?staff=9');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Shift not found');
+  });
+
   it('opens the staffing panel a notice links to', async () => {
+    // The list of the page does not hold it.
+    mockGetShifts.mockResolvedValue(ok([]));
     renderPage('/shifts?staff=5');
     expect(await screen.findByRole('dialog')).toHaveTextContent('2026-04-02');
   });

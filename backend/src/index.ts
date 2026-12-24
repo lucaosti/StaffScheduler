@@ -125,6 +125,7 @@ export async function startServer(): Promise<void> {
         logger.info('Connection pool closed, process exiting');
         process.exit(0);
       });
+      eventBus.closeAll();
       /* istanbul ignore next */
       setTimeout(() => {
         logger.warn('Graceful shutdown timed out, forcing exit');

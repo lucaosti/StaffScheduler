@@ -1064,8 +1064,8 @@
             "enum": [
               "global",
               "org_unit",
-              "department",
-              "user"
+              "schedule",
+              "shift_template"
             ]
           },
           "scopeId": {
@@ -1080,10 +1080,22 @@
               }
             ]
           },
+          "scopeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "policyKey": {
             "type": "string"
           },
           "policyValue": {},
+          "skillNames": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -1094,6 +1106,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "imposedByName": {
+            "type": "string"
           },
           "isActive": {
             "type": "boolean"
@@ -1111,10 +1126,13 @@
           "id",
           "scopeType",
           "scopeId",
+          "scopeName",
           "policyKey",
           "policyValue",
+          "skillNames",
           "description",
           "imposedByUserId",
+          "imposedByName",
           "isActive",
           "createdAt",
           "updatedAt"
@@ -1973,7 +1991,7 @@
     },
     {
       "name": "Reports",
-      "description": "Hours-worked, cost-by-department, and fairness reports."
+      "description": "Scheduled hours, cost by department, and fairness reports."
     },
     {
       "name": "Audit Logs",
@@ -2794,14 +2812,41 @@
               "minimum": 1,
               "maximum": 2147483647
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "OK."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5137,7 +5182,7 @@
           "Directory"
         ],
         "summary": "Bulk import from vCard",
-        "description": "Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
+        "description": "Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5239,7 +5284,7 @@
           "Directory"
         ],
         "summary": "Bulk upsert custom fields",
-        "description": "Replaces all custom fields for a user. Manager only.",
+        "description": "Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5265,11 +5310,15 @@
                         "value": {
                           "type": "string",
                           "maxLength": 2000
+                        },
+                        "isPublic": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "key",
-                        "value"
+                        "value",
+                        "isPublic"
                       ]
                     }
                   }
@@ -5285,11 +5334,17 @@
           "200": {
             "description": "Updated profile."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5336,6 +5391,7 @@
           "Directory"
         ],
         "summary": "Single-user vCard 4.0",
+        "description": "One's own card, or with `user.read` that of a person in scope.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5357,6 +5413,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -6913,7 +6972,8 @@
         "tags": [
           "Org Units"
         ],
-        "summary": "Cancel an employee loan",
+        "summary": "Withdraw a pending employee loan or end an approved one",
+        "description": "Only the requester may withdraw a pending loan. An approved loan is ended by the requester or by a holder of `loan.approve` over the receiving unit. Shifts already assigned stay.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -6921,7 +6981,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Loan cancelled."
+            "description": "The loan, now cancelled."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -6929,11 +6989,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The loan is no longer pending."
+            "description": "The loan is already rejected or cancelled."
           }
         }
       }
@@ -7614,10 +7677,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -7643,14 +7717,14 @@
           "201": {
             "description": "Policy created."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -7734,12 +7808,7 @@
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
                   },
-                  "targetType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "targetId": {
+                  "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
@@ -7763,8 +7832,7 @@
                 },
                 "required": [
                   "policyId",
-                  "targetType",
-                  "targetId",
+                  "shiftId",
                   "userId"
                 ]
               }
@@ -7785,7 +7853,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "No approver can be found."
+            "description": "The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them."
           }
         }
       }
@@ -8032,10 +8100,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -8059,14 +8138,14 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },
@@ -8185,6 +8264,7 @@
           "Preferences"
         ],
         "summary": "Get a user's preferences",
+        "description": "`preferences` is what is stored for the person, or null. `limits` is what applies to them today: `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, each with its `value` and its `source` (`policy`, `contract`, `person` or `default`). Requires `preferences.manage`.",
         "parameters": [
           {
             "name": "userId",
@@ -8199,7 +8279,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK."
+            "description": "The stored preferences and the limits that apply today."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8352,7 +8432,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cost breakdown."
+            "description": "Cost breakdown. `withoutRate` counts the people whose hours add no cost, because their account has no hourly rate."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8512,7 +8592,8 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Hours worked report",
+        "summary": "Scheduled hours per person",
+        "description": "Confirmed and completed shifts in the range, future ones included. Punches are in `GET /attendance/timesheet`.",
         "parameters": [
           {
             "name": "startDate",
@@ -8714,6 +8795,26 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/responsibility-rules/options": {
+      "get": {
+        "tags": [
+          "Responsibility Rules"
+        ],
+        "summary": "List what a rule can name",
+        "description": "Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.",
+        "responses": {
+          "200": {
+            "description": "Object with permissionCodes, departments and roles."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10559,6 +10660,24 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ]
@@ -12820,6 +12939,24 @@
             }
           },
           {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            }
+          },
+          {
             "name": "startDate",
             "in": "query",
             "schema": {
@@ -12849,6 +12986,71 @@
             }
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Add the attendance record of a person who forgot to punch",
+        "description": "Requires `attendance.approve`. The record is pending until it is approved; the reason is kept in the audit log.",
+        "responses": {
+          "201": {
+            "description": "Added."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The times overlap another record of the same person, or the day is in a closed period."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "clockIn": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "clockOut": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "userId",
+                  "clockIn",
+                  "clockOut",
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/attendance/cost-estimate": {
@@ -15103,7 +15305,7 @@
       },
       "post": {
         "summary": "Assign a contract to a user for a period",
-        "description": "Overlapping periods are rejected: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.",
+        "description": "A contract with no end that starts before the new one is ended on the day before it. Any other overlap is refused: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.",
         "parameters": [
           {
             "name": "userId",
@@ -15128,6 +15330,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The contract is not active."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -15169,6 +15374,124 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/employment-contracts/users/{userId}/{id}": {
+      "put": {
+        "summary": "End or correct a user's contract assignment",
+        "description": "Replaces the contract and the period of one assignment; an `effectiveTo` ends it. A period that overlaps another assignment is refused. Audited. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract assignment updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The contract is not active."
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contractId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "effectiveFrom": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "effectiveTo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "contractId",
+                  "effectiveFrom"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a user's contract assignment",
+        "description": "For an assignment that was a mistake: one that is over is ended with an `effectiveTo`, so that the past keeps its limits. Audited. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract assignment removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -15633,7 +15956,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Export the hours-worked report as CSV",
+        "summary": "Export the scheduled hours per person as CSV",
         "description": "Requires `report.read`. Same range and department filters as `GET /reports/hours-worked`, and the same underlying query — the file and the screen cannot disagree. Unpaginated. The export is recorded in the audit log with the filters that produced it.",
         "responses": {
           "200": {
@@ -16293,6 +16616,24 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
             }
           },
           {

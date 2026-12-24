@@ -18,6 +18,7 @@ jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+  noticeDeclined: async () => undefined,
 }));
 
 jest.mock('../services/ComplianceEngine', () => ({
@@ -412,7 +413,7 @@ describe('AssignmentService read paths', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[assignmentRow()], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect((await svc.getAssignmentsByUser(7, 'pending')).length).toBe(1);
+    expect((await svc.getAssignmentsByUser(7, { status: 'pending' })).length).toBe(1);
     expect((await svc.getAssignmentsByShift(10, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1)).length).toBe(1);
@@ -624,7 +625,7 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
         [{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b' }],
         null,
       ]);
-    execute.mockResolvedValueOnce([[{ user_id: 42 }], null]); // EmployeeLoanService.listLoanedInUserIds
+    execute.mockResolvedValueOnce([[{ user_id: 42, start_date: '2026-05-01', end_date: '2026-05-31' }], null]); // EmployeeLoanService.listLoansInto
 
     const svc = new AssignmentService(pool);
     const r = await svc.getAvailableEmployeesForShift(1);

@@ -43,7 +43,6 @@ const listOf = <T>(data: unknown): T[] => {
 
 /** Entities the administrator created, kept for later steps. */
 export interface AdminState {
-  exceptionPolicyId: number | null;
   contractId: number | null;
   skillId: number | null;
   kioskToken: string | null;
@@ -57,7 +56,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const c = admin.client;
   const dept = world.departments[0];
   const someone = dept.employees[0] ?? dept.head;
-  const state: AdminState = { exceptionPolicyId: null, contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
+  const state: AdminState = { contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
   const ok = <T>(res: HttpResult<T>, what: string): res is HttpResult<T> & { body: { data: T } } =>
     world.expectOk(admin, res, `admin.${what}`);
   world.log.section('CONFIGURE: administrator sets the company up');
@@ -114,28 +113,27 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     world.expectOk(d.head, await d.head.client.get('/shifts/templates'), 'shift_template.list');
   }
 
-  // Policies: a preset, a global policy employees may ask an exception to
-  // (it lists no skill, so it blocks nobody), and the read side.
+  // Policies: a preset, one policy edited and switched off (left on, it would
+  // block the department's manual assignments), and the read side.
   const presets = await c.get<Array<{ key: string }>>('/policies/presets');
   if (ok(presets, 'policy.presets')) {
     const first = listOf<{ key: string }>(presets.body.data)[0];
     if (first) ok(await c.post(`/policies/presets/${encodeURIComponent(first.key)}/apply`), 'policy.preset.apply');
   }
   const policy = await c.post<{ id: number }>('/policies', {
-    scopeType: 'global',
-    scopeId: null,
+    scopeType: 'org_unit',
+    scopeId: dept.orgUnitId,
     policyKey: 'skill_required',
-    policyValue: { skillIds: [] },
-    description: '[SIM] a policy employees ask exceptions to',
+    policyValue: { skillIds: [state.skillId] },
+    description: '[SIM]',
   });
-  if (world.outcome(admin, policy, 'policy.create') && policy.body.data) {
-    state.exceptionPolicyId = policy.body.data.id;
-    ok(await c.get(`/policies/${state.exceptionPolicyId}`), 'policy.get');
-    ok(await c.put(`/policies/${state.exceptionPolicyId}`, { description: '[SIM] edited' }), 'policy.update');
+  if (ok(policy, 'policy.create')) {
+    const path = `/policies/${policy.body.data.id}`;
+    ok(await c.get(path), 'policy.get');
+    ok(await c.put(path, { description: '[SIM] edited', isActive: false }), 'policy.update');
+    state.disposable.push(['DELETE', path]);
   }
   ok(await c.get('/policies'), 'policy.list');
-  const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: 'skill_required', policyValue: { skillIds: [] } });
-  if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
   // Approval routing: each type has one workflow, so this one is replaced by
   // its equal, before anyone files a request that uses it.
@@ -151,6 +149,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   // Responsibility rules.
   ok(await c.get('/responsibility-rules'), 'responsibility.list');
   ok(await c.get('/responsibility-rules/matrix'), 'responsibility.matrix');
+  ok(await c.get('/responsibility-rules/options'), 'responsibility.options');
   ok(await c.get('/responsibility-rules/resolve', { permissionCode: 'timeoff.approve', orgUnitId: dept.orgUnitId }), 'responsibility.resolve');
   const rule = await c.post<{ id: number }>('/responsibility-rules', {
     subjectType: 'org_unit',
@@ -266,7 +265,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/employees/export', { format: 'csv' }), 'employee.export');
   ok(await c.put(`/employees/${someone.userId}`, { position: '[SIM] senior' }), 'employee.update');
   ok(await c.get(`/directory/users/${someone.userId}`), 'directory.get');
-  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42' }] }), 'directory.fields');
+  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42', isPublic: true }] }), 'directory.fields');
   state.disposable.push(['DELETE', `/directory/users/${someone.userId}/fields/sim_locker`]);
   ok(await c.get(`/directory/users/${someone.userId}/vcard`), 'directory.vcard');
   ok(await c.get('/directory/vcard.vcf', { ids: `${someone.userId},${dept.head.userId}` }), 'directory.vcards');

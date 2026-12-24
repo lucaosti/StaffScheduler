@@ -106,6 +106,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   'GET /attendance': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
   'GET /attendance/export': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
+  'POST /attendance': unit('attendance.approve'),
   'GET /attendance/{id}': owned('the punching user, or attendance.read/approve over their unit'),
   'POST /attendance/{id}/approve': unit('attendance.approve'),
   'POST /attendance/{id}/reject': unit('attendance.approve'),
@@ -188,7 +189,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /directory/users/{id}': unit('user.read'),
   'PUT /directory/users/{id}/fields': unit('user.manage'),
   'DELETE /directory/users/{id}/fields/{key}': unit('user.manage'),
-  'GET /directory/users/{id}/vcard': unit('user.read'),
+  'GET /directory/users/{id}/vcard': owned('the user themselves, or user.read over a unit they belong to'),
   'GET /directory/vcard.vcf': unit('user.read'),
 
   'GET /employee-field-policies': h(org('the caller\'s organization field rules')),
@@ -221,6 +222,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /employment-contracts/{id}': org('a contract type is organization-wide; editing it changes every unit\'s limits, and the default Manager role holds preferences.manage (#926)', 'preferences.manage'),
   'GET /employment-contracts/users/{userId}': unit('employee.read'),
   'POST /employment-contracts/users/{userId}': unit('preferences.manage'),
+  'PUT /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
+  'DELETE /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
 
   'GET /events/stream': self('events published to the caller'),
   'GET /health': pub('liveness probe'),
@@ -274,7 +277,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /org/loans': mod('loans', unit('loan.request')),
   'POST /org/loans/{id}/approve': mod('loans', unit('loan.approve')),
   'POST /org/loans/{id}/reject': mod('loans', unit('loan.approve')),
-  'POST /org/loans/{id}/cancel': mod('loans', self('the requester only')),
+  'POST /org/loans/{id}/cancel': mod('loans', owned('the requester, or loan.approve over the receiving unit once it is approved')),
   'GET /org/units': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
   'POST /org/units': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
   'GET /org/units/tree': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
@@ -303,7 +306,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'GET /policies/exceptions': mod('policy_exceptions', h({ requires: [], owner: 'own requests; policy.approve sees its scope', scope: 'filtered' }, 'policy.approve')),
-  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; deciding is scoped to the target')),
+  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; the shift must be visible to the caller')),
   'POST /policies/exceptions/{id}/approve': mod('policy_exceptions', unit('policy.approve')),
   'POST /policies/exceptions/{id}/cancel': mod('policy_exceptions', self('the requester only')),
   'POST /policies/exceptions/{id}/reject': mod('policy_exceptions', unit('policy.approve')),
@@ -335,6 +338,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /responsibility-rules/bulk': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
   'GET /responsibility-rules/matrix': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/my-responsibilities': mod('governance', self('the caller\'s own responsibilities')),
+  'GET /responsibility-rules/options': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/resolve': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
 
   'GET /roles': org(RBAC, 'role.manage'),

@@ -11,6 +11,7 @@ import {
   getAttendanceRecords,
   approveAttendance,
   rejectAttendance,
+  addAttendance,
   correctAttendance,
   punchKiosk,
   getCostEstimate,
@@ -99,6 +100,14 @@ describe('approveAttendance / rejectAttendance / correctAttendance', () => {
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/attendance\/9\/correct$/);
     expect(JSON.parse(String(init?.body))).toEqual(correction);
+  });
+
+  it('POSTs the record of a person to /attendance', async () => {
+    const record = { userId: 3, clockIn: '2026-07-10T08:00:00Z', clockOut: '2026-07-10T16:00:00Z', reason: 'Forgot' };
+    await addAttendance(record);
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/attendance$/);
+    expect(JSON.parse(String(init?.body))).toEqual(record);
   });
 
   it('POSTs to /attendance/:id/reject', async () => {

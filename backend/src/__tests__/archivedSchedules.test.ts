@@ -12,14 +12,30 @@ const answering = (...statuses: string[]) => {
 };
 
 describe('lockOpenShifts', () => {
-  it('locks the shifts, and their schedules against being archived', async () => {
-    const { conn, execute } = answering('draft', 'published');
-    await expect(lockOpenShifts(conn, [4, 5])).resolves.toBeUndefined();
-    expect(execute.mock.calls[0][0]).toMatch(/s\.id IN \(4,5\)[\s\S]*FOR UPDATE OF s FOR SHARE OF sc/);
+  const lock = async (...statuses: string[]) => {
+    const execute = jest
+      .fn()
+      .mockResolvedValueOnce([[{ schedule_id: 8 }, { schedule_id: 7 }, { schedule_id: 8 }], null])
+      .mockResolvedValueOnce([statuses.map((status) => ({ status })), null]);
+    await lockOpenShifts({ execute } as never, [4, 5, 6]);
+    return execute.mock.calls.map(([sql]) => sql);
+  };
+
+  it('locks all the shifts before the first schedule, each by id', async () => {
+    expect(await lock('draft', 'published')).toEqual([
+      'SELECT schedule_id FROM shifts WHERE id IN (4,5,6) ORDER BY id FOR UPDATE',
+      'SELECT status FROM schedules WHERE id IN (8,7) ORDER BY id FOR SHARE',
+    ]);
   });
 
   it('refuses when one of the shifts is on an archived schedule', async () => {
-    await expect(lockOpenShifts(answering('published', 'archived').conn, [4, 5])).rejects.toMatchObject({ status: 409 });
+    await expect(lock('published', 'archived')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('locks no schedule when the shifts are gone', async () => {
+    const { conn, execute } = answering();
+    await lockOpenShifts(conn, [4]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 

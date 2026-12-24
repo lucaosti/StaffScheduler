@@ -17,7 +17,8 @@ interface Props {
   /** Sorted by `day`, the calendar day a shift is shown under. */
   weekShifts: { shift: ScheduleShift; day: string }[];
   formatDate: (date: Date) => string;
-  canAssign: boolean;
+  /** Opens the staffing of a shift; absent for a caller who may not assign. */
+  onAssign?: (shift: ScheduleShift) => void;
 }
 
 const WeekView: React.FC<Props> = ({
@@ -25,7 +26,7 @@ const WeekView: React.FC<Props> = ({
   weekDates,
   weekShifts,
   formatDate,
-  canAssign,
+  onAssign,
 }) => {
   const { t } = useTranslation();
 
@@ -59,11 +60,11 @@ const WeekView: React.FC<Props> = ({
                             </span>
                           ))}
                         </div>
-                      ) : canAssign && (
-                        <div className="text-muted mt-2">
+                      ) : onAssign && (
+                        <button type="button" className="btn btn-link btn-sm p-0 mt-2" onClick={() => onAssign(shift)}>
                           <i className="bi bi-plus-circle" aria-hidden="true"></i>{' '}
-                          <small>{t('schedule.assignStaff')}</small>
-                        </div>
+                          {t('schedule.assignStaff')}
+                        </button>
                       )}
                       {shortBy > 0 && (
                         <div className="small text-danger mt-1">
@@ -134,12 +135,12 @@ const WeekView: React.FC<Props> = ({
                               </small>
                             )}
                           </div>
-                        ) : canAssign && (
-                          <div className="text-muted">
-                            <i className="bi bi-plus-circle"></i>
+                        ) : onAssign && (
+                          <button type="button" className="btn btn-link btn-sm" onClick={() => onAssign(shift)}>
+                            <i className="bi bi-plus-circle" aria-hidden="true"></i>
                             <br />
-                            <small>{t('schedule.assignStaff')}</small>
-                          </div>
+                            {t('schedule.assignStaff')}
+                          </button>
                         )}
                       </td>
                     ))}

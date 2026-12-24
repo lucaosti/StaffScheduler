@@ -53,10 +53,15 @@ export interface Policy {
   id: number;
   scopeType: PolicyScope;
   scopeId: number | null;
+  /** Null for the global scope, or when the unit, schedule or template no longer exists. */
+  scopeName: string | null;
   policyKey: string;
   policyValue: unknown;
+  /** The skills of a `skill_required` policy. */
+  skillNames: string | null;
   description: string | null;
   imposedByUserId: number;
+  imposedByName: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -65,13 +70,18 @@ export interface Policy {
 export interface PolicyExceptionRequest {
   id: number;
   policyId: number;
+  policyKey: string;
   targetType: string;
   targetId: number;
+  /** Null once the shift is deleted. */
+  shift: { date: string; startTime: string; endTime: string; departmentName: string } | null;
   /** Null on requests older than this field; those waive nothing. */
   userId: number | null;
+  userName: string | null;
   reason: string | null;
   status: ExceptionStatus;
   requestedByUserId: number;
+  requestedByName: string;
   reviewerUserId: number | null;
   reviewedAt: string | null;
   reviewNotes: string | null;

@@ -689,10 +689,18 @@ export const assignmentsByDepartmentQuery = z.object({
   status: assignmentStatus.optional(),
 });
 
+export const assignmentsByUserQuery = z.object({
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 export const shiftSwapListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
-});
+  /** The days of the shifts: a request is listed when one of its two shifts is on one of them. */
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /** `1` restricts the open-shift board to the caller's own posted offers. */
 export const shiftSwapOpenListQuery = z.object({
@@ -792,10 +800,12 @@ export const pendingApprovalListQuery = z.object({
 export const attendanceListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
+  /** Whether the person has yet to clock out. */
+  open: booleanFlag,
   startDate: dateString.optional(),
   endDate: dateString.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const costEstimateQuery = z.object({
   startDate: dateString,
@@ -917,14 +927,19 @@ export const clockInBody = z.object({
   longitude: z.number().min(-180).max(180).optional(),
 });
 
-export const correctAttendanceBody = z.object({
+const workedTimes = {
   clockIn: timestamp,
   clockOut: timestamp,
   reason: note.trim().min(1, 'A reason is required'),
-}).refine((times) => times.clockIn < times.clockOut, {
-  message: 'clockOut must be after clockIn',
-  path: ['clockOut'],
-});
+};
+const workedTimesOrder = (times: { clockIn: Date; clockOut: Date }): boolean => times.clockIn < times.clockOut;
+const WORKED_TIMES_ORDER_MESSAGE = { message: 'clockOut must be after clockIn', path: ['clockOut'] };
+
+export const correctAttendanceBody = z.object(workedTimes).refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
+
+export const createAttendanceBody = z
+  .object({ userId: id, ...workedTimes })
+  .refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
 
 export const closeAttendancePeriodBody = z.object({
   orgUnitId: id,
@@ -1040,34 +1055,60 @@ export const createLoanBody = z.object({
 
 export const createPolicyExceptionBody = z.object({
   policyId: id,
-  targetType: z.string().min(1, 'Target type is required').max(60),
-  targetId: id,
+  shiftId: id,
   // The one person the exception is for.
   userId: id,
   reason: note.nullable().optional(),
 });
 
+const policyHours = z.object({ hours: z.number().positive().max(168) });
+
+/** The value each policy takes: what is saved, and what the rule reads. */
+export const policyValues = {
+  min_rest_hours: policyHours,
+  max_hours_week: policyHours,
+  max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
+  manual_assignment_locked: z.object({}),
+  skill_required: z.object({ skillIds: idList.min(1) }),
+};
+const policyKey = z.object(policyValues).keyof();
+const policyValue = z.record(z.string(), z.unknown());
+export type PolicyKey = z.infer<typeof policyKey>;
+
 /** Working-time limits are read from global policies only. */
-const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
-const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+const WORKING_TIME_POLICY_KEYS: PolicyKey[] = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+/** Checked when a person is put on a shift: the only policies that can have an exception. */
+export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];
 
 /** The policy keys that have an effect in a scope. */
-export const policyKeysFor = (scopeType: string): string[] =>
+export const policyKeysFor = (scopeType: string): PolicyKey[] =>
   scopeType === 'global' ? [...WORKING_TIME_POLICY_KEYS, ...ASSIGNMENT_POLICY_KEYS] : ASSIGNMENT_POLICY_KEYS;
 
+/** Refuses a policy nothing would enforce: saved, it would look active while doing nothing. */
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1, 'Policy key is required').max(80),
-  policyValue: z.unknown(),
+  policyKey,
+  policyValue,
   description: note.nullable().optional(),
+}).superRefine((policy, ctx) => {
+  if (!policyKeysFor(policy.scopeType).includes(policy.policyKey)) {
+    ctx.addIssue({ code: 'custom', path: ['policyKey'], message: 'This policy applies only with the global scope' });
+  }
+  if (policy.scopeType !== 'global' && !policy.scopeId) {
+    ctx.addIssue({ code: 'custom', path: ['scopeId'], message: 'Required for this scope' });
+  }
+  const value = policyValues[policy.policyKey].safeParse(policy.policyValue);
+  for (const { path, message } of value.error?.issues ?? []) {
+    ctx.addIssue({ code: 'custom', path: ['policyValue', ...path], message });
+  }
 });
 
 export const updatePolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']).optional(),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1).max(80).optional(),
-  policyValue: z.unknown().optional(),
+  policyKey: policyKey.optional(),
+  policyValue: policyValue.optional(),
   description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
@@ -1156,6 +1197,7 @@ export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
     key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
     value: note,
+    isPublic: z.boolean(),
   })),
 });
 
@@ -1434,7 +1476,7 @@ export const employeePairingListQuery = z.object({
 });
 
 /**
- * Assigning a contract to a person for a period. `effectiveTo` omitted or null
+ * A person's contract for a period, assigned or corrected. `effectiveTo` omitted or null
  * means open-ended — the contract in force until something replaces it.
  */
 export const assignEmploymentContractBody = z.object({

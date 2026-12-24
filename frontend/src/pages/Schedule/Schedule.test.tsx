@@ -15,6 +15,7 @@ const mockDeleteSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
+const mockGetPredecessors = jest.fn();
 
 const mockGetEmployees = jest.fn();
 const mockGetShifts = jest.fn();
@@ -28,6 +29,7 @@ jest.mock('../../services/scheduleService', () => ({
   getScheduleWithShifts: (...args: unknown[]) => mockGetScheduleWithShifts(...args),
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
   updateSchedule: (...args: unknown[]) => mockUpdateSchedule(...args),
+  getPredecessorCandidates: (...args: unknown[]) => mockGetPredecessors(...args),
   duplicateSchedule: (...args: unknown[]) => mockDuplicateSchedule(...args),
   deleteSchedule: (...args: unknown[]) => mockDeleteSchedule(...args),
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
@@ -45,6 +47,11 @@ jest.mock('../../services/shiftService', () => ({
   getShifts: (...args: unknown[]) => mockGetShifts(...args),
   getShiftTemplates: (...args: unknown[]) => mockGetShiftTemplates(...args),
   createShiftsFromTemplate: (...args: unknown[]) => mockCreateShiftsFromTemplate(...args),
+}));
+
+jest.mock('../../services/assignmentService', () => ({
+  ...jest.requireActual('../../services/assignmentService'),
+  getAssignments: () => Promise.resolve({ success: true, data: [] }),
 }));
 
 jest.mock('../../services/departmentService', () => ({
@@ -92,6 +99,25 @@ const scheduleWithAssignment = (id: number, shiftDate: string): ScheduleWithShif
     },
   ],
 });
+
+/** One shift without people, on the Thursday of the week that the clock shows. */
+const showEmptyShift = () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+  const schedule = scheduleWithAssignment(1, '2026-08-06');
+  mockGetScheduleWithShifts.mockResolvedValue(
+    ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
+  );
+};
+
+const openStaffingFromTheGrid = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Assign Staff' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('heading')).toHaveTextContent('2026-08-06 08:00–16:00');
+  expect(await dialog.findByRole('button', { name: 'Assign someone' })).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+};
 
 /** The single shift every month-grid assertion is written against. */
 let monthShiftFixture: Record<string, unknown>;
@@ -186,12 +212,7 @@ describe('<Schedule />', () => {
   });
 
   it('invites only those who may assign people to staff an empty cell', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
-    const schedule = scheduleWithAssignment(1, '2026-08-06');
-    mockGetScheduleWithShifts.mockResolvedValue(
-      ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
-    );
+    showEmptyShift();
 
     mockPermissions = ['schedule.read'];
     render(<Schedule />);
@@ -201,7 +222,7 @@ describe('<Schedule />', () => {
 
     mockPermissions = ['schedule.read', 'assignment.manage'];
     render(<Schedule />);
-    expect(await screen.findByText('Assign Staff')).toBeInTheDocument();
+    await openStaffingFromTheGrid();
   });
 
   it('covers create modal validation + success path', async () => {
@@ -239,7 +260,13 @@ describe('<Schedule />', () => {
   describe('correcting a schedule', () => {
     beforeEach(() => {
       mockGetSchedules.mockResolvedValue(
-        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short' }])
+        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short', previousScheduleId: 5 }])
+      );
+      mockGetPredecessors.mockReset().mockResolvedValue(
+        ok([
+          { id: 6, name: 'April, second try', startDate: '2026-04-01', endDate: '2026-04-30', status: 'published', isDefault: true },
+          { id: 5, name: 'April', startDate: '2026-04-01', endDate: '2026-04-30', status: 'archived', isDefault: false },
+        ])
       );
       render(<Schedule />);
     });
@@ -254,8 +281,27 @@ describe('<Schedule />', () => {
 
       expect(await screen.findByText('Schedule "May 2026" saved.')).toBeInTheDocument();
       expect(mockUpdateSchedule).toHaveBeenCalledWith(7, {
-        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short',
+        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short', previousScheduleId: 5,
       });
+    });
+
+    it('shows the previous schedule chosen before, and takes another or none', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      const previous = await screen.findByLabelText('Previous schedule');
+      expect(previous).toHaveValue('5');
+      expect(mockGetPredecessors).toHaveBeenCalledWith(7);
+
+      await userEvent.selectOptions(previous, 'Automatic: April, second try');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(mockUpdateSchedule).toHaveBeenCalledWith(7, expect.objectContaining({ previousScheduleId: null }))
+      );
+    });
+
+    it('does not offer one while copying, when the new period is not known', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+      expect(screen.queryByLabelText('Previous schedule')).not.toBeInTheDocument();
+      expect(mockGetPredecessors).not.toHaveBeenCalled();
     });
 
     it('keeps the form open with the reason when the server refuses', async () => {
@@ -498,14 +544,6 @@ describe('<Schedule />', () => {
     expect(screen.queryByText(/no shifts to display/i)).not.toBeInTheDocument();
   });
 
-  const findChevron = (className: string): HTMLElement => {
-    const icon = document.querySelector(className);
-    if (!icon) throw new Error(`icon ${className} not found`);
-    const button = icon.closest('button');
-    if (!button) throw new Error(`no button ancestor for ${className}`);
-    return button;
-  };
-
   it("renders today's shift in the monthly calendar grid", async () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -518,6 +556,18 @@ describe('<Schedule />', () => {
     expect(within(table).getAllByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes('08:00')).length).toBeGreaterThan(0);
   });
 
+  it('names the arrows after the period they move by', async () => {
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: /schedule management/i });
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next week' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /month/i }));
+
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeInTheDocument();
+  });
+
   it('fetches a fresh date range when navigating to the next month', async () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -526,7 +576,7 @@ describe('<Schedule />', () => {
     await screen.findByRole('table', { name: /monthly shift calendar/i });
     const callsBefore = mockGetShifts.mock.calls.length;
 
-    await userEvent.click(findChevron('.bi-chevron-right'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next month' }));
 
     expect(mockGetShifts.mock.calls.length).toBeGreaterThan(callsBefore);
     const lastCallArgs = mockGetShifts.mock.calls[mockGetShifts.mock.calls.length - 1][0];
@@ -608,6 +658,12 @@ describe('<Schedule />', () => {
       // No wide multi-column grid at all — one card per day instead.
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+    });
+
+    it('opens the staffing of an empty shift', async () => {
+      showEmptyShift();
+      render(<Schedule />);
+      await openStaffingFromTheGrid();
     });
 
     it('renders the month view as a day list instead of a 7-column grid', async () => {

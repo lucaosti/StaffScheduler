@@ -2,21 +2,22 @@
  * Timesheets per person and the closing of attendance periods (#1030).
  *
  * A period belongs to one org unit and covers its people. Closing it stores
- * their hours, and `AttendanceService.correct` then refuses to touch their
- * records of those days. Reopening deletes the stored hours, and is refused once
- * a retention period has deleted records they were counted from.
+ * their hours, and `AttendanceService` then refuses to correct or add records
+ * of those days. Reopening deletes the stored hours, and is refused once a
+ * retention period has deleted records they were counted from.
  *
- * WHY CLOSING LOCKS THE RECORDS. A correction reads the closed periods and a
+ * WHY CLOSING LOCKS THE PEOPLE. A correction reads the closed periods and a
  * closing reads the records, so without a common lock both could pass their
  * checks and the correction would change hours already closed. Both lock the
- * person's records before reading anything else: whichever comes second waits,
- * then sees what the first one did.
+ * person and their records before reading anything else: whichever comes second
+ * waits, then sees what the first one did.
  *
  * @author Luca Ostinelli
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { Punch, WorkedHours, workedHours } from '../utils/workedHours';
@@ -129,7 +130,7 @@ export class TimesheetService {
          LEFT JOIN user_employment_contracts uec
            ON uec.user_id = u.id
           AND DATE(ar.clock_in) BETWEEN uec.effective_from AND COALESCE(uec.effective_to, '9999-12-31')
-         LEFT JOIN employment_contracts c ON c.id = uec.contract_id AND c.is_active = 1
+         LEFT JOIN employment_contracts c ON c.id = uec.contract_id
         WHERE uou.org_unit_id = ?
         ORDER BY u.last_name, u.first_name, u.id, ar.clock_in`,
       [startDate, startDate, startDate, endDate, orgUnitId]
@@ -160,9 +161,10 @@ export class TimesheetService {
   async listPeriods(orgUnitIds?: number[]): Promise<AttendancePeriod[]> {
     const units = unitCondition('p.org_unit_id', orgUnitIds);
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC LIMIT 200`,
+      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC ${UNPAGINATED_LIMIT}`,
       units?.params ?? []
     );
+    assertNotCut(rows, 'closed periods');
     return rows.map(mapPeriod);
   }
 
@@ -201,12 +203,14 @@ export class TimesheetService {
     const id = await withTransaction(this.pool, async (conn) => {
       const [unit] = await conn.execute<RowDataPacket[]>(`SELECT id FROM org_units WHERE id = ? FOR UPDATE`, [orgUnitId]);
       if (unit.length === 0) throw new NotFoundError('Org unit not found');
-      // See the header. Every record, because a correction can move one into the period.
+      // See the header. Every record, because a correction can move one into the period,
+      // and every person, because one without records can get one.
       // The memberships are locked too: reading them unlocked would take the snapshot
       // before the wait, and hide a correction committed during it.
       await conn.execute(
         `SELECT ar.id FROM user_org_units uou
-           JOIN attendance_records ar ON ar.user_id = uou.user_id
+           JOIN users u ON u.id = uou.user_id
+           LEFT JOIN attendance_records ar ON ar.user_id = u.id
           WHERE uou.org_unit_id = ? FOR UPDATE`,
         [orgUnitId]
       );

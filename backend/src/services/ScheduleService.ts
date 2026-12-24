@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, inClause, limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -194,6 +194,7 @@ export class ScheduleService {
         SELECT
           s.id, s.name, s.department_id, s.start_date, s.end_date,
           s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+          s.previous_schedule_id,
           d.name as department_name,
           COUNT(DISTINCT sh.id) as total_shifts,
           COUNT(DISTINCT sa.id) as total_assignments
@@ -219,13 +220,10 @@ export class ScheduleService {
       // `s.id` breaks start-date ties, so a page boundary never repeats or
       // skips a schedule.
       query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'schedules');
 
       return rows.map((row: any) => ({
         id: row.id,
@@ -239,6 +237,7 @@ export class ScheduleService {
         totalShifts: row.total_shifts || 0,
         totalAssignments: row.total_assignments || 0,
         notes: row.notes,
+        previousScheduleId: row.previous_schedule_id ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }));
