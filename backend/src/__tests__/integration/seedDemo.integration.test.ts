@@ -67,7 +67,7 @@ describe('demo seed organization (#948)', () => {
 
 it('staffs its schedules within every limit the demo sets (#1240)', async () => {
   const [assignments] = await admin.query<mysql.RowDataPacket[]>(
-    'SELECT id, shift_id AS shiftId, user_id AS userId FROM shift_assignments'
+    "SELECT id, shift_id AS shiftId, user_id AS userId FROM shift_assignments WHERE status <> 'cancelled'"
   );
   // As if everyone moved to the shift they have: each is judged against the others.
   const moving = assignments.map((a) => a.id as number);
@@ -84,10 +84,45 @@ it('staffs its schedules within every limit the demo sets (#1240)', async () => 
     `SELECT sc.name, s.date
        FROM schedules sc
        JOIN shifts s ON s.schedule_id = sc.id
-       LEFT JOIN shift_assignments sa ON sa.shift_id = s.id
+       LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status <> 'cancelled'
       WHERE sc.status <> 'draft'
       GROUP BY sc.id, sc.name, s.date
      HAVING COUNT(sa.id) = 0`
   );
   expect(emptyDays).toEqual([]);
 }, 30_000);
+
+it('writes only rows the app itself could have written (#1240)', async () => {
+  const none = async (sql: string) => expect((await admin.query<mysql.RowDataPacket[]>(sql))[0]).toEqual([]);
+
+  for (const [table, reference] of [
+    ['time_off_requests', 'time_off_request_id'],
+    ['employee_loans', 'employee_loan_id'],
+    ['shift_swap_requests', 'shift_swap_request_id'],
+    ['policy_exception_requests', 'policy_exception_id'],
+  ]) {
+    const [statuses] = await admin.query<mysql.RowDataPacket[]>(`SELECT DISTINCT status FROM ${table}`);
+    expect(statuses.map((r) => r.status)).toEqual(expect.arrayContaining(['pending', 'approved']));
+    // No request without its approval step, nor a decision its step does not hold.
+    await none(
+      `SELECT r.id, r.status, pa.status AS step FROM ${table} r LEFT JOIN pending_approvals pa ON pa.${reference} = r.id
+        WHERE NOT (pa.status <=> IF(r.status = 'declined', 'rejected', r.status))`
+    );
+  }
+  await none(
+    `SELECT r.id FROM time_off_requests r
+       LEFT JOIN user_unavailability un
+         ON un.id = r.unavailability_id AND un.user_id = r.user_id AND un.start_date = r.start_date AND un.end_date = r.end_date
+      WHERE r.status = 'approved' AND un.id IS NULL`
+  );
+  await none(
+    `SELECT r.id FROM shift_swap_requests r
+       JOIN shift_assignments given ON given.id = r.requester_assignment_id
+       JOIN shift_assignments taken ON taken.id = r.target_assignment_id
+      WHERE given.shift_id = taken.shift_id
+         OR given.user_id <> IF(r.status = 'approved', r.target_user_id, r.requester_user_id)
+         OR taken.user_id <> IF(r.status = 'approved', r.requester_user_id, r.target_user_id)`
+  );
+  await none("SELECT id FROM shift_assignments WHERE NOT is_pinned AND status <> 'cancelled'");
+  await none('SELECT id FROM delegations WHERE starts_at >= expires_at');
+});

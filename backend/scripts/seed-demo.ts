@@ -7,7 +7,7 @@
  *   - Multiple schedules per department (archived / published / draft)
  *   - Shifts, assignments (confirmed + pending)
  *   - Time-off requests (pending / approved / rejected)
- *   - Shift swap requests (pending / approved)
+ *   - Shift swap requests (pending / approved / declined)
  *   - On-call periods and assignments
  *   - Employee loans (approved / pending)
  *   - Org-unit tree with memberships
@@ -18,6 +18,9 @@
  *   - Calendar tokens (with readable raw tokens printed to console)
  *   - In-app notifications
  *   - Audit log entries
+ *
+ * Requests, decisions and on-call duties are made through the services of the
+ * app, so each has the approval, effect, notice and audit entry it has there.
  *
  * Idempotent: every run wipes the demo rows and re-creates them, so it is
  * safe to call repeatedly.
@@ -42,7 +45,13 @@ import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 import { logger } from '../src/config/logger';
 import { DAY_MS, dateToMs } from '../src/optimization/shiftTime';
+import { EmployeeLoanService } from '../src/services/EmployeeLoanService';
+import { NotificationService } from '../src/services/NotificationService';
+import { OnCallService } from '../src/services/OnCallService';
 import { findUnplaceable, type Placement } from '../src/services/placement';
+import { PolicyExceptionService } from '../src/services/PolicyExceptionService';
+import { ShiftSwapService } from '../src/services/ShiftSwapService';
+import { TimeOffService } from '../src/services/TimeOffService';
 
 dotenv.config();
 
@@ -403,18 +412,18 @@ const insertDelegations = async (
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + delegation.daysFromNow);
 
-    const isActive = delegation.daysFromNow > 0;
+    const startsAt = new Date(expiresAt.getTime() - 15 * DAY_MS);
 
     await conn.execute(
       `INSERT INTO delegations
-         (delegator_id, delegatee_id, permission_codes, expires_at, is_active)
+         (delegator_id, delegatee_id, permission_codes, starts_at, expires_at)
        VALUES (?, ?, ?, ?, ?)`,
       [
         delegatorId,
         delegateeId,
         JSON.stringify(delegation.permissionCodes),
+        startsAt.toISOString().slice(0, 19).replace('T', ' '),
         expiresAt.toISOString().slice(0, 19).replace('T', ' '),
-        isActive ? 1 : 0,
       ]
     );
   }
@@ -581,8 +590,9 @@ const insertAssignments = async (
   const refusals = await findUnplaceable(conn as mysql.PoolConnection, planned);
   const refused = new Set(refusals.map((r) => `${r.shiftId}:${r.userId}`));
   const booked = planned.filter((p) => !refused.has(`${p.shiftId}:${p.userId}`));
-  await conn.query('INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES ?', [
-    booked.map((p) => [p.shiftId, p.userId, p.status, adminId]),
+  await conn.query('INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by, is_pinned) VALUES ?', [
+    // Pinned, as publishing leaves them: the engine plans around what people were told.
+    booked.map((p) => [p.shiftId, p.userId, p.status, adminId, true]),
   ]);
   logger.info(`Demo seed: ${booked.length} assignments inserted.`);
 };
@@ -644,7 +654,7 @@ const insertOrgTreeAndPolicies = async (
   conn: mysql.Connection,
   deptIds: Map<string, number>,
   userIds: Map<string, number>
-): Promise<void> => {
+): Promise<RequestContext> => {
   const adminId = userIds.get('admin@demo.staffscheduler.local')!;
   const managerId =
     userIds.get('emergency.manager@demo.staffscheduler.local') ??
@@ -716,199 +726,8 @@ const insertOrgTreeAndPolicies = async (
      VALUES ('global', NULL, 'max_hours_week', ?, '[DEMO] Cap weekly hours', ?, 1)`,
     [JSON.stringify({ hours: 48 }), adminId]
   );
-  const maxHoursPolicyId = maxHoursRes.insertId;
-
-  const opsBorrowed = userIds.get('ops002@demo.staffscheduler.local');
-  if (opsBorrowed) {
-    await conn.execute(
-      `INSERT INTO employee_loans
-         (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date,
-          reason, status, requested_by, approver_user_id, reviewed_at, review_notes)
-       VALUES (?, ?, ?, ?, ?, '[DEMO] Cover ICU peak', 'approved', ?, ?, NOW(),
-               '[DEMO] Approved at seed time')`,
-      [opsBorrowed, operationsUnitId, icuId, dateOffset(0), dateOffset(7), managerId, managerId]
-    );
-  }
-  const opsPending = userIds.get('ops003@demo.staffscheduler.local');
-  if (opsPending) {
-    await conn.execute(
-      `INSERT INTO employee_loans
-         (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date,
-          reason, status, requested_by, approver_user_id)
-       VALUES (?, ?, ?, ?, ?, '[DEMO] Awaiting approval', 'pending', ?, ?)`,
-      [opsPending, operationsUnitId, emergencyUnitId, dateOffset(2), dateOffset(5), managerId, managerId]
-    );
-  }
-
-  await conn.execute(
-    `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-     VALUES (?, 'shift_assignment', 1, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
-    [maxHoursPolicyId, managerId, managerId]
-  );
-  await conn.execute(
-    `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, user_id, reason, status,
-        requested_by_user_id, reviewer_user_id, reviewed_at, review_notes)
-     VALUES (?, 'shift_assignment', 2, ?, '[DEMO] Pre-approved by admin', 'approved',
-             ?, ?, NOW(), '[DEMO] auto-approved (actor is policy owner)')`,
-    [maxHoursPolicyId, adminId, adminId, adminId]
-  );
-
-  logger.info('Demo seed: org tree, memberships, policies, loans, exceptions inserted.');
-};
-
-// ── Time-off requests ─────────────────────────────────────────────────────────
-
-const insertTimeOffRequests = async (
-  conn: mysql.Connection,
-  userIds: Map<string, number>
-): Promise<void> => {
-  const employee1 = userIds.get('emp01@demo.staffscheduler.local');
-  const employee2 = userIds.get('emp02@demo.staffscheduler.local') ?? employee1;
-  const employee3 = userIds.get('emp05@demo.staffscheduler.local');
-  const employee4 = userIds.get('emp07@demo.staffscheduler.local');
-  const ops004    = userIds.get('ops004@demo.staffscheduler.local');
-  const reviewer  =
-    userIds.get('emergency.manager@demo.staffscheduler.local') ??
-    userIds.get('admin@demo.staffscheduler.local')!;
-  const surgeryReviewer =
-    userIds.get('surgery.manager@demo.staffscheduler.local') ?? reviewer;
-
-  const requests: Array<[number | undefined, string, number, number, string, string, number | null, string | null]> = [
-    // userId, type, startOffset, endOffset, reason, status, reviewerId, reviewNotes
-    [employee1, 'vacation', 10, 14,  '[DEMO] Family trip',                'pending',  reviewer,        null],
-    [employee2, 'sick',     -3, -1,  '[DEMO] Flu recovery',               'approved', reviewer,        '[DEMO] Approved — replacement scheduled'],
-    [employee3, 'personal', 5,   5,  '[DEMO] Personal appointment',       'pending',  reviewer,        null],
-    [employee4, 'vacation', 20, 27,  '[DEMO] Summer holiday',             'approved', surgeryReviewer, '[DEMO] Approved'],
-    [ops004,    'personal', 20, 20,  '[DEMO] Personal day',               'rejected', reviewer,        '[DEMO] Coverage unavailable'],
-  ];
-
-  for (const [userId, type, startOff, endOff, reason, status, reviewerId, reviewNotes] of requests) {
-    if (!userId) continue;
-    const isReviewed = status !== 'pending';
-    await conn.execute(
-      `INSERT INTO time_off_requests
-         (user_id, start_date, end_date, type, reason, status,
-          reviewer_id, reviewed_at, review_notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?,
-               ${isReviewed ? 'NOW()' : 'NULL'},
-               ?)`,
-      [userId, dateOffset(startOff), dateOffset(endOff), type, reason, status, reviewerId, reviewNotes]
-    );
-  }
-  logger.info(`Demo seed: ${requests.length} time-off requests inserted.`);
-};
-
-// ── Shift swap requests ───────────────────────────────────────────────────────
-
-const insertSwapRequests = async (
-  conn: mysql.Connection,
-  userIds: Map<string, number>
-): Promise<void> => {
-  const [rows] = await conn.execute<mysql.RowDataPacket[]>(
-    `SELECT id, user_id FROM shift_assignments ORDER BY id ASC LIMIT 8`
-  );
-  const assignments = rows as Array<{ id: number; user_id: number }>;
-  if (assignments.length < 2) return;
-
-  const reviewer =
-    userIds.get('emergency.manager@demo.staffscheduler.local') ??
-    userIds.get('admin@demo.staffscheduler.local')!;
-
-  let inserted = 0;
-  const usedIds = new Set<number>();
-
-  for (let i = 0; i + 1 < assignments.length && inserted < 3; i += 2) {
-    const a = assignments[i];
-    const b = assignments[i + 1];
-    if (a.user_id === b.user_id) continue;
-    if (usedIds.has(a.id) || usedIds.has(b.id)) continue;
-    usedIds.add(a.id);
-    usedIds.add(b.id);
-
-    if (inserted === 0) {
-      await conn.execute(
-        `INSERT INTO shift_swap_requests
-           (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id,
-            status, notes)
-         VALUES (?, ?, ?, ?, 'pending', '[DEMO] Need to swap for a family event')`,
-        [a.user_id, a.id, b.user_id, b.id]
-      );
-    } else if (inserted === 1) {
-      await conn.execute(
-        `INSERT INTO shift_swap_requests
-           (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id,
-            status, notes, reviewer_id, reviewed_at, review_notes)
-         VALUES (?, ?, ?, ?, 'approved', '[DEMO] Approved swap',
-                 ?, NOW(), '[DEMO] Approved by manager')`,
-        [a.user_id, a.id, b.user_id, b.id, reviewer]
-      );
-    } else {
-      await conn.execute(
-        `INSERT INTO shift_swap_requests
-           (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id,
-            status, notes, reviewer_id, reviewed_at, review_notes)
-         VALUES (?, ?, ?, ?, 'declined', '[DEMO] Could not accommodate',
-                 ?, NOW(), '[DEMO] Coverage insufficient')`,
-        [a.user_id, a.id, b.user_id, b.id, reviewer]
-      );
-    }
-    inserted++;
-  }
-  logger.info(`Demo seed: ${inserted} shift swap requests inserted.`);
-};
-
-// ── On-call coverage ──────────────────────────────────────────────────────────
-
-const insertOnCallCoverage = async (
-  conn: mysql.Connection,
-  deptIds: Map<string, number>,
-  userIds: Map<string, number>
-): Promise<void> => {
-  const emergencyId =
-    deptIds.get('Emergency') ??
-    deptIds.get('Emergency Medicine') ??
-    deptIds.values().next().value as number;
-  const adminId = userIds.get('admin@demo.staffscheduler.local')!;
-
-  const entries: Array<{ daysFromNow: number; status: 'open' | 'assigned' }> = [
-    { daysFromNow: 0, status: 'assigned' },
-    { daysFromNow: 1, status: 'assigned' },
-    { daysFromNow: 2, status: 'open' },
-    { daysFromNow: 3, status: 'open' },
-  ];
-
-  for (const entry of entries) {
-    const [periodRes] = await conn.execute<mysql.ResultSetHeader>(
-      `INSERT INTO on_call_periods
-         (schedule_id, department_id, date, start_time, end_time,
-          min_staff, max_staff, status, notes)
-       VALUES (NULL, ?, ?, '20:00:00', '08:00:00', 1, 2, ?, '[DEMO] Overnight on-call')`,
-      [emergencyId, dateOffset(entry.daysFromNow), entry.status]
-    );
-
-    if (entry.status === 'assigned') {
-      // LIMIT/OFFSET literals — mysql2 prepared statements do not support ? in LIMIT/OFFSET.
-      const offset = entry.daysFromNow;
-      const [usersRes] = await conn.execute<mysql.RowDataPacket[]>(
-        `SELECT u.id FROM users u
-         JOIN user_departments ud ON ud.user_id = u.id
-         WHERE ud.department_id = ?
-         ORDER BY u.id ASC LIMIT 1 OFFSET ${offset}`,
-        [emergencyId]
-      );
-      const userId = (usersRes[0] as { id?: number } | undefined)?.id;
-      if (userId) {
-        await conn.execute(
-          `INSERT INTO on_call_assignments
-             (period_id, user_id, status, assigned_by, notes)
-           VALUES (?, ?, 'confirmed', ?, '[DEMO] Confirmed on-call')`,
-          [periodRes.insertId, userId, adminId]
-        );
-      }
-    }
-  }
+  logger.info('Demo seed: org tree, memberships, policies inserted.');
+  return { operationsUnitId, emergencyUnitId, icuId, maxHoursPolicyId: maxHoursRes.insertId };
 };
 
 // ── Calendar tokens ───────────────────────────────────────────────────────────
@@ -945,82 +764,112 @@ const insertCalendarTokens = async (
   );
 };
 
-// ── Notifications ─────────────────────────────────────────────────────────────
+// ── Requests and on-call ──────────────────────────────────────────────────────
 
-const insertNotifications = async (
-  conn: mysql.Connection,
-  userIds: Map<string, number>
+/** What the loans and exceptions of the demo are about. */
+interface RequestContext {
+  operationsUnitId: number;
+  emergencyUnitId: number;
+  icuId: number;
+  maxHoursPolicyId: number;
+}
+
+/**
+ * Every request of the demo, pending and decided, and the on-call duties. Runs
+ * after the commit: the services read through a pool of their own.
+ */
+const createRequests = async (
+  deptIds: Map<string, number>,
+  userIds: Map<string, number>,
+  { operationsUnitId, emergencyUnitId, icuId, maxHoursPolicyId }: RequestContext
 ): Promise<void> => {
-  const adminId    = userIds.get('admin@demo.staffscheduler.local');
-  const managerId  = userIds.get('emergency.manager@demo.staffscheduler.local') ?? adminId ?? null;
-  const employeeId = userIds.get('emp01@demo.staffscheduler.local') ?? null;
+  const user = (name: string): number => userIds.get(`${name}@demo.staffscheduler.local`)!;
+  const [admin, emergencyManager, surgeryManager] = [user('admin'), user('emergency.manager'), user('surgery.manager')];
+  const pool = mysql.createPool(dbConfig);
+  // The services announce in the background; the pool may close only after that.
+  const announcements: Array<Promise<unknown>> = [];
+  const { notifyAsync } = NotificationService.prototype;
+  NotificationService.prototype.notifyAsync = function (input) {
+    announcements.push(this.notify(input));
+  };
+  try {
+    const timeOff = new TimeOffService(pool);
+    const askTimeOff = async (name: string, type: 'vacation' | 'sick' | 'personal', from: number, to: number, reason: string) =>
+      (await timeOff.create({ userId: user(name), type, startDate: dateOffset(from), endDate: dateOffset(to), reason })).id;
+    await askTimeOff('emp01', 'vacation', 10, 14, '[DEMO] Family trip');
+    await askTimeOff('emp05', 'personal', 5, 5, '[DEMO] Personal appointment');
+    await timeOff.approve(await askTimeOff('emp02', 'sick', 0, 2, '[DEMO] Flu'), emergencyManager, '[DEMO] Approved');
+    await timeOff.approve(await askTimeOff('emp07', 'vacation', 20, 27, '[DEMO] Summer holiday'), surgeryManager, '[DEMO] Approved');
+    await timeOff.reject(await askTimeOff('ops004', 'personal', 20, 20, '[DEMO] Personal day'), user('ops001'), '[DEMO] Coverage unavailable');
 
-  type N = { userId: number; type: string; title: string; body: string; isRead: boolean };
-  const notifs: N[] = [];
+    // Asked by the administrator: the head of the receiving unit would approve their own request.
+    const loans = new EmployeeLoanService(pool);
+    const askLoan = async (name: string, toOrgUnitId: number, from: number, to: number, reason: string) =>
+      (await loans.create({
+        userId: user(name), fromOrgUnitId: operationsUnitId, toOrgUnitId,
+        startDate: dateOffset(from), endDate: dateOffset(to), reason, requestedBy: admin,
+      })).id;
+    await askLoan('ops003', emergencyUnitId, 2, 5, '[DEMO] Awaiting approval');
+    await loans.approve(await askLoan('ops002', icuId, 0, 7, '[DEMO] Cover ICU peak'), emergencyManager, '[DEMO] Approved');
 
-  if (adminId) {
-    notifs.push(
-      { userId: adminId, type: 'system',   title: '[DEMO] Welcome to Staff Scheduler',        body: 'Explore the app — no real data is stored.',              isRead: false },
-      { userId: adminId, type: 'approval', title: '[DEMO] Loan request awaiting approval',     body: 'Operations→Emergency loan from the seeded data.',        isRead: false },
-      { userId: adminId, type: 'approval', title: '[DEMO] Policy exception pending',           body: 'One exception request is pending your review.',          isRead: true  }
+    /** The holder's first assignment more than `after` days ahead, on a day the other person is off. */
+    const comingShift = async (holder: string, other: string, after: number): Promise<number> => {
+      const [rows] = await pool.execute<mysql.RowDataPacket[]>(
+        `SELECT sa.id FROM shift_assignments sa
+           JOIN shifts s ON s.id = sa.shift_id
+           JOIN schedules sc ON sc.id = s.schedule_id
+          WHERE sa.user_id = ? AND sc.status = 'published' AND s.date > ?
+            AND s.date NOT IN (SELECT o.date FROM shift_assignments oa JOIN shifts o ON o.id = oa.shift_id
+                                WHERE oa.user_id = ?)
+          ORDER BY s.date LIMIT 1`,
+        [user(holder), dateOffset(after), user(other)]
+      );
+      return rows[0].id as number;
+    };
+
+    // Each swap in a week of its own. These two are off on different days, and have no other department or limit.
+    const swaps = new ShiftSwapService(pool);
+    const askSwap = async (after: number, notes: string): Promise<number> => {
+      const { id } = await swaps.create({
+        requesterUserId: user('emp10'),
+        requesterAssignmentId: await comingShift('emp10', 'emp22', after),
+        targetAssignmentId: await comingShift('emp22', 'emp10', after),
+        notes,
+      });
+      await swaps.respondAsTarget(id, user('emp22'), true);
+      return id;
+    };
+    await swaps.approve(await askSwap(0, '[DEMO] Dentist appointment'), surgeryManager, '[DEMO] Approved');
+    await swaps.decline(await askSwap(7, '[DEMO] Concert'), surgeryManager, '[DEMO] Coverage insufficient');
+    await askSwap(14, '[DEMO] Need to swap for a family event');
+
+    const exceptions = new PolicyExceptionService(pool);
+    const askException = async (name: string, targetId: number, reason: string): Promise<number> =>
+      (await exceptions.create({
+        policyId: maxHoursPolicyId, targetType: 'shift_assignment', targetId,
+        userId: user(name), reason, requestedByUserId: emergencyManager,
+      })).id;
+    await askException('emp01', await comingShift('emp01', 'emp05', 0), '[DEMO] Cover one-off urgent shift');
+    await exceptions.approve(
+      await askException('emp05', await comingShift('emp05', 'emp01', 0), '[DEMO] Cover a sick colleague'),
+      admin,
+      '[DEMO] Approved'
     );
-  }
-  if (managerId) {
-    notifs.push(
-      { userId: managerId, type: 'schedule', title: '[DEMO] New schedule published',    body: 'Emergency current-month schedule was published.', isRead: false },
-      { userId: managerId, type: 'time_off', title: '[DEMO] Time-off request to review', body: 'emp01 requested 5 days vacation next week.',       isRead: true  },
-      { userId: managerId, type: 'swap',     title: '[DEMO] Shift swap request',         body: 'A swap request between two Emergency nurses.',    isRead: false }
-    );
-  }
-  if (employeeId) {
-    notifs.push(
-      { userId: employeeId, type: 'shift',         title: '[DEMO] You were assigned a new shift', body: 'Emergency Morning shift — check your schedule.',    isRead: false },
-      { userId: employeeId, type: 'shiftswap.approved', title: '[DEMO] Swap request approved',   body: 'Your shift swap has been approved by the manager.', isRead: false },
-      { userId: employeeId, type: 'time_off',      title: '[DEMO] Time-off approved',             body: 'Your sick-leave request has been approved.',        isRead: true  }
-    );
-  }
 
-  for (const n of notifs) {
-    await conn.execute(
-      'INSERT INTO notifications (user_id, type, title, body, link, is_read) VALUES (?, ?, ?, ?, NULL, ?)',
-      [n.userId, n.type, n.title, n.body, n.isRead ? 1 : 0]
-    );
+    const onCall = new OnCallService(pool);
+    for (const [daysFromNow, userId] of [admin, emergencyManager, null, null].entries()) {
+      const { id } = await onCall.createPeriod({
+        departmentId: deptIds.get('Emergency')!, date: dateOffset(daysFromNow),
+        startTime: '20:00', endTime: '08:00', notes: '[DEMO] Overnight on-call',
+      });
+      if (userId) await onCall.assign(id, userId, admin);
+    }
+    logger.info('Demo seed: time-off, loan, swap and exception requests and on-call duties created.');
+  } finally {
+    await Promise.allSettled(announcements);
+    NotificationService.prototype.notifyAsync = notifyAsync;
+    await pool.end();
   }
-  logger.info(`Demo seed: ${notifs.length} notifications inserted.`);
-};
-
-// ── Audit log ─────────────────────────────────────────────────────────────────
-
-const insertAuditLogs = async (
-  conn: mysql.Connection,
-  userIds: Map<string, number>
-): Promise<void> => {
-  const adminId    = userIds.get('admin@demo.staffscheduler.local')!;
-  const managerId  = userIds.get('emergency.manager@demo.staffscheduler.local') ?? userIds.get('surgery.manager@demo.staffscheduler.local') ?? adminId;
-  const employeeId = userIds.get('emp01@demo.staffscheduler.local') ?? adminId;
-
-  const entries: Array<[number, string, string, number | null, string]> = [
-    [adminId,    'login',            'auth',                  null, '[DEMO] Admin signed in'],
-    [adminId,    'create_schedule',  'schedule',              1,    '[DEMO] Created Emergency — Current Month schedule'],
-    [adminId,    'publish_schedule', 'schedule',              1,    '[DEMO] Published Emergency — Current Month schedule'],
-    [adminId,    'create_schedule',  'schedule',              2,    '[DEMO] Created Surgery — Current Month schedule'],
-    [managerId,  'approve_loan',     'employee_loan',         1,    '[DEMO] Approved Operations→ICU loan'],
-    [managerId,  'approve_swap',     'shift_swap',            1,    '[DEMO] Approved swap request'],
-    [managerId,  'approve_time_off', 'time_off_request',      1,    '[DEMO] Approved sick-leave request'],
-    [managerId,  'login',            'auth',                  null, '[DEMO] Manager signed in'],
-    [employeeId, 'login',            'auth',                  null, '[DEMO] Employee signed in'],
-    [employeeId, 'request_time_off', 'time_off_request',      1,    '[DEMO] Requested vacation'],
-    [employeeId, 'confirm_assignment','shift_assignment',      1,    '[DEMO] Confirmed morning shift assignment'],
-  ];
-  for (const [userId, action, type, entityId, description] of entries) {
-    await conn.execute(
-      `INSERT INTO audit_logs
-         (user_id, action, entity_type, entity_id, description, ip_address)
-       VALUES (?, ?, ?, ?, ?, '127.0.0.1')`,
-      [userId, action, type, entityId, description]
-    );
-  }
-  logger.info(`Demo seed: ${entries.length} audit log entries inserted.`);
 };
 
 // ── Demo mode marker ──────────────────────────────────────────────────────────
@@ -1042,6 +891,9 @@ export async function seedDemo(): Promise<void> {
   logger.info(`Demo password for every seeded account: ${DEMO_PASSWORD}`);
 
   const conn = await mysql.createConnection({ ...dbConfig, multipleStatements: false });
+  let deptIds: Map<string, number>;
+  let userIds: Map<string, number>;
+  let requestContext: RequestContext;
   try {
     await conn.beginTransaction();
 
@@ -1050,29 +902,22 @@ export async function seedDemo(): Promise<void> {
     await conn.query('UPDATE modules SET is_enabled = TRUE');
 
     const roleIds     = await loadRoleIds(conn);
-    const deptIds     = await insertDepartments(conn, fixture);
+    deptIds           = await insertDepartments(conn, fixture);
     const skillIds    = await insertSkills(conn, fixture);
-    const userIds     = await insertUsers(conn, fixture, deptIds, skillIds, roleIds);
+    userIds           = await insertUsers(conn, fixture, deptIds, skillIds, roleIds);
     await insertBulkOperationsDepartment(conn, deptIds, skillIds, userIds, roleIds);
     const templateIds = await insertShiftTemplates(conn, fixture, deptIds, skillIds);
     const planned     = await insertAllSchedules(conn, fixture, deptIds, templateIds, userIds, 'admin@demo.staffscheduler.local');
     await insertUnavailability(conn, fixture, userIds);
     await insertPreferences(conn, fixture, userIds);
-    await insertOrgTreeAndPolicies(conn, deptIds, userIds);
+    requestContext    = await insertOrgTreeAndPolicies(conn, deptIds, userIds);
     await insertAssignments(conn, planned, userIds.get('admin@demo.staffscheduler.local')!);
     await insertCustomFields(conn, fixture, userIds);
     await insertDelegations(conn, fixture, userIds);
-    await insertNotifications(conn, userIds);
-    await insertTimeOffRequests(conn, userIds);
-    await insertSwapRequests(conn, userIds);
-    await insertOnCallCoverage(conn, deptIds, userIds);
     await insertCalendarTokens(conn, userIds);
-    await insertAuditLogs(conn, userIds);
     await writeDemoModeMarker(conn);
 
     await conn.commit();
-    logger.info('Demo seed completed successfully.');
-    logger.info(`Sign in: admin@demo.staffscheduler.local / ${DEMO_PASSWORD}`);
   } catch (err) {
     await conn.rollback();
     logger.error('Demo seed failed — rolled back', err);
@@ -1080,6 +925,10 @@ export async function seedDemo(): Promise<void> {
   } finally {
     await conn.end();
   }
+
+  await createRequests(deptIds, userIds, requestContext);
+  logger.info('Demo seed completed successfully.');
+  logger.info(`Sign in: admin@demo.staffscheduler.local / ${DEMO_PASSWORD}`);
 }
 
 if (require.main === module) {

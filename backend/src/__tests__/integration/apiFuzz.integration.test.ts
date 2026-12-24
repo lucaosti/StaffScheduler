@@ -701,7 +701,7 @@ beforeAll(async () => {
 
   // The demo dataset gives every operation real rows to point at: schedules
   // in each status, pending requests, an org tree, delegations, tokens.
-  // The seed opens its own connection; pin that session's clock as well.
+  // The seed opens its own connection and pool; pin the clock of those sessions as well.
   const { seedDemo } = require('../../../scripts/seed-demo') as typeof import('../../../scripts/seed-demo');
   const realCreateConnection = mysql.createConnection.bind(mysql);
   const pinned = jest.spyOn(mysql, 'createConnection').mockImplementation((async (options: mysql.ConnectionOptions) => {
@@ -709,10 +709,17 @@ beforeAll(async () => {
     await conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
     return conn;
   }) as unknown as typeof mysql.createConnection);
+  const realCreatePool = mysql.createPool.bind(mysql);
+  const pinnedPool = jest.spyOn(mysql, 'createPool').mockImplementation(((options: mysql.PoolOptions) => {
+    const pool = realCreatePool(options);
+    pool.on('connection', (conn) => void conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]));
+    return pool;
+  }) as unknown as typeof mysql.createPool);
   try {
     await seedDemo();
   } finally {
     pinned.mockRestore();
+    pinnedPool.mockRestore();
   }
 
   const { database } = require('../../config/database');
