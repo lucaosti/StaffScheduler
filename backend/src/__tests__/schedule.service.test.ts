@@ -107,6 +107,17 @@ describe('ScheduleService.publishSchedule', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
+  it('refuses a schedule that is not a draft, before pinning or telling anyone', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ shift_count: 5 }], null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(new ScheduleService(pool).publishSchedule(1)).rejects.toMatchObject({ status: 409 });
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('marks status = published when at least one shift exists', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute

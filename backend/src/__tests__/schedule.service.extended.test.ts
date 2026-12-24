@@ -137,21 +137,21 @@ describe('ScheduleService.updateSchedule', () => {
     await expect(svc.updateSchedule(1, { name: 'X' } as never)).rejects.toThrow(/archived/);
   });
 
-  it('persists each provided field and sets published_at when status -> published', async () => {
+  it('persists each provided field', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft' }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    execute.mockResolvedValueOnce([[buildScheduleRow({ status: 'published' })], null] as Tuple);
+    execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
     const svc = new ScheduleService(pool);
     const out = await svc.updateSchedule(1, {
       name: 'New',
       startDate: '2026-05-02',
       endDate: '2026-05-30',
-      status: 'published',
       notes: 'n',
-    } as never);
-    expect(out.status).toBe('published');
+    });
+    expect(conn.execute.mock.calls[1][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
+    expect(out.name).toBe('New');
   });
 
   it('throws when schedule disappears after update', async () => {

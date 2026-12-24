@@ -286,18 +286,18 @@ export const updateUserBody = z.object({
   organizationName: z.string().max(120).nullable().optional(),
 });
 
-export const updateScheduleBody = z.object({
+/** Strict: a `status` is refused, because only publish and archive change it. */
+export const updateScheduleBody = z.strictObject({
   name: z.string().min(1).optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional(),
   departmentId: z.number().int().positive().optional(),
   notes: z.string().optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
-export const updateAssignmentBody = z.object({
-  status: z.string().optional(),
+/** Strict: a `status` is refused, because only confirm, decline and complete change it. */
+export const updateAssignmentBody = z.strictObject({
   notes: z.string().optional(),
   reason: z.string().max(2000).optional(),
 });

@@ -988,7 +988,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PATCH /assignments/{id}/decline | undocumented-status | 403': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 400': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 409': 903,
-  'PATCH /schedules/{id}/publish | undocumented-status | 409': 903,
   'POST /approval-workflows | undocumented-status | 400': 903,
   'POST /approval-workflows | undocumented-status | 409': 903,
   'POST /assignments | undocumented-status | 404': 903,
@@ -1112,7 +1111,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   // #938: database constraint violations (FK, CHECK, duplicate, enum truncation) return 500.
   'POST /employment-contracts/users/{userId} | 5xx | 500': 938,
   'POST /sso/providers | 5xx | 500': 938,
-  'PUT /assignments/{id} | 5xx | 500': 938,
   'PUT /on-call/periods/{id} | 5xx | 500': 938,
   'PUT /shifts/{id} | 5xx | 500': 938,
   // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.

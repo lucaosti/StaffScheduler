@@ -583,7 +583,10 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
-        /** Update assignment status or notes */
+        /**
+         * Update assignment notes
+         * @description The status changes only through `confirm`, `decline` and `complete`; sending one is refused.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -596,7 +599,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        status?: string;
                         notes?: string;
                         reason?: string;
                     };
@@ -610,6 +612,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -734,15 +737,16 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Assignment is not confirmed. */
-                400: {
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description Assignment is neither confirmed nor completed. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
@@ -782,15 +786,16 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
                 /** @description Not in pending status. */
-                400: {
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
@@ -832,6 +837,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description Not in pending or confirmed status. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         trace?: never;
@@ -7063,7 +7075,7 @@ export interface paths {
         };
         /**
          * Update schedule
-         * @description Updates name, dates, notes, or status. Requires `schedule.manage`. Archived schedules cannot be modified.
+         * @description Updates name, dates or notes. The status changes only through `publish` and `archive`; sending one is refused. Requires `schedule.manage`. Archived schedules cannot be modified.
          */
         put: {
             parameters: {
@@ -7080,8 +7092,6 @@ export interface paths {
                         name?: string;
                         startDate?: string;
                         endDate?: string;
-                        /** @enum {string} */
-                        status?: "draft" | "published" | "archived";
                         departmentId?: number;
                         notes?: string;
                         previousScheduleId?: number | null;
@@ -7565,16 +7575,17 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description No shifts or wrong status. */
-                400: {
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule has no shifts or is not a draft. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
