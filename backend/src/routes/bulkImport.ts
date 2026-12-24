@@ -8,7 +8,8 @@
  * Body is plain JSON with the CSV text inside (multipart upload would add
  * dependency surface for marginal benefit at this scope).
  *
- * No try/catch: rejected rows are part of the result (400 `IMPORT_INVALID`),
+ * No try/catch: rejected rows are part of the result (400 `IMPORT_INVALID`,
+ * or `FIELD_POLICY_VIOLATION` when a field policy refuses them),
  * a typed refusal (e.g. a role grant the actor may not make → 403) renders
  * with its own status, and anything else is an internal fault for the
  * central errorHandler (generic 500 + request id). The previous catch-all
@@ -38,7 +39,7 @@ const sendImportResult = (res: Response, result: ImportResult): void => {
   if (result.errors.length > 0) {
     res.status(400).json({
       success: false,
-      error: { code: 'IMPORT_INVALID', message: 'Some rows cannot be imported', details: result.errors },
+      error: { code: result.code ?? 'IMPORT_INVALID', message: 'Some rows cannot be imported', details: result.errors },
     });
     return;
   }

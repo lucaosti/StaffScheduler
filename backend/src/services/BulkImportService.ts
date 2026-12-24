@@ -21,6 +21,7 @@ import { usingConnection } from '../utils/transaction';
 import bcrypt from 'bcrypt';
 import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { EmployeeFieldPolicyService, FIELD_POLICY_VIOLATION, accountViolations, describeViolations } from './EmployeeFieldPolicyService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
 import { assertFitsSchedule } from './shiftPlacement';
@@ -35,6 +36,8 @@ interface ImportRowError {
 export interface ImportResult {
   inserted: number;
   errors: ImportRowError[];
+  /** Set when the field policies refused the rows. */
+  code?: typeof FIELD_POLICY_VIOLATION;
   /** Links to hand over; empty unless invitations were asked for without email. */
   invitationLinks?: InvitationLink[];
 }
@@ -225,6 +228,13 @@ export class BulkImportService {
     // held to the same anti-escalation rule — checked for the whole file before
     // anything is written, consistent with the all-or-nothing import (#809).
     await new UserAuthorityService(this.pool, 'employee.manage').assertCanAssignRoleNames(actor, rows.map((r) => r.roleName));
+
+    const policies = await new EmployeeFieldPolicyService(this.pool).list();
+    const refused = rows.flatMap((row, i) => {
+      const violations = accountViolations(row, policies, actor);
+      return violations.length > 0 ? [{ row: i + 2, message: describeViolations(violations) }] : [];
+    });
+    if (refused.length > 0) return { inserted: 0, errors: refused, code: FIELD_POLICY_VIOLATION };
 
     return usingConnection(this.pool, async (conn) => {
       try {

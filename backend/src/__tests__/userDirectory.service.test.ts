@@ -16,7 +16,7 @@ const makePool = () => {
     release: jest.fn(),
   };
   return {
-    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    pool: { execute, query: jest.fn().mockResolvedValue([[], null]), getConnection: jest.fn().mockResolvedValue(conn) } as never,
     execute,
     conn,
   };
@@ -71,7 +71,7 @@ describe('UserDirectoryService.setFields', () => {
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]).mockRejectedValueOnce(failure);
     const service = new UserDirectoryService(pool);
     await expect(
-      service.setFields(7, [{ key: 'badge', value: 'A1' }, { key: 'locker', value: '42' }])
+      service.setFields(7, [{ key: 'badge', value: 'A1' }, { key: 'locker', value: '42' }], ADMIN_ACTOR)
     ).rejects.toBe(failure);
     expect(conn.rollback).toHaveBeenCalledTimes(1);
     expect(conn.commit).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe('UserDirectoryService.setFields', () => {
     await service.setFields(7, [
       { key: 'birthday', value: '1990-01-01' },
       { key: 'badge', value: '#42', isPublic: false },
-    ]);
+    ], ADMIN_ACTOR);
     expect(conn.commit).toHaveBeenCalled();
     expect(conn.execute).toHaveBeenCalledTimes(2);
   });
@@ -208,7 +208,8 @@ describe('UserDirectoryService.previewImportVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.previewImportVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n' +
-        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n'
+        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n',
+      ADMIN_ACTOR
     );
     expect(out.rows).toEqual([
       { email: 'bruno@example.local', name: 'Bruno Demo', outcome: 'create' },
@@ -220,7 +221,7 @@ describe('UserDirectoryService.previewImportVcf', () => {
   it('reports skip for a card with no email, without querying the database', async () => {
     const { pool, execute } = makePool();
     const service = new UserDirectoryService(pool);
-    const out = await service.previewImportVcf('BEGIN:VCARD\r\nVERSION:4.0\r\nFN:No Email\r\nEND:VCARD\r\n');
+    const out = await service.previewImportVcf('BEGIN:VCARD\r\nVERSION:4.0\r\nFN:No Email\r\nEND:VCARD\r\n', ADMIN_ACTOR);
     expect(out.rows).toEqual([{ email: '', name: 'No Email', outcome: 'skip', reason: 'missing email' }]);
     expect(execute).not.toHaveBeenCalled();
   });
@@ -231,7 +232,8 @@ describe('UserDirectoryService.previewImportVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.previewImportVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:First\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n' +
-        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Second\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n'
+        'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Second\r\nEMAIL:same@x.com\r\nEND:VCARD\r\n',
+      ADMIN_ACTOR
     );
     expect(out.rows).toEqual([
       { email: 'same@x.com', name: 'First', outcome: 'create' },

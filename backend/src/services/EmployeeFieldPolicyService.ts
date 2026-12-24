@@ -24,13 +24,18 @@
  * whole existing directory would break. A read of an incomplete record is
  * always fine; it is the next WRITE to that record that has to complete it.
  *
+ * WHERE IT IS ENFORCED. In the services that write a person (`UserService`,
+ * `BulkImportService`, `UserDirectoryService`), so that no route can miss it.
+ * An account that SSO creates is exempt: nobody is there to fill in a field.
+ *
  * @author Luca Ostinelli
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { RbacService } from './RbacService';
 import { ValidationUtils } from '../utils';
-import { ConflictError, ValidationError } from '../errors';
+import { AppError, ConflictError, ValidationError } from '../errors';
+import type { User } from '../types';
 
 /**
  * The core employee fields a policy may govern.
@@ -216,11 +221,15 @@ export class EmployeeFieldPolicyService {
  * being cleared, so a required-field check on it would make every partial update
  * of an incomplete record impossible — which is precisely the record that most
  * needs updating.
+ *
+ * Only a value that differs from the `stored` one asks for the edit permission,
+ * because a form sends every field. Whoever lacks that permission is not asked
+ * to fill in or correct the field either: they could never save the person.
  */
 export const checkAgainstPolicies = (
   payload: Record<string, unknown>,
   policies: readonly FieldPolicy[],
-  options: { isPartial?: boolean; callerPermissions?: readonly string[] } = {}
+  options: { isPartial?: boolean; callerPermissions?: readonly string[]; stored?: Record<string, unknown> } = {}
 ): FieldViolation[] => {
   const violations: FieldViolation[] = [];
   const permissions = options.callerPermissions ?? null;
@@ -233,14 +242,16 @@ export const checkAgainstPolicies = (
     const value = payload[key];
     const missing = value === null || value === undefined || value === '';
 
-    if (present && policy.editPermission && permissions && !permissions.includes(policy.editPermission)) {
+    if (policy.editPermission && permissions && !permissions.includes(policy.editPermission)) {
       // Refused rather than silently dropped: a write that appears to succeed
       // and does nothing is the worse failure, and the caller has no way to
       // discover it.
-      violations.push({
-        field: key,
-        message: policy.helpText ?? `You are not allowed to change ${key}`,
-      });
+      if (present && String(value ?? '') !== String(options.stored?.[key] ?? '')) {
+        violations.push({
+          field: key,
+          message: policy.helpText ?? `You are not allowed to change ${key}`,
+        });
+      }
       continue;
     }
 
@@ -295,10 +306,48 @@ export const checkAgainstPolicies = (
   return violations;
 };
 
+type Values = Record<string, unknown>;
+type Actor = Pick<User, 'permissions'>;
+
+const isCustom = ({ fieldKey }: FieldPolicy): boolean => fieldKey.startsWith(CUSTOM_PREFIX);
+
+/** What the core fields of an account break; `stored` holds the values of an account that exists. */
+export const accountViolations = (
+  values: object,
+  policies: readonly FieldPolicy[],
+  actor: Actor,
+  stored?: Values
+): FieldViolation[] =>
+  checkAgainstPolicies(values as Values, policies.filter((p) => !isCustom(p)), {
+    isPartial: stored !== undefined,
+    callerPermissions: actor.permissions ?? [],
+    stored,
+  });
+
+/**
+ * The same for custom fields, by key in lower case, because the database takes
+ * `Badge` and `badge` for one key. A missing one is no violation: the body that
+ * creates an account cannot carry it.
+ */
+export const customFieldViolations = (
+  values: Values,
+  policies: readonly FieldPolicy[],
+  actor: Actor,
+  stored: Values = {}
+): FieldViolation[] =>
+  checkAgainstPolicies(values, policies.filter(isCustom).map((p) => ({ ...p, fieldKey: p.fieldKey.toLowerCase() })), {
+    isPartial: true,
+    callerPermissions: actor.permissions ?? [],
+    stored,
+  });
+
+export const FIELD_POLICY_VIOLATION = 'FIELD_POLICY_VIOLATION';
+
+export const describeViolations = (violations: readonly FieldViolation[]): string =>
+  violations.map((v) => `${v.field} — ${v.message}`).join('; ');
+
 /** Throws the standard refusal when there is anything to refuse. */
 export const assertPolicies = (violations: readonly FieldViolation[]): void => {
   if (violations.length === 0) return;
-  throw new ValidationError(
-    `Field policy: ${violations.map((v) => `${v.field} — ${v.message}`).join('; ')}`
-  );
+  throw new AppError(`Field policy: ${describeViolations(violations)}`, 400, FIELD_POLICY_VIOLATION);
 };

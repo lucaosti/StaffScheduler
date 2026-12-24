@@ -179,7 +179,7 @@ const makePool = () => {
     release: jest.fn(),
   };
   const getConnection = jest.fn().mockResolvedValue(conn);
-  return { pool: { execute, getConnection } as never, execute, conn };
+  return { pool: { execute, query: jest.fn().mockResolvedValue([[], null]), getConnection } as never, execute, conn };
 };
 
 describe('BulkImportService.importEmployees', () => {

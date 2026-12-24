@@ -3326,6 +3326,51 @@ describe('user-management authority (#809, #810)', () => {
     expect(await userByEmail(vcfEmail)).toBeNull();
   });
 
+  it('applies the field policies to every way of writing a person (#1291)', async () => {
+    const adminCookie = await authCookie();
+    const manager = await makeUser('Manager');
+    const employee = await makeUser('Employee');
+    const managerCookie = await loginCookie(manager.email, PASSWORD);
+    const newPerson = () => ({ email: `policy-${tag()}@example.com`, password: 'Password1!', firstName: 'P', lastName: 'Q', orgUnitId });
+    await admin.query('UPDATE users SET hourly_rate = 20 WHERE id = ?', [employee.id]);
+    await admin.query(
+      `INSERT INTO employee_field_policies (field_key, pattern, edit_permission)
+       VALUES ('phone', '^[+]', NULL), ('hourlyRate', NULL, 'settings.manage'), ('custom:badge', '^B', NULL)`
+    );
+    try {
+      const csvEmail = newPerson().email;
+      const refusals = [
+        await request(app).post('/api/v1/employees').set('Cookie', adminCookie).send({ ...newPerson(), phone: '02' }),
+        await request(app).post('/api/v1/users').set('Cookie', adminCookie).send({ ...newPerson(), phone: '02' }),
+        await request(app).put(`/api/v1/employees/${employee.id}`).set('Cookie', adminCookie).send({ phone: '02' }),
+        await request(app).put(`/api/v1/users/${employee.id}`).set('Cookie', adminCookie).send({ phone: '02' }),
+        await request(app).put(`/api/v1/users/${employee.id}`).set('Cookie', managerCookie).send({ position: 'Nurse', hourlyRate: 21 }),
+        await request(app).put(`/api/v1/directory/users/${employee.id}/fields`).set('Cookie', adminCookie).send({ fields: [{ key: 'badge', value: 'A1' }] }),
+        await request(app).post('/api/v1/import/employees').set('Cookie', adminCookie).send({
+          csv: `email,firstName,lastName,role,phone\n${csvEmail},C,S,Employee,02`, orgUnitId, defaultPassword: 'Password1!',
+        }),
+      ];
+      expect(refusals.map((r) => [r.status, r.body.error?.code])).toEqual(refusals.map(() => [400, 'FIELD_POLICY_VIOLATION']));
+      expect(await userByEmail(csvEmail)).toBeNull();
+
+      const vcfEmail = newPerson().email;
+      const vcf = await request(app).post('/api/v1/directory/import-vcard').set('Cookie', adminCookie).send({
+        vcf: `BEGIN:VCARD\nVERSION:4.0\nFN:V C\nEMAIL:${vcfEmail}\nTEL:02\nEND:VCARD`, orgUnitId, defaultPassword: 'Password1!',
+      });
+      expect(vcf.body.data).toMatchObject({ inserted: 0, skipped: [{ email: vcfEmail, reason: expect.stringContaining('phone') }] });
+
+      const edit = await request(app)
+        .put(`/api/v1/employees/${employee.id}`)
+        .set('Cookie', managerCookie)
+        .send({ position: 'Nurse', phone: '+39 02', hourlyRate: 20 });
+      expect(edit.status).toBe(200);
+      const [[stored]] = await admin.query<mysql.RowDataPacket[]>('SELECT position, phone, hourly_rate FROM users WHERE id = ?', [employee.id]);
+      expect(stored).toEqual({ position: 'Nurse', phone: '+39 02', hourly_rate: '20.00' });
+    } finally {
+      await admin.query(`DELETE FROM employee_field_policies WHERE field_key IN ('phone', 'hourlyRate', 'custom:badge')`);
+    }
+  });
+
   it('refuses a manager changing an Administrator account', async () => {
     const manager = await makeUser('Manager');
     const target = await makeUser('Administrator');

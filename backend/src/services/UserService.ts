@@ -32,6 +32,7 @@ import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
 import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
+import { EmployeeFieldPolicyService, accountViolations, assertPolicies } from './EmployeeFieldPolicyService';
 import { OnCallService } from './OnCallService';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
@@ -42,19 +43,25 @@ import { invalidateAuthContext } from './cacheStore';
 const MANAGED_BY = `u.id IN (SELECT mud.user_id FROM user_departments mud
   JOIN departments md ON md.id = mud.department_id WHERE md.manager_id = ?)`;
 
+type Actor = Pick<User, 'id' | 'permissions'>;
+
 export class UserService {
   private audit: AuditLogService;
   private refreshTokens: RefreshTokenService;
   private passwordTokens: PasswordTokenService;
   private onCall: OnCallService;
+  private fieldPolicies: EmployeeFieldPolicyService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.refreshTokens = new RefreshTokenService(pool);
     this.passwordTokens = new PasswordTokenService(pool);
     this.onCall = new OnCallService(pool);
+    this.fieldPolicies = new EmployeeFieldPolicyService(pool);
   }
 
-  async createUser(userData: CreateUserRequest, actorId?: number | null): Promise<CreatedUser> {
+  /** `actor` is missing when SSO creates the account; the field policies then ask nobody. */
+  async createUser(userData: CreateUserRequest, actor?: Actor): Promise<CreatedUser> {
+    if (actor) assertPolicies(accountViolations(userData, await this.fieldPolicies.list(), actor));
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -110,7 +117,7 @@ export class UserService {
         const newUser = await this.getUserById(userId);
         if (!newUser) throw new Error('Failed to retrieve created user');
         await this.audit.write({
-          actorId: actorId ?? null,
+          actorId: actor?.id ?? null,
           action: 'user.create',
           entityType: 'user',
           entityId: userId,
@@ -129,6 +136,17 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** The stored values a field policy may govern, locked so that they stay the ones compared. */
+  private async governedFields(connection: PoolConnection, id: number): Promise<Record<string, unknown>> {
+    const [[row]] = await connection.execute<RowDataPacket[]>(
+      `SELECT email, first_name AS firstName, last_name AS lastName, employee_id AS employeeId,
+              position, phone, hourly_rate AS hourlyRate
+         FROM users WHERE id = ? FOR UPDATE`,
+      [id]
+    );
+    return row ? { ...row, hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) } : {};
   }
 
   /** The org units a new account belongs to, the primary one first: the chosen one, then its departments'. */
@@ -351,11 +369,15 @@ export class UserService {
     }
   }
 
-  async updateUser(id: number, userData: UpdateUserRequest, actorId?: number | null): Promise<User> {
+  async updateUser(id: number, userData: UpdateUserRequest, actor?: Actor): Promise<User> {
+    const policies = actor ? await this.fieldPolicies.list() : [];
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
-        const freed = userData.isActive === false ? await this.freeDutiesAhead(connection, id, actorId ?? null) : undefined;
+        const freed = userData.isActive === false ? await this.freeDutiesAhead(connection, id, actor?.id ?? null) : undefined;
+        if (actor && policies.length > 0) {
+          assertPolicies(accountViolations(userData, policies, actor, await this.governedFields(connection, id)));
+        }
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -453,7 +475,7 @@ export class UserService {
         const updatedUser = await this.getUserById(id);
         if (!updatedUser) throw new NotFoundError('User not found after update');
         await this.audit.write({
-          actorId: actorId ?? null,
+          actorId: actor?.id ?? null,
           action: 'user.update',
           entityType: 'user',
           entityId: id,

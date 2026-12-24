@@ -87,7 +87,7 @@ export const createUsersRouter = (pool: Pool) => {
 
     await authority.assertCanAssignRoles(user, userData.roleIds);
 
-    const [createdUser] = await scope.policy.hidePrivate(user, [await userService.createUser(userData, user.id)]);
+    const [createdUser] = await scope.policy.hidePrivate(user, [await userService.createUser(userData, user)]);
 
     res.status(201).json({ success: true, data: createdUser });
   });
@@ -143,7 +143,7 @@ export const createUsersRouter = (pool: Pool) => {
     await authority.assertCanAssignRoles(user, updateData.roleIds, userId);
     await authority.assertCanSetDepartments(user, userId, updateData.departmentIds);
 
-    const updatedUser = await userService.updateUser(userId, updateData, user.id);
+    const updatedUser = await userService.updateUser(userId, updateData, user);
 
     if (!updatedUser) {
       return res.status(404).json({

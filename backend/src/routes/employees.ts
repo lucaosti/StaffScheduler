@@ -37,11 +37,6 @@ import { authenticate, requirePermission } from '../middleware/auth';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { z } from 'zod';
-import {
-  EmployeeFieldPolicyService,
-  assertPolicies,
-  checkAgainstPolicies,
-} from '../services/EmployeeFieldPolicyService';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
@@ -56,38 +51,12 @@ export const createEmployeesRouter = (pool: Pool) => {
   const router = Router();
   const employeeService = new EmployeeService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
-  const fieldPolicies = new EmployeeFieldPolicyService(pool);
   // These endpoints write accounts and role grants exactly like `/users`, so
   // they are held to the same authority rules (#809, #810).
   const authority = new UserAuthorityService(pool, 'employee.manage');
   const scope = accessScope(pool);
   const shown = <T extends User>(req: Request, people: T[]): Promise<T[]> => scope.policy.hidePrivate(req.user!, people);
   const shownOne = async <T extends User>(req: Request, person: T): Promise<T> => (await shown(req, [person]))[0];
-
-/**
- * The field rules, applied AFTER the Zod schema.
- *
- * The two answer different questions and must stay separate: Zod says what the
- * API accepts and is the published contract, while a policy says what this
- * organization requires and is configuration. Folding the second into the first
- * would publish one customer's rules in the OpenAPI document as though they
- * were the API's.
- */
-const enforceFieldPolicy = async (
-  req: Request,
-  payload: Record<string, unknown>,
-  isPartial: boolean
-): Promise<void> => {
-  const policies = await fieldPolicies.list();
-  if (policies.length === 0) return;
-  assertPolicies(
-    checkAgainstPolicies(payload, policies, {
-      isPartial,
-      callerPermissions: req.user?.permissions ?? [],
-    })
-  );
-};
-
 
 /**
  * The listing filters, including the caller's org-unit scope.
@@ -163,8 +132,7 @@ router.get('/:id', authenticate, requirePermission('employee.read'), validatePar
 // is placed in are named in the body and must be the caller's to staff.
 router.post('/', authenticate, requirePermission('employee.manage'), validateBody(createUserBody), scope.reach('employee.manage', 'department', 'body.departmentIds[]'), scope.reach('employee.manage', 'orgUnit', 'body.orgUnitId'), async (req: Request, res: Response) => {
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds);
-  await enforceFieldPolicy(req, res.locals.body, false);
-  const employee = await employeeService.createEmployee(res.locals.body);
+  const employee = await employeeService.createEmployee(res.locals.body, req.user!);
 
   res.status(201).json({
     success: true,
@@ -190,8 +158,7 @@ router.post('/batch', authenticate, requirePermission('employee.manage'), valida
     (employeeData.departmentIds ?? []).forEach(departmentInScope);
     if (employeeData.orgUnitId) orgUnitInScope(employeeData.orgUnitId);
     await authority.assertCanAssignRoles(req.user!, employeeData.roleIds);
-    await enforceFieldPolicy(req, employeeData, false);
-    return shownOne(req, await employeeService.createEmployee(employeeData));
+    return shownOne(req, await employeeService.createEmployee(employeeData, req.user!));
   });
 
   res.status(207).json({
@@ -210,8 +177,7 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   await authority.assertCanManageUser(req.user!, id, { deactivate: res.locals.body.isActive === false });
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds, id);
   await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
-  await enforceFieldPolicy(req, res.locals.body, true);
-  const employee = await employeeService.updateEmployee(id, res.locals.body, req.user!.id);
+  const employee = await employeeService.updateEmployee(id, res.locals.body, req.user!);
   res.json({
     success: true,
     data: await shownOne(req, employee),

@@ -18,7 +18,7 @@ const makePool = () => {
     release: jest.fn(),
   };
   return {
-    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    pool: { execute, query: jest.fn().mockResolvedValue([[], null]), getConnection: jest.fn().mockResolvedValue(conn) } as never,
     execute,
     conn,
   };
@@ -30,7 +30,7 @@ describe('UserDirectoryService.removeField', () => {
     execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
 
     const service = new UserDirectoryService(pool);
-    expect(await service.removeField(7, 'birthday')).toBe(true);
+    expect(await service.removeField(7, 'birthday', ADMIN_ACTOR)).toBe(true);
     expect(execute.mock.calls[0][0]).toMatch(/DELETE FROM user_custom_fields/);
   });
 
@@ -39,7 +39,7 @@ describe('UserDirectoryService.removeField', () => {
     execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
 
     const service = new UserDirectoryService(pool);
-    expect(await service.removeField(7, 'nonexistent')).toBe(false);
+    expect(await service.removeField(7, 'nonexistent', ADMIN_ACTOR)).toBe(false);
   });
 });
 

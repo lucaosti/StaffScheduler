@@ -15,6 +15,14 @@ import { usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
 import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
+import {
+  EmployeeFieldPolicyService,
+  FieldPolicy,
+  accountViolations,
+  assertPolicies,
+  customFieldViolations,
+  describeViolations,
+} from './EmployeeFieldPolicyService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { User } from '../types';
 
@@ -49,8 +57,36 @@ const roleNamesOf = (card: VCard): string[] =>
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
+/** The account a card describes, and the custom fields it carries in its other X- lines. */
+const accountOf = (card: VCard) => ({
+  email: card.email,
+  firstName: card.givenName ?? card.fn.split(/\s+/)[0] ?? '',
+  lastName: card.familyName ?? card.fn.split(/\s+/).slice(1).join(' ') ?? '',
+  employeeId: card.extra?.['X-EMPLOYEE-ID'] ?? null,
+  phone: card.phone ?? null,
+  position: card.title ?? null,
+});
+
+const customFieldsOf = (card: VCard): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(card.extra ?? {})
+      .filter(([k]) => k !== 'X-EMPLOYEE-ID' && k !== 'X-ROLE')
+      .map(([k, v]) => [k.replace(/^X-/, '').toLowerCase(), v])
+  );
+
+/** Why the field policies refuse a card; empty when they do not. */
+const refusalOf = (card: VCard, policies: FieldPolicy[], actor: User): string =>
+  describeViolations([
+    ...accountViolations(accountOf(card), policies, actor),
+    ...customFieldViolations(customFieldsOf(card), policies, actor),
+  ]);
+
 export class UserDirectoryService {
-  constructor(private pool: Pool) {}
+  private readonly fieldPolicies: EmployeeFieldPolicyService;
+
+  constructor(private pool: Pool) {
+    this.fieldPolicies = new EmployeeFieldPolicyService(pool);
+  }
 
   async getProfile(userId: number): Promise<DirectoryProfile | null> {
     const [userRows] = await this.pool.execute<RowDataPacket[]>(
@@ -91,9 +127,11 @@ export class UserDirectoryService {
   /** Bulk upserts fields for a user. Replaces values for keys that match. */
   async setFields(
     userId: number,
-    fields: Array<{ key: string; value: string; isPublic?: boolean }>
+    fields: Array<{ key: string; value: string; isPublic?: boolean }>,
+    actor: User
   ): Promise<void> {
     if (fields.length === 0) return;
+    await this.assertMayWrite(userId, fields.map((f) => ({ ...f, isPublic: f.isPublic ?? true })), actor);
     return usingConnection(this.pool, async (conn) => {
       try {
         await conn.beginTransaction();
@@ -116,7 +154,34 @@ export class UserDirectoryService {
     });
   }
 
-  async removeField(userId: number, key: string): Promise<boolean> {
+  /** Applies the field policies; showing a value to others, or hiding it, changes the field too. */
+  private async assertMayWrite(
+    userId: number,
+    fields: Array<{ key: string; value: string | null; isPublic?: boolean }>,
+    actor: User
+  ): Promise<void> {
+    const policies = await this.fieldPolicies.list();
+    if (policies.length === 0) return;
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT field_key, field_value, is_public FROM user_custom_fields WHERE user_id = ?',
+      [userId]
+    );
+    const visibility = new Map(fields.map((f) => [f.key.toLowerCase(), f.isPublic]));
+    const stored = rows.map(mapField)
+      .filter((f) => (visibility.get(f.key.toLowerCase()) ?? f.isPublic) === f.isPublic)
+      .map((f) => [f.key.toLowerCase(), f.value]);
+    assertPolicies(
+      customFieldViolations(
+        Object.fromEntries(fields.map((f) => [f.key.toLowerCase(), f.value])),
+        policies,
+        actor,
+        Object.fromEntries(stored)
+      )
+    );
+  }
+
+  async removeField(userId: number, key: string, actor: User): Promise<boolean> {
+    await this.assertMayWrite(userId, [{ key, value: null }], actor);
     const [res] = await this.pool.execute<ResultSetHeader>(
       `DELETE FROM user_custom_fields WHERE user_id = ? AND field_key = ?`,
       [userId, key]
@@ -156,10 +221,11 @@ export class UserDirectoryService {
   }
 
   /**
-   * Imports vCards as new users. Existing emails are skipped (returned as
-   * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
-   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
-   * `invitationLinks` holds the links that could not be emailed.
+   * Imports vCards as new users. Existing emails, and cards the field policies
+   * refuse, are skipped (returned as errors). Everyone created belongs to
+   * `orgUnitId`. Custom fields prefixed with X- are stored as
+   * user_custom_fields rows. With `sendInvitations`, `invitationLinks` holds
+   * the links that could not be emailed.
    */
   async importVcf(
     vcfText: string,
@@ -176,6 +242,7 @@ export class UserDirectoryService {
       options.actor,
       cards.flatMap((card) => roleNamesOf(card))
     );
+    const policies = await this.fieldPolicies.list();
     let inserted = 0;
     const skipped: Array<{ email: string; reason: string }> = [];
     const invitations = new PasswordTokenService(this.pool);
@@ -198,7 +265,13 @@ export class UserDirectoryService {
           skipped.push({ email: card.email, reason: 'email already exists' });
           continue;
         }
-        const employeeId = card.extra?.['X-EMPLOYEE-ID'] ?? null;
+        const refusal = refusalOf(card, policies, options.actor);
+        if (refusal) {
+          await conn.rollback();
+          skipped.push({ email: card.email, reason: refusal });
+          continue;
+        }
+        const account = accountOf(card);
         const [userRes] = await conn.execute<ResultSetHeader>(
           `INSERT INTO users (email, password_hash, first_name, last_name,
                               employee_id, phone, position, is_active)
@@ -206,11 +279,11 @@ export class UserDirectoryService {
           [
             card.email,
             options.defaultPasswordHash,
-            card.givenName ?? card.fn.split(/\s+/)[0] ?? '',
-            card.familyName ?? card.fn.split(/\s+/).slice(1).join(' ') ?? '',
-            employeeId,
-            card.phone ?? null,
-            card.title ?? null,
+            account.firstName,
+            account.lastName,
+            account.employeeId,
+            account.phone,
+            account.position,
           ]
         );
         const userId = userRes.insertId;
@@ -224,13 +297,11 @@ export class UserDirectoryService {
             [userId, roleName]
           );
         }
-        for (const [k, v] of Object.entries(card.extra ?? {})) {
-          if (k === 'X-EMPLOYEE-ID' || k === 'X-ROLE') continue;
-          const cleanKey = k.replace(/^X-/, '').toLowerCase();
+        for (const [key, value] of Object.entries(customFieldsOf(card))) {
           await conn.execute(
             `INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public)
              VALUES (?, ?, ?, 1)`,
-            [userId, cleanKey, v]
+            [userId, key, value]
           );
         }
         await conn.execute(
@@ -264,10 +335,12 @@ export class UserDirectoryService {
    * that is what really happens once the first card of the pair commits.
    */
   async previewImportVcf(
-    vcfText: string
+    vcfText: string,
+    actor: User
   ): Promise<{ rows: Array<{ email: string; name: string; outcome: 'create' | 'skip'; reason?: string }> }> {
     const cards = parseVcf(vcfText);
     const emails = cards.map((c) => c.email).filter((e): e is string => Boolean(e));
+    const policies = await this.fieldPolicies.list();
     const existing = new Set<string>();
     if (emails.length > 0) {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -284,6 +357,8 @@ export class UserDirectoryService {
         if (existing.has(card.email)) {
           return { email: card.email, name, outcome: 'skip' as const, reason: 'email already exists' };
         }
+        const refusal = refusalOf(card, policies, actor);
+        if (refusal) return { email: card.email, name, outcome: 'skip' as const, reason: refusal };
         existing.add(card.email);
         return { email: card.email, name, outcome: 'create' as const };
       }),

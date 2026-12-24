@@ -2925,7 +2925,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Admin only. Existing emails, and cards that the field policies refuse, are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3051,7 +3051,7 @@ export interface paths {
         get?: never;
         /**
          * Bulk upsert custom fields
-         * @description Replaces all custom fields for a user. Manager only.
+         * @description Creates or replaces the fields named in the body and leaves the others as they are. Requires `user.manage`.
          */
         put: {
             parameters: {
@@ -3697,7 +3697,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import employees from CSV/JSON
-         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, or `FIELD_POLICY_VIOLATION` when the field policies refuse them, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -13629,7 +13629,7 @@ export interface components {
                 message: string;
                 /** @description Present on INTERNAL_ERROR (500): the request id, also sent as the X-Request-Id header, under which the fault's details are logged. The message of a 500 is always generic; quote this id to find the cause. */
                 requestId?: string;
-                /** @description Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID). */
+                /** @description Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID, FIELD_POLICY_VIOLATION). */
                 details?: {
                     field?: string;
                     message?: string;

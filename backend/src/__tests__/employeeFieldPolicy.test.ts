@@ -181,6 +181,21 @@ describe('edit permission', () => {
     expect(violations).toEqual([]);
   });
 
+  it('allows an unchanged value, because a form sends every field', () => {
+    const rule = policy({ fieldKey: 'hourlyRate', editPermission: 'payroll.manage', minValue: 50 });
+    const check = (hourlyRate: unknown, stored: unknown) =>
+      checkAgainstPolicies({ hourlyRate }, [rule], { callerPermissions: [], stored: { hourlyRate: stored } });
+    expect(check(20, 20)).toEqual([]);
+    expect(check('', null)).toEqual([]);
+    expect(check(21, 20)).toHaveLength(1);
+    expect(check(null, 20)).toHaveLength(1);
+  });
+
+  it('does not ask a caller who may not change a field to fill it in', () => {
+    const rule = policy({ isRequired: true, editPermission: 'payroll.manage' });
+    expect(checkAgainstPolicies({}, [rule], { callerPermissions: [] })).toEqual([]);
+  });
+
   it('does not fire for a field the caller is not touching', () => {
     const violations = checkAgainstPolicies({ phone: '123' }, [
       policy({ fieldKey: 'hourlyRate', editPermission: 'payroll.manage' }),
@@ -209,7 +224,7 @@ describe('assertPolicies', () => {
         { field: 'phone', message: 'phone is required' },
         { field: 'position', message: 'position is required' },
       ])
-    ).toThrow(/phone.*position/);
+    ).toThrow(expect.objectContaining({ status: 400, code: 'FIELD_POLICY_VIOLATION', message: expect.stringMatching(/phone.*position/) }));
   });
 });
 
