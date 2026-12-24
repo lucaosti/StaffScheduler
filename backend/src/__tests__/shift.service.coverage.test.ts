@@ -10,6 +10,7 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
+import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -59,7 +60,10 @@ describe('ShiftService.createShift post-insert empty', () => {
   it('throws when getShiftById returns null after insert', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 1 }], null])     // schedule check
+      .mockResolvedValueOnce([
+        [{ department_id: 3, status: 'draft', start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') }],
+        null,
+      ]) // schedule check
       .mockResolvedValueOnce([[{ id: 1 }], null])     // dept check
       .mockResolvedValueOnce([{ insertId: 10 }, null]); // INSERT shift
     // getShiftById calls pool.execute (not conn.execute)

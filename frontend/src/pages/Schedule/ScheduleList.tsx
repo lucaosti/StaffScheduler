@@ -13,6 +13,7 @@ import EmptyState from '../../components/EmptyState';
 interface Props {
   schedules: Schedule[];
   /** Each action is offered only when its handler is given. */
+  onFillFromTemplate?: (schedule: Schedule) => void;
   onGenerate?: (schedule: Schedule) => void;
   onReviewReplan?: (id: string | number) => void;
   onPublish?: (id: string | number) => void;
@@ -29,6 +30,7 @@ interface Props {
 // prose labels elsewhere on this page.
 const ScheduleList: React.FC<Props> = ({
   schedules,
+  onFillFromTemplate,
   onGenerate,
   onReviewReplan,
   onPublish,
@@ -87,6 +89,15 @@ const ScheduleList: React.FC<Props> = ({
                 )}
               </p>
               <div className="d-flex flex-wrap gap-2">
+                {schedule.status === 'draft' && onFillFromTemplate && (
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    type="button"
+                    onClick={() => onFillFromTemplate(schedule)}
+                  >
+                    <i className="bi bi-calendar-plus me-1" aria-hidden="true"></i>{t('schedule.fill.open')}
+                  </button>
+                )}
                 {onGenerate && (
                   <button
                     className="btn btn-sm btn-outline-success"

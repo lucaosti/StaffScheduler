@@ -59,6 +59,9 @@ let delegateeId: number;
 let shiftId: number;
 let departmentId: number;
 let scheduleId: number;
+
+/** A day inside the period of the schedule `scheduleId`, which starts today and lasts four weeks. */
+const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 let orgUnitId: number;
 
 const loginCookie = async (email: string, password: string): Promise<string> => {
@@ -547,7 +550,7 @@ describe('mutations run against the real schema', () => {
       body: () => ({
         scheduleId,
         departmentId,
-        date: '2030-01-02',
+        date: inDays(20),
         startTime: '09:00',
         endTime: '17:00',
         minStaff: 1,
@@ -1184,7 +1187,7 @@ describe('shift-swap and import run against the real schema', () => {
       defaultPassword: 'Password1!',
     }) },
     { name: 'POST /import/shifts', run: async () => drive('post', '/import/shifts', {
-      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${scheduleId},${departmentId},2033-01-02,09:00,17:00,1,2`,
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${scheduleId},${departmentId},${inDays(21)},09:00,17:00,1,2`,
     }) },
     { name: 'POST /directory/import-vcard/preview', run: async () => drive('post', '/directory/import-vcard/preview', {
       vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:Imp Ort\nEMAIL:vc-preview-${tag()}@example.com\nEND:VCARD`,
@@ -1494,7 +1497,7 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
-    it('leaves out a person missing a skill the shift requires', async () => {
+    it('leaves out a person missing a skill the shift requires, or below its level', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
@@ -1505,13 +1508,59 @@ describe('overnight shifts run against the real schema', () => {
 
       await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
       expect(await isOffered(shift)).toBe(true);
+
+      // Held at the default level, 1.
+      await admin.query(`UPDATE shift_skills SET min_proficiency = 2 WHERE shift_id = ?`, [shift]);
+      expect(await isOffered(shift)).toBe(false);
     });
+  });
+});
+
+describe('a shift stays inside its schedule (#1209)', () => {
+  it('refuses another day, another department and an archived schedule, on creation, edit and import', async () => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const name = `placement-${Date.now()}`;
+    const dept = await insert(`INSERT INTO departments (name, is_active) VALUES (?, 1)`, [name]);
+    const schedule = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2046-05-01', '2046-05-31', ?, 'draft', ?)`,
+      [name, dept, userId]
+    );
+    const cookie = await authCookie();
+    const create = (over: object = {}) =>
+      request(app).post('/api/v1/shifts').set('Cookie', cookie).send({
+        scheduleId: schedule, departmentId: dept, date: '2046-05-31',
+        startTime: '09:00', endTime: '17:00', minStaff: 1, maxStaff: 2, ...over,
+      });
+
+    // The last day belongs to the schedule.
+    const created = await create();
+    expect(created.status).toBe(201);
+    expect((await create({ date: '2046-06-01' })).status).toBe(400);
+    expect((await create({ departmentId })).status).toBe(400);
+
+    const edit = (body: object) =>
+      request(app).put(`/api/v1/shifts/${created.body.data.id}`).set('Cookie', cookie).send(body);
+    expect((await edit({ date: '2046-04-30' })).status).toBe(400);
+    expect((await edit({ date: '2046-05-01' })).status).toBe(200);
+
+    const imported = await request(app).post('/api/v1/import/shifts').set('Cookie', cookie).send({
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${schedule},${dept},2046-05-02,09:00,17:00,1,2\n${schedule},${dept},2046-06-01,09:00,17:00,1,2`,
+    });
+    expect(imported.status).toBe(400);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM shifts WHERE schedule_id = ?`, [schedule]);
+    expect(rows).toEqual([{ id: created.body.data.id }]);
+
+    await admin.query(`UPDATE schedules SET status = 'archived' WHERE id = ?`, [schedule]);
+    expect((await create()).status).toBe(409);
+    expect((await edit({ notes: 'late' })).status).toBe(409);
   });
 });
 
 describe('skills required by a shift or a template (#1024)', () => {
   it.each([
-    ['shifts', () => ({ scheduleId, date: '2046-02-05' })],
+    ['shifts', () => ({ scheduleId, date: inDays(22) })],
     ['shifts/templates', () => ({ name: 'Required skills' })],
   ])('POST and PUT /%s keep the levels and the head count', async (path, own) => {
     const [skill] = await admin.query<mysql.ResultSetHeader>(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [
@@ -1623,6 +1672,18 @@ describe('creating shifts from a template (#752)', () => {
       [schedule]
     );
     expect(audit).toEqual([{ user_id: userId }, { user_id: userId }]);
+
+    // A single shift names the template it came from, and only one of its department.
+    const single = (departmentId: number) =>
+      request(app).post('/api/v1/shifts').set('Cookie', cookie).send({
+        scheduleId: schedule, departmentId, templateId: template, date: '2046-01-06',
+        startTime: '22:00', endTime: '06:00', minStaff: 1, maxStaff: 2,
+      });
+    expect((await single(departmentId)).status).toBe(400);
+    const created = await single(dept);
+    expect(created.status).toBe(201);
+    const listed = await request(app).get(`/api/v1/shifts?scheduleId=${schedule}&date=2046-01-06`).set('Cookie', cookie);
+    expect(listed.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, templateId: template, templateName: name })]);
   });
 });
 

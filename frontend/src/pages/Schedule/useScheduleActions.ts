@@ -1,5 +1,5 @@
 /**
- * useScheduleActions — the create/edit/copy/delete/generate/publish/archive flows for the
+ * useScheduleActions — the create/edit/copy/delete/fill/generate/publish/archive flows for the
  * Schedule page: local modal and banner state around the mutations in
  * `hooks/useSchedulePage`. Extracted out of Schedule.tsx so the page
  * component is left with data wiring and layout.
@@ -14,6 +14,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
+import type { Schedule } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import {
   useFinishedOptimizationRefresh,
@@ -50,6 +52,10 @@ export function useScheduleActions() {
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
   const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
   const [replanError, setReplanError] = useState<string | null>(null);
+
+  // The schedule being filled from a template; null keeps the modal closed.
+  const [scheduleToFill, setScheduleToFill] = useState<Schedule | null>(null);
+  const [fillError, setFillError] = useState<string | null>(null);
 
   // Optimization polling outlives a render but not the page: leaving it
   // aborts the poll instead of letting it run until the job ends against
@@ -94,6 +100,28 @@ export function useScheduleActions() {
       setInfo(t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name }));
     } catch (err) {
       setCreateError(failureMessage(err, t(editing ? 'schedule.saveFailed' : 'schedule.createFailed')));
+    }
+  };
+
+  const openFillModal = (schedule: Schedule) => {
+    setFillError(null);
+    setScheduleToFill(schedule);
+  };
+
+  const handleFillFromTemplate = async (values: CreateShiftsFromTemplateRequest) => {
+    if (!scheduleToFill) return;
+    setFillError(null);
+    try {
+      const { data } = await mutations.fillFromTemplate.mutateAsync({ scheduleId: scheduleToFill.id, ...values });
+      setScheduleToFill(null);
+      setInfo(
+        t('schedule.fill.done', {
+          created: data?.shiftIds.length ?? 0,
+          skipped: data?.skippedDates.length ?? 0,
+        })
+      );
+    } catch (err) {
+      setFillError(failureMessage(err, t('schedule.fill.failed')));
     }
   };
 
@@ -216,6 +244,12 @@ export function useScheduleActions() {
     openEditModal,
     openDuplicateModal,
     openGenerateModal,
+    scheduleToFill,
+    fillError,
+    isFilling: mutations.fillFromTemplate.isPending,
+    openFillModal,
+    closeFillModal: () => setScheduleToFill(null),
+    handleFillFromTemplate,
     closeCreateModal: () => setShowCreateModal(false),
     closeGenerateModal: () => setShowGenerateModal(false),
     handleSaveSchedule,

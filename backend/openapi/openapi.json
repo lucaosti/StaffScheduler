@@ -490,6 +490,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "templateName": {
+            "type": "string"
+          },
           "date": {
             "type": "string",
             "format": "date-time"
@@ -1505,6 +1508,9 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "templateName": {
+                  "type": "string"
                 },
                 "date": {
                   "type": "string"
@@ -11529,6 +11535,12 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12075,6 +12087,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"

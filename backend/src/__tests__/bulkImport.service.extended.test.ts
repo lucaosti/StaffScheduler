@@ -8,9 +8,15 @@
 import { BulkImportService } from '../services/BulkImportService';
 import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 import { NotFoundError } from '../errors';
+import { driverDate } from './helpers/driverDate';
 
 /** An unscoped importer: the scope check passes without a query. */
 const UNSCOPED = { id: 1, ...orgWide(['shift.manage']) } as never;
+
+const JUNE = [
+  [{ department_id: 2, status: 'draft', start_date: driverDate('2026-06-01'), end_date: driverDate('2026-06-30') }],
+  null,
+];
 
 const makePool = () => {
   const conn = {
@@ -59,7 +65,9 @@ describe('BulkImportService.importShifts', () => {
       '1,2,2026-06-02,08:00,16:00,2,4\n';
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce(JUNE)
       .mockResolvedValueOnce([{ insertId: 10, affectedRows: 1 }, null])
+      .mockResolvedValueOnce(JUNE)
       .mockResolvedValueOnce([{ insertId: 11, affectedRows: 1 }, null]);
 
     const service = new BulkImportService(pool);
@@ -67,7 +75,7 @@ describe('BulkImportService.importShifts', () => {
     expect(out.inserted).toBe(2);
     expect(out.errors).toHaveLength(0);
     expect(conn.commit).toHaveBeenCalled();
-    expect(conn.execute.mock.calls[0][0]).toMatch(/INSERT INTO shifts/);
+    expect(conn.execute.mock.calls[1][0]).toMatch(/INSERT INTO shifts/);
   });
 
   it('rolls back and re-throws when an INSERT fails', async () => {
@@ -75,12 +83,35 @@ describe('BulkImportService.importShifts', () => {
       'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n' + '1,2,2026-06-01,08:00,16:00,2,4\n';
     const { pool, conn } = makePool();
     const dbErr = new Error('FK constraint');
-    conn.execute.mockRejectedValueOnce(dbErr);
+    conn.execute.mockResolvedValueOnce(JUNE).mockRejectedValueOnce(dbErr);
 
     const service = new BulkImportService(pool);
     await expect(service.importShifts(csv, UNSCOPED)).rejects.toThrow('FK constraint');
     expect(conn.rollback).toHaveBeenCalled();
     expect(conn.release).toHaveBeenCalled();
+  });
+
+  it('names every row that does not fit its schedule, and keeps none', async () => {
+    const csv =
+      'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n' +
+      '1,3,2026-06-01,08:00,16:00,2,4\n' +
+      '1,2,2026-06-02,08:00,16:00,2,4\n' +
+      '1,2,2026-07-01,08:00,16:00,2,4\n';
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce(JUNE)
+      .mockResolvedValueOnce([{ insertId: 10, affectedRows: 1 }, null])
+      .mockResolvedValueOnce(JUNE);
+    expect(await new BulkImportService(pool).importShifts(csv, UNSCOPED)).toEqual({
+      inserted: 0,
+      errors: [
+        { row: 2, message: "The shift must belong to the schedule's department" },
+        { row: 4, message: "The date must be within the schedule's period" },
+      ],
+    });
+    expect(conn.commit).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('returns row-level errors without DB access when there are mapping errors', async () => {
