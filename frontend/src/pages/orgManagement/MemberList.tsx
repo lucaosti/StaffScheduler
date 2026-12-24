@@ -47,8 +47,9 @@ const MemberList: React.FC<Props> = ({
     <div className="card-body">
       <div className="row g-2 mb-3">
         <div className="col-md-6">
-          <label className="form-label">{t('memberList.orgUnit')}</label>
+          <label className="form-label" htmlFor="memberUnit">{t('memberList.orgUnit')}</label>
           <select
+            id="memberUnit"
             className="form-select"
             value={selectedUnitId ?? ''}
             onChange={(e) => onUnitSelect(e.target.value ? Number(e.target.value) : null)}
