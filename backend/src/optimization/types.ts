@@ -208,6 +208,8 @@ export interface Shift {
    * and requiring that would make most rotas unstaffable.
    */
   qualified_staff?: Record<string, { level: number; count: number }>;
+  /** Who already holds this shift: fixed, not assignable, but present for pairing rules. */
+  held_employee_ids?: string[];
 }
 
 export interface Preference {

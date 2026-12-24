@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Shift } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import ShiftTable from '../Shifts/ShiftTable';
-import TemplateModal from '../Shifts/TemplateModal';
+import ShiftModal from '../Shifts/ShiftModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -128,22 +128,22 @@ const Shifts: React.FC = () => {
     const endTime = formData.get('endTime') as string;
     const minStaffRaw = formData.get('minStaff') as string;
     const maxStaffRaw = formData.get('maxStaff') as string;
-    const notes = (formData.get('notes') as string)?.trim() || undefined;
+    const notes = (formData.get('notes') as string)?.trim();
 
-    if (!scheduleIdRaw || !departmentIdRaw || !date || !startTime || !endTime || !minStaffRaw) {
+    // A shift keeps its schedule and department for life, so the edit form
+    // shows them disabled and FormData does not carry them.
+    const placed = editingShift || (scheduleIdRaw && departmentIdRaw);
+    if (!placed || !date || !startTime || !endTime || !minStaffRaw) {
       setFormError(t('shifts.form.validationMessage'));
       return;
     }
 
-    const payload = {
-      scheduleId: Number(scheduleIdRaw),
-      departmentId: Number(departmentIdRaw),
+    const fields = {
       date,
       startTime,
       endTime,
       minStaff: Number(minStaffRaw),
       maxStaff: maxStaffRaw ? Number(maxStaffRaw) : Number(minStaffRaw),
-      notes,
     };
 
     if (editingShift && !editingShift.id) {
@@ -151,7 +151,18 @@ const Shifts: React.FC = () => {
       return;
     }
     try {
-      await saveShift.mutateAsync({ id: editingShift ? editingShift.id : undefined, data: payload });
+      await saveShift.mutateAsync(
+        editingShift
+          ? { id: editingShift.id, data: { ...fields, notes: notes || null } }
+          : {
+              data: {
+                ...fields,
+                scheduleId: Number(scheduleIdRaw),
+                departmentId: Number(departmentIdRaw),
+                notes: notes || undefined,
+              },
+            }
+      );
       setInfo(editingShift ? t('shifts.updated') : t('shifts.created'));
       setShowAddModal(false);
       setEditingShift(null);
@@ -271,19 +282,21 @@ const Shifts: React.FC = () => {
         />
       </QueryState>
 
-      <TemplateModal
-        show={showAddModal || !!editingShift}
-        editingShift={editingShift}
-        schedules={schedules}
-        departments={departments}
-        submitting={submitting}
-        formError={formError}
-        onClose={() => {
-          setShowAddModal(false);
-          setEditingShift(null);
-        }}
-        onSubmit={handleSubmitShift}
-      />
+      {(showAddModal || editingShift) && (
+        <ShiftModal
+          key={editingShift?.id}
+          editingShift={editingShift}
+          schedules={schedules}
+          departments={departments}
+          submitting={submitting}
+          formError={formError}
+          onClose={() => {
+            setShowAddModal(false);
+            setEditingShift(null);
+          }}
+          onSubmit={handleSubmitShift}
+        />
+      )}
 
       {staffingShift && (
         <div

@@ -3151,9 +3151,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -6845,9 +6846,9 @@ export interface paths {
                              * @enum {string}
                              */
                             engine?: "or-tools" | "greedy";
-                            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable). The result is a draft, not the optimum. */
+                            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
                             degraded?: boolean;
-                            /** @description Why the run degraded to greedy, when it did. */
+                            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
                             degradedReason?: string;
                         };
                     };
@@ -6872,7 +6873,16 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did). Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event. */
+                /** @description CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did), or an engine returned an assignment to a shift or person it was never given. Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event. */
                 500: {
                     headers: {
                         [name: string]: unknown;
@@ -9086,7 +9096,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clock in (self) */
+        /**
+         * Clock in (self)
+         * @description `latitude` and `longitude` are only compared with the geofences of the caller's departments and are never stored; the record keeps the id of the fence that contained them.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -9611,9 +9624,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -10038,6 +10052,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided, or the request behind it can no longer be decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10086,6 +10107,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided, or the request behind it can no longer be decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10129,6 +10157,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10178,6 +10213,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10221,6 +10263,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The item is already decided. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -10316,7 +10365,7 @@ export interface paths {
                                      * @enum {string}
                                      */
                                     engine?: "or-tools" | "greedy";
-                                    /** @description True when the optimum was requested but the run fell back to greedy. */
+                                    /** @description True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments. */
                                     degraded?: boolean;
                                     degradedReason?: string;
                                 };
@@ -12083,7 +12132,7 @@ export interface paths {
         put?: never;
         /**
          * Punch a clock-in or clock-out from a shared kiosk device
-         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out.
+         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out. A punch less than 10 seconds after the previous one, in either direction, is a double tap: nothing is recorded and the earlier punch is returned. Kiosk punches are exempt from department geofences and record `source: kiosk` and the device id.
          */
         post: {
             parameters: {
@@ -12116,6 +12165,13 @@ export interface paths {
                 };
                 /** @description No active employee with that id in this device's department. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A simultaneous punch for this employee was recorded first. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };

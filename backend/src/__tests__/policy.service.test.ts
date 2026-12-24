@@ -50,7 +50,7 @@ describe('PolicyService', () => {
     ] as Tuple);
 
     const service = new PolicyService(pool);
-    const result = await service.listApplicable({ orgUnitId: 5, scheduleId: null });
+    const result = await service.listApplicable({ orgUnitIds: [5], scheduleId: null, shiftTemplateId: null });
     const ids = result.map((p) => p.id).sort();
     expect(ids).toEqual([1, 2]);
   });
