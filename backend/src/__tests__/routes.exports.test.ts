@@ -43,7 +43,6 @@ jest.mock('../middleware/auth', () => ({
   },
   requirePermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   userHasPermission: () => hasPermission,
 }));
 
@@ -96,7 +95,7 @@ beforeEach(() => {
   hasPermission = true;
   reports.hoursWorkedByUser.mockResolvedValue([{ userId: 1, fullName: 'Rossi', hours: 8 }]);
   reports.costByDepartment.mockResolvedValue([
-    { departmentId: 2, departmentName: 'Ward A', hours: 100, cost: 2500 },
+    { departmentId: 2, departmentName: 'Ward A', hours: 100, cost: 2500, withoutRate: 3 },
   ]);
   reports.fairnessForSchedule.mockResolvedValue({
     scheduleId: 5,
@@ -143,12 +142,12 @@ const expectXlsxAttachment = (res: request.Response, filenameStem: string) => {
 describe('report exports', () => {
   const app = () => mount('createReportsRouter', '../routes/reports', '/api/reports');
 
-  it('exports hours worked over the requested range', async () => {
+  it('exports scheduled hours over the requested range', async () => {
     const res = await request(app()).get('/api/reports/hours-worked/export?startDate=2026-07-01&endDate=2026-07-31');
 
-    expectCsvAttachment(res, 'hours-worked');
+    expectCsvAttachment(res, 'scheduled-hours');
     expect(reports.hoursWorkedByUser).toHaveBeenCalledWith('2026-07-01', '2026-07-31', undefined, undefined);
-    expect(res.text).toContain('Employee ID,Employee,Hours');
+    expect(res.text).toContain('Employee ID,Employee,Scheduled hours');
     expect(res.text).toContain('Rossi');
   });
 
@@ -170,7 +169,8 @@ describe('report exports', () => {
       '/api/reports/cost-by-department/export?startDate=2026-07-01&endDate=2026-07-31'
     );
     expectCsvAttachment(res, 'cost-by-department');
-    expect(res.text).toContain('Ward A');
+    expect(res.text).toContain('Department ID,Department,Scheduled hours,Cost,People without an hourly rate');
+    expect(res.text).toContain('2,Ward A,100,2500,3');
   });
 
   it('refuses cost-by-department without a range', async () => {
@@ -410,7 +410,7 @@ describe('?format=xlsx, on every export route', () => {
     const hoursWorked = await request(app).get(
       '/api/reports/hours-worked/export?startDate=2026-07-01&endDate=2026-07-31&format=xlsx'
     );
-    expectXlsxAttachment(hoursWorked, 'hours-worked');
+    expectXlsxAttachment(hoursWorked, 'scheduled-hours');
 
     const costByDepartment = await request(app).get(
       '/api/reports/cost-by-department/export?startDate=2026-07-01&endDate=2026-07-31&format=xlsx'

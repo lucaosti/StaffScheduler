@@ -41,7 +41,6 @@ jest.mock('../middleware/auth', () => ({
     next();
   },
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   userHasPermission: (user: any, code: string) =>
     Boolean(user && user.permissions && user.permissions.includes(code)),
 }));
@@ -404,6 +403,35 @@ describe('POST /api/attendance/:id/correct', () => {
     currentUser = { id: 2, role: 'employee', email: 'e@example.com' };
     const res = await request(app()).post('/api/attendance/5/correct').send(body);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('POST /api/attendance', () => {
+  const body = { userId: 7, clockIn: '2026-07-10T08:00:00+02:00', clockOut: '2026-07-10T16:00:00+02:00', reason: 'Forgot to punch' };
+
+  it('adds a record for the person', async () => {
+    (AttendanceService.prototype.add as jest.Mock).mockResolvedValue({ id: 5, status: 'pending' });
+
+    const res = await request(app()).post('/api/attendance').send(body);
+
+    expect(res.status).toBe(201);
+    expect(AttendanceService.prototype.add).toHaveBeenCalledWith(7, 1, {
+      clockIn: new Date('2026-07-10T06:00:00Z'),
+      clockOut: new Date('2026-07-10T14:00:00Z'),
+      reason: 'Forgot to punch',
+    });
+  });
+
+  it.each([
+    ['no person', { userId: undefined }],
+    ['a clock-out before the clock-in', { clockOut: '2026-07-10T07:00:00+02:00' }],
+  ])('returns 400 for %s', async (_name, change) => {
+    expect((await request(app()).post('/api/attendance').send({ ...body, ...change })).status).toBe(400);
+  });
+
+  it('is forbidden without attendance.approve', async () => {
+    currentUser = { id: 2, role: 'employee', email: 'e@example.com' };
+    expect((await request(app()).post('/api/attendance').send(body)).status).toBe(403);
   });
 });
 

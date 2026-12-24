@@ -22,12 +22,19 @@ const service = {
   getById: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
-  assignmentsForUser: jest.fn(),
+};
+const assignments = {
+  listForUser: jest.fn(),
   assign: jest.fn(),
+  correct: jest.fn(),
+  remove: jest.fn(),
 };
 
 jest.mock('../services/EmploymentContractService', () => ({
   EmploymentContractService: jest.fn().mockImplementation(() => service),
+}));
+jest.mock('../services/ContractAssignmentService', () => ({
+  ContractAssignmentService: jest.fn().mockImplementation(() => assignments),
 }));
 
 const requiredPermissions: string[] = [];
@@ -53,7 +60,7 @@ const mountApp = () => {
 
 describe('employment contract routes', () => {
   beforeEach(() => {
-    Object.values(service).forEach((fn) => fn.mockReset());
+    Object.values({ ...service, ...assignments }).forEach((fn) => fn.mockReset());
     requiredPermissions.length = 0;
   });
 
@@ -104,24 +111,38 @@ describe('employment contract routes', () => {
   });
 
   it("reads a user's contract history", async () => {
-    service.assignmentsForUser.mockResolvedValue([{ id: 1, contractId: 2 }]);
+    assignments.listForUser.mockResolvedValue([{ id: 1, contractId: 2 }]);
     const res = await request(mountApp()).get('/api/employment-contracts/users/9');
     expect(res.status).toBe(200);
-    expect(service.assignmentsForUser).toHaveBeenCalledWith(9);
+    expect(assignments.listForUser).toHaveBeenCalledWith(9);
   });
 
   it('assigns a contract for a period', async () => {
-    service.assign.mockResolvedValue({ id: 4 });
+    assignments.assign.mockResolvedValue({ id: 4 });
     const res = await request(mountApp())
       .post('/api/employment-contracts/users/9')
       .send({ contractId: 2, effectiveFrom: '2033-04-01', effectiveTo: '2033-06-30' });
     expect(res.status).toBe(201);
-    expect(service.assign).toHaveBeenCalledWith({
-      userId: 9,
-      contractId: 2,
-      effectiveFrom: '2033-04-01',
-      effectiveTo: '2033-06-30',
-    });
+    expect(assignments.assign).toHaveBeenCalledWith(
+      9,
+      { contractId: 2, effectiveFrom: '2033-04-01', effectiveTo: '2033-06-30' },
+      7
+    );
+  });
+
+  it('ends or corrects an assignment', async () => {
+    assignments.correct.mockResolvedValue({ id: 4 });
+    const body = { contractId: 2, effectiveFrom: '2033-04-01', effectiveTo: '2033-05-31' };
+    const res = await request(mountApp()).put('/api/employment-contracts/users/9/4').send(body);
+    expect(res.status).toBe(200);
+    expect(assignments.correct).toHaveBeenCalledWith(9, 4, body, 7);
+  });
+
+  it('removes an assignment', async () => {
+    const res = await request(mountApp()).delete('/api/employment-contracts/users/9/4');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, data: null });
+    expect(assignments.remove).toHaveBeenCalledWith(9, 4, 7);
   });
 
   it('rejects an assignment with a malformed date', async () => {
@@ -129,14 +150,14 @@ describe('employment contract routes', () => {
       .post('/api/employment-contracts/users/9')
       .send({ contractId: 2, effectiveFrom: 'next monday' });
     expect(res.status).toBe(400);
-    expect(service.assign).not.toHaveBeenCalled();
+    expect(assignments.assign).not.toHaveBeenCalled();
   });
 
   it('routes /users/:userId ahead of /:id', async () => {
     // Registration order is load-bearing: with `/:id` first, this request
     // matches it with id="users" and fails idParam validation with a 400
     // naming a parameter the caller never supplied.
-    service.assignmentsForUser.mockResolvedValue([]);
+    assignments.listForUser.mockResolvedValue([]);
     const res = await request(mountApp()).get('/api/employment-contracts/users/9');
     expect(res.status).toBe(200);
     expect(service.getById).not.toHaveBeenCalled();

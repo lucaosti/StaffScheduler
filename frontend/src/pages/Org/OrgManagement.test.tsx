@@ -14,6 +14,10 @@ const mockAddMember = jest.fn();
 const mockSetPrimary = jest.fn();
 const mockRemoveMember = jest.fn();
 
+const mockListHolidays = jest.fn();
+const mockAddHoliday = jest.fn();
+const mockRemoveHoliday = jest.fn();
+
 const mockListLoans = jest.fn();
 const mockCreateLoan = jest.fn();
 const mockApproveLoan = jest.fn();
@@ -30,6 +34,9 @@ jest.mock('../../services/orgService', () => ({
   addMember: (...args: unknown[]) => mockAddMember(...args),
   setPrimaryMember: (...args: unknown[]) => mockSetPrimary(...args),
   removeMember: (...args: unknown[]) => mockRemoveMember(...args),
+  listHolidays: (...args: unknown[]) => mockListHolidays(...args),
+  addHoliday: (...args: unknown[]) => mockAddHoliday(...args),
+  removeHoliday: (...args: unknown[]) => mockRemoveHoliday(...args),
   listLoans: (...args: unknown[]) => mockListLoans(...args),
   createLoan: (...args: unknown[]) => mockCreateLoan(...args),
   approveLoan: (...args: unknown[]) => mockApproveLoan(...args),
@@ -98,6 +105,15 @@ describe('<OrgManagement />', () => {
       ])
     );
 
+    mockListHolidays.mockResolvedValue(
+      ok([
+        { id: 1, orgUnitId: 10, orgUnitName: 'ER', date: '2033-12-26', name: 'Boxing Day' },
+        { id: 2, orgUnitId: 9, orgUnitName: 'Hospital', date: '2033-12-25', name: 'Christmas' },
+      ])
+    );
+    mockAddHoliday.mockReset().mockResolvedValue(ok({ id: 3 }));
+    mockRemoveHoliday.mockReset().mockResolvedValue(ok(null));
+
     mockCreateUnit.mockResolvedValue(ok({ id: 11 }));
     mockDeleteUnit.mockResolvedValue(ok(undefined));
     mockAddMember.mockResolvedValue(ok(undefined));
@@ -120,6 +136,43 @@ describe('<OrgManagement />', () => {
     expect(await screen.findByRole('button', { name: 'Departments' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /loans/i })).not.toBeInTheDocument();
     expect(mockListLoans).not.toHaveBeenCalled();
+  });
+
+  const openHolidays = async () => {
+    render(<OrgManagement />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Public holidays' }));
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), '10');
+    await screen.findByText('Boxing Day');
+  };
+
+  it('adds and removes the public holidays of a unit, not those it takes from above', async () => {
+    await openHolidays();
+    expect(mockListHolidays).toHaveBeenCalledWith(10);
+    expect(within(screen.getByRole('row', { name: /Christmas/ })).queryByRole('button')).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Date'), '2033-05-01');
+    await userEvent.type(screen.getByLabelText('Name'), 'Labour Day');
+    await userEvent.click(screen.getByRole('button', { name: 'Add holiday' }));
+    await waitFor(() => expect(mockAddHoliday).toHaveBeenCalledWith(10, { date: '2033-05-01', name: 'Labour Day' }));
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue(''));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Boxing Day, 2033-12-26' }));
+    await waitFor(() => expect(mockRemoveHoliday).toHaveBeenCalledWith(1));
+  });
+
+  it('says why a holiday is refused', async () => {
+    mockAddHoliday.mockRejectedValue(new Error('A record with the same values already exists'));
+    await openHolidays();
+    await userEvent.type(screen.getByLabelText('Date'), '2033-12-26');
+    await userEvent.type(screen.getByLabelText('Name'), 'Again');
+    await userEvent.click(screen.getByRole('button', { name: 'Add holiday' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A record with the same values already exists');
+  });
+
+  it('only shows the holidays without org_unit.manage', async () => {
+    mockPermissions = ['org_unit.read'];
+    await openHolidays();
+    expect(screen.queryByRole('button', { name: /holiday$|^Delete/ })).not.toBeInTheDocument();
   });
 
   it('covers tree, members, and loans actions', async () => {
@@ -188,6 +241,19 @@ describe('<OrgManagement />', () => {
     expect(mockRejectLoan).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelLoan).toHaveBeenCalled();
+  });
+
+  it('ends an approved loan that is not over yet', async () => {
+    const loan = { userId: 2, requestedBy: 9, fromOrgUnitId: 10, toOrgUnitId: 10, startDate: '2026-04-01', status: 'approved' };
+    mockListLoans.mockResolvedValue(
+      ok([{ ...loan, id: 51, endDate: '2026-04-02' }, { ...loan, id: 52, endDate: '2099-04-02' }])
+    );
+    render(<OrgManagement />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Loans' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'End loan' }));
+
+    expect(mockCancelLoan).toHaveBeenCalledWith(52);
   });
 
   it.each([

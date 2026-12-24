@@ -9,9 +9,10 @@
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { ValidationUtils } from '../utils';
+import { DateUtils, ValidationUtils } from '../utils';
 import { ValidationError } from '../errors';
 import { logger } from '../config/logger';
+import { WorkingTimeLimitsService, type ExplainedLimits } from './WorkingTimeLimitsService';
 
 interface UserPreferences {
   userId: number;
@@ -84,6 +85,13 @@ export class PreferencesService {
       [userId]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);
+  }
+
+  /** What is stored for the person, and the limits that apply to them today with where each comes from. */
+  async getWithLimits(userId: number): Promise<{ preferences: UserPreferences | null; limits: ExplainedLimits }> {
+    const today = DateUtils.toDateString(new Date());
+    const { explained } = await new WorkingTimeLimitsService(this.pool).resolve([userId], today, today);
+    return { preferences: await this.getByUserId(userId), limits: explained.get(userId)! };
   }
 
   /** Upsert: update if a row exists for the user, otherwise insert. */

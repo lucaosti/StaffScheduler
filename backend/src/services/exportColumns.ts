@@ -29,7 +29,7 @@ import type { TimesheetLine } from './TimesheetService';
 import type { CsvColumn } from '../utils/csv';
 
 /** `HH:MM` from a `HH:MM:SS` time column, left alone if already short. */
-const shortTime = (value: string | undefined): string => (value ? value.slice(0, 5) : '');
+const shortTime = (value: string | null | undefined): string => (value ? value.slice(0, 5) : '');
 
 /**
  * A date column as its calendar date.
@@ -61,14 +61,15 @@ const dateOnly = (value: string | Date | undefined | null): string => {
 export const hoursWorkedColumns: readonly CsvColumn<HoursWorkedRow>[] = [
   { header: 'Employee ID', value: (r) => r.userId },
   { header: 'Employee', value: (r) => r.fullName },
-  { header: 'Hours', value: (r) => r.hours },
+  { header: 'Scheduled hours', value: (r) => r.hours },
 ];
 
 export const costByDepartmentColumns: readonly CsvColumn<CostByDepartmentRow>[] = [
   { header: 'Department ID', value: (r) => r.departmentId },
   { header: 'Department', value: (r) => r.departmentName },
-  { header: 'Hours', value: (r) => r.hours },
+  { header: 'Scheduled hours', value: (r) => r.hours },
   { header: 'Cost', value: (r) => r.cost },
+  { header: 'People without an hourly rate', value: (r) => r.withoutRate },
 ];
 
 export const employeeColumns: readonly CsvColumn<User>[] = [
@@ -140,8 +141,11 @@ export const attendanceColumns: readonly CsvColumn<AttendanceExportRow>[] = [
 interface TimeOffExportRow {
   id: number;
   userId: number;
+  userName: string;
   startDate: string;
   endDate: string;
+  startTime: string | null;
+  endTime: string | null;
   type: string;
   reason: string | null;
   status: string;
@@ -154,8 +158,11 @@ interface TimeOffExportRow {
 export const timeOffColumns: readonly CsvColumn<TimeOffExportRow>[] = [
   { header: 'ID', value: (r) => r.id },
   { header: 'Employee ID', value: (r) => r.userId },
+  { header: 'Employee', value: (r) => r.userName },
   { header: 'Start Date', value: (r) => dateOnly(r.startDate) },
   { header: 'End Date', value: (r) => dateOnly(r.endDate) },
+  { header: 'Start Time', value: (r) => shortTime(r.startTime) },
+  { header: 'End Time', value: (r) => shortTime(r.endTime) },
   { header: 'Type', value: (r) => r.type },
   { header: 'Status', value: (r) => r.status },
   { header: 'Reason', value: (r) => r.reason },

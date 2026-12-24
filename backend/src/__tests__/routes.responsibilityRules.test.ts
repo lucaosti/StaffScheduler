@@ -12,7 +12,6 @@ import request from 'supertest';
 const authState = { mode: 'pass' as 'pass' | 'reject401' | 'reject403' };
 
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, res: any, next: any) => {
     if (authState.mode === 'reject401') {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No token' } });
@@ -349,6 +348,18 @@ describe('responsibility rules GET /resolve', () => {
       departmentIds: [],
       roleIds: [],
     });
+  });
+});
+
+describe('responsibility rules GET /options', () => {
+  it('returns what a rule can name', async () => {
+    const options = { permissionCodes: ['schedule.manage'], departments: [], roles: [] };
+    (ResponsibilityRuleService.prototype.getOptions as jest.Mock).mockResolvedValue(options);
+
+    const res = await request(mountApp()).get('/api/responsibility-rules/options');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(options);
   });
 });
 

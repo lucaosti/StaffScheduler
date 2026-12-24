@@ -6,9 +6,10 @@
  *   load    → AutoScheduleInputLoader, which owns every read
  *   build   → buildOptimizationProblem, a pure function over those rows
  *   solve   → the selected engine, with any degradation surfaced
- *   check   → ComplianceEngine over what the run would add; violators withheld
+ *   check   → whether what the run would add still fits; the rest is withheld
  *   diff    → which published commitments this run kept and which it broke
- *   persist → a replan proposal for a published schedule, rows for a draft
+ *   persist → a replan proposal for a published schedule; a draft's rows are
+ *             written in the transaction that checks them
  *
  * WHY THE STEPS ARE SEPARATE MODULES. This was one 474-line method in which the
  * eleven reads, the problem assembly, the engine call and both persistence
@@ -37,7 +38,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader } from 'mysql2/promise';
+import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withNamedLock, withTransaction } from '../utils/transaction';
 import { recordWithheldAssignment } from '../observability/metrics';
 import {
@@ -56,7 +57,13 @@ import { lockOpenShifts } from './archivedSchedules';
 import { ReplanProposalService } from './ReplanProposalService';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, fixedOnThisSchedule, type ScheduleInputs } from './autoScheduleProblem';
-import { describeWithheld, listWithheld, withholdNonCompliant } from './generatedScheduleCompliance';
+import {
+  describeWithheld,
+  listWithheld,
+  withholdUnplaceable,
+  type WithheldAssignment,
+} from './generatedScheduleCompliance';
+import { lockPersons } from './placement';
 
 /** Which engine ran, and whether that was the one asked for. */
 type SolveOutcome = Pick<
@@ -140,9 +147,13 @@ export class AutoScheduleService {
 
     const totalShifts = inputs.shifts.length;
     const problem = buildOptimizationProblem(inputs);
-    const { assignments, ...provenance } = await this.withholdNonCompliant(
-      inputs,
-      await this.solve(problem, scheduleId),
+    const published = inputs.schedule.status === 'published';
+    const solved = await this.solve(problem, scheduleId);
+    const { assignments, ...provenance } = this.reportWithheld(
+      solved,
+      published
+        ? await withholdUnplaceable(this.pool, inputs, solved.assignments)
+        : await this.persistDraft(inputs, solved.assignments, createdBy),
       scheduleId
     );
     const diff = this.diffCommitments(inputs, assignments, scheduleId);
@@ -166,7 +177,7 @@ export class AutoScheduleService {
     // `ReplanProposalService` for why verify-at-apply beat re-solving at
     // approval time. `assignmentsCreated` and `coveragePercentage` stay zero
     // because reporting the proposed count would say work happened that has not.
-    if (inputs.schedule.status === 'published') {
+    if (published) {
       const proposal = await new ReplanProposalService(this.pool).propose({
         scheduleId,
         proposedBy: createdBy,
@@ -188,23 +199,21 @@ export class AutoScheduleService {
       });
     }
 
-    const assignmentsCreated = await this.insertAssignments(assignments, createdBy);
     // The schedule's coverage, not this run's share of it: the problem asks
     // only for the seats a draft's held rows leave open, so what is missing
-    // from it is missing from the schedule. A row the insert skipped filled none.
+    // from it is missing from the schedule.
     const requiredSeats = inputs.shifts.reduce((sum, s) => sum + s.min_staff, 0);
-    const missingSeats =
-      report.understaffedShifts.reduce((sum, s) => sum + s.missing, 0) + assignments.length - assignmentsCreated;
+    const missingSeats = report.understaffedShifts.reduce((sum, s) => sum + s.missing, 0);
     const coveragePercentage =
       requiredSeats > 0 ? Math.max(0, Math.floor(((requiredSeats - missingSeats) * 100) / requiredSeats)) : 100;
     logger.info(
-      `Auto-schedule done for schedule=${scheduleId}: ${assignmentsCreated} assignments, ` +
+      `Auto-schedule done for schedule=${scheduleId}: ${assignments.length} assignments, ` +
         `${coveragePercentage}% of ${requiredSeats} required seats filled`
     );
-    return outcome({ ...report, status: 'OK', assignmentsCreated, coveragePercentage });
+    return outcome({ ...report, status: 'OK', assignmentsCreated: assignments.length, coveragePercentage });
   }
 
-  /** What the plan leaves short, measured after the compliance check so a withheld assignment counts. */
+  /** What the plan leaves short, measured after the check so a withheld assignment counts. */
   private describeShortfalls(
     problem: OptimizationProblem,
     assignments: ScheduleAssignment[]
@@ -289,9 +298,7 @@ export class AutoScheduleService {
   }
 
   /**
-   * The safety check between solving and persisting (#963): an assignment
-   * ComplianceEngine would refuse is withheld rather than written or
-   * proposed, and the run says so — see `generatedScheduleCompliance` for why
+   * Says what the check withheld: see `generatedScheduleCompliance` for why
    * withholding beat refusing the whole schedule.
    *
    * Reported through `degraded`, the signal the UI already treats as "this is
@@ -300,24 +307,23 @@ export class AutoScheduleService {
    * degraded reason the solve already carried is kept ahead of this one.
    *
    * Each withheld assignment is counted by rule, so a recurring disagreement
-   * between the engines and ComplianceEngine shows on a dashboard rather than
+   * between the engines and the check shows on a dashboard rather than
    * only in whichever run's log someone reads. The log names the first
    * `WITHHELD_LOG_LIMIT` with a total: a run on a broken problem could
    * otherwise write thousands of entries into one line.
    */
-  private async withholdNonCompliant(
-    inputs: ScheduleInputs,
+  private reportWithheld(
     solved: SolveOutcome,
+    { kept, withheld }: { kept: ScheduleAssignment[]; withheld: WithheldAssignment[] },
     scheduleId: number
-  ): Promise<SolveOutcome> {
-    const { kept, withheld } = await withholdNonCompliant(this.pool, inputs, solved.assignments);
+  ): SolveOutcome {
     if (withheld.length === 0) return solved;
 
     for (const w of withheld) for (const rule of w.rules) recordWithheldAssignment(rule);
     const reason = describeWithheld(withheld);
     logger.warn(
       `Optimization for schedule=${scheduleId} (engine ${solved.engine}) produced ` +
-        `${withheld.length} assignment(s) ComplianceEngine refuses; withheld: ` +
+        `${withheld.length} assignment(s) that do not fit; withheld: ` +
         listWithheld(withheld, WITHHELD_LOG_LIMIT)
     );
     return {
@@ -362,26 +368,30 @@ export class AutoScheduleService {
   }
 
   /**
-   * Writes the solved set in one transaction, returning the rows the database
-   * actually accepted.
-   *
-   * The count comes from `affectedRows`, not a manual tally: INSERT IGNORE
-   * skips rows violating the unique (shift_id, user_id) constraint, so counting
-   * attempts overstated the result whenever the optimizer re-proposed an
-   * assignment that already existed — the reported coverage was wrong in
-   * exactly the case where it mattered, a re-run.
+   * Writes the part of a draft's plan that still fits. The plan is as old as
+   * the solve, and its people may have been booked since, by hand or by another
+   * schedule's run, so it is checked here with them locked. The schedule may
+   * have been published too, and then only a proposal may change it (#1222).
    */
-  private async insertAssignments(
+  private async persistDraft(
+    inputs: ScheduleInputs,
     assignments: ScheduleAssignment[],
     createdBy: number
-  ): Promise<number> {
-    if (assignments.length === 0) return 0;
+  ): Promise<{ kept: ScheduleAssignment[]; withheld: WithheldAssignment[] }> {
+    if (assignments.length === 0) return { kept: [], withheld: [] };
     return withTransaction(this.pool, async (conn) => {
-      // The schedule may have been archived while the engine ran.
       await lockOpenShifts(conn, assignments.map((a) => Number(a.shiftId)));
-      let inserted = 0;
-      for (let i = 0; i < assignments.length; i += INSERT_CHUNK_SIZE) {
-        const chunk = assignments
+      // A locking read, because a plain one would come before the people are locked.
+      const [[current]] = await conn.execute<RowDataPacket[]>('SELECT status FROM schedules WHERE id = ? FOR SHARE', [
+        inputs.schedule.id,
+      ]);
+      if (current?.status !== inputs.schedule.status) {
+        throw new ConflictError('The schedule changed status while it was being generated, so nothing was saved; generate it again');
+      }
+      await lockPersons(conn, assignments.map((a) => Number(a.employeeId)));
+      const checked = await withholdUnplaceable(conn, inputs, assignments);
+      for (let i = 0; i < checked.kept.length; i += INSERT_CHUNK_SIZE) {
+        const chunk = checked.kept
           .slice(i, i + INSERT_CHUNK_SIZE)
           .map((a) => ({ shiftId: Number(a.shiftId), userId: Number(a.employeeId) }));
         const [result] = await conn.execute<ResultSetHeader>(
@@ -389,12 +399,9 @@ export class AutoScheduleService {
            VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`,
           chunk.flatMap((a) => [a.shiftId, a.userId, 'pending', createdBy])
         );
-        inserted += result.affectedRows;
-        if (result.affectedRows < chunk.length) {
-          inserted += (await reopenCancelled(conn, chunk, createdBy)).affectedRows;
-        }
+        if (result.affectedRows < chunk.length) await reopenCancelled(conn, chunk, createdBy);
       }
-      return inserted;
+      return checked;
     });
   }
 }

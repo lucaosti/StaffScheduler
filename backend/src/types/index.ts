@@ -68,14 +68,18 @@ export interface UpdateRoleRequest {
   name?: string;
   description?: string;
   permissionCodes?: string[];
+  isDefault?: true;
 }
 
 export interface Delegation {
   id: number;
   delegatorId: number;
+  delegatorName: string;
   delegateeId: number;
+  delegateeName: string;
   permissionCodes: string[];
-  scopeOrgUnitId?: number | null;
+  scopeOrgUnitId: number | null;
+  scopeOrgUnitName: string | null;
   startsAt: Date;
   expiresAt: Date;
   isActive: boolean;
@@ -141,7 +145,7 @@ interface UserPreferences {
 
 export interface CreateUserRequest {
   email: string;
-  /** Absent when `sendInvitation` is set: the person chooses it. */
+  /** Absent when `sendInvitation` is set, for the person to choose it, or when an identity provider signs them in. */
   password?: string;
   sendInvitation?: boolean;
   firstName: string;
@@ -168,7 +172,6 @@ export interface CreatedUser extends User {
 
 export interface UpdateUserRequest {
   email?: string;
-  password?: string;
   firstName?: string;
   lastName?: string;
   /** When provided, replaces the user's unscoped role grants. */
@@ -181,8 +184,6 @@ export interface UpdateUserRequest {
   /** When provided, replaces the user's department memberships. */
   departmentIds?: number[];
   isActive?: boolean;
-  /** Organization name for per-org module override resolution. Null clears the assignment. */
-  organizationName?: string | null;
 }
 
 // ============================================================================
@@ -409,13 +410,21 @@ export interface PendingApproval {
   updatedAt: string;
 }
 
+/** Exactly one of these must be set: the request a pending_approvals row decides on. */
+export interface PendingApprovalEntityRef {
+  timeOffRequestId?: number;
+  employeeLoanId?: number;
+  shiftSwapRequestId?: number;
+  policyExceptionId?: number;
+}
+
 export interface PendingApprovalWithContext extends PendingApproval {
   changeType: string;
   targetEntityType: PendingApprovalEntityType;
   targetEntityId: number | null;
-  proposedPayload: Record<string, unknown>;
+  /** The request in a sentence: who asks for what, and when. */
+  description: string;
   justification: string | null;
-  proposerUserId: number;
 }
 
 export type DecisionReassignmentAction = 'kept' | 'delegated_to_person' | 'opened_to_structure';

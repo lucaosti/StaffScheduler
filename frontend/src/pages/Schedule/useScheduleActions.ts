@@ -49,6 +49,8 @@ export function useScheduleActions() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
+  // Not there until the server has queued a job, then usable once.
+  const [stop, setStop] = useState<'unavailable' | 'available' | 'requested'>('unavailable');
   const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
   const [replanError, setReplanError] = useState<string | null>(null);
 
@@ -84,7 +86,8 @@ export function useScheduleActions() {
 
   // Values arrive already validated against the shared createScheduleBody schema
   // (the modal uses it via zodResolver), so this handler only performs the call.
-  const handleSaveSchedule = async ({ name, startDate, endDate, departmentId, notes }: CreateScheduleValues) => {
+  const handleSaveSchedule = async (values: CreateScheduleValues) => {
+    const { name, startDate, endDate, departmentId, notes, previousScheduleId } = values;
     setCreateError(null);
     const editing = source?.mode === 'edit';
     let message = t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name });
@@ -92,7 +95,9 @@ export function useScheduleActions() {
       if (!source) {
         await mutations.create.mutateAsync({ name, startDate, endDate, departmentId, notes });
       } else if (editing) {
-        await mutations.update.mutateAsync({ id: source.schedule.id, name, startDate, endDate, notes });
+        await mutations.update.mutateAsync({
+          id: source.schedule.id, name, startDate, endDate, notes, previousScheduleId,
+        });
       } else {
         const { data } = await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
         if (data?.skippedShifts) message += ` ${t('schedule.duplicateSkipped', { skipped: data.skippedShifts })}`;
@@ -129,21 +134,24 @@ export function useScheduleActions() {
   // A completion message that makes the engine unmistakable: the optimal run is
   // reported plainly, a degraded run is flagged prominently as a draft so it is
   // never mistaken for the optimum (the whole point of the degraded signal).
-  const describeOutcome = (outcome?: OptimizationOutcome): { message: string; degraded: boolean } => {
+  const describeOutcome = (outcome?: OptimizationOutcome): { message: string; warning: boolean } => {
+    if (outcome?.status === 'EMPTY') {
+      return { warning: true, message: t('schedule.emptyOutcome') };
+    }
     if (outcome?.degraded) {
       const reason = outcome.degradedReason ? ` (${outcome.degradedReason})` : '';
-      return { degraded: true, message: t('schedule.draftOutcome', { reason }) };
+      return { warning: true, message: t('schedule.draftOutcome', { reason }) };
     }
     if (outcome?.engine === 'greedy') {
-      return { degraded: false, message: t('schedule.greedyOutcome') };
+      return { warning: false, message: t('schedule.greedyOutcome') };
     }
     if (outcome?.solverStatus === 'FEASIBLE') {
       return {
-        degraded: false,
+        warning: false,
         message: t('schedule.timeLimitedOutcome', { gap: Math.round((outcome.optimalityGap ?? 0) * 100) }),
       };
     }
-    return { degraded: false, message: t('schedule.optimalOutcome') };
+    return { warning: false, message: t('schedule.optimalOutcome') };
   };
 
   const handleGenerateSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -162,27 +170,47 @@ export function useScheduleActions() {
       const outcome = await mutations.generate.mutateAsync({
         scheduleId: selectedScheduleId,
         signal: controller.signal,
+        onQueued: () => setStop('available'),
         messages: {
           failed: t('schedule.optimizationFailedDefault'),
           timedOut: t('schedule.optimizationTimedOut'),
+          unknown: t('schedule.optimizationUnknown'),
         },
       });
       setShowGenerateModal(false);
+      if (outcome?.status === 'CANCELLED') {
+        setError(null);
+        setInfo(t('schedule.generationStopped'));
+        return;
+      }
       if (outcome?.status === 'PROPOSED') {
         setError(null);
         setInfo(t('schedule.replan.created'));
         openReplanReview(selectedScheduleId);
         return;
       }
-      const { message, degraded } = describeOutcome(outcome);
-      // Surface a degraded (draft) run in the prominent page-level alert so it
-      // stays visible after the modal closes and is impossible to miss; an
-      // optimal run uses the normal info banner.
-      if (degraded) setError(message);
-      else setInfo(message);
+      const { message, warning } = describeOutcome(outcome);
+      // A draft, or a run with nothing to schedule, goes in the prominent
+      // page-level alert; it replaces what the last run reported.
+      setError(warning ? message : null);
+      setInfo(warning ? null : message);
     } catch (err) {
       if (isAbort(err)) return; // the page went away; nobody to tell
       setGenerateError(failureMessage(err, t('schedule.generateFailed')));
+    } finally {
+      setStop('unavailable');
+    }
+  };
+
+  // The generation being polled ends once the server has stopped it.
+  const handleStopGeneration = async () => {
+    setGenerateError(null);
+    setStop('requested');
+    try {
+      await mutations.stopGeneration.mutateAsync(selectedScheduleId!);
+    } catch (err) {
+      setGenerateError(failureMessage(err, t('schedule.stopFailed')));
+      setStop('available');
     }
   };
 
@@ -233,6 +261,7 @@ export function useScheduleActions() {
     generateError,
     isSaving: mutations.create.isPending || mutations.update.isPending || mutations.duplicate.isPending,
     isGenerating: mutations.generate.isPending,
+    stop,
     selectedScheduleId,
     setSelectedScheduleId,
     reviewedScheduleId,
@@ -256,6 +285,7 @@ export function useScheduleActions() {
     handleSaveSchedule,
     handleDelete,
     handleGenerateSchedule,
+    handleStopGeneration,
     handlePublish,
     handleArchive,
   };

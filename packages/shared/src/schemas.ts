@@ -171,6 +171,14 @@ const DATE_ORDER_MESSAGE = {
   path: ['endDate'],
 };
 
+/** Leave is counted year by year, so an absence cannot span more than five. */
+const leaveLength = (data: { startDate: string; endDate: string }): boolean =>
+  Date.parse(data.endDate) - Date.parse(data.startDate) <= 5 * 366 * 86_400_000;
+const LEAVE_LENGTH_MESSAGE = {
+  message: 'An absence cannot be longer than five years',
+  path: ['endDate'],
+};
+
 const staffOrder = (data: { minStaff?: number; maxStaff?: number }): boolean =>
   data.minStaff === undefined || data.maxStaff === undefined || data.minStaff <= data.maxStaff;
 const STAFF_ORDER_MESSAGE = {
@@ -361,9 +369,9 @@ export const kioskPunchBody = z.object({
   employeeId: z.string().min(1).max(50),
 });
 
-export const updateUserBody = z.object({
+/** Strict: a `password` is refused, because only its owner sets it. */
+export const updateUserBody = z.strictObject({
   email: z.string().email().max(255).optional(),
-  password: z.string().min(8).optional(),
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
   roleIds: idList.optional(),
@@ -373,7 +381,11 @@ export const updateUserBody = z.object({
   hourlyRate: money.nullable().optional(),
   departmentIds: idList.optional(),
   isActive: z.boolean().optional(),
-  organizationName: z.string().max(120).nullable().optional(),
+});
+
+/** The full name of the person, typed again: erasing cannot be undone. */
+export const eraseUserBody = z.object({
+  name: z.string().trim().min(1, 'The name is required').max(201),
 });
 
 /** Strict: a `status` is refused, because only publish and archive change it. */
@@ -576,7 +588,6 @@ export const calendarAggregateQuery = z.object({
  * custom keys an organization uses — a small disclosure with no upside.
  */
 export const employeeFieldPolicyBody = z.object({
-  organizationName: z.string().min(1).max(120).nullable().optional(),
   fieldKey: z.string().min(1).max(80),
   isRequired: z.boolean().optional(),
   visiblePermission: z.string().min(1).max(64).nullable().optional(),
@@ -592,12 +603,7 @@ export const employeeFieldPolicyBody = z.object({
   helpText: z.string().min(1).max(255).nullable().optional(),
 });
 
-export const employeeFieldPolicyQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
-});
-
 export const employeeFieldPolicyDeleteQuery = z.object({
-  organizationName: z.string().min(1).max(120).optional(),
   fieldKey: z.string().min(1).max(80),
 });
 
@@ -613,7 +619,7 @@ export const onCallMineQuery = z.object({
 
 export const onCallPeriodListQuery = z.object({
   departmentId: positiveInt.optional(),
-  status: shortString.optional(),
+  status: z.enum(['open', 'assigned']).optional(),
   start: dateString.optional(),
   end: dateString.optional(),
 });
@@ -643,6 +649,14 @@ export const timeOffListQuery = z.object({
   userId: positiveInt.optional(),
   ...exportFormatQuery,
 });
+
+/** A period of leave to count, saved or not. */
+export const leaveUsageQuery = z.object({
+  userId: positiveInt.optional(),
+  startDate: dateString,
+  endDate: dateString,
+  partOfDay: booleanFlag,
+}).refine(dateOrder, DATE_ORDER_MESSAGE).refine(leaveLength, LEAVE_LENGTH_MESSAGE);
 
 /**
  * Free-text audit justification on a destructive action (role revocation,
@@ -745,7 +759,8 @@ export const deactivateDeviceTokenBody = z.object({
 
 // ── Outbound webhooks (#315) ─────────────────────────────────────────────────
 
-const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
+/** Every event a webhook can be told about. */
+export const webhookEventType = z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided']);
 
 export const createWebhookSubscriptionBody = z.object({
   url,
@@ -913,9 +928,33 @@ export const createTimeOffBody = z.object({
   userId: id.optional(),
   startDate: dateString,
   endDate: dateString,
+  // The hours away, for an absence that takes a part of one day.
+  startTime: timeString.optional(),
+  endTime: timeString.optional(),
   type: z.enum(['vacation', 'sick', 'personal', 'other']).optional(),
   reason: note.optional(),
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
+}).refine(dateOrder, DATE_ORDER_MESSAGE)
+  .refine(leaveLength, LEAVE_LENGTH_MESSAGE)
+  .refine((data) => (data.startTime === undefined) === (data.endTime === undefined), {
+    message: 'startTime and endTime go together',
+    path: ['endTime'],
+  })
+  .refine((data) => data.startTime === undefined || data.startDate === data.endDate, {
+    message: 'Hours can only be given for a single day',
+    path: ['endDate'],
+  })
+  .refine((data) => !data.startTime || !data.endTime || data.startTime < data.endTime, {
+    message: 'endTime must be after startTime',
+    path: ['endTime'],
+  });
+
+export const publicHolidayBody = z.object({ date: dateString, name });
+
+export const leaveEntitlementBody = z.object({
+  /** The first year it applies to, until a later one is set. */
+  year: z.number().int().min(1000).max(9999),
+  days: z.number().nonnegative().max(366).multipleOf(0.5, 'Must be whole or half days'),
+});
 
 export const clockInBody = z.object({
   notes: note.optional(),
@@ -928,14 +967,19 @@ export const clockInBody = z.object({
   longitude: z.number().min(-180).max(180).optional(),
 });
 
-export const correctAttendanceBody = z.object({
+const workedTimes = {
   clockIn: timestamp,
   clockOut: timestamp,
   reason: note.trim().min(1, 'A reason is required'),
-}).refine((times) => times.clockIn < times.clockOut, {
-  message: 'clockOut must be after clockIn',
-  path: ['clockOut'],
-});
+};
+const workedTimesOrder = (times: { clockIn: Date; clockOut: Date }): boolean => times.clockIn < times.clockOut;
+const WORKED_TIMES_ORDER_MESSAGE = { message: 'clockOut must be after clockIn', path: ['clockOut'] };
+
+export const correctAttendanceBody = z.object(workedTimes).refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
+
+export const createAttendanceBody = z
+  .object({ userId: id, ...workedTimes })
+  .refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
 
 export const closeAttendancePeriodBody = z.object({
   orgUnitId: id,
@@ -973,7 +1017,7 @@ export const createOnCallPeriodBody = z.object({
   startTime: timeString,
   endTime: timeString,
   scheduleId: id.nullable().optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
@@ -982,10 +1026,9 @@ export const updateOnCallPeriodBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
-  minStaff: count.optional(),
+  minStaff: count.min(1).optional(),
   maxStaff: count.min(1).optional(),
   notes: note.nullable().optional(),
-  status: z.enum(['open', 'assigned', 'cancelled']).optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
 export const onCallAssignBody = z.object({
@@ -1004,10 +1047,17 @@ export const updateShiftBody = z.object({
   notes: note.nullable().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+/** The whole record of the skill: a date left out, or null, leaves that end open. */
 export const addEmployeeSkillBody = z.object({
   skillId: id,
   proficiencyLevel: z.number().int().min(1).max(5),
+  validFrom: dateString.nullable().optional(),
+  validUntil: dateString.nullable().optional(),
+}).refine((skill) => !skill.validFrom || !skill.validUntil || skill.validFrom <= skill.validUntil, {
+  message: 'validUntil must not be before validFrom',
+  path: ['validUntil'],
 });
+export type EmployeeSkillInput = z.infer<typeof addEmployeeSkillBody>;
 
 export const createRoleBody = z.object({
   name: name.max(80),
@@ -1019,6 +1069,8 @@ export const updateRoleBody = z.object({
   name: name.max(80).optional(),
   description: z.string().max(255).optional(),
   permissionCodes: z.array(permissionCode).optional(),
+  /** Only `true`: the default moves to another role, it is never taken away. */
+  isDefault: z.literal(true).optional(),
 });
 
 export const createOrgUnitBody = z.object({
@@ -1052,34 +1104,60 @@ export const createLoanBody = z.object({
 
 export const createPolicyExceptionBody = z.object({
   policyId: id,
-  targetType: z.string().min(1, 'Target type is required').max(60),
-  targetId: id,
+  shiftId: id,
   // The one person the exception is for.
   userId: id,
   reason: note.nullable().optional(),
 });
 
+const policyHours = z.object({ hours: z.number().positive().max(168) });
+
+/** The value each policy takes: what is saved, and what the rule reads. */
+export const policyValues = {
+  min_rest_hours: policyHours,
+  max_hours_week: policyHours,
+  max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
+  manual_assignment_locked: z.object({}),
+  skill_required: z.object({ skillIds: idList.min(1) }),
+};
+const policyKey = z.object(policyValues).keyof();
+const policyValue = z.record(z.string(), z.unknown());
+export type PolicyKey = z.infer<typeof policyKey>;
+
 /** Working-time limits are read from global policies only. */
-const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
-const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+const WORKING_TIME_POLICY_KEYS: PolicyKey[] = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+/** Checked when a person is put on a shift: the only policies that can have an exception. */
+export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];
 
 /** The policy keys that have an effect in a scope. */
-export const policyKeysFor = (scopeType: string): string[] =>
+export const policyKeysFor = (scopeType: string): PolicyKey[] =>
   scopeType === 'global' ? [...WORKING_TIME_POLICY_KEYS, ...ASSIGNMENT_POLICY_KEYS] : ASSIGNMENT_POLICY_KEYS;
 
+/** Refuses a policy nothing would enforce: saved, it would look active while doing nothing. */
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1, 'Policy key is required').max(80),
-  policyValue: z.unknown(),
+  policyKey,
+  policyValue,
   description: note.nullable().optional(),
+}).superRefine((policy, ctx) => {
+  if (!policyKeysFor(policy.scopeType).includes(policy.policyKey)) {
+    ctx.addIssue({ code: 'custom', path: ['policyKey'], message: 'This policy applies only with the global scope' });
+  }
+  if (policy.scopeType !== 'global' && !policy.scopeId) {
+    ctx.addIssue({ code: 'custom', path: ['scopeId'], message: 'Required for this scope' });
+  }
+  const value = policyValues[policy.policyKey].safeParse(policy.policyValue);
+  for (const { path, message } of value.error?.issues ?? []) {
+    ctx.addIssue({ code: 'custom', path: ['policyValue', ...path], message });
+  }
 });
 
 export const updatePolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']).optional(),
   scopeId: id.nullable().optional(),
-  policyKey: z.string().min(1).max(80).optional(),
-  policyValue: z.unknown().optional(),
+  policyKey: policyKey.optional(),
+  policyValue: policyValue.optional(),
   description: note.nullable().optional(),
   isActive: z.boolean().optional(),
 });
@@ -1177,13 +1255,25 @@ export const validateAssignmentBody = z.object({
   shiftId: id,
 });
 
+/** The ISO 4217 codes the platform can format. */
+export const CURRENCY_CODES = Intl.supportedValuesOf('currency');
+
+const currencyRule = 'Use an ISO 4217 currency code';
+export const currencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, currencyRule)
+  .refine((code) => CURRENCY_CODES.includes(code), currencyRule);
+
 export const updateCurrencyBody = z.object({
-  currency: z.enum(['EUR', 'USD']),
+  currency: currencyCode,
 });
 
-export const updateTimePeriodBody = z.object({
-  timePeriod: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
-});
+/** A retention period, stored as text like every setting; 0 keeps the records. */
+export const retentionMonths = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}$/, 'A whole number of months is required')
+  .refine((months) => Number(months) <= 240, 'At most 240 months');
 
 export const updateSettingValueBody = z.object({
   value: z.string().max(2000),
@@ -1207,6 +1297,11 @@ export const passwordResetRequestBody = z.object({
 export const passwordResetConfirmBody = z.object({
   token: z.string().min(1, 'token is required'),
   password: newPassword,
+});
+
+export const passwordChangeBody = z.object({
+  currentPassword: z.string().min(1, 'currentPassword is required'),
+  newPassword,
 });
 
 /**
@@ -1267,23 +1362,6 @@ export const importVcardPreviewBody = z.object({
 // from this package: every request shape the API accepts must be defined
 // here so the generator (backend/scripts/generate-openapi.ts) and both apps
 // read one truth. Route files import them, optionally under local aliases.
-
-export const codeOrgParams = z.object({
-  code: z.string().min(1).max(60),
-  org: z.string().min(1).max(120),
-});
-
-// Same length bound as codeOrgParams.org: org names are URL identifiers,
-// validated declaratively like every other param (a hand-rolled length check
-// drifted from the schema once already).
-export const orgParam = z.object({
-  org: z.string().min(1).max(120),
-});
-
-export const moduleOrgOverrideBody = z.object({
-  isEnabled: z.boolean(),
-  justification: note.nullable().optional(),
-});
 
 export const assignRoleBody = z.object({
   roleId: id,
@@ -1447,7 +1525,7 @@ export const employeePairingListQuery = z.object({
 });
 
 /**
- * Assigning a contract to a person for a period. `effectiveTo` omitted or null
+ * A person's contract for a period, assigned or corrected. `effectiveTo` omitted or null
  * means open-ended — the contract in force until something replaces it.
  */
 export const assignEmploymentContractBody = z.object({
@@ -1455,19 +1533,6 @@ export const assignEmploymentContractBody = z.object({
   effectiveFrom: dateString,
   effectiveTo: dateString.nullable().optional(),
 });
-
-/**
- * Triggers a payroll export job for a pay period. `provider` defaults to the
- * only one implemented today (`gusto`) but is not hardcoded to it — the
- * provider abstraction is additive, and a caller naming a provider with no
- * registered implementation gets a clear error from the worker rather than
- * the option not existing at the API layer.
- */
-export const createPayrollExportBody = z.object({
-  startDate: dateString,
-  endDate: dateString,
-  provider: z.string().min(1).max(40).optional(),
-}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 // ── SSO providers ────────────────────────────────────────────────────────────
 
@@ -1478,15 +1543,17 @@ export const createPayrollExportBody = z.object({
  * time.
  */
 const ssoProviderFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   name: shortString,
-  issuer: z.string().max(255),
+  // Never empty: token verification skips the issuer check without one.
+  issuer: z.string().min(1).max(255),
   clientId: z.string().min(1).max(255),
   clientSecret: z.string().min(1).max(255),
   authorizationUrl: url,
   tokenUrl: url,
   jwksUrl: url,
   jitProvisioningEnabled: z.boolean().optional(),
+  /** Accept an address the provider says nothing about; one it calls unverified is still refused. */
+  trustsEmails: z.boolean().optional(),
   defaultRoleId: id.nullable().optional(),
 };
 
@@ -1495,7 +1562,7 @@ export const createSsoProviderBody = z.object(ssoProviderFields);
 export const updateSsoProviderBody = z.object({
   ...ssoProviderFields,
   name: shortString.optional(),
-  issuer: z.string().max(255).optional(),
+  issuer: z.string().min(1).max(255).optional(),
   clientId: z.string().min(1).max(255).optional(),
   clientSecret: z.string().min(1).max(255).optional(),
   authorizationUrl: url.optional(),
@@ -1504,16 +1571,11 @@ export const updateSsoProviderBody = z.object({
   isActive: z.boolean().optional(),
 });
 
-/** Narrows the public provider list to one organization's own login page. */
-export const ssoProvidersPublicQuery = z.object({
-  organizationName: z.string().max(255).optional(),
-});
-
 /**
  * The identity provider's own redirect back to the callback endpoint.
  * Both are genuinely optional at the schema level — an IdP can redirect back
  * with neither (a user cancelling consent) or with `error`/`error_description`
- * instead, and the route itself is what turns "missing" into a 400.
+ * instead, and the route itself is what refuses a missing one.
  */
 export const ssoCallbackQuery = z.object({
   code: z.string().max(2048).optional(),
@@ -1545,16 +1607,15 @@ export const costPlanListQuery = z.object({
   departmentId: positiveInt.optional(),
 });
 
-// ── Organization translation overrides ──────────────────────────────────────
+// ── Translation overrides ───────────────────────────────────────────────────
 
 /**
  * A translation-override row's own fields. `overrides` is the whole
- * `Record<string, string>` map for one organization+locale in a single JSON
+ * `Record<string, string>` map for one locale in a single JSON
  * column — matching the frontend's `applyOrganizationOverrides(locale,
  * overrides)` signature exactly, rather than one row per key.
  */
 const translationOverrideFields = {
-  organizationName: z.string().max(255).nullable().optional(),
   locale: z.string().min(2).max(10),
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 };
@@ -1565,12 +1626,6 @@ export const updateTranslationOverrideBody = z.object({
   overrides: z.record(z.string().min(1).max(200), z.string().max(2000)),
 });
 
-/**
- * The caller's own org+locale lookup — `GET /api/i18n/overrides`. No
- * `organizationName`: the caller's own is read from `req.user`, never
- * accepted from the client, so nobody can ask for another organization's
- * strings by naming it.
- */
 export const translationOverrideQuery = z.object({
   locale: z.string().min(2).max(10),
 });

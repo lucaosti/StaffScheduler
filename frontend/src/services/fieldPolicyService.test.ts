@@ -32,16 +32,10 @@ afterEach(() => jest.resetAllMocks());
 const fetchMock = () => global.fetch as jest.Mock;
 
 describe('listFieldPolicies', () => {
-  it('GETs /employee-field-policies without a query when no org is given', async () => {
+  it('GETs /employee-field-policies without a query', async () => {
     await listFieldPolicies();
     const [url] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/employee-field-policies$/);
-  });
-
-  it('includes organizationName when given', async () => {
-    await listFieldPolicies('acme');
-    const [url] = fetchMock().mock.calls[0];
-    expect(url).toContain('organizationName=acme');
   });
 
   it('propagates ApiError on failure', async () => {
@@ -64,7 +58,6 @@ describe('saveFieldPolicy', () => {
       pattern: null,
       allowedValues: null,
       helpText: null,
-      organizationName: null,
     };
     await saveFieldPolicy(input);
     const [url, init] = fetchMock().mock.calls[0];
@@ -75,19 +68,11 @@ describe('saveFieldPolicy', () => {
 });
 
 describe('deleteFieldPolicy', () => {
-  it('DELETEs with fieldKey and organizationName as query params', async () => {
-    await deleteFieldPolicy('phone', 'acme');
+  it('DELETEs with fieldKey as a query param', async () => {
+    await deleteFieldPolicy('phone');
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/employee-field-policies\?/);
     expect(url).toContain('fieldKey=phone');
-    expect(url).toContain('organizationName=acme');
     expect(init?.method).toBe('DELETE');
-  });
-
-  it('omits organizationName when null (the global fallback row)', async () => {
-    await deleteFieldPolicy('phone', null);
-    const [url] = fetchMock().mock.calls[0];
-    expect(url).toContain('fieldKey=phone');
-    expect(url).not.toContain('organizationName');
   });
 });

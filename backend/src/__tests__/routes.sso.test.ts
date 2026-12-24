@@ -8,7 +8,7 @@ import request from 'supertest';
 let currentPermissions: string[] = ['settings.manage'];
 
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = { id: 1, email: 'admin@example', isActive: true, permissions: currentPermissions };
     next();
@@ -49,13 +49,11 @@ describe('authorization', () => {
 });
 
 describe('GET /providers', () => {
-  it('lists every configured provider, including the client secret', async () => {
-    (SsoProviderService.prototype.list as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([{ id: 1, name: 'Test IdP', clientSecret: 'shh' }]);
+  it('lists every configured provider', async () => {
+    (SsoProviderService.prototype.list as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1, name: 'Test IdP' }]);
     const res = await request(mountApp()).get('/api/sso/providers');
     expect(res.status).toBe(200);
-    expect(res.body.data[0].clientSecret).toBe('shh');
+    expect(res.body.data).toEqual([{ id: 1, name: 'Test IdP' }]);
   });
 });
 

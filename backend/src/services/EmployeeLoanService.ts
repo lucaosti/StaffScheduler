@@ -8,13 +8,12 @@
  * just a single hardcoded approver. A step that belongs to the person who
  * requested the loan is approved at once when the workflow allows it.
  *
- * Querying for "is user X eligible in unit Y on date D" is done via
- * `isOnLoan()`. Its range counterpart, `listLoanedInUserIds()`, is what
- * `AutoScheduleService` and `AssignmentOrchestrator.getAvailableEmployeesForShift`
- * consult to extend a department's scheduling candidate pool to staff on an
- * approved loan into it — `departments.org_unit_id` is the bridge from a
- * loan's org-unit scope to a shift's department scope. Approving a loan is
- * what actually makes the person schedulable in the destination unit.
+ * Approving a loan is what makes the person schedulable in the destination
+ * unit, on the days of the loan: `listLoansInto()` extends the candidates of
+ * the generator and of the assignment picker, and
+ * `AccessPolicy.placementChecker` lets the borrowing unit's manager assign
+ * them. `departments.org_unit_id` is the bridge from a loan's org-unit scope
+ * to a shift's department scope.
  *
  * @author Luca Ostinelli
  */
@@ -27,11 +26,12 @@ import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
+import { describeRequest, withNote } from './requestDescriptions';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 
-type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'ended';
+type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
 interface EmployeeLoan {
   id: number;
@@ -227,59 +227,24 @@ export class EmployeeLoanService {
     return rows.map(mapRow);
   }
 
-  /** True when an active approved loan covers the given (user, unit, date). */
-  async isOnLoan(userId: number, orgUnitId: number, date: string): Promise<boolean> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT COUNT(*) AS c
-         FROM employee_loans
-        WHERE user_id = ?
-          AND to_org_unit_id = ?
-          AND status = 'approved'
-          AND start_date <= ?
-          AND end_date >= ?`,
-      [userId, orgUnitId, date, date]
-    );
-    return ((rows[0] as { c: number }).c) > 0;
-  }
-
-  /**
-   * User ids on an approved loan INTO `orgUnitId`, overlapping
-   * [startDate, endDate]. Used to extend a department's scheduling candidate
-   * pool to loaned-in staff — see `AutoScheduleService.generate` and
-   * `AssignmentOrchestrator.getAvailableEmployeesForShift`.
-   */
-  async listLoanedInUserIds(orgUnitId: number, startDate: string, endDate: string): Promise<number[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT DISTINCT user_id FROM employee_loans
-        WHERE to_org_unit_id = ?
-          AND status = 'approved'
-          AND start_date <= ?
-          AND end_date >= ?`,
-      [orgUnitId, endDate, startDate]
-    );
-    return rows.map((r: any) => r.user_id as number);
-  }
-
-  /**
-   * Approved loans INTO `orgUnitId` active today — used to flag loaned-in
-   * members on the destination unit's roster (`OrgUnitService.listMembersDetailed`)
-   * without conflating them with actual `user_org_units` membership rows.
-   */
-  async listActiveLoansInto(
-    orgUnitId: number
+  /** Approved loans INTO `orgUnitId` in force on any of these days, or today without them. */
+  async listLoansInto(
+    orgUnitId: number,
+    startDate: string | null = null,
+    endDate: string | null = startDate
   ): Promise<Array<{ userId: number; startDate: string; endDate: string }>> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT user_id, start_date, end_date FROM employee_loans
         WHERE to_org_unit_id = ?
           AND status = 'approved'
-          AND start_date <= CURDATE()
-          AND end_date >= CURDATE()`,
-      [orgUnitId]
+          AND start_date <= COALESCE(?, CURDATE())
+          AND end_date >= COALESCE(?, CURDATE())`,
+      [orgUnitId, endDate, startDate]
     );
-    return rows.map((r: any) => ({
+    return rows.map((r) => ({
       userId: r.user_id as number,
-      startDate: typeof r.start_date === 'string' ? r.start_date : DateUtils.fromMySQLDate(r.start_date),
-      endDate: typeof r.end_date === 'string' ? r.end_date : DateUtils.fromMySQLDate(r.end_date),
+      startDate: DateUtils.toDateString(r.start_date),
+      endDate: DateUtils.toDateString(r.end_date),
     }));
   }
 
@@ -294,8 +259,7 @@ export class EmployeeLoanService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -311,8 +275,7 @@ export class EmployeeLoanService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       if (!result.isFinalStep) return result;
       const [res] = await conn.execute<ResultSetHeader>(
@@ -331,7 +294,7 @@ export class EmployeeLoanService {
     if (!refreshed) throw new Error('Failed to refresh loan');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.requestedBy, note, organizationName)
+        this.approve(id, existing.requestedBy, note)
       );
     }
     logger.info(`Loan approved: id=${id} reviewer=${reviewerId}`);
@@ -356,8 +319,7 @@ export class EmployeeLoanService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<EmployeeLoan> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Loan not found');
@@ -373,8 +335,7 @@ export class EmployeeLoanService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-        organizationName
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId })
       );
       const [res] = await conn.execute<ResultSetHeader>(
         `UPDATE employee_loans
@@ -403,35 +364,50 @@ export class EmployeeLoanService {
       userId: refreshed.requestedBy,
       type: 'loan.rejected',
       title: 'Loan rejected',
-      body: notes ?? 'Your loan request was rejected.',
+      body: withNote(`${await describeRequest(this.pool, { employeeLoanId: id })}.`, notes),
     });
     return refreshed;
   }
 
-  async cancel(id: number, requesterId: number): Promise<EmployeeLoan> {
+  /**
+   * Withdraws a pending loan, which only its requester may do, or ends an
+   * approved one. The route admits the receiving unit too, so that whoever
+   * borrowed the person can give them back. Shifts already assigned stay.
+   */
+  async cancel(id: number, actorId: number): Promise<EmployeeLoan> {
     const cancelled = await this.decisions.cancelRequest(
       { employeeLoanId: id },
       `UPDATE employee_loans
           SET status = 'cancelled'
-        WHERE id = ? AND requested_by = ? AND status IN ('pending', 'approved')`,
-      [id, requesterId]
+        WHERE id = ? AND (status = 'approved' OR (status = 'pending' AND requested_by = ?))`,
+      [id, actorId]
     );
     if (!cancelled) {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Loan not found');
-      if (existing.requestedBy !== requesterId) throw new ForbiddenError('Forbidden');
+      if (existing.status === 'pending') throw new ForbiddenError('Forbidden');
       throw new ConflictError(`Cannot cancel loan in status '${existing.status}'`);
     }
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to refresh loan');
+    // Of the loans that can be cancelled, only an approved one has been reviewed.
+    const ended = refreshed.reviewedAt !== null;
     await this.audit.write({
-      actorId: requesterId,
+      actorId,
       action: 'loan.cancel',
       entityType: 'employee_loan',
       entityId: id,
-      description: `Employee loan cancelled`,
-      after: { status: 'cancelled' },
+      description: `Employee loan ${ended ? 'ended' : 'cancelled'}`,
+      after: { status: refreshed.status },
     });
+    if (ended) {
+      this.notifications.notifyAsync({
+        userId: refreshed.userId,
+        type: 'loan.ended',
+        title: 'Loan ended',
+        body: `This loan has ended: ${await describeRequest(this.pool, { employeeLoanId: id })}. Shifts already assigned to you stay.`,
+      });
+    }
     return refreshed;
   }
 
@@ -448,6 +424,7 @@ export class EmployeeLoanService {
     }
     if (loan.approverUserId && loan.status === 'pending') targets.delete(loan.approverUserId);
 
+    const description = await describeRequest(this.pool, { employeeLoanId: loan.id });
     for (const userId of targets) {
       this.notifications.notifyAsync({
         userId,
@@ -456,7 +433,7 @@ export class EmployeeLoanService {
           loan.status === 'approved'
             ? 'Loan auto-approved'
             : 'New loan request',
-        body: `User ${loan.userId} for ${loan.startDate} to ${loan.endDate}.`,
+        body: `${description}.`,
       });
     }
   }

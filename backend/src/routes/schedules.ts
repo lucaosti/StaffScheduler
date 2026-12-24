@@ -39,6 +39,7 @@ import { ConflictError, NotFoundError } from '../errors';
 import { ScheduleService } from '../services/ScheduleService';
 import { ShiftService } from '../services/ShiftService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
+import { SoftRuleService } from '../services/SoftRuleService';
 import {
   enqueueOptimization,
   getOptimizationStatus,
@@ -67,6 +68,7 @@ export const createSchedulesRouter = (pool: Pool) => {
   const scheduleService = new ScheduleService(pool);
   const shiftService = new ShiftService(pool);
   const replanProposals = new ReplanProposalService(pool);
+  const softRules = new SoftRuleService(pool);
   // Every route touching one schedule (or a department's) holds it to the
   // caller's org-unit scope for the permission that admitted them — see
   // services/access/AccessPolicy.ts for the rule and why it answers 404.
@@ -265,6 +267,12 @@ router.get('/:id/predecessor-candidates', authenticate, requirePermission('sched
   res.json({ success: true, data: await scheduleService.getPredecessorCandidates(res.locals.params.id, draftUnits(req.user!)) });
 });
 
+// The soft rules the schedule breaks as it stands. Names people and what their
+// contracts ask for, so it is for whoever plans, not for every reader.
+router.get('/:id/soft-rule-breaches', authenticate, requirePermission('schedule.optimize'), validateParams(idParam), scope.reach('schedule.optimize', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await softRules.listForSchedule(res.locals.params.id) });
+});
+
 // Replanning proposals.
 //
 // A re-solve of a PUBLISHED schedule records a plan instead of applying it —
@@ -326,14 +334,24 @@ router.get('/:id/optimization', authenticate, requirePermission('schedule.optimi
 
 router.delete('/:id/optimization', authenticate, requirePermission('schedule.optimize'), validateParams(idParam), scope.reach('schedule.optimize', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
   const { id } = res.locals.params;
-  const cancelled = await cancelOptimization(id);
-  if (!cancelled) {
+  // A finished job throws OptimizationNotCancellableError (409) from the queue.
+  const outcome = await cancelOptimization(id);
+  if (!outcome) {
     return res.status(404).json({
       success: false,
       error: { code: 'NOT_FOUND', message: 'No optimization job to cancel' },
     });
   }
-  res.json({ success: true, message: 'Optimization cancelled' });
+  // 202 for a running job: the stop is requested and happens within a
+  // second or so, observable as state "cancelled" on GET (#966).
+  if (outcome === 'cancelling') {
+    return res.status(202).json({
+      success: true,
+      data: { state: 'cancelling' },
+      message: 'Cancellation requested; the run stops shortly',
+    });
+  }
+  res.json({ success: true, data: { state: 'cancelled' }, message: 'Optimization cancelled' });
 });
 
   return router;

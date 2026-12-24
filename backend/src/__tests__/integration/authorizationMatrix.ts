@@ -72,9 +72,9 @@ const CONFIG = 'organization-wide configuration; no unit owns it';
 const APPROVAL_CONFIG = 'approval workflows and routing are configured for the whole organization';
 const RBAC = 'role administration assigns any role to anyone, organization-wide by design';
 const AUDIT = 'the audit trail spans the organization';
-const PAYROLL = 'payroll export covers the organization';
 const RESPONSIBILITY = 'responsibility rules are organization-wide routing configuration';
 const POLICY = 'policies are organization-wide configuration';
+const PRIVACY = 'a person\'s data lies in every unit they ever worked in';
 const PUBLIC = 'outside authenticate: answers before any session exists';
 const MANAGES = 'settings.manage or department.manage over its unit; an organization-wide department.manage only as its head';
 const SEES = 'whoever manages its unit, heads it or belongs to it';
@@ -106,6 +106,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   'GET /attendance': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
   'GET /attendance/export': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
+  'POST /attendance': unit('attendance.approve'),
   'GET /attendance/{id}': owned('the punching user, or attendance.read/approve over their unit'),
   'POST /attendance/{id}/approve': unit('attendance.approve'),
   'POST /attendance/{id}/reject': unit('attendance.approve'),
@@ -132,6 +133,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /auth/2fa/verify': self('the caller\'s own second factor'),
   'POST /auth/login': pub(PUBLIC),
   'POST /auth/login/challenge': pub(PUBLIC),
+  'POST /auth/password': self('the caller\'s own password'),
   'POST /auth/password-reset/confirm': pub('the one-time link'),
   'POST /auth/password-reset/request': pub(PUBLIC),
   'POST /auth/refresh': pub('refresh-token cookie'),
@@ -220,6 +222,10 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /employment-contracts/{id}': org('a contract type is organization-wide; editing it changes every unit\'s limits, and the default Manager role holds preferences.manage (#926)', 'preferences.manage'),
   'GET /employment-contracts/users/{userId}': unit('employee.read'),
   'POST /employment-contracts/users/{userId}': unit('preferences.manage'),
+  'GET /employment-contracts/users/{userId}/leave': unit('employee.read'),
+  'PUT /employment-contracts/users/{userId}/leave': unit('preferences.manage'),
+  'PUT /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
+  'DELETE /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
 
   'GET /events/stream': self('events published to the caller'),
   'GET /health': pub('liveness probe'),
@@ -238,16 +244,10 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /import/employees': unit('employee.manage'),
   'POST /import/shifts': unit('shift.manage'),
 
-  'GET /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
-  'POST /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
-  'GET /integrations/payroll/export/{id}': mod('integrations', org(PAYROLL, 'payroll.manage')),
 
   'GET /modules': org(CONFIG, 'settings.manage'),
   'GET /modules/enabled': self('the modules of the caller\'s own organization'),
   'PUT /modules/{code}': org(CONFIG, 'settings.manage'),
-  'PUT /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),
-  'DELETE /modules/{code}/org/{org}': org(CONFIG, 'settings.manage'),
-  'GET /modules/org/{org}': org(CONFIG, 'settings.manage'),
 
   'GET /notifications': self('the caller\'s own notifications'),
   'PATCH /notifications/{id}/read': self('the caller\'s own notifications'),
@@ -279,13 +279,16 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /org/loans': mod('loans', unit('loan.request')),
   'POST /org/loans/{id}/approve': mod('loans', unit('loan.approve')),
   'POST /org/loans/{id}/reject': mod('loans', unit('loan.approve')),
-  'POST /org/loans/{id}/cancel': mod('loans', self('the requester only')),
+  'POST /org/loans/{id}/cancel': mod('loans', owned('the requester, or loan.approve over the receiving unit once it is approved')),
   'GET /org/units': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
   'POST /org/units': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
   'GET /org/units/tree': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
   'GET /org/units/{id}': shared('one node of the org tree', 'org_unit.read'),
   'PUT /org/units/{id}': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
   'DELETE /org/units/{id}': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
+  'GET /org/units/{id}/holidays': shared('the public holidays of a place, no secret to anyone who sees the org tree', 'org_unit.read'),
+  'POST /org/units/{id}/holidays': org('a holiday of a unit holds for every unit below; org_unit.manage is organization-wide', 'org_unit.manage'),
+  'DELETE /org/holidays/{id}': org('a holiday of a unit holds for every unit below; org_unit.manage is organization-wide', 'org_unit.manage'),
   'GET /org/units/{id}/members': unit('org_unit.read'),
   'GET /org/units/{id}/members/detailed': unit('org_unit.read'),
   'POST /org/units/{id}/members': unit('employee.manage'),
@@ -308,7 +311,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'GET /policies/exceptions': mod('policy_exceptions', h({ requires: [], owner: 'own requests; policy.approve sees its scope', scope: 'filtered' }, 'policy.approve')),
-  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; deciding is scoped to the target')),
+  'POST /policies/exceptions': mod('policy_exceptions', owned('for oneself, or assignment.manage over the person\'s unit; the shift must be visible to the caller')),
   'POST /policies/exceptions/{id}/approve': mod('policy_exceptions', unit('policy.approve')),
   'POST /policies/exceptions/{id}/cancel': mod('policy_exceptions', self('the requester only')),
   'POST /policies/exceptions/{id}/reject': mod('policy_exceptions', unit('policy.approve')),
@@ -317,6 +320,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /policies/validate/assignment': unit('assignment.manage'),
 
   'GET /preferences/me': self('the caller\'s own preferences'),
+  'GET /preferences/me/limits': self('the caller\'s own limits'),
   'PUT /preferences/me': self('the caller\'s own preferences'),
   'GET /preferences/{userId}': unit('preferences.manage'),
   'PUT /preferences/{userId}': unit('preferences.manage'),
@@ -339,6 +343,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /responsibility-rules/bulk': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
   'GET /responsibility-rules/matrix': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/my-responsibilities': mod('governance', self('the caller\'s own responsibilities')),
+  'GET /responsibility-rules/options': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
   'GET /responsibility-rules/resolve': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
 
   'GET /roles': org(RBAC, 'role.manage'),
@@ -370,6 +375,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /schedules/{id}/replan-proposals/{proposalId}/reject': unit('schedule.publish'),
   'GET /schedules/{id}/shifts': unit('schedule.read'),
   'POST /schedules/{id}/shifts/from-template': unit('shift.manage'),
+  'GET /schedules/{id}/soft-rule-breaches': unit('schedule.optimize'),
   'GET /schedules/department/{departmentId}': unit('schedule.read'),
   'GET /schedules/user/{userId}': owned('the user themselves, or schedule.manage over a unit they belong to'),
 
@@ -380,8 +386,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /settings/category/{category}': org(CONFIG, 'settings.manage'),
   'GET /settings/currency': h(org(CONFIG)),
   'PUT /settings/currency': h(org(CONFIG), 'settings.manage'),
-  'GET /settings/time-period': h(org(CONFIG)),
-  'PUT /settings/time-period': h(org(CONFIG), 'settings.manage'),
 
   'GET /shift-swap': h({ requires: [], owner: 'own swaps; shiftswap.approve sees swaps inside their scope', scope: 'filtered' }, 'shiftswap.approve'),
   'POST /shift-swap': self('the caller must own the offered assignment'),
@@ -427,6 +431,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /time-off': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
   'GET /time-off/export': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
   'POST /time-off': owned('a request for the caller themselves, or an absence recorded with timeoff.approve over the person\'s unit'),
+  'GET /time-off/leave': owned('one\'s own leave, or timeoff.approve over the person\'s unit'),
   'GET /time-off/{id}': owned('the requester, or timeoff.approve over their unit'),
   'POST /time-off/{id}/approve': unit('timeoff.approve'),
   'POST /time-off/{id}/reject': unit('timeoff.approve'),
@@ -441,7 +446,9 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /users/{id}': owned('the user themselves, or user.read over a unit they belong to'),
   'PUT /users/{id}': h(unit(), 'user.manage'),
   'DELETE /users/{id}': h(unit(), 'user.manage'),
-  'POST /users/{id}/invitation': unit('user.manage'),
+  'POST /users/{id}/password-link': unit('user.manage'),
+  'GET /users/{id}/export': org(PRIVACY, 'privacy.manage'),
+  'POST /users/{id}/erase': org(PRIVACY, 'privacy.manage'),
 
   'GET /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),
   'POST /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),

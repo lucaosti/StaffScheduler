@@ -15,7 +15,11 @@ import {
   CreateWorkflowBody,
 } from '../../services/approvalWorkflowService';
 import { SCOPE_LABEL_KEYS } from './WorkflowTable';
+import { usePeopleQuery } from '../../hooks/useEmployees';
+import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import ButtonSpinner from '../../components/ButtonSpinner';
+import ErrorAlert from '../../components/ErrorAlert';
+import PersonOptions from '../../components/PersonOptions';
 
 const SCOPE_KEYS = Object.keys(SCOPE_LABEL_KEYS) as ApproverScope[];
 
@@ -50,6 +54,9 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
   const [description, setDescription] = useState('');
   const [steps, setSteps] = useState<ApprovalStep[]>([{ ...EMPTY_STEP }]);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const peopleQuery = usePeopleQuery({ enabled: show });
+  const rbacQuery = useRolesAndPermissionsQuery(show);
+  const { roles = [], permissions = [] } = rbacQuery.data ?? {};
 
   // Resets the form from `editing` (or to a blank create form) every time the
   // modal opens, so switching between two "edit" clicks without the modal
@@ -121,7 +128,7 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
         <div className="modal-content">
           <div className="modal-header">
             <h5 className="modal-title">
-              {mode === 'create' ? t('admin.approvalWorkflows.modal.createTitle') : t('admin.approvalWorkflows.modal.editTitle', { changeType: editing?.changeType })}
+              {mode === 'create' ? t('admin.approvalWorkflows.modal.createTitle') : t('admin.approvalWorkflows.modal.editTitle', { changeType: t(`changeTypes.${editing?.changeType}`) })}
             </h5>
             <button type="button" className="btn-close" aria-label={t('admin.approvalWorkflows.modal.closeDialogAriaLabel')} onClick={onClose}></button>
           </div>
@@ -129,6 +136,8 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
             {saveError && (
               <div className="alert alert-danger py-2 small" role="alert">{saveError}</div>
             )}
+            {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
+            {rbacQuery.isError && <ErrorAlert error={rbacQuery.error} onRetry={rbacQuery.refetch} />}
             <div className="mb-3">
               <label htmlFor="wfChangeType" className="form-label">{t('admin.approvalWorkflows.modal.changeTypeLabel')} <span className="text-danger">*</span></label>
               <select
@@ -140,7 +149,7 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
               >
                 <option value="">{t('admin.approvalWorkflows.modal.changeTypePlaceholder')}</option>
                 {approvalChangeType.options.map((type) => (
-                  <option key={type} value={type}>{type}</option>
+                  <option key={type} value={type}>{t(`changeTypes.${type}`)}</option>
                 ))}
               </select>
               <div className="form-text">{t('admin.approvalWorkflows.modal.changeTypeHelp')}</div>
@@ -196,44 +205,46 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
                   </div>
                   {step.approverScope === 'company_role' && (
                     <div className="col-md-4">
-                      <label htmlFor={`stepRoleId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.roleId')}</label>
-                      <input
+                      <label htmlFor={`stepRoleId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.role')}</label>
+                      <select
                         id={`stepRoleId-${i}`}
-                        type="number"
-                        className="form-control form-control-sm"
+                        className="form-select form-select-sm"
                         value={step.approverRoleId ?? ''}
-                        onChange={(e) => updateStep(i, { approverRoleId: e.target.value ? Number(e.target.value) : null })}
-                        min={1}
-                        placeholder={t('admin.approvalWorkflows.modal.roleIdPlaceholder')}
-                      />
+                        onChange={(e) => updateStep(i, { approverRoleId: Number(e.target.value) || null })}
+                      >
+                        <option value="">{t('admin.approvalWorkflows.modal.chooseRole')}</option>
+                        {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                      </select>
                     </div>
                   )}
                   {step.approverScope === 'company_user' && (
                     <div className="col-md-4">
-                      <label htmlFor={`stepUserId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.userId')}</label>
-                      <input
+                      <label htmlFor={`stepUserId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.person')}</label>
+                      <select
                         id={`stepUserId-${i}`}
-                        type="number"
-                        className="form-control form-control-sm"
+                        className="form-select form-select-sm"
                         value={step.approverUserId ?? ''}
-                        onChange={(e) => updateStep(i, { approverUserId: e.target.value ? Number(e.target.value) : null })}
-                        min={1}
-                        placeholder={t('admin.approvalWorkflows.modal.userIdPlaceholder')}
-                      />
+                        onChange={(e) => updateStep(i, { approverUserId: Number(e.target.value) || null })}
+                      >
+                        <option value="">{t('admin.approvalWorkflows.modal.choosePerson')}</option>
+                        <PersonOptions people={peopleQuery.data ?? []} current={step.approverUserId} />
+                      </select>
                     </div>
                   )}
                   {step.approverScope === 'responsibility_rule' && (
                     <div className="col-md-4">
-                      <label htmlFor={`stepPermission-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.permissionCode')}</label>
-                      <input
+                      <label htmlFor={`stepPermission-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.permission')}</label>
+                      <select
                         id={`stepPermission-${i}`}
-                        type="text"
-                        className="form-control form-control-sm"
+                        className="form-select form-select-sm"
                         value={step.approverPermissionCode ?? ''}
                         onChange={(e) => updateStep(i, { approverPermissionCode: e.target.value || null })}
-                        maxLength={80}
-                        placeholder="timeoff.approve"
-                      />
+                      >
+                        <option value="">{t('admin.approvalWorkflows.modal.choosePermission')}</option>
+                        {permissions.map(({ code }) => (
+                          <option key={code} value={code}>{t(`permissions.${code}`, code)}</option>
+                        ))}
+                      </select>
                     </div>
                   )}
                   <div className="col-md-4">

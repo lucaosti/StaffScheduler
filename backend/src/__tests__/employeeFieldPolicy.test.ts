@@ -1,5 +1,5 @@
 /**
- * Per-organization employee field rules.
+ * Employee field rules.
  *
  * Two of these cases are the whole feature's safety:
  *
@@ -222,7 +222,6 @@ describe('storing a policy', () => {
   };
 
   const input = (over: Record<string, unknown> = {}) => ({
-    organizationName: null,
     fieldKey: 'phone',
     isRequired: true,
     visiblePermission: null,
@@ -265,20 +264,20 @@ describe('storing a policy', () => {
     // Corrected rather than refused: someone may legitimately want a row here
     // for its validation or visibility rule, and a stored `isRequired: false`
     // would be configuration claiming something the system does not do.
-    expect(execute.mock.calls[0][1][2]).toBe(true);
+    expect(execute.mock.calls[0][1][1]).toBe(true);
   });
 
   it('leaves an ordinary field as the policy asked', async () => {
     const { pool, execute } = makePool();
     await new EmployeeFieldPolicyService(pool).upsert(input({ fieldKey: 'phone', isRequired: false }));
-    expect(execute.mock.calls[0][1][2]).toBe(false);
+    expect(execute.mock.calls[0][1][1]).toBe(false);
   });
 
   it('reads a JSON vocabulary the driver already parsed', async () => {
     const { pool, query } = makePool();
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: ['Nurse'] }], []]);
 
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toEqual(['Nurse']);
   });
 
@@ -286,7 +285,7 @@ describe('storing a policy', () => {
     const { pool, query } = makePool();
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: '["Nurse"]' }], []]);
 
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toEqual(['Nurse']);
   });
 
@@ -295,7 +294,7 @@ describe('storing a policy', () => {
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: '{}' }], []]);
 
     // Better than crashing the whole policy list over one malformed row.
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toBeNull();
   });
 
@@ -303,18 +302,9 @@ describe('storing a policy', () => {
     const { pool, execute } = makePool();
     const service = new EmployeeFieldPolicyService(pool);
 
-    expect(await service.remove('Acme', 'phone')).toBe(true);
+    expect(await service.remove('phone')).toBe(true);
     execute.mockResolvedValue([{ affectedRows: 0 }]);
-    expect(await service.remove('Acme', 'phone')).toBe(false);
-  });
-
-  it('matches the global row by treating NULL as the empty organization', async () => {
-    const { pool, execute } = makePool();
-    await new EmployeeFieldPolicyService(pool).remove(null, 'phone');
-
-    // NULL never equals NULL in SQL, so a plain `= ?` would never delete the
-    // global row and the caller would be told nothing was there.
-    expect(execute.mock.calls[0][0]).toContain("COALESCE(organization_name, '')");
+    expect(await service.remove('phone')).toBe(false);
   });
 
   it('stores a valid one', async () => {
@@ -324,21 +314,5 @@ describe('storing a policy', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     // The vocabulary is JSON-encoded on the way in, since the column is JSON.
     expect(execute.mock.calls[0][1]).toContain('["a","b"]');
-  });
-
-  it('prefers the organization row over the global one for the same field', async () => {
-    const { pool, query } = makePool();
-    query.mockResolvedValue([
-      [
-        { field_key: 'phone', is_required: 1, organization_name: 'Acme' },
-        { field_key: 'phone', is_required: 0, organization_name: null },
-      ],
-      [],
-    ]);
-
-    const policies = await new EmployeeFieldPolicyService(pool).listForOrganization('Acme');
-
-    expect(policies).toHaveLength(1);
-    expect(policies[0].isRequired).toBe(true);
   });
 });

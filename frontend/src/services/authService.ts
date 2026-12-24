@@ -39,6 +39,7 @@ import {
 
 type PasswordResetRequestBody =
   paths['/auth/password-reset/request']['post']['requestBody']['content']['application/json'];
+type PasswordChangeBody = paths['/auth/password']['post']['requestBody']['content']['application/json'];
 type PasswordResetConfirmBody =
   paths['/auth/password-reset/confirm']['post']['requestBody']['content']['application/json'];
 
@@ -51,7 +52,7 @@ const clientTypeHeaders = (): Record<string, string> | undefined =>
  * mode returned one. A web response never carries these fields (see
  * `LoginResponse`), so this is a no-op there even if called unconditionally.
  */
-const persistMobileTokens = async (data: LoginResponse): Promise<void> => {
+const persistMobileTokens = async (data: Pick<LoginResponse, 'accessToken' | 'refreshToken'>): Promise<void> => {
   if (isNativePlatform() && data.accessToken && data.refreshToken) {
     await storeTokens(data.accessToken, data.refreshToken);
   }
@@ -83,6 +84,16 @@ export const setPasswordWithToken = (
   body: PasswordResetConfirmBody
 ): Promise<ApiResponse<null>> =>
   apiClient.post<null, '/auth/password-reset/confirm'>('/auth/password-reset/confirm', body);
+
+/** Changes one's own password. Only this session goes on, with new tokens. */
+export const changePassword = async (body: PasswordChangeBody): Promise<void> => {
+  const { data } = await apiClient.post<Pick<LoginResponse, 'accessToken' | 'refreshToken'> | null, '/auth/password'>(
+    '/auth/password',
+    body,
+    { headers: clientTypeHeaders() }
+  );
+  if (data) await persistMobileTokens(data);
+};
 
 export const verifyToken = (): Promise<ApiResponse<User>> =>
   apiClient.get<User, '/auth/verify'>('/auth/verify');

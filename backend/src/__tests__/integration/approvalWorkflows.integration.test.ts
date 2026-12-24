@@ -21,6 +21,7 @@ let admin: mysql.Connection;
 let closePools: () => Promise<unknown>;
 interface Services {
   timeOff: import('../../services/TimeOffService').TimeOffService;
+  leave: import('../../services/LeaveService').LeaveService;
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
@@ -28,14 +29,14 @@ interface Services {
   candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
-  validator: import('../../services/PolicyValidator').PolicyValidator;
+  assignments: import('../../services/AssignmentService').AssignmentService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
 let services: Services;
 /** The services over a pool with a single connection. */
 let narrow: Services;
 
-/** Manages both units and owns the policy, so every first step resolves to them. */
+/** Manages both units and owns the policies, so every first step resolves to them. */
 let manager: number;
 let colleague: number;
 let employee: number;
@@ -43,6 +44,7 @@ let employee: number;
 let standIn: number;
 let unit: number;
 let otherUnit: number;
+/** Locks manual assignments everywhere; only the exceptions suite assigns by hand. */
 let policy: number;
 let department: number;
 let schedule: number;
@@ -62,14 +64,15 @@ const makeUser = (name: string): Promise<number> =>
 /** A date no other test uses, far enough from the last one for the rest rules. */
 const nextDate = (): string => new Date(Date.UTC(2031, 0, 1 + 7 * day++)).toISOString().slice(0, 10);
 
-const makeAssignment = async (userId: number, date = nextDate()): Promise<number> => {
-  const shift = await insert(
+const makeShift = (date = nextDate(), start = '09:00', end = '17:00'): Promise<number> =>
+  insert(
     `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
-     VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
-    [schedule, department, date]
+     VALUES (?, ?, ?, ?, ?, 1, 3, 'open')`,
+    [schedule, department, date, start, end]
   );
-  return insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, userId]);
-};
+
+const makeAssignment = async (userId: number, ...shift: Parameters<typeof makeShift>): Promise<number> =>
+  insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [await makeShift(...shift), userId]);
 
 beforeAll(async () => {
   const connection = {
@@ -96,7 +99,7 @@ beforeAll(async () => {
   await admin.query(`INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`, [manager]);
   policy = await insert(
     `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id, is_active)
-     VALUES ('global', NULL, 'itest', '1', ?, 1)`,
+     VALUES ('global', NULL, 'manual_assignment_locked', '{}', ?, 1)`,
     [manager]
   );
   department = await insert(`INSERT INTO departments (name, org_unit_id, is_active) VALUES ('Dept', ?, 1)`, [unit]);
@@ -109,6 +112,7 @@ beforeAll(async () => {
   // Loaded only now, with DB_NAME already pointing at the throwaway database.
   const { database } = require('../../config/database');
   const { TimeOffService } = require('../../services/TimeOffService');
+  const { LeaveService } = require('../../services/LeaveService');
   const { EmployeeLoanService } = require('../../services/EmployeeLoanService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
@@ -116,10 +120,11 @@ beforeAll(async () => {
   const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
-  const { PolicyValidator } = require('../../services/PolicyValidator');
+  const { AssignmentService } = require('../../services/AssignmentService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
+    leave: new LeaveService(pool),
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
@@ -127,7 +132,7 @@ beforeAll(async () => {
     candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
-    validator: new PolicyValidator(pool),
+    assignments: new AssignmentService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
   const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
@@ -176,11 +181,10 @@ const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>
   ],
   [
     'Policy.Exception',
-    () =>
+    async () =>
       services.exceptions.create({
         policyId: policy,
-        targetType: 'user',
-        targetId: colleague,
+        shiftId: await makeShift(),
         userId: colleague,
         requestedByUserId: manager,
       }),
@@ -226,44 +230,68 @@ const openToUnit = () =>
   admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
 
 describe('an approved policy exception', () => {
-  let locked: number;
+  const locked = { code: 'POLICY_MANUAL_ASSIGNMENT_LOCKED' };
   let shiftId: number;
-  const allowed = async (userId: number) => (await services.validator.validateAssignment({ userId, shiftId })).ok;
+  const assign = (userId: number) => services.assignments.createAssignment({ shiftId, userId });
+  const fileException = (overrides = {}) =>
+    services.exceptions.create({ policyId: policy, shiftId, userId: colleague, requestedByUserId: manager, ...overrides });
 
   beforeEach(async () => {
     await setAutoApprove('Policy.Exception', true);
-    locked = await insert(
-      `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'manual_assignment_locked', '{}', ?)`,
-      [manager]
-    );
-    const assignment = await makeAssignment(colleague);
-    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT shift_id FROM shift_assignments WHERE id = ?', [assignment]);
-    shiftId = rows[0].shift_id;
+    shiftId = await makeShift();
   });
 
-  // Global: left in place it would lock every later assignment.
-  afterEach(() => admin.query('DELETE FROM policies WHERE id = ?', [locked]));
+  it('lets the person it names be assigned, and nobody else to the same shift', async () => {
+    await expect(assign(colleague)).rejects.toMatchObject(locked);
+    expect(await fileException()).toMatchObject({ status: 'approved', userId: colleague });
+    await expect(assign(manager)).rejects.toMatchObject(locked);
+    expect(await assign(colleague)).toMatchObject({ shiftId, userId: colleague });
+  });
 
-  it('waives the rule for the person it names, not for a colleague on the same shift', async () => {
-    const exception = await services.exceptions.create({
-      policyId: locked,
-      targetType: 'shift_assignment',
-      targetId: shiftId,
-      userId: colleague,
-      requestedByUserId: manager,
+  it('cannot be asked for twice, nor for a shift that does not exist', async () => {
+    await fileException();
+    await expect(fileException()).rejects.toMatchObject({ status: 409 });
+    await expect(fileException({ shiftId: 2_000_000_000 })).rejects.toMatchObject({ status: 404, message: 'Shift not found' });
+  });
+
+  it('cannot be asked for again while the first request waits, and is listed with its names', async () => {
+    await setAutoApprove('Policy.Exception', false);
+    const { id } = await fileException();
+    await expect(fileException()).rejects.toMatchObject({ status: 409, message: expect.stringContaining('waiting for a decision') });
+    await fileException({ userId: employee });
+    const listed = await services.exceptions.list({ targetId: shiftId });
+    expect(listed.find((e) => e.id === id)).toMatchObject({
+      policyKey: 'manual_assignment_locked',
+      userName: 'colleague Itest',
+      requestedByName: 'manager Itest',
+      shift: { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' },
     });
-    expect(exception).toMatchObject({ status: 'approved', userId: colleague });
-    expect(await allowed(colleague)).toBe(true);
-    expect(await allowed(manager)).toBe(false);
+    await services.exceptions.cancel(id, manager);
+    expect(await fileException()).toMatchObject({ status: 'pending' });
+  });
+
+  it('cannot be asked for when the policy only limits working time, or does not stop the person', async () => {
+    const policyOf = (key: string, value: object) =>
+      insert('INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES (?, ?, ?, ?)', [
+        'global',
+        key,
+        JSON.stringify(value),
+        manager,
+      ]);
+    const skill = await insert(`INSERT INTO skills (name) VALUES ('Itest skill')`);
+    await admin.query('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 3)', [colleague, skill]);
+    const added = [await policyOf('max_hours_week', { hours: 60 }), await policyOf('skill_required', { skillIds: [skill] })];
+    for (const policyId of added) await expect(fileException({ policyId })).rejects.toMatchObject({ status: 409 });
+    await admin.query('DELETE FROM policies WHERE id IN (?)', [added]);
   });
 
   it('waives nothing when it is older than the person column', async () => {
     await insert(
       `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, status, requested_by_user_id)
        VALUES (?, 'shift_assignment', ?, 'approved', ?)`,
-      [locked, shiftId, manager]
+      [policy, shiftId, manager]
     );
-    expect(await allowed(manager)).toBe(false);
+    await expect(assign(manager)).rejects.toMatchObject(locked);
   });
 });
 
@@ -308,6 +336,32 @@ describe('a decision', () => {
     const request = await fileTimeOff();
     await expect(services.timeOff.approve(request.id, colleague)).rejects.toThrow(/next step/);
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
+  });
+
+  it('leaves a webhook delivery only when it is committed', async () => {
+    await admin.query(`UPDATE modules SET is_enabled = TRUE WHERE code = 'integrations'`);
+    const subscription = await insert(
+      `INSERT INTO webhook_subscriptions (url, secret, event_types, created_by)
+       VALUES ('https://example.com/hook', 'secret', 'approval.decided', ?)`,
+      [manager]
+    );
+    const deliveries = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT event_type FROM webhook_deliveries WHERE subscription_id = ?',
+        [subscription]
+      );
+      return rows;
+    };
+
+    await setApprovers(colleague, null);
+    const refused = await fileTimeOff();
+    await expect(services.timeOff.approve(refused.id, colleague)).rejects.toThrow(/next step/);
+    expect(await deliveries()).toEqual([]);
+
+    await setApprovers(colleague);
+    const request = await fileTimeOff();
+    await services.timeOff.approve(request.id, colleague);
+    expect(await deliveries()).toEqual([{ event_type: 'approval.decided' }]);
   });
 
   it('reaches the requester\'s unit manager in a later step', async () => {
@@ -400,6 +454,42 @@ describe('a shift swap', () => {
     expect(await holderOf(swap.targetAssignmentId)).toBe(manager);
   });
 
+  it('shows its people and shifts, and offers the decision only to who may take it', async () => {
+    await admin.query('DELETE FROM notifications');
+    const [given, taken] = [nextDate(), nextDate()];
+    const { id } = await services.swaps.create({
+      requesterUserId: employee,
+      requesterAssignmentId: await makeAssignment(employee, given),
+      targetAssignmentId: await makeAssignment(colleague, taken),
+    });
+    const listedFor = async (userId: number) =>
+      (await services.swaps.list({ visibleTo: { userId } })).find((swap) => swap.id === id)!;
+    const shift = { startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' };
+    const parties = {
+      requesterName: 'employee Itest',
+      requesterShift: { date: given, ...shift },
+      targetName: 'colleague Itest',
+      targetShift: { date: taken, ...shift },
+    };
+    expect(await listedFor(manager)).toMatchObject({ ...parties, pendingApprovalId: null });
+
+    await services.swaps.respondAsTarget(id, colleague, true);
+
+    for (const party of [employee, colleague]) expect((await listedFor(party)).pendingApprovalId).toBeNull();
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body FROM notifications WHERE type = 'approval.requested'`
+    );
+    expect(notices).toEqual([
+      {
+        user_id: manager,
+        body: `Waiting for your decision: employee Itest gives ${given} 09:00-17:00 Dept to colleague Itest and takes ${taken} 09:00-17:00 Dept.`,
+      },
+    ]);
+    await services.decide((await listedFor(manager)).pendingApprovalId!, manager, 'approved');
+    // The assignments have changed hands; who gave which shift has not.
+    expect(await listedFor(manager)).toMatchObject({ ...parties, status: 'approved', pendingApprovalId: null });
+  });
+
   it('leaves the shifts alone once declined', async () => {
     const swap = await fileSwap();
     await services.swaps.decline(swap.id, manager);
@@ -418,8 +508,9 @@ describe('a shift swap', () => {
     ]);
 
     expect(claims.map((claim) => claim.status).sort()).toEqual(['fulfilled', 'rejected']);
-    const swaps = await services.swaps.list({ userId: employee });
-    expect(swaps).toEqual([expect.objectContaining({ requesterAssignmentId: offered, status: 'pending' })]);
+    // The cases above leave swaps of the same person.
+    const swaps = (await services.swaps.list({ userId: employee })).filter((swap) => swap.requesterAssignmentId === offered);
+    expect(swaps).toEqual([expect.objectContaining({ status: 'pending' })]);
     expect(await services.offers.getOpenOfferById(offer.id)).toMatchObject({
       status: 'claimed',
       claimedBySwapRequestId: swaps[0].id,
@@ -459,7 +550,7 @@ describe('a shift swap', () => {
       ],
     ];
 
-    const refusal = { status: 409, message: expect.stringContaining('cannot take the other shift') };
+    const refusal = { status: 409, message: expect.stringMatching(/cannot take the (other )?shift/) };
 
     it.each(obstacles)('is refused on approval, for either person: %s', async (_name, block) => {
       for (const blocked of ['requester', 'target']) {
@@ -591,8 +682,10 @@ describe('deciding in someone\'s place', () => {
       [manager, to, scope, startsIn, expiresIn]
     );
 
-  /** The inbox, its count and the decision must agree on whether `userId` may decide. */
+  /** The list, the inbox, its count and the decision must agree on whether `userId` may decide. */
   const expectMayDecide = async (userId: number, requestId: number, expected: boolean) => {
+    const listed = (await services.timeOff.list({ callerId: userId })).find((request) => request.id === requestId);
+    expect(listed?.pendingApprovalId).toBe(expected ? (await stepsOf(requestId))[0].id : null);
     expect((await services.inbox.listForUser(userId, 'pending')).map((item) => item.timeOffRequestId)).toEqual(expected ? [requestId] : []);
     expect(await services.inbox.countForUser(userId)).toBe(expected ? 1 : 0);
     const decision = services.timeOff.approve(requestId, userId);
@@ -737,6 +830,54 @@ describe('an approved absence', () => {
     ]);
   });
 
+  it('of some hours opens only the shifts it overlaps', async () => {
+    await setApprovers(manager);
+    const date = nextDate();
+    const morning = await makeAssignment(employee, date, '06:00', '10:00');
+    const afternoon = await makeAssignment(employee, date, '12:00', '16:00');
+    const night = await makeAssignment(employee, date, '22:00', '06:00');
+    const request = await services.timeOff.create({
+      userId: employee, startDate: date, endDate: date, startTime: '08:00', endTime: '12:00',
+    });
+
+    const absence = await services.timeOff.approve(request.id, manager);
+
+    expect(absence.uncoveredShifts!.map((s) => s.startTime)).toEqual(['06:00:00']);
+    expect(await Promise.all([morning, afternoon, night].map(async (id) => (await statusOf(id)).status)))
+      .toEqual(['cancelled', 'confirmed', 'confirmed']);
+  });
+
+  it('takes the person off the on-call periods it overlaps only', async () => {
+    const [date, otherDate] = [nextDate(), nextDate()];
+    const onCall = async (on: string) => {
+      const period = await insert(
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time) VALUES (?, ?, '20:00:00', '08:00:00')`,
+        [department, on]
+      );
+      await insert('INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)', [period, employee]);
+      return period;
+    };
+    await onCall(date);
+    const kept = await onCall(otherDate);
+    await admin.query('DELETE FROM notifications');
+
+    await sickCall(date);
+    await services.timeOff.record(
+      { userId: employee, startDate: otherDate, endDate: otherDate, startTime: '08:00', endTime: '12:00', type: 'sick' },
+      manager
+    );
+
+    const [left] = await admin.query<mysql.RowDataPacket[]>('SELECT period_id FROM on_call_assignments WHERE user_id = ?', [employee]);
+    expect(left).toEqual([{ period_id: kept }]);
+    const [notices] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, body FROM notifications WHERE type LIKE 'on_call.%' ORDER BY id`
+    );
+    expect(notices).toEqual([
+      { user_id: manager, body: `employee Itest is absent and no longer on call: ${date} 20:00–08:00 Dept.` },
+      { user_id: employee, body: `No longer assigned to you: on call ${date} 20:00–08:00.` },
+    ]);
+  });
+
   it('leaves worked shifts alone', async () => {
     const worked = await makeAssignment(employee, '2020-01-06');
     expect((await sickCall('2020-01-06')).uncoveredShifts).toEqual([]);
@@ -748,6 +889,44 @@ describe('an approved absence', () => {
     const results = await Promise.allSettled([sickCall(date), sickCall(date)]);
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     expect(await services.timeOff.list({ userId: employee, rangeStart: date, rangeEnd: date })).toHaveLength(1);
+  });
+});
+
+describe('the leave of a pending vacation request', () => {
+  const leaveOf = async (id: number) =>
+    (await services.timeOff.list({ userId: employee, callerId: manager })).find((r) => r.id === id)?.leave;
+
+  afterAll(() => admin.query('UPDATE org_units SET parent_id = NULL WHERE id = ?', [unit]));
+
+  it('counts the days without the public holidays of the unit and the units above it', async () => {
+    const hospital = await insert(`INSERT INTO org_units (name, is_active) VALUES ('Hospital', 1)`);
+    await admin.query('UPDATE org_units SET parent_id = ? WHERE id = ?', [hospital, unit]);
+    await services.leave.addHoliday(hospital, '2036-05-01', 'Labour Day');
+    await services.leave.addHoliday(unit, '2036-05-02', 'Patron saint');
+    await services.leave.addHoliday(otherUnit, '2036-05-03', 'Elsewhere');
+    expect((await services.leave.holidays(unit)).map((h) => [h.orgUnitName, h.date])).toEqual([
+      ['Unit', '2036-05-02'],
+      ['Hospital', '2036-05-01'],
+    ]);
+    await services.leave.setEntitlement(employee, { year: 2035, days: 20 });
+    await services.leave.setEntitlement(employee, { year: 2035, days: 25.5 });
+
+    for (const absence of [
+      { startDate: '2036-03-03', endDate: '2036-03-04' },
+      { startDate: '2036-03-06', endDate: '2036-03-06', startTime: '08:00', endTime: '12:00' },
+      { startDate: '2036-03-10', endDate: '2036-03-12', type: 'sick' as const },
+    ]) {
+      await services.timeOff.record({ userId: employee, ...absence }, manager);
+    }
+    await setApprovers(manager);
+    const request = await services.timeOff.create({ userId: employee, startDate: '2036-04-30', endDate: '2036-05-05' });
+
+    expect(await leaveOf(request.id)).toEqual([{ year: 2036, entitlement: 25.5, taken: 2.5, requested: 4 }]);
+  });
+
+  it('refuses a second holiday of a unit on the same date', async () => {
+    await services.leave.addHoliday(unit, '2036-12-25', 'Christmas');
+    await expect(services.leave.addHoliday(unit, '2036-12-25', 'Again')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
   });
 });
 
@@ -764,10 +943,11 @@ describe('the notice to the approver', () => {
 
   it('goes once to the approver of each step', async () => {
     await setApprovers(colleague, manager);
-    const request = await fileTimeOff(nextDate(), employee);
+    const date = nextDate();
+    const request = await fileTimeOff(date, employee);
     const notice = {
       title: 'Approval requested',
-      body: `Time-off request #${request.id} is waiting for your decision.`,
+      body: `Waiting for your decision: employee Itest asks for time off (vacation) from ${date} to ${date}.`,
       link: '/approvals/pending',
     };
     expect(await told()).toEqual([{ user_id: colleague, ...notice }]);
@@ -805,5 +985,49 @@ describe('the notice to the approver', () => {
     const request = await fileTimeOff(nextDate(), employee);
     await expect(services.timeOff.approve(request.id, colleague)).rejects.toThrow(/next step/);
     expect(await told()).toHaveLength(1);
+  });
+});
+
+describe('what a request is about', () => {
+  it('is said in names, in the inbox, for every kind of request', async () => {
+    await setApprovers(manager);
+    for (const [changeType, file] of requestTypes) {
+      await setAutoApprove(changeType, false);
+      await file();
+    }
+
+    const items = await services.inbox.listForUser(manager, 'pending');
+
+    const day = '\\d{4}-\\d{2}-\\d{2}';
+    const shift = `${day} 09:00-17:00 Dept`;
+    const said = Object.fromEntries(items.map((item) => [item.changeType, item.description]));
+    expect(said).toEqual({
+      'TimeOff.Request': expect.stringMatching(`^manager Itest asks for time off \\(vacation\\) from ${day} to ${day}$`),
+      'Loan.Request': expect.stringMatching(`^Unit lends colleague Itest to Other from ${day} to ${day}$`),
+      'Policy.Exception': expect.stringMatching('^manager Itest asks for an exception to the policy ".+" for colleague Itest'),
+      'ShiftSwap.Request': expect.stringMatching(
+        `^manager Itest gives ${shift} to colleague Itest and takes ${shift}$`
+      ),
+    });
+  });
+
+  it('names the shift of a policy exception, and nothing an old row does not have', async () => {
+    const { describeRequests } = require('../../services/requestDescriptions');
+    const date = nextDate();
+    const assignment = await makeAssignment(employee, date);
+    const fileException = (person: number | null) =>
+      insert(
+        `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, user_id, requested_by_user_id)
+         SELECT ?, 'shift_assignment', shift_id, ?, ? FROM shift_assignments WHERE id = ?`,
+        [policy, person, manager, assignment]
+      );
+    const asked = 'manager Itest asks for an exception to the policy "manual assignment locked"';
+
+    const [named, old] = [await fileException(employee), await fileException(null)];
+
+    expect(await describeRequests(admin, [{ policyExceptionId: old }, { policyExceptionId: named }])).toEqual([
+      `${asked} on ${date} 09:00-17:00 Dept`,
+      `${asked} for employee Itest on ${date} 09:00-17:00 Dept`,
+    ]);
   });
 });

@@ -11,8 +11,7 @@ import * as policyService from '../../services/policyService';
 
 const EMPTY_EXCEPTION_FORM = {
   policyId: '',
-  targetType: 'shift_assignment',
-  targetId: '',
+  shiftId: '',
   /** Empty means the person filing the request. */
   userId: '',
   reason: '',
@@ -33,8 +32,7 @@ export function useExceptionActions(
     try {
       await policyService.createException({
         policyId: Number(exceptionForm.policyId),
-        targetType: exceptionForm.targetType,
-        targetId: Number(exceptionForm.targetId),
+        shiftId: Number(exceptionForm.shiftId),
         userId: Number(exceptionForm.userId || currentUserId),
         reason: exceptionForm.reason || null,
       });

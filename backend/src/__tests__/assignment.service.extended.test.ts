@@ -1,7 +1,6 @@
 /**
  * Extended AssignmentService coverage targeting:
- *   - createAssignment guards (missing shift, capacity, missing user,
- *     conflicts, availability, missing skills, compliance, policy)
+ *   - createAssignment: the locks, and each refusal as the error clients read
  *   - getAllAssignments / getAssignmentById row mapping
  *   - statistics math
  *   - bulk create branches (array vs shiftId+userIds)
@@ -11,9 +10,10 @@
  */
 
 import { AssignmentService } from '../services/AssignmentService';
+import { AssignmentRuleViolationError } from '../errors';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
-jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -21,10 +21,12 @@ jest.mock('../services/shiftNotices', () => ({
   noticeDeclined: async () => undefined,
 }));
 
+// What fits a person is placement.test.ts's subject; here the check is told what to answer.
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), findUnplaceable: jest.fn() }));
+
 jest.mock('../services/ComplianceEngine', () => ({
   __esModule: true,
-  evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
-  recordComplianceViolations: jest.fn(),
+  recordComplianceViolations: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../services/PolicyValidator', () => ({
@@ -34,7 +36,9 @@ jest.mock('../services/PolicyValidator', () => ({
   })),
 }));
 
-import { evaluateAssignmentCompliance } from '../services/ComplianceEngine';
+import { recordComplianceViolations } from '../services/ComplianceEngine';
+import { findUnplaceable, lockPersons } from '../services/placement';
+import { lockOpenShifts } from '../services/archivedSchedules';
 import { PolicyValidator } from '../services/PolicyValidator';
 
 type Tuple = [unknown, unknown];
@@ -85,7 +89,7 @@ const makePool = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (evaluateAssignmentCompliance as jest.Mock).mockResolvedValue({ ok: true, violations: [] });
+  (findUnplaceable as jest.Mock).mockResolvedValue([]);
   (PolicyValidator as jest.Mock).mockImplementation(() => ({
     validateAssignment: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
   }));
@@ -101,19 +105,12 @@ beforeEach(() => {
 describe('AssignmentService.createAssignment pinning', () => {
   it('derives is_pinned from the schedule status inside the INSERT', async () => {
     const { pool, execute, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow({ schedule_id: 9 })], null] as Tuple)
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null] as Tuple)
-      .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple) // checkConflicts
-      .mockResolvedValueOnce([[], null] as Tuple) // availability
-      .mockResolvedValueOnce([[], null] as Tuple) // required skills
-      .mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
+    conn.execute.mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
     execute.mockResolvedValueOnce([[assignmentRow({ id: 55 })], null] as Tuple);
 
     await new AssignmentService(pool).createAssignment({ shiftId: 10, userId: 7 });
 
-    const [sql, params] = conn.execute.mock.calls[6];
+    const [sql, params] = conn.execute.mock.calls[0];
     // Computed in SQL rather than read first and passed in: an extra
     // round-trip inside an open transaction buys nothing, and a schedule
     // published between the read and the write would produce an unpinned
@@ -124,107 +121,64 @@ describe('AssignmentService.createAssignment pinning', () => {
 });
 
 describe('AssignmentService.createAssignment guards', () => {
-  it('throws when shift not found', async () => {
+  const refusal = (...violations: object[]) => ({ userId: 7, shiftId: 10, message: 'Ann Lee cannot take the shift: why', violations });
+  const book = (pool: never) => new AssignmentService(pool).createAssignment({ shiftId: 10, userId: 7 });
+
+  it.each([
+    ['SHIFT_GONE', 404, 'NOT_FOUND', 'Shift not found'],
+    ['NOT_ACTIVE', 404, 'NOT_FOUND', 'User not found or inactive'],
+    ['ALREADY_ASSIGNED', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+    ['SHIFT_FULL', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+    ['ABSENT', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+    ['MISSING_SKILL', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+    ['SKILL_POLICY', 409, 'POLICY_SKILL_REQUIRED', 'Policy violation: Ann Lee cannot take the shift: why'],
+    ['OVERLAP', 409, 'CONFLICT', 'Ann Lee cannot take the shift: why'],
+  ])('refuses %s with %i, and records no rule violation', async (code, status, errorCode, message) => {
+    const weekly = { code: 'MAX_WEEKLY_HOURS', message: 'Too many hours', details: {} };
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce([refusal({ code, message: 'why' }, weekly)]);
     const { pool, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([[], null]);
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 1, userId: 7 } as never)).rejects.toThrow(
-      /Shift not found/
-    );
+    await expect(book(pool)).rejects.toMatchObject({ status, code: errorCode, message });
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(recordComplianceViolations).not.toHaveBeenCalled();
   });
 
-  it('throws when shift is full', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow({ max_staff: 5 })], null]) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ current_assignments: 5 }], null]); // COUNT
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /maximum capacity/
+  // #829: a lock taken after the first plain read would come too late.
+  it('locks the shift, then the person, then checks, all on the transaction', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]);
+    execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]);
+    await book(pool);
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [10]);
+    expect(lockPersons).toHaveBeenCalledWith(conn, [7]);
+    expect(findUnplaceable).toHaveBeenCalledWith(conn, [{ shiftId: 10, userId: 7 }]);
+    const [shift, person, check] = [lockOpenShifts, lockPersons, findUnplaceable].map(
+      (step) => (step as jest.Mock).mock.invocationCallOrder[0]
     );
-  });
-
-  it('throws when user inactive/missing', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[], null]);
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /User not found/
-    );
-  });
-
-  it('throws on conflicting assignment', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null]) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null]) // user
-      .mockResolvedValueOnce([
-        [
-          {
-            id: 1,
-            shift_date: '2026-05-01',
-            start_time: '08:00',
-            end_time: '16:00',
-            department_name: 'D',
-          },
-        ],
-        null,
-      ]); // checkConflicts (runs on the transaction connection)
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /conflicting assignment/
-    );
-  });
-
-  it('throws when user not available', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null])
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[{ id: 99 }], null]); // availability hit
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /not available/
-    );
-  });
-
-  it('throws when missing required skills', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null])
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[], null]) // availability
-      .mockResolvedValueOnce([[{ 1: 1 }], null]); // lacks a required skill
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /required skills/
-    );
+    expect(shift).toBeLessThan(person);
+    expect(person).toBeLessThan(check);
   });
 
   it('rolls back on compliance violation', async () => {
-    (evaluateAssignmentCompliance as jest.Mock).mockResolvedValueOnce({
-      ok: false,
-      violations: [{ code: 'REST', message: 'Insufficient rest' }],
-    });
+    const violations = [
+      { code: 'MIN_REST_HOURS', message: 'Insufficient rest', details: {} },
+      { code: 'MAX_WEEKLY_HOURS', message: 'Too many hours', details: {} },
+    ];
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce([refusal(...violations)]);
     const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null])
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[], null]) // availability
-      .mockResolvedValueOnce([[], null]); // no required skills
-    const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /Compliance violation/
+    // #830: a typed 409 naming the rule and carrying every violation.
+    const failure = await book(pool).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(AssignmentRuleViolationError);
+    expect(failure).toMatchObject({
+      status: 409,
+      code: 'COMPLIANCE_MIN_REST_HOURS',
+      message: 'Compliance violation: Insufficient rest',
+      details: violations,
+    });
+    // Recorded only once the rollback has released the person's row: the insert
+    // takes a foreign-key lock on it, and would wait for this very request.
+    expect(recordComplianceViolations).toHaveBeenCalledWith(pool, 7, violations);
+    expect((recordComplianceViolations as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      conn.rollback.mock.invocationCallOrder[0]
     );
   });
 
@@ -242,29 +196,35 @@ describe('AssignmentService.createAssignment guards', () => {
       }),
     }));
     const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null])
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[], null]) // availability
-      .mockResolvedValueOnce([[], null]); // no required skills
     const svc = new AssignmentService(pool);
-    await expect(svc.createAssignment({ shiftId: 10, userId: 7 } as never)).rejects.toThrow(
-      /Policy violation/
-    );
+    const failure = await svc.createAssignment({ shiftId: 10, userId: 7 } as never).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(AssignmentRuleViolationError);
+    expect(failure).toMatchObject({
+      status: 409,
+      code: 'POLICY_MANUAL_ASSIGNMENT_LOCKED',
+      message: 'Policy violation: Locked',
+      details: [expect.objectContaining({ policyKey: 'manual_assignment_locked' })],
+    });
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('runs the whole booking again when it loses a deadlock', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockRejectedValueOnce(Object.assign(new Error('Deadlock found'), { code: 'ER_LOCK_DEADLOCK', errno: 1213 }))
+      .mockResolvedValueOnce([{ insertId: 42 }, null]);
+    execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]);
+
+    const created = await new AssignmentService(pool).createAssignment({ shiftId: 10, userId: 7 } as never);
+
+    expect(created.id).toBe(42);
+    expect(conn.rollback).toHaveBeenCalledTimes(1);
+    expect(conn.commit).toHaveBeenCalledTimes(1);
   });
 
   it('inserts and returns assignment on success', async () => {
     const { pool, conn, execute } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null]) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null]) // user
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[], null]) // checkAvailability
-      .mockResolvedValueOnce([[], null]) // shift_skills empty
-      .mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]);
     execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]); // getAssignmentById
     const svc = new AssignmentService(pool);
     const r = await svc.createAssignment({ shiftId: 10, userId: 7 } as never);
@@ -272,16 +232,10 @@ describe('AssignmentService.createAssignment guards', () => {
     expect(conn.commit).toHaveBeenCalled();
   });
 
-  /** Every check passes, and the insert is ignored because the person already has a row on the shift. */
+  /** The check passes, and the insert is ignored because the person already has a row on the shift. */
   const rowExists = (reopened: { insertId?: number; affectedRows: number }) => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null]) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[{ id: 7 }], null]) // user
-      .mockResolvedValueOnce([[], null]) // checkConflicts
-      .mockResolvedValueOnce([[], null]) // checkAvailability
-      .mockResolvedValueOnce([[], null]) // shift_skills empty
       .mockResolvedValueOnce([{ insertId: 0, affectedRows: 0 }, null]) // INSERT IGNORE
       .mockResolvedValueOnce([reopened, null]); // UPDATE of the cancelled row
     execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]); // getAssignmentById
@@ -291,7 +245,7 @@ describe('AssignmentService.createAssignment guards', () => {
   it('reopens the cancelled row of a person assigned again (#1169)', async () => {
     const { svc, conn, execute } = rowExists({ insertId: 42, affectedRows: 1 });
     await svc.createAssignment({ shiftId: 10, userId: 7, notes: 'back', actorId: 3 });
-    expect(conn.execute.mock.calls[7][1]).toEqual([3, 'back', 10, 7]);
+    expect(conn.execute.mock.calls[1][1]).toEqual([3, 'back', 10, 7]);
     expect(execute.mock.calls[0][1]).toEqual([42]);
     expect(conn.commit).toHaveBeenCalled();
   });
@@ -625,7 +579,7 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
         [{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b' }],
         null,
       ]);
-    execute.mockResolvedValueOnce([[{ user_id: 42 }], null]); // EmployeeLoanService.listLoanedInUserIds
+    execute.mockResolvedValueOnce([[{ user_id: 42, start_date: '2026-05-01', end_date: '2026-05-31' }], null]); // EmployeeLoanService.listLoansInto
 
     const svc = new AssignmentService(pool);
     const r = await svc.getAvailableEmployeesForShift(1);
@@ -648,41 +602,5 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
     await svc.getAvailableEmployeesForShift(1);
 
     expect(execute).not.toHaveBeenCalled();
-  });
-});
-
-describe('AssignmentService.checkUserAvailability', () => {
-  it('returns true when no row', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(true);
-  });
-
-  it('returns false when row present', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ id: 1 }], null] as Tuple);
-    const svc = new AssignmentService(pool);
-    expect(await svc.checkUserAvailability(7, '2026-05-01')).toBe(false);
-  });
-
-  it('bubbles DB errors', async () => {
-    const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('boom'));
-    const svc = new AssignmentService(pool);
-    await expect(svc.checkUserAvailability(7, '2026-05-01')).rejects.toThrow(
-      /boom/
-    );
-  });
-});
-
-describe('AssignmentService.checkConflicts error path', () => {
-  it('bubbles DB errors', async () => {
-    const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('boom'));
-    const svc = new AssignmentService(pool);
-    await expect(svc.checkConflicts(7, '2026-05-01', '08:00', '16:00')).rejects.toThrow(
-      /boom/
-    );
   });
 });

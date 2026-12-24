@@ -9,8 +9,7 @@
  *               and webhook integrations, kiosks and geofences, accounts
  *               imported by CSV and vCard. Each entity it creates is read back
  *               and edited through the API.
- *   review    — once per round: cost plans, payroll export, audit log,
- *               escalation.
+ *   review    — once per round: cost plans, audit log, escalation.
  *   kiosk     — the shared tablet: a device credential, not a user session,
  *               punching employees in and out by employee code.
  *   twoFactor — one employee enrols TOTP, logs in with a code, and turns it
@@ -44,7 +43,6 @@ const listOf = <T>(data: unknown): T[] => {
 
 /** Entities the administrator created, kept for later steps. */
 export interface AdminState {
-  exceptionPolicyId: number | null;
   contractId: number | null;
   skillId: number | null;
   kioskToken: string | null;
@@ -58,7 +56,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const c = admin.client;
   const dept = world.departments[0];
   const someone = dept.employees[0] ?? dept.head;
-  const state: AdminState = { exceptionPolicyId: null, contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
+  const state: AdminState = { contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
   const ok = <T>(res: HttpResult<T>, what: string): res is HttpResult<T> & { body: { data: T } } =>
     world.expectOk(admin, res, `admin.${what}`);
   world.log.section('CONFIGURE: administrator sets the company up');
@@ -115,28 +113,27 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     world.expectOk(d.head, await d.head.client.get('/shifts/templates'), 'shift_template.list');
   }
 
-  // Policies: a preset, a global policy employees may ask an exception to
-  // (it lists no skill, so it blocks nobody), and the read side.
+  // Policies: a preset, one policy edited and switched off (left on, it would
+  // block the department's manual assignments), and the read side.
   const presets = await c.get<Array<{ key: string }>>('/policies/presets');
   if (ok(presets, 'policy.presets')) {
     const first = listOf<{ key: string }>(presets.body.data)[0];
     if (first) ok(await c.post(`/policies/presets/${encodeURIComponent(first.key)}/apply`), 'policy.preset.apply');
   }
   const policy = await c.post<{ id: number }>('/policies', {
-    scopeType: 'global',
-    scopeId: null,
+    scopeType: 'org_unit',
+    scopeId: dept.orgUnitId,
     policyKey: 'skill_required',
-    policyValue: { skillIds: [] },
-    description: '[SIM] a policy employees ask exceptions to',
+    policyValue: { skillIds: [state.skillId] },
+    description: '[SIM]',
   });
-  if (world.outcome(admin, policy, 'policy.create') && policy.body.data) {
-    state.exceptionPolicyId = policy.body.data.id;
-    ok(await c.get(`/policies/${state.exceptionPolicyId}`), 'policy.get');
-    ok(await c.put(`/policies/${state.exceptionPolicyId}`, { description: '[SIM] edited' }), 'policy.update');
+  if (ok(policy, 'policy.create')) {
+    const path = `/policies/${policy.body.data.id}`;
+    ok(await c.get(path), 'policy.get');
+    ok(await c.put(path, { description: '[SIM] edited', isActive: false }), 'policy.update');
+    state.disposable.push(['DELETE', path]);
   }
   ok(await c.get('/policies'), 'policy.list');
-  const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: 'skill_required', policyValue: { skillIds: [] } });
-  if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
   // Approval routing: each type has one workflow, so this one is replaced by
   // its equal, before anyone files a request that uses it.
@@ -152,6 +149,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   // Responsibility rules.
   ok(await c.get('/responsibility-rules'), 'responsibility.list');
   ok(await c.get('/responsibility-rules/matrix'), 'responsibility.matrix');
+  ok(await c.get('/responsibility-rules/options'), 'responsibility.options');
   ok(await c.get('/responsibility-rules/resolve', { permissionCode: 'timeoff.approve', orgUnitId: dept.orgUnitId }), 'responsibility.resolve');
   const rule = await c.post<{ id: number }>('/responsibility-rules', {
     subjectType: 'org_unit',
@@ -195,14 +193,9 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/settings/category/general'), 'settings.category');
   ok(await c.get('/settings/general/currency'), 'settings.get');
   ok(await c.put('/settings/currency', { currency: 'EUR' }), 'settings.currency');
-  ok(await c.put('/settings/time-period', { timePeriod: 'monthly' }), 'settings.time_period');
-  ok(await c.put('/settings/scheduling/max_shifts_per_week', { value: '6' }), 'settings.put');
-  ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
+  ok(await c.put('/settings/attendance/late_clock_in_grace_minutes', { value: '15' }), 'settings.put');
+  ok(await c.post('/settings/attendance/late_clock_in_grace_minutes/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
-  const org = encodeURIComponent(`SIM Org ${tag}`);
-  ok(await c.put(`/modules/on_call/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
-  ok(await c.get(`/modules/org/${org}`), 'modules.org');
-  state.disposable.push(['DELETE', `/modules/on_call/org/${org}`]);
 
   // Employee field policy, translations, integrations.
   ok(await c.get('/employee-field-policies'), 'field_policy.list');
@@ -211,14 +204,14 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   state.disposable.push(['DELETE', `/employee-field-policies?fieldKey=${encodeURIComponent(fieldKey)}`]);
   ok(await c.get('/i18n/overrides', { locale: 'en' }), 'i18n.public');
   ok(await c.get('/i18n/overrides/admin'), 'i18n.list');
-  const i18n = await c.post<{ id: number }>('/i18n/overrides/admin', { organizationName: `SIM Org ${tag}`, locale: 'en', overrides: { 'sim.greeting': 'Hello' } });
+  // A locale nobody uses: creating replaces the row of the locale, and the run deletes it.
+  const i18n = await c.post<{ id: number }>('/i18n/overrides/admin', { locale: 'x-sim', overrides: { 'sim.greeting': 'Hello' } });
   if (ok(i18n, 'i18n.create')) {
     ok(await c.get(`/i18n/overrides/admin/${i18n.body.data.id}`), 'i18n.get');
     ok(await c.put(`/i18n/overrides/admin/${i18n.body.data.id}`, { overrides: { 'sim.greeting': 'Hi' } }), 'i18n.update');
     state.disposable.push(['DELETE', `/i18n/overrides/admin/${i18n.body.data.id}`]);
   }
   const sso = await c.post<{ id: number }>('/sso/providers', {
-    organizationName: `SIM Org ${tag}`,
     name: `SIM IdP ${tag}`,
     issuer: 'https://idp.simulation.invalid',
     clientId: 'sim-client',
@@ -233,15 +226,14 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     ok(await c.get(`/sso/providers/${id}`), 'sso.get');
     ok(await c.put(`/sso/providers/${id}`, { name: `SIM IdP ${tag} (edited)` }), 'sso.update');
     // The login leg redirects to the IdP (3xx); the callback needs a real
-    // IdP's signed token, so a bogus code must be refused — not accepted.
+    // IdP's signed token, so a bogus code must return to the sign-in page as refused.
     const anon = world.newClient();
     world.outcome(admin, await anon.get(`/auth/sso/${id}/login`), 'sso.login');
     const cb = await anon.get(`/auth/sso/${id}/callback`, { code: 'bogus', state: 'bogus' });
-    if (cb.status >= 200 && cb.status < 300) world.dbFinding(`SSO provider #${id}`, 'the callback accepted a forged code');
-    else if (cb.status >= 500) world.dbFinding(`SSO provider #${id}`, `the callback answered ${cb.status} to a forged code`);
+    if (!cb.headers.get('location')?.endsWith('ssoError=SSO_STATE_MISMATCH')) world.dbFinding(`SSO provider #${id}`, `the callback answered ${cb.status} to a forged code`);
     state.disposable.push(['DELETE', `/sso/providers/${id}`]);
   }
-  await webhooks(world, tag, state);
+  await webhooks(world);
 
   // Department devices: a kiosk (its token is the kiosk actor's credential)
   // and a geofence.
@@ -285,35 +277,16 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   return state;
 }
 
-/**
- * Webhooks belong to an organization, and the bootstrap administrator has
- * none (the demo seed is single-tenant). So the administrator appoints an
- * integration administrator of a named organization — through the API — and
- * that person, with their own session, manages the subscription.
- */
-async function webhooks(world: World, tag: string, state: AdminState): Promise<void> {
-  const c = world.admin.client;
-  const roles = await c.get<Array<{ id: number; name: string }>>('/roles');
-  const adminRole = listOf<{ id: number; name: string }>(roles.body.data).find((r) => r.name === 'Administrator');
-  if (!adminRole) return world.dbFinding('roles', 'no Administrator role listed');
-  const email = `sim.integrations.${tag}@simulation.local`;
-  const { orgUnitId } = world.departments[0];
-  const created = await c.post<{ id: number }>('/employees', { email, password: SIM_PASSWORD, firstName: 'Integration', lastName: 'Admin', roleIds: [adminRole.id], orgUnitId });
-  if (!world.expectOk(world.admin, created, 'admin.integration_admin.create')) return;
-  world.expectOk(world.admin, await c.put(`/users/${created.body.data.id}`, { organizationName: `SIM Org ${tag}` }), 'admin.integration_admin.org');
-  const owner = await login(world, 'ADMIN', email, SIM_PASSWORD);
-  const oc = owner.client;
-  const hook = await oc.post<{ id: number }>('/webhooks', { url: 'https://hooks.simulation.invalid/sim', eventTypes: ['schedule.published'] });
-  if (world.expectOk(owner, hook, 'webhook.create')) {
-    const id = hook.body.data.id;
-    world.expectOk(owner, await oc.get('/webhooks'), 'webhook.list');
-    world.expectOk(owner, await oc.put(`/webhooks/${id}`, { isActive: false }), 'webhook.update');
-    world.expectOk(owner, await oc.get(`/webhooks/${id}/deliveries`, { limit: 5 }), 'webhook.deliveries');
-    // Another organization's administrator must not see or touch it.
-    world.expectDenied(world.admin, await c.put(`/webhooks/${id}`, { isActive: true }), "administrator of another organization edits a webhook");
-    world.expectOk(owner, await oc.delete(`/webhooks/${id}`), 'webhook.delete');
-  }
-  state.disposable.push(['DELETE', `/employees/${created.body.data.id}`]);
+async function webhooks(world: World): Promise<void> {
+  const { admin } = world;
+  const c = admin.client;
+  const hook = await c.post<{ id: number }>('/webhooks', { url: 'https://hooks.simulation.invalid/sim', eventTypes: ['schedule.published'] });
+  if (!world.expectOk(admin, hook, 'webhook.create')) return;
+  const { id } = hook.body.data;
+  world.expectOk(admin, await c.get('/webhooks'), 'webhook.list');
+  world.expectOk(admin, await c.put(`/webhooks/${id}`, { isActive: false }), 'webhook.update');
+  world.expectOk(admin, await c.get(`/webhooks/${id}/deliveries`, { limit: 5 }), 'webhook.deliveries');
+  world.expectOk(admin, await c.delete(`/webhooks/${id}`), 'webhook.delete');
 }
 
 /** Accounts imported by CSV and vCard, recorded for verification. */
@@ -370,12 +343,6 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
 
   world.expectOk(admin, await c.post('/approval-workflows/escalate'), 'admin.escalate');
   if (thorough) {
-    const exp = await c.post<{ id: number }>('/integrations/payroll/export', { startDate: ctx.periodStart, endDate: ctx.periodEnd });
-    // Refused while no attendance period of these days is closed.
-    if (world.outcome(admin, exp, 'admin.payroll.create') && exp.body.data) {
-      world.expectOk(admin, await c.get(`/integrations/payroll/export/${exp.body.data.id}`), 'admin.payroll.get');
-    }
-    world.expectOk(admin, await c.get('/integrations/payroll/export'), 'admin.payroll.list');
     const audit = await c.get<Array<{ id: number }>>('/audit-logs', { pageSize: 5 });
     if (world.expectOk(admin, audit, 'admin.audit.list')) {
       const first = listOf<{ id: number }>(audit.body.data)[0];
@@ -552,7 +519,8 @@ export async function destroy(world: World, state: AdminState, tag: string, sche
           // Let a solve that could not be cancelled finish first.
           for (let i = 0; i < 600; i++) {
             const st = await dept.head.client.get<{ state: string }>(`/schedules/${copyId}/optimization`);
-            if (st.status !== 200 || st.body.data?.state === 'completed' || st.body.data?.state === 'failed') break;
+            const state = st.body.data?.state;
+            if (st.status !== 200 || state === 'completed' || state === 'failed' || state === 'cancelled') break;
             await new Promise((r) => setTimeout(r, 500));
           }
         }

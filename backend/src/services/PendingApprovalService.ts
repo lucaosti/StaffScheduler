@@ -14,8 +14,9 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { PendingApprovalWithContext, PendingApprovalEntityType } from '../types';
 import { DecisionAuthority } from './access/DecisionAuthority';
+import { describeRequests } from './requestDescriptions';
 
-const mapRow = (r: any): PendingApprovalWithContext => {
+const mapRow = (r: any, description: string): PendingApprovalWithContext => {
   const targetEntityType: PendingApprovalEntityType = r.time_off_request_id
     ? 'time_off_request'
     : r.employee_loan_id
@@ -35,22 +36,6 @@ const mapRow = (r: any): PendingApprovalWithContext => {
 
   const targetEntityId =
     r.time_off_request_id ?? r.employee_loan_id ?? r.shift_swap_request_id ?? r.policy_exception_id ?? null;
-
-  const proposerUserId =
-    r.tor_user_id ?? r.el_user_id ?? r.ssr_requester_user_id ?? r.pe_requested_by_user_id;
-
-  const justification = r.tor_reason ?? r.el_reason ?? r.ssr_notes ?? r.pe_reason ?? null;
-
-  let proposedPayload: Record<string, unknown>;
-  if (targetEntityType === 'time_off_request') {
-    proposedPayload = { startDate: r.tor_start_date, endDate: r.tor_end_date, type: r.tor_type };
-  } else if (targetEntityType === 'employee_loan') {
-    proposedPayload = { fromOrgUnitId: r.el_from_org_unit_id, toOrgUnitId: r.el_to_org_unit_id, startDate: r.el_start_date, endDate: r.el_end_date };
-  } else if (targetEntityType === 'shift_swap_request') {
-    proposedPayload = { requesterAssignmentId: r.ssr_requester_assignment_id, targetAssignmentId: r.ssr_target_assignment_id };
-  } else {
-    proposedPayload = { policyId: r.pe_policy_id, targetType: r.pe_target_type, targetId: r.pe_target_id };
-  }
 
   return {
     id: r.id,
@@ -74,9 +59,8 @@ const mapRow = (r: any): PendingApprovalWithContext => {
     changeType,
     targetEntityType,
     targetEntityId,
-    proposedPayload,
-    justification,
-    proposerUserId,
+    description,
+    justification: r.justification,
   };
 };
 
@@ -97,17 +81,7 @@ export class PendingApprovalService {
       params.push(status);
     }
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT pa.*,
-              tor.user_id AS tor_user_id, tor.start_date AS tor_start_date, tor.end_date AS tor_end_date,
-              tor.type AS tor_type, tor.reason AS tor_reason,
-              el.user_id AS el_user_id, el.from_org_unit_id AS el_from_org_unit_id,
-              el.to_org_unit_id AS el_to_org_unit_id, el.start_date AS el_start_date,
-              el.end_date AS el_end_date, el.reason AS el_reason,
-              ssr.requester_user_id AS ssr_requester_user_id,
-              ssr.requester_assignment_id AS ssr_requester_assignment_id,
-              ssr.target_assignment_id AS ssr_target_assignment_id, ssr.notes AS ssr_notes,
-              pe.requested_by_user_id AS pe_requested_by_user_id, pe.policy_id AS pe_policy_id,
-              pe.target_type AS pe_target_type, pe.target_id AS pe_target_id, pe.reason AS pe_reason
+      `SELECT pa.*, COALESCE(tor.reason, el.reason, ssr.notes, pe.reason) AS justification
          FROM pending_approvals pa
          LEFT JOIN time_off_requests tor ON tor.id = pa.time_off_request_id
          LEFT JOIN employee_loans el ON el.id = pa.employee_loan_id
@@ -115,10 +89,19 @@ export class PendingApprovalService {
          LEFT JOIN policy_exception_requests pe ON pe.id = pa.policy_exception_id
         WHERE ${mayDecide.sql}
           ${statusClause}
-        ORDER BY pa.created_at DESC`,
+        ORDER BY pa.created_at DESC, pa.id DESC`,
       params
     );
-    return (rows as any[]).map(mapRow);
+    const descriptions = await describeRequests(
+      this.pool,
+      rows.map((r) => ({
+        timeOffRequestId: r.time_off_request_id,
+        employeeLoanId: r.employee_loan_id,
+        shiftSwapRequestId: r.shift_swap_request_id,
+        policyExceptionId: r.policy_exception_id,
+      }))
+    );
+    return rows.map((r, index) => mapRow(r, descriptions[index]));
   }
 
   async countForUser(userId: number): Promise<number> {

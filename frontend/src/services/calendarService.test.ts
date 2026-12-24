@@ -84,6 +84,25 @@ describe('buildFeedUrl', () => {
   });
 });
 
+describe('the address of a feed (#1194)', () => {
+  const configured = process.env.REACT_APP_API_URL;
+  afterEach(() => {
+    process.env.REACT_APP_API_URL = configured;
+  });
+
+  it.each([
+    ['', `${window.location.origin}/api/v1`],
+    ['https://api.example.com/api/v1', 'https://api.example.com/api/v1'],
+  ])('is complete with the API base "%s"', (apiBase, expected) => {
+    process.env.REACT_APP_API_URL = apiBase;
+    jest.isolateModules(() => {
+      const service = require('./calendarService') as typeof import('./calendarService');
+      expect(service.buildFeedUrl('abc')).toBe(`${expected}/calendar/feed.ics?token=abc`);
+      expect(service.buildAggregateFeedUrl('abc')).toBe(`${expected}/calendar/aggregate.ics?token=abc`);
+    });
+  });
+});
+
 /**
  * The aggregate feed URL.
  *
