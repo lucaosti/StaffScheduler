@@ -111,10 +111,11 @@ export class ReportsService {
               COALESCE(SUM(${HOURS_EXPR}), 0) AS hours,
               COALESCE(SUM(${HOURS_EXPR} * COALESCE(u.hourly_rate, 0)), 0) AS cost
          FROM departments d
-         LEFT JOIN shifts s ON s.department_id = d.id AND s.date BETWEEN ? AND ?
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id
-              AND ${WORKED_ASSIGNMENT}
-         LEFT JOIN users u ON sa.user_id = u.id${scope ? `
+         -- Joined as one: a shift nobody worked would otherwise add its hours.
+         LEFT JOIN (shifts s
+              JOIN shift_assignments sa ON sa.shift_id = s.id AND ${WORKED_ASSIGNMENT}
+              JOIN users u ON sa.user_id = u.id)
+           ON s.department_id = d.id AND s.date BETWEEN ? AND ?${scope ? `
         WHERE ${scope.sql}` : ''}
         GROUP BY d.id, d.name
         ORDER BY cost DESC`,
