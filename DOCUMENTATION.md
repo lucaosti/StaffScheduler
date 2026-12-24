@@ -368,7 +368,7 @@ or request a page.
 | `/api/skill-gap` | Skill gap analysis (`?departmentId=&start=&end=`, dates YYYY-MM-DD) | `report.read` |
 | `/api/audit-logs` | Audit trail viewer | `audit.read` |
 | `/api/notifications` | In-app notifications | authenticated |
-| `/api/import` | Bulk CSV import | `employee.manage` |
+| `/api/import` | CSV import of employees and shifts | `employee.manage` for employees, `shift.manage` for shifts |
 | `/api/calendar` | Calendar subscription tokens and iCal feeds (§7h) | authenticated for tokens; feeds authenticate by token |
 | `/api/events` | Server-sent events stream | authenticated |
 | `/api/directory` | User directory + vCard export/import | `user.read` |
@@ -541,6 +541,21 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
 
 On a phone with the native app the link opens in the browser: the app has no
 universal links. The person signs in to the app with the new password.
+
+### Importing files
+
+- **CSV**: employees need the columns `email`, `firstName`, `lastName` and `role`
+  (the name of a role) and may add `employeeId`, `phone`, `position` and
+  `hourlyRate`; shifts need `scheduleId`, `departmentId`, `date`, `startTime`,
+  `endTime`, `minStaff` and `maxStaff`. Columns may be in any order.
+- **A row is held to the schema of the single create endpoint**
+  (`createUserBody`, `createShiftBody`), so an import accepts nothing the API
+  would refuse. A CSV is imported whole or not at all: `400 IMPORT_INVALID` lists
+  the first problem of each refused row in `error.details`, by the row number a
+  spreadsheet shows. A vCard file instead skips the refused cards and names the
+  reason of each.
+- **No text of the database reaches the client**: a constraint a row violates is
+  reported in the words of `toAppError`.
 
 ### Mobile client: token-based variant
 

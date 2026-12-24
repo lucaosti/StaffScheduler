@@ -16,16 +16,20 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import bcrypt from 'bcrypt';
+import { z, ZodSafeParseResult } from 'zod';
 import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { grantRoles } from './RbacService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
-import { assertFitsSchedule } from './shiftPlacement';
-import { AppError } from '../errors';
+import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
+import { ConflictError, NotFoundError, toAppError } from '../errors';
+import { createShiftBody, createUserBody } from '../schemas';
 import { User } from '../types';
+import { firstProblem } from '../utils/firstProblem';
 
 interface ImportRowError {
   row: number;
@@ -37,28 +41,6 @@ export interface ImportResult {
   errors: ImportRowError[];
   /** Links to hand over; empty unless invitations were asked for without email. */
   invitationLinks?: InvitationLink[];
-}
-
-interface EmployeeRow {
-  email: string;
-  firstName: string;
-  lastName: string;
-  /** Role name to assign, resolved against the `roles` table at import time. */
-  roleName: string;
-  employeeId?: string;
-  phone?: string;
-  position?: string;
-  hourlyRate?: number;
-}
-
-interface ShiftRow {
-  scheduleId: number;
-  departmentId: number;
-  date: string;
-  startTime: string;
-  endTime: string;
-  minStaff: number;
-  maxStaff: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -106,104 +88,87 @@ export const parseCsv = (text: string): string[][] => {
     row.push(cell);
     rows.push(row);
   }
-  return rows.filter((r) => r.length > 0 && !(r.length === 1 && r[0] === ''));
+  return rows;
 };
 
-const headerIndex = (header: string[], name: string): number => {
-  const idx = header.findIndex((h) => h.trim().toLowerCase() === name.toLowerCase());
-  return idx;
-};
+interface Columns {
+  required: string[];
+  optional?: string[];
+  numeric: string[];
+}
 
-export const mapEmployeeRows = (rows: string[][]): { rows: EmployeeRow[]; errors: ImportRowError[] } => {
+interface MappedRows<T> {
+  rows: Array<T & { row: number }>;
+  errors: ImportRowError[];
+}
+
+/**
+ * Reads each row's cells by column name and holds them to the limits of the
+ * API. `row` is the number a spreadsheet shows, so blank rows are skipped but
+ * still counted.
+ */
+const mapRows = <T extends object>(
+  rows: string[][],
+  { required, optional = [], numeric }: Columns,
+  validate: (cells: Record<string, string | number>) => ZodSafeParseResult<T>
+): MappedRows<T> => {
   if (rows.length === 0) return { rows: [], errors: [{ row: 0, message: 'CSV is empty' }] };
-  const header = rows[0];
-  const emailIdx = headerIndex(header, 'email');
-  const firstIdx = headerIndex(header, 'firstName');
-  const lastIdx = headerIndex(header, 'lastName');
-  const roleIdx = headerIndex(header, 'role');
-  const employeeIdIdx = headerIndex(header, 'employeeId');
-  const phoneIdx = headerIndex(header, 'phone');
-  const positionIdx = headerIndex(header, 'position');
-  const hourlyRateIdx = headerIndex(header, 'hourlyRate');
-
-  if (emailIdx < 0 || firstIdx < 0 || lastIdx < 0 || roleIdx < 0) {
-    return {
-      rows: [],
-      errors: [{ row: 1, message: 'Missing required columns: email, firstName, lastName, role' }],
-    };
-  }
-
-  const errors: ImportRowError[] = [];
-  const out: EmployeeRow[] = [];
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    const roleName = (r[roleIdx] || '').trim();
-    if (roleName.length === 0) {
-      errors.push({ row: i + 1, message: 'Missing role' });
-      continue;
-    }
-    const email = (r[emailIdx] || '').trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      errors.push({ row: i + 1, message: `Invalid email '${email}'` });
-      continue;
-    }
-    const hourlyRateRaw = hourlyRateIdx >= 0 ? (r[hourlyRateIdx] || '').trim() : '';
-    const hourlyRate = hourlyRateRaw ? parseFloat(hourlyRateRaw) : undefined;
-    out.push({
-      email,
-      firstName: (r[firstIdx] || '').trim(),
-      lastName: (r[lastIdx] || '').trim(),
-      roleName,
-      employeeId: employeeIdIdx >= 0 ? (r[employeeIdIdx] || '').trim() || undefined : undefined,
-      phone: phoneIdx >= 0 ? (r[phoneIdx] || '').trim() || undefined : undefined,
-      position: positionIdx >= 0 ? (r[positionIdx] || '').trim() || undefined : undefined,
-      hourlyRate: hourlyRate !== undefined && !isNaN(hourlyRate) ? hourlyRate : undefined,
-    });
-  }
-  return { rows: out, errors };
-};
-
-export const mapShiftRows = (rows: string[][]): { rows: ShiftRow[]; errors: ImportRowError[] } => {
-  if (rows.length === 0) return { rows: [], errors: [{ row: 0, message: 'CSV is empty' }] };
-  const header = rows[0];
-  const required = ['scheduleId', 'departmentId', 'date', 'startTime', 'endTime', 'minStaff', 'maxStaff'];
-  const idx: Record<string, number> = {};
-  for (const name of required) idx[name] = headerIndex(header, name);
-  const missing = required.filter((n) => idx[n] < 0);
+  const header = rows[0].map((name) => name.trim().toLowerCase());
+  const missing = required.filter((name) => !header.includes(name.toLowerCase()));
   if (missing.length > 0) {
     return { rows: [], errors: [{ row: 1, message: `Missing required columns: ${missing.join(', ')}` }] };
   }
-  const errors: ImportRowError[] = [];
-  const out: ShiftRow[] = [];
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    const scheduleId = Number(r[idx.scheduleId]);
-    const departmentId = Number(r[idx.departmentId]);
-    const minStaff = Number(r[idx.minStaff]);
-    const maxStaff = Number(r[idx.maxStaff]);
-    const date = (r[idx.date] || '').trim();
-    const startTime = (r[idx.startTime] || '').trim();
-    const endTime = (r[idx.endTime] || '').trim();
-    if (
-      !Number.isFinite(scheduleId) ||
-      !Number.isFinite(departmentId) ||
-      !Number.isFinite(minStaff) ||
-      !Number.isFinite(maxStaff)
-    ) {
-      errors.push({ row: i + 1, message: 'Numeric column failed to parse' });
-      continue;
+
+  const mapped: MappedRows<T> = { rows: [], errors: [] };
+  rows.forEach((line, index) => {
+    if (index === 0 || line.every((cell) => cell.trim() === '')) return;
+    const row = index + 1;
+    const cells: Record<string, string | number> = {};
+    for (const name of [...required, ...optional]) {
+      const text = line[header.indexOf(name.toLowerCase())]?.trim();
+      if (text) cells[name] = numeric.includes(name) ? Number(text) : text;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      errors.push({ row: i + 1, message: `Invalid date '${date}', expected YYYY-MM-DD` });
-      continue;
+    const blank = required.find((name) => !(name in cells));
+    if (blank) {
+      mapped.errors.push({ row, message: `Missing ${blank}` });
+      return;
     }
-    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(startTime) || !/^\d{2}:\d{2}(:\d{2})?$/.test(endTime)) {
-      errors.push({ row: i + 1, message: 'Invalid HH:mm time' });
-      continue;
-    }
-    out.push({ scheduleId, departmentId, date, startTime, endTime, minStaff, maxStaff });
-  }
-  return { rows: out, errors };
+    const result = validate(cells);
+    if (result.success) mapped.rows.push({ ...result.data, row });
+    else mapped.errors.push({ row, message: firstProblem(result.error) });
+  });
+  return mapped;
+};
+
+const employeeRow = createUserBody.and(z.object({ role: z.string() }));
+
+export const mapEmployeeRows = (rows: string[][]) =>
+  mapRows(
+    rows,
+    {
+      required: ['email', 'firstName', 'lastName', 'role'],
+      optional: ['employeeId', 'phone', 'position', 'hourlyRate'],
+      numeric: ['hourlyRate'],
+    },
+    // The credential is chosen for the whole file, not per row.
+    (cells) => employeeRow.safeParse({ ...cells, sendInvitation: true })
+  );
+
+export const mapShiftRows = (rows: string[][]) =>
+  mapRows(
+    rows,
+    {
+      required: ['scheduleId', 'departmentId', 'date', 'startTime', 'endTime', 'minStaff', 'maxStaff'],
+      numeric: ['scheduleId', 'departmentId', 'minStaff', 'maxStaff'],
+    },
+    (cells) => createShiftBody.safeParse(cells)
+  );
+
+/** Why the API refuses a row; an internal fault is thrown on. */
+const rowError = (row: number, err: unknown): ImportRowError => {
+  const refusal = toAppError(err);
+  if (!refusal) throw err;
+  return { row, message: refusal.message };
 };
 
 /* ------------------------------------------------------------------ */
@@ -212,6 +177,28 @@ export const mapShiftRows = (rows: string[][]): { rows: ShiftRow[]; errors: Impo
 
 export class BulkImportService {
   constructor(private pool: Pool) {}
+
+  /** Writes every row in one transaction, or none when any is refused. */
+  private async writeAll<T extends { row: number }>(
+    rows: T[],
+    write: (conn: PoolConnection, row: T) => Promise<void>
+  ): Promise<ImportResult> {
+    return usingConnection(this.pool, async (conn) => {
+      try {
+        await conn.beginTransaction();
+        const errors: ImportRowError[] = [];
+        for (const row of rows) {
+          await write(conn, row).catch((err) => errors.push(rowError(row.row, err)));
+        }
+        if (errors.length > 0) await conn.rollback();
+        else await conn.commit();
+        return { inserted: errors.length > 0 ? 0 : rows.length, errors };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  }
 
   /**
    * Everyone imported belongs to `orgUnitId`. Without a `defaultPassword` they
@@ -224,75 +211,41 @@ export class BulkImportService {
     // Rows name their role, so an import is a role grant like any other and is
     // held to the same anti-escalation rule — checked for the whole file before
     // anything is written, consistent with the all-or-nothing import (#809).
-    await new UserAuthorityService(this.pool, 'employee.manage').assertCanAssignRoleNames(actor, rows.map((r) => r.roleName));
+    await new UserAuthorityService(this.pool, 'employee.manage').assertCanAssignRoleNames(actor, rows.map((r) => r.role));
 
-    return usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
-        const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
-        const invitations = new PasswordTokenService(this.pool);
-        const invitationLinks: InvitationLink[] = [];
-        let inserted = 0;
-        for (let i = 0; i < rows.length; i++) {
-          const r = rows[i];
-          const [existing] = await conn.execute<RowDataPacket[]>(
-            `SELECT id FROM users WHERE email = ? LIMIT 1`,
-            [r.email]
-          );
-          if (existing.length > 0) {
-            await conn.rollback();
-            return {
-              inserted: 0,
-              errors: [{ row: i + 2, message: `Email already exists: ${r.email}` }],
-            };
-          }
-          const [roleRows] = await conn.execute<RowDataPacket[]>(
-            `SELECT id FROM roles WHERE name = ? LIMIT 1`,
-            [r.roleName]
-          );
-          if (roleRows.length === 0) {
-            await conn.rollback();
-            return {
-              inserted: 0,
-              errors: [{ row: i + 2, message: `Unknown role: ${r.roleName}` }],
-            };
-          }
-          const roleId = (roleRows[0] as any).id as number;
-          const [userRes] = await conn.execute<ResultSetHeader>(
-            `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, position, hourly_rate, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-            [
-              r.email,
-              passwordHash,
-              r.firstName,
-              r.lastName,
-              r.employeeId ?? null,
-              r.phone ?? null,
-              r.position ?? null,
-              r.hourlyRate ?? null,
-            ]
-          );
-          await conn.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES (?, ?, NULL)`,
-            [userRes.insertId, roleId]
-          );
-          await conn.execute(
-            'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
-            [userRes.insertId, orgUnitId]
-          );
-          if (defaultPassword === undefined) {
-            const link = await invitations.invite(userRes.insertId, conn);
-            if (link) invitationLinks.push({ email: r.email, link });
-          }
-          inserted++;
-        }
-        await conn.commit();
-        return { inserted, errors: [], invitationLinks };
-      } catch (err) {
-        await conn.rollback();
-        throw err;
+    const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
+    const invitations = new PasswordTokenService(this.pool);
+    const invitationLinks: InvitationLink[] = [];
+    const result = await this.writeAll(rows, async (conn, r) => {
+      const [existing] = await conn.execute<RowDataPacket[]>(
+        `SELECT id FROM users WHERE email = ? OR employee_id = ? LIMIT 1`,
+        [r.email, r.employeeId ?? null]
+      );
+      if (existing.length > 0) throw new ConflictError(`Email or employee ID already exists: ${r.email}`);
+      const [roleRows] = await conn.execute<RowDataPacket[]>(`SELECT id FROM roles WHERE name = ? LIMIT 1`, [r.role]);
+      if (roleRows.length === 0) throw new NotFoundError(`Unknown role: ${r.role}`);
+      const [{ insertId: userId }] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, position, hourly_rate, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        [
+          r.email,
+          passwordHash,
+          r.firstName,
+          r.lastName,
+          r.employeeId ?? null,
+          r.phone ?? null,
+          r.position ?? null,
+          r.hourlyRate ?? null,
+        ]
+      );
+      await grantRoles(conn, userId, [roleRows[0].id]);
+      await conn.execute('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [userId, orgUnitId]);
+      if (defaultPassword === undefined) {
+        const link = await invitations.invite(userId, conn);
+        if (link) invitationLinks.push({ email: r.email, link });
       }
     });
+    return { ...result, invitationLinks };
   }
 
   /**
@@ -310,33 +263,14 @@ export class BulkImportService {
     await policy.assertReach(actor, 'shift.manage', 'schedule', rows.map((r) => r.scheduleId));
     await policy.assertReach(actor, 'shift.manage', 'department', rows.map((r) => r.departmentId));
 
-    return usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
-        for (const [i, r] of rows.entries()) {
-          try {
-            await assertFitsSchedule(conn, r.scheduleId, r);
-          } catch (err) {
-            if (!(err instanceof AppError)) throw err;
-            errors.push({ row: i + 2, message: err.message });
-            continue;
-          }
-          await conn.execute<ResultSetHeader>(
-            `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
-            [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.minStaff, r.maxStaff]
-          );
-        }
-        if (errors.length > 0) {
-          await conn.rollback();
-          return { inserted: 0, errors };
-        }
-        await conn.commit();
-        return { inserted: rows.length, errors };
-      } catch (err) {
-        await conn.rollback();
-        throw err;
-      }
+    return this.writeAll(rows, async (conn, r) => {
+      await assertFitsSchedule(conn, r.scheduleId, r);
+      await assertActiveDepartment(conn, r.departmentId);
+      await conn.execute(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
+        [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.minStaff, r.maxStaff]
+      );
     });
   }
 }

@@ -2,7 +2,7 @@
  * Extended UserDirectoryService tests — covers:
  *   - `removeField`: returns true on deletion, false when key not found.
  *   - `importVcf` with X-prefixed custom fields: they are stored as user_custom_fields rows.
- *   - `importVcf` DB error: skips the card and surfaces the error reason.
+ *   - `importVcf` DB error: skips the card without the text of the driver.
  */
 
 import { UserDirectoryService } from '../services/UserDirectoryService';
@@ -103,7 +103,7 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
 });
 
 describe('UserDirectoryService.importVcf — DB error handling', () => {
-  it('skips the card and records the error reason when the DB throws', async () => {
+  it('skips the card without repeating the text of the driver', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]);
     conn.execute.mockRejectedValueOnce(new Error('deadlock detected'));
@@ -122,9 +122,21 @@ describe('UserDirectoryService.importVcf — DB error handling', () => {
     expect(out.skipped).toHaveLength(1);
     expect(out.skipped[0]).toMatchObject({
       email: 'broken@example.com',
-      reason: 'deadlock detected',
+      reason: 'An internal error occurred',
     });
     expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('names the rule a card violates in the database', async () => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockRejectedValueOnce(Object.assign(new Error("Duplicate entry 'E-1' for key 'users.employee_id'"), { code: 'ER_DUP_ENTRY' }));
+    const out = await new UserDirectoryService(pool).importVcf(
+      'BEGIN:VCARD\r\nFN:Second Holder\r\nEMAIL:second@example.com\r\nX-EMPLOYEE-ID:E-1\r\nEND:VCARD\r\n',
+      { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
+    );
+    expect(out.skipped).toEqual([{ email: 'second@example.com', reason: 'A record with the same values already exists' }]);
   });
 });
 

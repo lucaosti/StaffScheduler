@@ -41,6 +41,28 @@ describe('parseCsv', () => {
 });
 
 describe('mapEmployeeRows', () => {
+  const HEADER = 'email,firstName,lastName,role,employeeId,phone,position,hourlyRate\n';
+
+  it.each([
+    ['an overlong name', `a@x.com,${'A'.repeat(101)},Ann,Manager,,,,`, /^firstName: /],
+    ['an overlong phone number', `a@x.com,A,Ann,Manager,,${'5'.repeat(21)},,`, /^phone: /],
+    ['an hourly rate out of range', 'a@x.com,A,Ann,Manager,,,,100000000', /^hourlyRate: /],
+    ['a negative hourly rate', 'a@x.com,A,Ann,Manager,,,,-1', /^hourlyRate: /],
+    ['an hourly rate that is not a number', 'a@x.com,A,Ann,Manager,,,,abc', /^hourlyRate: /],
+    ['a malformed email', 'not-an-email,A,Ann,Manager,,,,', /^email: /],
+    ['a blank name', 'a@x.com,,Ann,Manager,,,,', /^Missing firstName$/],
+  ])('reports %s with its row', (_label, line, message) => {
+    const out = mapEmployeeRows(parseCsv(`${HEADER}ok@x.com,O,K,Manager,,,,\n${line}\n`));
+    expect(out.rows.map((r) => r.email)).toEqual(['ok@x.com']);
+    expect(out.errors).toEqual([{ row: 3, message: expect.stringMatching(message) }]);
+  });
+
+  it('numbers rows as a spreadsheet does, blank ones included', () => {
+    const out = mapEmployeeRows(parseCsv(`${HEADER}\na@x.com,A,Ann,Manager,,,,\n,,,,,,,\nb@x.com,B,Bob,,,,,\n`));
+    expect(out.rows).toEqual([expect.objectContaining({ row: 3, email: 'a@x.com' })]);
+    expect(out.errors).toEqual([{ row: 5, message: 'Missing role' }]);
+  });
+
   it('reports an empty CSV', () => {
     const out = mapEmployeeRows([]);
     expect(out.errors[0].message).toBe('CSV is empty');
@@ -62,20 +84,6 @@ describe('mapEmployeeRows', () => {
     expect(out.rows.map((r) => r.email)).toEqual(['a@x.com', 'c@x.com']);
     expect(out.errors).toHaveLength(1);
     expect(out.errors[0].row).toBe(3);
-  });
-
-  it('rejects a blank email cell as invalid rather than crashing', () => {
-    const out = mapEmployeeRows([
-      ['email', 'firstName', 'lastName', 'role'],
-      ['', 'A', 'A', 'Manager'],
-    ]);
-    expect(out.errors[0].message).toMatch(/Invalid email/);
-  });
-
-  it('rejects rows with malformed emails', () => {
-    const csv = parseCsv('email,firstName,lastName,role\nnot-an-email,X,Y,employee\n');
-    const out = mapEmployeeRows(csv);
-    expect(out.errors[0].message).toMatch(/Invalid email/);
   });
 
   it('leaves optional fields undefined when their columns are absent', () => {
@@ -109,19 +117,6 @@ describe('mapEmployeeRows', () => {
     expect(row.position).toBeUndefined();
     expect(row.hourlyRate).toBeUndefined();
   });
-
-  it('drops a non-numeric hourlyRate to undefined instead of NaN', () => {
-    const csv = parseCsv('email,firstName,lastName,role,hourlyRate\na@x.com,A,Ann,Manager,not-a-number\n');
-    const [row] = mapEmployeeRows(csv).rows;
-    expect(row.hourlyRate).toBeUndefined();
-  });
-
-  it('falls back to empty strings when firstName/lastName cells are blank', () => {
-    const csv = parseCsv('email,firstName,lastName,role\na@x.com,,,Manager\n');
-    const [row] = mapEmployeeRows(csv).rows;
-    expect(row.firstName).toBe('');
-    expect(row.lastName).toBe('');
-  });
 });
 
 describe('mapShiftRows', () => {
@@ -141,6 +136,7 @@ describe('mapShiftRows', () => {
     const out = mapShiftRows(csv);
     expect(out.rows).toHaveLength(1);
     expect(out.rows[0]).toEqual({
+      row: 2,
       scheduleId: 1,
       departmentId: 2,
       date: '2026-05-01',
@@ -149,7 +145,21 @@ describe('mapShiftRows', () => {
       minStaff: 2,
       maxStaff: 4,
     });
-    expect(out.errors).toHaveLength(3);
+    expect(out.errors).toEqual([
+      { row: 3, message: expect.stringMatching(/^date: /) },
+      { row: 4, message: expect.stringMatching(/^endTime: /) },
+      { row: 5, message: expect.stringMatching(/^departmentId: /) },
+    ]);
+  });
+
+  it.each([
+    ['a number out of range', '1,2,2026-05-01,07:00,15:00,2,2147483648', /^maxStaff: /],
+    ['more minimum than maximum staff', '1,2,2026-05-01,07:00,15:00,3,2', /^maxStaff: /],
+    ['a shift of zero length', '1,2,2026-05-01,07:00,07:00,1,2', /^endTime: /],
+    ['a blank number', '1,2,2026-05-01,07:00,15:00,,2', /^Missing minStaff$/],
+  ])('reports %s with its row', (_label, line, message) => {
+    const out = mapShiftRows(parseCsv(`scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${line}\n`));
+    expect(out).toEqual({ rows: [], errors: [{ row: 2, message: expect.stringMatching(message) }] });
   });
 
   it('reports missing columns when the header is incomplete', () => {
@@ -157,15 +167,12 @@ describe('mapShiftRows', () => {
     expect(out.errors[0].message).toMatch(/Missing required columns/);
   });
 
-  it('treats a row shorter than the header as blank date/startTime/endTime cells', () => {
+  it('reports the first cell missing from a row shorter than the header', () => {
     const out = mapShiftRows([
       ['scheduleId', 'departmentId', 'date', 'startTime', 'endTime', 'minStaff', 'maxStaff'],
-      ['1', '2'], // date/startTime/endTime/minStaff/maxStaff cells missing entirely
+      ['1', '2'],
     ]);
-    expect(out.rows).toHaveLength(0);
-    // minStaff/maxStaff parse to NaN first, so this hits the numeric-column error,
-    // not the date one — mapShiftRows checks numbers before dates/times.
-    expect(out.errors[0].message).toMatch(/Numeric column failed to parse/);
+    expect(out).toEqual({ rows: [], errors: [{ row: 2, message: 'Missing date' }] });
   });
 });
 

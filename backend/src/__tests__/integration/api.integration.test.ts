@@ -3456,6 +3456,84 @@ describe('user-management authority (#809, #810)', () => {
       expect(await unitsOf(email)).toEqual([{ unit, isPrimary: 1 }]);
     });
   });
+
+  describe('a file is held to the limits of the API (#1187)', () => {
+    const send = async (path: string, body: Record<string, unknown>) =>
+      request(app).post(`/api/v1${path}`).set('Cookie', await authCookie()).send(body);
+    const credentials = () => ({ orgUnitId, defaultPassword: 'Password1!' });
+    const EMPLOYEES = 'email,firstName,lastName,role,employeeId,hourlyRate';
+    const SHIFTS = 'scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff';
+
+    it.each([
+      ['a cell that is too long', 'L'.repeat(101), '', 'firstName'],
+      ['a number out of range', 'L', '100000000', 'hourlyRate'],
+    ])('reports %s in an employee row and creates nobody', async (_label, firstName, hourlyRate, field) => {
+      const good = `limits-${tag()}@example.com`;
+      const res = await send('/import/employees', {
+        csv: `${EMPLOYEES}\n${good},O,K,Employee,,\nlimits-bad-${tag()}@example.com,${firstName},K,Employee,,${hourlyRate}`,
+        ...credentials(),
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({
+        code: 'IMPORT_INVALID',
+        details: [{ row: 3, message: expect.stringMatching(new RegExp(`^${field}: `)) }],
+      });
+      expect(await userByEmail(good)).toBeNull();
+    });
+
+    it('reports an employee ID already in use by its row', async () => {
+      const employeeId = tag().slice(-20);
+      const [first, second] = [`limits-${tag()}@example.com`, `limits-${tag()}@example.com`];
+      const res = await send('/import/employees', {
+        csv: `${EMPLOYEES}\n${first},O,K,Employee,${employeeId},\n${second},O,K,Employee,${employeeId},`,
+        ...credentials(),
+      });
+      expect(res.body.error.details).toEqual([{ row: 3, message: `Email or employee ID already exists: ${second}` }]);
+      expect(await userByEmail(first)).toBeNull();
+    });
+
+    it.each([
+      ['a cell that is too long', () => `${scheduleId},${departmentId},${inDays(24)},${'0'.repeat(300)}9:00,17:00,1,2`, /^startTime: /],
+      ['a number out of range', () => `${scheduleId},${departmentId},${inDays(24)},09:00,17:00,1,2147483648`, /^maxStaff: /],
+      ['a schedule that does not exist', () => `2147483647,${departmentId},${inDays(24)},09:00,17:00,1,2`, /^Schedule not found$/],
+    ])('reports %s in a shift row and creates nothing', async (_label, line, message) => {
+      const good = `${scheduleId},${departmentId},${inDays(24)},03:07,17:00,1,2`;
+      const res = await send('/import/shifts', { csv: `${SHIFTS}\n${good}\n${line()}` });
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toEqual([{ row: 3, message: expect.stringMatching(message) }]);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>("SELECT id FROM shifts WHERE start_time = '03:07:00'");
+      expect(rows).toEqual([]);
+    });
+
+    it('refuses a shift in an inactive department by its row', async () => {
+      const inactive = await makeDepartment();
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES ('Limits', CURDATE(), CURDATE() + INTERVAL 27 DAY, ?, 'draft', ?)`,
+        [inactive, userId]
+      );
+      await admin.query('UPDATE departments SET is_active = 0 WHERE id = ?', [inactive]);
+      const res = await send('/import/shifts', { csv: `${SHIFTS}\n${schedule.insertId},${inactive},${inDays(24)},09:00,17:00,1,2` });
+      expect(res.body.error.details).toEqual([{ row: 2, message: 'Department not found' }]);
+    });
+
+    it('skips a vCard the database would refuse, without its text', async () => {
+      const employeeId = tag().slice(-20);
+      const card = (name: string, email: string) => `BEGIN:VCARD\nFN:${name}\nEMAIL:${email}\nX-EMPLOYEE-ID:${employeeId}\nEND:VCARD`;
+      const [long, first, second] = ['a', 'b', 'c'].map((name) => `limits-${name}-${tag()}@example.com`);
+      const res = await send('/directory/import-vcard', {
+        vcf: [card(`${'L'.repeat(101)} K`, long), card('O K', first), card('O K', second)].join('\n'),
+        ...credentials(),
+      });
+      expect(res.body.data).toMatchObject({
+        inserted: 1,
+        skipped: [
+          { email: long, reason: expect.stringMatching(/^firstName: /) },
+          { email: second, reason: 'A record with the same values already exists' },
+        ],
+      });
+    });
+  });
 });
 
 /**

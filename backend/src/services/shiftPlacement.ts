@@ -33,3 +33,11 @@ export const assertFitsSchedule = async (
     throw new ValidationError("The date must be within the schedule's period");
   }
 };
+
+export const assertActiveDepartment = async (conn: PoolConnection, departmentId: number): Promise<void> => {
+  const [rows] = await conn.execute<RowDataPacket[]>(
+    'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
+    [departmentId]
+  );
+  if (rows.length === 0) throw new NotFoundError('Department not found');
+};
