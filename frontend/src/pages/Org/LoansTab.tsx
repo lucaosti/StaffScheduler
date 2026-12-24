@@ -1,7 +1,7 @@
 /**
  * LoansTab — create a cross-department loan request, view the list, and act
- * on pending ones. Auto-approval is enforced server-side via
- * `approval_matrix`; this just shows whatever `status` the backend returns.
+ * on pending ones. Auto-approval is decided server-side by the
+ * `Loan.Request` workflow; this just shows whatever `status` the backend returns.
  * See OrgManagement.tsx.
  *
  * @author Luca Ostinelli
@@ -13,19 +13,21 @@ import { OrgUnit } from '../../types';
 import * as orgService from '../../services/orgService';
 import type { EmployeeLoan } from '../../services/orgService';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import EmptyState from '../../components/EmptyState';
 
 interface Props {
   units: OrgUnit[];
   loans: EmployeeLoan[];
-  isManager: boolean;
   refreshLoans: () => void;
   setError: (message: string | null) => void;
 }
 
-const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setError }) => {
+const LoansTab: React.FC<Props> = ({ units, loans, refreshLoans, setError }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canRequest = can(user, 'loan.request');
+  const canDecide = can(user, 'loan.approve');
   const [busy, setBusy] = useState(false);
   const [loanForm, setLoanForm] = useState({
     userId: '',
@@ -38,7 +40,6 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
 
   const handleCreateLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isManager) return;
     setBusy(true);
     setError(null);
     try {
@@ -101,7 +102,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
   return (
     <div className="card">
       <div className="card-body">
-        {isManager && (
+        {canRequest && (
           <form className="row g-2 mb-3" onSubmit={handleCreateLoan}>
             <div className="col-md-2">
               <input
@@ -218,7 +219,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
                     </span>
                   </td>
                   <td className="text-end">
-                    {l.status === 'pending' && isManager && (
+                    {l.status === 'pending' && canDecide && (
                       <>
                         <button
                           className="btn btn-sm btn-outline-success me-1"

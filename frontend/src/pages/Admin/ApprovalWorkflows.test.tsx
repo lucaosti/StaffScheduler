@@ -31,7 +31,6 @@ const {
 const WF_1 = {
   id: 1,
   changeType: 'TimeOff.Request',
-  requireAll: false,
   description: 'Time off approval chain',
   steps: [
     {
@@ -51,8 +50,7 @@ const WF_1 = {
 
 const WF_2 = {
   id: 2,
-  changeType: 'Schedule.Publish',
-  requireAll: true,
+  changeType: 'ShiftSwap.Request',
   description: null,
   steps: [],
   createdAt: '2024-01-11T08:00:00.000Z',
@@ -77,7 +75,7 @@ describe('<ApprovalWorkflows />', () => {
   it('shows workflows after loading', async () => {
     render(<ApprovalWorkflows />);
     expect(await screen.findByText('TimeOff.Request')).toBeInTheDocument();
-    expect(screen.getByText('Schedule.Publish')).toBeInTheDocument();
+    expect(screen.getByText('ShiftSwap.Request')).toBeInTheDocument();
   });
 
   it('shows "no workflows" when list is empty', async () => {

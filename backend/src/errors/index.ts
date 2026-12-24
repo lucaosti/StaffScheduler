@@ -93,3 +93,23 @@ export class OptimizationFailedError extends AppError {
     super(message, 500, 'OPTIMIZATION_FAILED');
   }
 }
+
+/*
+ * What a constraint failure means to the client, by MySQL code. A backstop:
+ * services still check what deserves its own message, and a race or a rule
+ * against the stored row ends here. The driver's text is never sent (#895).
+ */
+const CONSTRAINT_ERRORS: Record<string, AppError> = {
+  ER_DUP_ENTRY: new ConflictError('A record with the same values already exists'),
+  ER_ROW_IS_REFERENCED_2: new AppError('This record is still in use', 409, 'IN_USE'),
+  ER_NO_REFERENCED_ROW_2: new AppError('A referenced record does not exist', 422, 'REFERENCE_NOT_FOUND'),
+  ER_CHECK_CONSTRAINT_VIOLATED: new AppError(
+    'The values contradict each other or the stored record',
+    400,
+    'CONSTRAINT_VIOLATION'
+  ),
+};
+
+/** The error to show the client, or undefined for an internal fault. */
+export const toAppError = (err: unknown): AppError | undefined =>
+  err instanceof AppError ? err : CONSTRAINT_ERRORS[(err as { code?: string } | null)?.code ?? ''];

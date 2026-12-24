@@ -16,7 +16,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, idAndUserIdParam, createOnCallPeriodBody, updateOnCallPeriodBody, onCallAssignBody, onCallMineQuery, onCallPeriodListQuery } from '../schemas';
 import { OnCallService } from '../services/OnCallService';
@@ -36,7 +36,7 @@ export const createOnCallRouter = (pool: Pool): Router => {
   // caller's org-unit scope (#813 review).
   const scope = accessScope(pool);
 
-  router.use(authenticate);
+  router.use(authenticate, requireModuleForUser('on_call'));
 
   router.get('/me', validateQuery(onCallMineQuery), async (req: Request, res: Response) => {
     const { start: rangeStart, end: rangeEnd } = res.locals.query;

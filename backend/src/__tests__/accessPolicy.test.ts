@@ -264,7 +264,6 @@ describe('AccessPolicy', () => {
       ['timeOff', 'Time-off request'],
       ['onCallPeriod', 'On-call period'],
       ['shiftTemplate', 'Shift template'],
-      ['changeRequest', 'Change request'],
       ['policyException', 'Policy exception'],
       ['shiftSwap', 'Shift swap request'],
       ['attendance', 'Attendance record'],

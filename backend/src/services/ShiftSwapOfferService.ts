@@ -302,6 +302,7 @@ export class ShiftSwapOfferService {
       }
     });
 
+    let autoApprove: boolean | undefined;
     if (workflow && workflow.steps.length > 0) {
       const pa = await this.decisions.createPendingApprovalForStep(
         workflow.id,
@@ -324,6 +325,7 @@ export class ShiftSwapOfferService {
           'No approver could be resolved for this shift swap — approver resolution changed since the offer was posted. Ask an administrator to fix the assignment, then try claiming again.'
         );
       }
+      autoApprove = pa.autoApprove;
     }
 
     logger.info(`Open shift offer claimed: offer=${offerId} swap=${created.id} claimer=${claimerUserId}`);
@@ -343,6 +345,8 @@ export class ShiftSwapOfferService {
       body: `Someone claimed your open shift and offered a swap back (request #${created.id}), now awaiting manager approval.`,
     });
 
-    return created;
+    return this.decisions.approveOwnStep(autoApprove, created, (note) =>
+      this.swaps.approve(created.id, offer.userId, note)
+    );
   }
 }
