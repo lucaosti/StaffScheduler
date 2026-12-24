@@ -36,7 +36,7 @@ export function useNotificationMutations() {
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: notificationsKey });
 
   return {
-    markRead: useMutation({ mutationFn: markNotificationRead, onSuccess }),
-    markAllRead: useMutation({ mutationFn: markAllNotificationsRead, onSuccess }),
+    markRead: useMutation({ mutationFn: (id: number) => markNotificationRead(id), onSuccess }),
+    markAllRead: useMutation({ mutationFn: () => markAllNotificationsRead(), onSuccess }),
   };
 }
