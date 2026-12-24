@@ -85,7 +85,7 @@ describe('UnavailabilityService.declare', () => {
 
 describe('UnavailabilityService.list', () => {
   it.each([
-    ['nobody else', [], /un\.user_id = \? OR 1 = 0/, [7]],
+    ['nobody else', [], /un\.user_id = \? OR un\.user_id IN \(SELECT user_id FROM user_org_units WHERE 1 = 0\)/, [7]],
     ['the people of some units', [4], /un\.user_id = \? OR un\.user_id IN/, [7, 4]],
     ['everyone', undefined, /un\.user_id = \? OR 1 = 1/, [7]],
   ])('returns calendar days of the caller and of %s', async (_name, units, where, params) => {
