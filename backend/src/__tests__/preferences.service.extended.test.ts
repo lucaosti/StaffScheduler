@@ -1,7 +1,5 @@
 /**
- * Extended PreferencesService tests — covers:
- *   - `minHoursPerWeek < 0` → 'must be non-negative'.
- *   - parseJsonArray: handling of null, direct arrays, and non-array JSON values.
+ * Extended PreferencesService tests: `minHoursPerWeek < 0` → 'must be non-negative'.
  */
 
 import { PreferencesService } from '../services/PreferencesService';
@@ -16,8 +14,6 @@ const buildRow = (overrides: Record<string, unknown> = {}) => ({
   max_hours_per_week: 40,
   min_hours_per_week: 0,
   max_consecutive_days: 5,
-  preferred_shifts: '[1,2]',
-  avoid_shifts: '[]',
   notes: null,
   updated_at: '2026-04-26T12:00:00.000Z',
   ...overrides,
@@ -42,36 +38,3 @@ describe('PreferencesService.upsert — minHoursPerWeek validation', () => {
     expect(result.minHoursPerWeek).toBe(0);
   });
 });
-
-describe('parseJsonArray — non-array/non-string fallback', () => {
-  it('returns [] for a null preferred_shifts value', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildRow({ preferred_shifts: null, avoid_shifts: null })], null]);
-
-    const service = new PreferencesService(pool);
-    const out = await service.getByUserId(7);
-    expect(out?.preferredShifts).toEqual([]);
-    expect(out?.avoidShifts).toEqual([]);
-  });
-
-  it('returns [] for an already-parsed array value (direct array from DB)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildRow({ preferred_shifts: [10, 20], avoid_shifts: [] })], null]);
-
-    const service = new PreferencesService(pool);
-    const out = await service.getByUserId(7);
-    expect(out?.preferredShifts).toEqual([10, 20]);
-    expect(out?.avoidShifts).toEqual([]);
-  });
-
-  it('returns [] when the JSON string parses to a non-array (e.g. an object)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildRow({ preferred_shifts: '{"a":1}', avoid_shifts: '42' })], null]);
-
-    const service = new PreferencesService(pool);
-    const out = await service.getByUserId(7);
-    expect(out?.preferredShifts).toEqual([]);
-    expect(out?.avoidShifts).toEqual([]);
-  });
-});
-

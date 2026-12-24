@@ -951,7 +951,7 @@ with the result.
 Entry point: `backend/src/optimization/ScheduleOptimizerORTools.ts`  
 Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.generateOptimizedSchedule`
 
-**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`.
+**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`, those who prefer the shift first and those who avoid it last. When preferences leave more places unfilled than the plan made without them, that plan is returned instead.
 
 **Constraints enforced (in evaluation order inside `evaluateCandidate`)**:
 
@@ -1023,7 +1023,7 @@ same set as hard constraints — the parity suite keeps the two aligned.
 
 **Known limitations**:
 - No backtracking: a locally greedy choice can block a later shift from being staffed. The CP-SAT path solves this globally, which is why `or-tools` is the default and greedy is a signalled draft/fallback.
-- Employee ordering within the candidate list is deterministic (input order) and not optimized for fairness. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
+- Employee ordering within the candidate list is deterministic (shift preferences, then input order) and not optimized for fairness. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
 
 ### Python CP-SAT solver (`schedule_optimizer.py`)
 
@@ -1273,6 +1273,8 @@ Managing devices and geofences follows the rule for editing the department itsel
 | `attendance.early_clock_out_grace_minutes` | 10 | The same for an early or missing clock-out. |
 
 `GET /api/preferences/me/limits` answers the working-time limits that apply to the caller today; Settings → Work Preferences shows them.
+
+**Shift preferences.** On the same page every signed-in person marks a weekday and a time of day as preferred or avoided (`GET` and `PUT /api/preferences/me/shifts`, table `user_shift_preferences`; the `PUT` replaces the whole list). The weekday is the one the shift starts on. A morning shift starts from 04:00 to 11:59, an afternoon shift from 12:00 to 17:59 and a night shift from 18:00 to 03:59, so a 12-hour shift from 19:00 is a night. A shift template was not used, because it belongs to one department and people work in more than one. Both engines read the preferences as a wish: they decide between people who can equally take a shift, and never against a hard rule or the staff a shift needs. In CP-SAT they share the SOFT level with workload fairness, which usually weighs more. The columns `preferred_shifts` and `avoid_shifts` of `user_preferences` held template ids, and nothing reads them any more.
 
 **Every violation `evaluateAssignmentCompliance` detects is now persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`, written at the single point every caller already routes through rather than at each call site. This exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend view consumes it.
 

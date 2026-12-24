@@ -165,6 +165,7 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'shift_templates',
     'schedules',
     'user_preferences',
+    'user_shift_preferences',
     'user_unavailability',
     'user_custom_fields',
     'user_skills',

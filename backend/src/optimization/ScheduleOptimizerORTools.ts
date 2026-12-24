@@ -29,11 +29,11 @@
  *   7. Max consecutive working days
  *
  * To add a new constraint:
- *   1. Add any needed state tracking in generateGreedySchedule (e.g. a new Map).
+ *   1. Add any needed state tracking in _greedyPass (e.g. a new Map).
  *   2. Add the check inside evaluateCandidate() so it is unit-testable without
  *      touching the database.
  *   3. Update the tracking map after each successful assignment in
- *      generateGreedySchedule.
+ *      _greedyPass.
  *   4. Write a unit test in scheduleOptimizer.test.ts.
  *
  * @author Luca Ostinelli
@@ -925,8 +925,9 @@ export class ScheduleOptimizer {
    * is unavailable.
    *
    * Algorithm: O(shifts × employees). For each shift (earliest-first), pick
-   * the first employees that pass evaluateCandidate(), up to min_staff. This
-   * is deterministic and reproducible given the same input ordering.
+   * the first employees that pass evaluateCandidate(), up to min_staff: those
+   * who prefer the shift, then those who said nothing, then those who avoid
+   * it. This is deterministic and reproducible given the same input ordering.
    *
    * Known limitations:
    * - No backtracking — a locally greedy choice may block a later shift from
@@ -935,6 +936,19 @@ export class ScheduleOptimizer {
   async generateGreedySchedule(problem: OptimizationProblem): Promise<ScheduleAssignment[]> {
     logger.info('Generating greedy schedule as fallback');
 
+    let assignments = this._greedyPass(problem);
+    if (Object.keys(problem.preferences ?? {}).length > 0) {
+      // Coverage comes first, and a preferred shift can take a person the only
+      // colleague for a later one: then the plan made without preferences wins.
+      const plain = this._greedyPass({ ...problem, preferences: {} });
+      if (unfilledPlaces(problem, plain) < unfilledPlaces(problem, assignments)) assignments = plain;
+    }
+
+    logger.info(`Greedy schedule generated: ${assignments.length} assignments`);
+    return assignments;
+  }
+
+  private _greedyPass(problem: OptimizationProblem): ScheduleAssignment[] {
     const assignments: ScheduleAssignment[] = [];
 
     // Sort shifts by date and time so earlier shifts are filled first
@@ -978,6 +992,13 @@ export class ScheduleOptimizer {
       }
     }
 
+    // Order of choice per "empId|shiftId"; no entry means no preference.
+    const rank = new Map<string, number>();
+    for (const p of Object.values(problem.preferences ?? {})) {
+      p.preferred_shifts.forEach((id) => rank.set(`${p.employee_id}|${id}`, -1));
+      p.avoid_shifts.forEach((id) => rank.set(`${p.employee_id}|${id}`, 1));
+    }
+
     // Assign employees to shifts greedily
     for (const shift of sortedShifts) {
       // Candidate filtering: exclude employees that violate any constraint
@@ -1000,6 +1021,9 @@ export class ScheduleOptimizer {
           currentShiftAssignees: new Set<string>(),
         })
       );
+
+      const rankOf = (emp: Employee): number => rank.get(`${emp.id}|${shift.id}`) ?? 0;
+      candidates.sort((a, b) => rankOf(a) - rankOf(b));
 
       // Assign up to min_staff employees, never exceeding max_staff
       const staffCap = shift.max_staff !== undefined ? shift.max_staff : shift.min_staff;
@@ -1035,7 +1059,6 @@ export class ScheduleOptimizer {
       }
     }
 
-    logger.info(`Greedy schedule generated: ${assignments.length} assignments`);
     return assignments;
   }
 

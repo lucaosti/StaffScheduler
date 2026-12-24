@@ -2388,6 +2388,7 @@ describe('per-employee rest reaches both engines', () => {
       ]),
       unavailableByUser: new Map(),
       barredShiftsByUser: new Map(),
+      shiftPreferences: [],
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2463,6 +2464,86 @@ describe('a policy keeps a person off a shift in both engines', () => {
   describeOrtools('CP-SAT', () => {
     it('gives the shift to someone else', () => {
       expect(byShift(toValidated(runPython(problem)))).toEqual(legal);
+    });
+  });
+});
+
+/**
+ * A stated preference decides between people who can equally work a shift, and
+ * never against a hard rule or the staff a shift needs (#1035).
+ */
+describe('a shift preference is a wish in both engines', () => {
+  // 2026-03-02 is a Monday.
+  const shift = { date: '2026-03-02', min_staff: 1, max_staff: 1 };
+  const MORNING = { ...shift, id: 10, start_time: '07:00', end_time: '15:00' };
+  const AFTERNOON = { ...shift, id: 11, start_time: '14:00', end_time: '22:00' };
+  const [ONE, TWO] = [1, 2].map((id) => ({ id, min_hours_per_week: 0 }));
+
+  /** The morning shift and two people free for it, unless a case says otherwise. */
+  const problemWith = (over: Partial<Parameters<typeof buildOptimizationProblem>[0]>) =>
+    buildOptimizationProblem({
+      schedule: { id: 1, department_id: 1, start_date: '2026-03-02', end_date: '2026-03-02' },
+      shifts: [MORNING],
+      employees: [ONE, TWO],
+      pinned: [],
+      held: [],
+      pairings: [],
+      contracts: new Map(),
+      workingTimeLimits: new Map(
+        [1, 2].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 11 }])
+      ),
+      unavailableByUser: new Map(),
+      barredShiftsByUser: new Map(),
+      shiftPreferences: [],
+      externalAssignmentsByUser: new Map(),
+      carried: new Map(),
+      rotationHistory: new Map(),
+      ...over,
+    });
+  const wish = (userId: number, wished: 'preferred' | 'avoided') => ({
+    userId,
+    weekday: 1,
+    timeOfDay: 'morning' as const,
+    wish: wished,
+  });
+
+  /** What is asked, and who works each shift, in shift order. */
+  const CASES: Array<[string, OptimizationProblem, string[]]> = [
+    ['gives the shift to person 1, who prefers it', problemWith({ shiftPreferences: [wish(1, 'preferred')] }), ['1']],
+    ['gives the shift to person 2, who prefers it', problemWith({ shiftPreferences: [wish(2, 'preferred')] }), ['2']],
+    ['spares person 1, who avoids it', problemWith({ shiftPreferences: [wish(1, 'avoided')] }), ['2']],
+    [
+      'still staffs the shift when everyone avoids it',
+      problemWith({ employees: [ONE], shiftPreferences: [wish(1, 'avoided')] }),
+      ['1'],
+    ],
+    [
+      'does not give it to a person who is away, whatever they prefer',
+      problemWith({ unavailableByUser: new Map([[1, ['2026-03-02']]]), shiftPreferences: [wish(1, 'preferred')] }),
+      ['2'],
+    ],
+    [
+      // Person 1 is the only one for the afternoon, which overlaps the morning.
+      'refuses a preferred shift that would leave another one empty',
+      problemWith({
+        shifts: [MORNING, AFTERNOON],
+        employees: [TWO, ONE],
+        barredShiftsByUser: new Map([[2, ['11']]]),
+        shiftPreferences: [wish(1, 'preferred')],
+      }),
+      ['2', '1'],
+    ],
+  ];
+  const workers = (found: ValidatedAssignment[]) =>
+    [...found].sort((a, b) => a.shiftId.localeCompare(b.shiftId)).map((a) => a.employeeId);
+
+  it.each(CASES)('the greedy engine %s', async (_what, problem, expected) => {
+    expect(workers(toValidated(await new ScheduleOptimizer().generateGreedySchedule(problem)))).toEqual(expected);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it.each(CASES)('%s', (_what, problem, expected) => {
+      expect(workers(toValidated(runPython(problem)))).toEqual(expected);
     });
   });
 });
@@ -2602,6 +2683,7 @@ describe("a draft's held work reaches both engines", () => {
       ),
       unavailableByUser: new Map([[8, ['2026-03-02']]]),
       barredShiftsByUser: new Map(),
+      shiftPreferences: [],
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2652,6 +2734,7 @@ describe('a held qualified person reaches both engines', () => {
       workingTimeLimits: new Map([[8, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }]]),
       unavailableByUser: new Map(),
       barredShiftsByUser: new Map(),
+      shiftPreferences: [],
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2706,6 +2789,7 @@ describe.each([
     ),
     unavailableByUser: new Map(),
     barredShiftsByUser: new Map(),
+    shiftPreferences: [],
     externalAssignmentsByUser: new Map(),
     carried: new Map(),
     rotationHistory: new Map(),

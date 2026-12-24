@@ -462,6 +462,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/policies/exceptions',
     '/preferences/me',
     '/preferences/me/limits',
+    '/preferences/me/shifts',
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
@@ -1804,6 +1805,96 @@ describe('self-service preferences run against the real schema', () => {
     const after = await readLimits();
     expect(Number(after.max_hours_per_week)).toBe(36);
     expect(Number(after.max_consecutive_days)).toBe(5);
+  });
+});
+
+/**
+ * A stated shift preference is stored and changes a generated schedule (#1035).
+ */
+describe('shift preferences reach the generated schedule (#1035)', () => {
+  const DATE = '2047-03-04';
+  const weekday = new Date(`${DATE}T00:00:00Z`).getUTCDay();
+  const avoidMorning = { weekday, timeOfDay: 'morning', wish: 'avoided' };
+
+  const insert = async (sql: string, params: unknown[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+
+  /** A draft with one morning shift for one person, and that many people who can work it. */
+  const morningShift = async (people: number) => {
+    const name = `shift-preference-${Date.now()}-${process.hrtime()[1]}`;
+    const dept = await insert('INSERT INTO departments (name, is_active) VALUES (?, 1)', [name]);
+    const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 4);
+    const staff: Array<{ id: number; cookie: string }> = [];
+    for (let i = 0; i < people; i++) {
+      const email = `${name}-${i}@example.com`;
+      const id = await insert(
+        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Early', 'Riser', 1)`,
+        [email, passwordHash]
+      );
+      await insert('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [id, dept]);
+      staff.push({ id, cookie: await loginCookie(email, ADMIN_PASSWORD) });
+    }
+    const scheduleId = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES (?, ?, ?, ?, 'draft', ?)`,
+      [name, DATE, DATE, dept, userId]
+    );
+    await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, ?, '07:00:00', '15:00:00', 1, 1, 'open')`,
+      [scheduleId, dept, DATE]
+    );
+    return { scheduleId, staff };
+  };
+
+  const state = (cookie: string, preferences: unknown[]) =>
+    request(app).put('/api/v1/preferences/me/shifts').set('Cookie', cookie).send({ preferences });
+
+  /** Generates the schedule and returns who got the shift. */
+  const assigned = async (scheduleId: number): Promise<number[]> => {
+    const res = await request(app)
+      .post(`/api/v1/schedules/${scheduleId}/generate`)
+      .set('Cookie', await authCookie())
+      .send({});
+    expect(res.status).toBe(200);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT sa.user_id FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE s.schedule_id = ?`,
+      [scheduleId]
+    );
+    return rows.map((row) => row.user_id as number);
+  };
+
+  // Either of the two, so the result cannot come from the order of the staff.
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])('gives the shift to the other person when person %i avoids it', async (avoiding, other) => {
+    const { scheduleId, staff } = await morningShift(2);
+    expect((await state(staff[avoiding].cookie, [avoidMorning])).status).toBe(200);
+    expect(await assigned(scheduleId)).toEqual([staff[other].id]);
+  });
+
+  it('still staffs the shift when the only person avoids it', async () => {
+    const { scheduleId, staff } = await morningShift(1);
+    expect((await state(staff[0].cookie, [avoidMorning])).status).toBe(200);
+    expect(await assigned(scheduleId)).toEqual([staff[0].id]);
+  });
+
+  it('replaces the list, refuses a repeated slot, and sets no working-time limit', async () => {
+    const { staff } = await morningShift(1);
+    const { id, cookie } = staff[0];
+    const night = { weekday: 0, timeOfDay: 'night', wish: 'preferred' };
+    expect((await state(cookie, [avoidMorning, night])).status).toBe(200);
+    expect((await state(cookie, [night])).status).toBe(200);
+    expect((await state(cookie, [night, { ...night, wish: 'avoided' }])).status).toBe(400);
+
+    const stored = await request(app).get('/api/v1/preferences/me/shifts').set('Cookie', cookie);
+    expect(stored.body.data).toEqual({ preferences: [night] });
+    const [limits] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM user_preferences WHERE user_id = ?', [id]);
+    expect(limits).toEqual([]);
+  });
+
+  it('needs a signed-in person', async () => {
+    expect((await request(app).put('/api/v1/preferences/me/shifts').send({ preferences: [] })).status).toBe(401);
   });
 });
 
