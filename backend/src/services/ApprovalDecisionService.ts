@@ -585,7 +585,7 @@ export class ApprovalDecisionService {
     return { escalated: items.length, items };
   }
 
-  /** The closest manager above the step's assignee who is not a party to the request. */
+  /** The closest active manager above the step's assignee who is not a party to the request. */
   private async findNextManager(conn: PoolConnection, pa: PendingApproval): Promise<number | null> {
     const [rows] = await conn.execute<RowDataPacket[]>(
       `WITH RECURSIVE chain AS (
@@ -601,6 +601,7 @@ export class ApprovalDecisionService {
        )
        SELECT chain.manager_user_id
          FROM chain
+         JOIN users u ON u.id = chain.manager_user_id AND u.is_active = 1
          JOIN pending_approvals pa ON pa.id = ?
         WHERE chain.manager_user_id != pa.assigned_to_user_id
           AND ${notAParty('chain.manager_user_id')}

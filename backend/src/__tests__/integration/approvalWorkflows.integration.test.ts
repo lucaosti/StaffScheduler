@@ -354,13 +354,19 @@ describe('escalation', () => {
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
   });
 
-  it('passes over the requester, to the manager above or to nobody', async () => {
+  it('passes over the requester and a deactivated manager, to the next one above or to nobody', async () => {
     const request = await fileOverdue(colleague, manager);
     await services.decisions.processEscalations();
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
 
     const director = await makeUser('director');
-    const parent = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Parent', ?, 1)`, [director]);
+    const former = await makeUser('former');
+    await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [former]);
+    const top = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Top', ?, 1)`, [director]);
+    const parent = await insert(
+      `INSERT INTO org_units (name, manager_user_id, parent_id, is_active) VALUES ('Parent', ?, ?, 1)`,
+      [former, top]
+    );
     await admin.query('UPDATE org_units SET parent_id = ? WHERE id = ?', [parent, unit]);
     await services.decisions.processEscalations();
     await admin.query('UPDATE org_units SET parent_id = NULL WHERE id = ?', [unit]);
