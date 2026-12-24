@@ -2166,6 +2166,15 @@ describe('replanning a published schedule', () => {
     return r.insertId;
   };
 
+  /** A person of their own: a plan's people must be free, and the shared ones hold shifts from earlier tests. */
+  const makeUser = async (name: string): Promise<number> => {
+    const [r] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Replan', ?, 1)`,
+      [`replan-${name}-${tag()}@example.com`, name]
+    );
+    return r.insertId;
+  };
+
   const assignedUsers = async (scheduleId: number): Promise<number[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT sa.user_id FROM shift_assignments sa
@@ -2233,14 +2242,6 @@ describe('replanning a published schedule', () => {
 
   it('cancels, rather than deletes, an assignment that a swap refers to', async () => {
     const { scheduleId, shiftId } = await publishedScheduleWithShift();
-    // People of their own: whoever a plan names must be free that day.
-    const makeUser = async (name: string): Promise<number> => {
-      const [r] = await admin.query<mysql.ResultSetHeader>(
-        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Replan', ?, 1)`,
-        [`replan-${name}-${tag()}@example.com`, name]
-      );
-      return r.insertId;
-    };
     const leaver = await makeUser('leaver');
     const stayer = await makeUser('stayer');
     const assign = async (person: number): Promise<number> => {
@@ -2282,13 +2283,14 @@ describe('replanning a published schedule', () => {
 
   it('puts back a person whose assignment was cancelled (#1169)', async () => {
     const { scheduleId, shiftId } = await publishedScheduleWithShift();
+    const person = await makeUser('returning');
     await admin.query(
       `INSERT INTO shift_assignments (shift_id, user_id, status, confirmed_at, notes)
        VALUES (?, ?, 'cancelled', NOW(), 'old')`,
-      [shiftId, userId]
+      [shiftId, person]
     );
     const id = await proposal(scheduleId, {
-      assignments: [{ shiftId, userId }],
+      assignments: [{ shiftId, userId: person }],
       brokenCommitments: [],
       keptCommitments: 0,
       totalShifts: 1,
@@ -2298,7 +2300,7 @@ describe('replanning a published schedule', () => {
       .post(`/api/v1/schedules/${scheduleId}/replan-proposals/${id}/apply`)
       .set('Cookie', await authCookie())
       .send({});
-    expect(applied.status).toBe(200);
+    expect({ status: applied.status, error: applied.body.error }).toEqual({ status: 200 });
     expect(applied.body.data).toMatchObject({ inserted: 1, removed: 0 });
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       'SELECT status, is_pinned, confirmed_at, notes, assigned_by FROM shift_assignments WHERE shift_id = ?',
