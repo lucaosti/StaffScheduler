@@ -288,9 +288,10 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       .mockResolvedValueOnce([[], null] as Tuple);
 
   it.each([
-    ['a password change', { password: 'new-password' }],
-    ['a deactivation', { isActive: false }],
-  ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change) => {
+    ['a password change', { password: 'new-password' }, ['sql', 'revoke', 'commit', 'invalidate']],
+    // The two statements after the sessions end the calendar feeds and the delegations.
+    ['a deactivation', { isActive: false }, ['sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
+  ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, order) => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
     mockFetch(execute);
@@ -298,7 +299,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).updateUser(1, change as never);
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
-    expect(events).toEqual(['sql', 'revoke', 'commit', 'invalidate']);
+    expect(events).toEqual(order);
   });
 
   it.each([
@@ -320,7 +321,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'sql', 'revoke', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
   });
 });
 

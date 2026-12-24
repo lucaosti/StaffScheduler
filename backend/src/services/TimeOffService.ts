@@ -9,7 +9,8 @@
  *      but the workflow can be reconfigured to `unit_structure`, in which
  *      case the unit's head decides whether to keep, delegate, or open the
  *      decision to their team (ApprovalDecisionService.keepForSelf /
- *      delegateToPerson / openToStructure).
+ *      delegateToPerson / openToStructure). A request whose approver is the
+ *      requester is approved at once when the step allows it.
  *   2. Whoever is authorized to decide the pending_approvals row approves or
  *      rejects it. Approval inserts a row into `user_unavailability` and
  *      links it back via `unavailability_id`.
@@ -166,6 +167,7 @@ export class TimeOffService {
         await this.pool.execute(`DELETE FROM time_off_requests WHERE id = ?`, [created.id]);
         throw new ConflictError('No approver could be resolved for this time-off request — approver resolution changed during creation. Please retry.');
       }
+      return this.decisions.approveOwnStep(pa.autoApprove, created, (note) => this.approve(created.id, input.userId, note));
     }
 
     return created;
@@ -270,17 +272,19 @@ export class TimeOffService {
     // A non-final step has no entity side effects to apply yet — just
     // record the decision and let the next step take over.
     if (!(await this.decisions.wouldBeFinalStep(pendingApprovalId))) {
-      await this.decisions.decidePendingApproval(
+      const decision = await this.decisions.decidePendingApproval(
         pendingApprovalId,
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: reviewerId }),
+        async () => ({ actorUserId: existing.userId }),
         organizationName
       );
       const refreshed = await this.getById(id);
       if (!refreshed) throw new Error('Failed to retrieve time-off request');
-      return refreshed;
+      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
+        this.approve(id, existing.userId, note, organizationName)
+      );
     }
 
     // Final step: validate and apply the unavailability insert *before*
@@ -320,7 +324,7 @@ export class TimeOffService {
           reviewerId,
           'approved',
           notes,
-          async () => ({ actorUserId: reviewerId }),
+          async () => ({ actorUserId: existing.userId }),
           organizationName
         );
 
@@ -384,7 +388,7 @@ export class TimeOffService {
       reviewerId,
       'rejected',
       notes,
-      async () => ({ actorUserId: reviewerId }),
+      async () => ({ actorUserId: existing.userId }),
       organizationName
     );
     void decision;

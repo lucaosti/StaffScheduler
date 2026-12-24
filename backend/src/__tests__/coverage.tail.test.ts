@@ -10,7 +10,6 @@
  */
 
 import { AuditLogService } from '../services/AuditLogService';
-import { ChangeRequestService } from '../services/ChangeRequestService';
 import { DepartmentService } from '../services/DepartmentService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { ResponsibilityRuleService } from '../services/ResponsibilityRuleService';
@@ -99,22 +98,6 @@ describe('AuditLogService', () => {
     await expect(
       new AuditLogService(pool).write({ ...base, throwOnFailure: true })
     ).rejects.toThrow('audit db down');
-  });
-});
-
-describe('ChangeRequestService', () => {
-  it('wires approver and entity-type filters into the list query', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[{ c: 0 }], null]) // COUNT
-      .mockResolvedValueOnce([[], null]); // page
-
-    await new ChangeRequestService(pool).list({ approverUserId: 9, targetEntityType: 'policy' } as never);
-
-    const sql = String(execute.mock.calls[0][0]);
-    expect(sql).toContain('approver_user_id = ?');
-    expect(sql).toContain('target_entity_type = ?');
-    expect(execute.mock.calls[0][1]).toEqual(expect.arrayContaining([9, 'policy']));
   });
 });
 

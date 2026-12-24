@@ -50,7 +50,7 @@ describe('listWorkflows', () => {
 
 describe('createWorkflow', () => {
   it('POSTs the body to /approval-workflows', async () => {
-    const body = { changeType: 'TimeOff.Request', requireAll: false, steps: [] } as never;
+    const body = { changeType: 'TimeOff.Request', steps: [] } as never;
     await createWorkflow(body);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/approval-workflows$/);
@@ -61,7 +61,7 @@ describe('createWorkflow', () => {
 
 describe('updateWorkflow', () => {
   it('PUTs to /approval-workflows/:id', async () => {
-    const body = { requireAll: true, steps: [] } as never;
+    const body = { steps: [] } as never;
     await updateWorkflow(5, body);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/approval-workflows\/5$/);

@@ -39,7 +39,7 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { inClause } from '../utils/sql';
-import { EmploymentContractService, type ContractLimits } from './EmploymentContractService';
+import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
 
 /** The limits every engine and check enforces for one person. */
@@ -70,7 +70,7 @@ export interface ResolvedWorkingTime {
    * The contracts read on the way, returned so a caller needing a contract's
    * OTHER limits (daily cap, days off) does not read them a second time.
    */
-  contracts: Map<number, ContractLimits>;
+  contracts: Map<number, DatedLimits[]>;
 }
 
 /**
@@ -112,7 +112,7 @@ export class WorkingTimeLimitsService {
       'max_hours_week',
       'max_consecutive_days',
     ]);
-    const { limits: contracts, fullyCovered } = await new EmploymentContractService(
+    const { limits: contractLimits, fullyCovered, contracts } = await new EmploymentContractService(
       this.pool
     ).resolveForPeriod(ids, startDate, endDate);
 
@@ -141,7 +141,7 @@ export class WorkingTimeLimitsService {
 
     const limits = new Map<number, WorkingTimeLimits>();
     for (const id of ids) {
-      const contract = contracts.get(id);
+      const contract = contractLimits.get(id);
       const pref = prefs.get(id);
       const covered = fullyCovered.has(id);
       const field = (key: keyof WorkingTimeLimits, contractValue: Personal, prefValue: Personal) =>

@@ -182,7 +182,8 @@ describe('seeded instance generator', () => {
     expect(some((p) => (p.pairings ?? []).some((r) => r.kind === 'apart'))).toBe(true);
     expect(some((p) => (p.pairings ?? []).some((r) => r.kind === 'requires'))).toBe(true);
     expect(some((p) => p.shifts.some((s) => s.required_skill_levels !== undefined))).toBe(true);
-    expect(some((p) => p.employees.some((e) => e.max_hours_per_day !== undefined))).toBe(true);
+    expect(some((p) => p.employees.some((e) => e.contract_terms?.some((c) => c.to === undefined)))).toBe(true);
+    expect(some((p) => p.employees.some((e) => e.contract_terms?.some((c) => c.to !== undefined)))).toBe(true);
     expect(some((p) => p.employees.some((e) => e.max_consecutive_days !== undefined))).toBe(true);
     expect(some((p) => p.constraints?.min_hours_between_shifts === 10.5)).toBe(true);
     // An employee whose own rest differs from the problem's (#838).
