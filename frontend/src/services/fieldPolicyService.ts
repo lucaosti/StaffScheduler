@@ -17,7 +17,6 @@ import { apiClient } from '../api/client';
 export interface FieldPolicy {
   fieldKey: string;
   isRequired: boolean;
-  visiblePermission: string | null;
   editPermission: string | null;
   minLength: number | null;
   maxLength: number | null;
@@ -31,6 +30,8 @@ export interface FieldPolicy {
 export interface FieldPolicySet {
   policies: FieldPolicy[];
   governableCoreFields: string[];
+  /** The permissions a policy may ask for, as the server checks them. */
+  permissionCodes: string[];
 }
 
 export const listFieldPolicies = (): Promise<ApiResponse<FieldPolicySet>> =>

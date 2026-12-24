@@ -26,7 +26,6 @@ jest.mock('../../services/fieldPolicyService', () => ({
 const policy = (over: Record<string, unknown> = {}) => ({
   fieldKey: 'phone',
   isRequired: false,
-  visiblePermission: null,
   editPermission: null,
   minLength: null,
   maxLength: null,
@@ -42,6 +41,7 @@ const fieldSet = (over: Record<string, unknown> = {}) => ({
   data: {
     policies: [],
     governableCoreFields: ['email', 'firstName', 'lastName', 'phone', 'position'],
+    permissionCodes: ['settings.manage', 'user.manage'],
     ...over,
   },
 });
@@ -199,8 +199,7 @@ describe('<FieldPolicySection />', () => {
     const phoneRow = rows.find((row) => row.textContent?.includes('phone'))!;
     await userEvent.click(within(phoneRow).getByRole('button', { name: 'Add rule' }));
 
-    await userEvent.type(screen.getByLabelText(/changing it needs/i), 'payroll.manage');
-    await userEvent.type(screen.getByLabelText(/seeing it needs/i), 'payroll.read');
+    await userEvent.selectOptions(screen.getByLabelText(/changing it needs/i), 'user.manage');
     await userEvent.type(screen.getByLabelText('Max length'), '20');
     await userEvent.type(screen.getByLabelText('Min value'), '1');
     await userEvent.type(screen.getByLabelText('Max value'), '99');
@@ -210,8 +209,7 @@ describe('<FieldPolicySection />', () => {
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith(
         expect.objectContaining({
-          editPermission: 'payroll.manage',
-          visiblePermission: 'payroll.read',
+          editPermission: 'user.manage',
           maxLength: 20,
           minValue: 1,
           maxValue: 99,
@@ -219,6 +217,13 @@ describe('<FieldPolicySection />', () => {
         })
       )
     );
+  });
+
+  it('shows a stored permission that no longer exists instead of no restriction', async () => {
+    mockList.mockResolvedValue(fieldSet({ policies: [policy({ editPermission: 'payroll.manage' })] }));
+    render(<FieldPolicySection />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText(/changing it needs/i)).toHaveValue('payroll.manage');
   });
 
   it('cancelling the editor discards the draft without saving', async () => {

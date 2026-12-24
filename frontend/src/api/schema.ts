@@ -1229,7 +1229,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's enabled 2FA methods */
+        /** List the caller's enabled 2FA methods, and those that can be set up */
         get: {
             parameters: {
                 query?: never;
@@ -1239,7 +1239,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Enabled method types, e.g. `{ methods: ["totp", "email"] }`. */
+                /** @description Method types, e.g. `{ methods: ["totp"], available: ["totp", "webauthn"] }`: `methods` are enabled for the caller, `available` can be set up. `email` is available only when the server can send email. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2932,7 +2932,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Admin only. Existing emails, and cards that the field policies refuse, are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3713,7 +3713,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import employees from CSV/JSON
-         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, or `FIELD_POLICY_VIOLATION` when the field policies refuse them, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -10656,7 +10656,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person. */
+                /** @description User object, with `futureShifts` and `futureOnCallPeriods`: the shifts and on-call periods ahead that deactivating the account would leave without the person. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -13256,7 +13256,7 @@ export interface paths {
         };
         /**
          * Employee field policies in force
-         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields` and `permissionCodes`, so an admin UI offers what a policy may name rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         get: {
             parameters: {
@@ -13282,7 +13282,7 @@ export interface paths {
         };
         /**
          * Create or replace one field's policy
-         * @description Requires `settings.manage`, NOT `employee.manage`: editing an employee and deciding what an employee record must contain are different acts, and the second can make a field visible. `fieldKey` must be a governable core field or `custom:<key>` — a policy that could name any column would let a configuration change make `password_hash` a visible directory field, which is why the allowlist lives in code rather than in this document. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Requires `settings.manage`, NOT `employee.manage`: editing an employee and deciding what an employee record must contain are different acts, and the second changes the rules everyone else works under. `fieldKey` must be a governable core field or `custom:<key>` — a policy that could name any column would let a configuration change reach `password_hash`, which is why the allowlist lives in code rather than in this document. `editPermission` must be an existing permission code. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         put: {
             parameters: {
@@ -13296,7 +13296,6 @@ export interface paths {
                     "application/json": {
                         fieldKey: string;
                         isRequired?: boolean;
-                        visiblePermission?: string | null;
                         editPermission?: string | null;
                         minLength?: number | null;
                         maxLength?: number | null;
@@ -14495,7 +14494,7 @@ export interface components {
                 message: string;
                 /** @description Present on INTERNAL_ERROR (500): the request id, also sent as the X-Request-Id header, under which the fault's details are logged. The message of a 500 is always generic; quote this id to find the cause. */
                 requestId?: string;
-                /** @description Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`). */
+                /** @description Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID, FIELD_POLICY_VIOLATION), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`). */
                 details?: {
                     field?: string;
                     code?: string;
@@ -14533,11 +14532,10 @@ export interface components {
             employeeId?: string;
             phone?: string;
             position?: string;
-            hourlyRate?: number;
+            hourlyRate?: number | null;
             isActive: boolean;
             twoFactorEnabled?: boolean;
-            /** Format: date-time */
-            lastLogin?: string;
+            lastLogin?: string | null;
             roles?: {
                 roleId: number;
                 roleName: string;
@@ -14552,6 +14550,7 @@ export interface components {
             /** Format: date-time */
             erasedAt?: string;
             futureShifts?: number;
+            futureOnCallPeriods?: number;
         };
         Department: {
             id: number;

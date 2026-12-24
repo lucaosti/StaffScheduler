@@ -4,7 +4,7 @@
  * The gating case is the one that matters: writing a policy needs
  * `settings.manage`, not `employee.manage`. Editing an employee and deciding
  * what an employee record must contain are different acts — the second changes
- * the rules everyone else works under and can make a field visible — and
+ * the rules everyone else works under — and
  * `employee.manage` is held by every scheduling manager.
  *
  * @author Luca Ostinelli
@@ -18,6 +18,7 @@ export {};
 const list = jest.fn();
 const upsert = jest.fn();
 const remove = jest.fn();
+const permissionCodes = jest.fn();
 jest.mock('../services/EmployeeFieldPolicyService', () => {
   const actual = jest.requireActual('../services/EmployeeFieldPolicyService');
   return {
@@ -26,6 +27,7 @@ jest.mock('../services/EmployeeFieldPolicyService', () => {
       list,
       upsert,
       remove,
+      permissionCodes,
     })),
   };
 });
@@ -72,6 +74,7 @@ beforeEach(() => {
   list.mockResolvedValue([]);
   upsert.mockResolvedValue(undefined);
   remove.mockResolvedValue(true);
+  permissionCodes.mockResolvedValue(['user.manage']);
 });
 
 describe('reading the policies', () => {
@@ -90,6 +93,7 @@ describe('reading the policies', () => {
     expect(res.body.data.governableCoreFields).toEqual(
       expect.arrayContaining(['email', 'phone', 'hourlyRate'])
     );
+    expect(res.body.data.permissionCodes).toEqual(['user.manage']);
     // And never anything outside it.
     expect(res.body.data.governableCoreFields).not.toContain('password_hash');
   });

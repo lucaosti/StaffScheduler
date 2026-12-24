@@ -1907,6 +1907,15 @@ describe('bulk-import router (extended)', () => {
     });
   });
 
+  it('POST /employees names a refusal of the field policies as such', async () => {
+    (BulkImportService.prototype.importEmployees as jest.Mock) = jest
+      .fn()
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 2, message: 'phone — phone is required' }], code: 'FIELD_POLICY_VIOLATION' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: 'FIELD_POLICY_VIOLATION', details: [{ row: 2 }] });
+  });
+
   it('POST /employees 500 on throw', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()

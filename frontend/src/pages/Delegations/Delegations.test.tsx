@@ -114,7 +114,8 @@ describe('<Delegations />', () => {
   it('shows error alert on load failure', async () => {
     mockList.mockRejectedValue(new Error('Unauthorized'));
     render(<Delegations />);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unauthorized');
+    expect(screen.queryByText(/no delegations found/i)).not.toBeInTheDocument();
   });
 
   it('shows Revoke button only for active delegations', async () => {

@@ -4,8 +4,8 @@
  * Two of these cases are the whole feature's safety:
  *
  *  - the ALLOWLIST. A policy table that could name any column would let a
- *    configuration change — not a deploy, not a review — make `password_hash` a
- *    visible directory field. The refusal is the security boundary.
+ *    configuration change — not a deploy, not a review — reach
+ *    `password_hash`. The refusal is the security boundary.
  *  - WRITE-ONLY enforcement, and the partial-update case in particular. If
  *    switching on "phone is required" made every partial update of a record
  *    without one fail, the first time anyone enabled it they would lock the
@@ -29,7 +29,6 @@ export {};
 const policy = (over: Partial<FieldPolicy> = {}): FieldPolicy => ({
   fieldKey: 'phone',
   isRequired: false,
-  visiblePermission: null,
   editPermission: null,
   minLength: null,
   maxLength: null,
@@ -182,6 +181,21 @@ describe('edit permission', () => {
     expect(violations).toEqual([]);
   });
 
+  it('allows an unchanged value, because a form sends every field', () => {
+    const rule = policy({ fieldKey: 'hourlyRate', editPermission: 'payroll.manage', minValue: 50 });
+    const check = (hourlyRate: unknown, stored: unknown) =>
+      checkAgainstPolicies({ hourlyRate }, [rule], { callerPermissions: [], stored: { hourlyRate: stored } });
+    expect(check(20, 20)).toEqual([]);
+    expect(check('', null)).toEqual([]);
+    expect(check(21, 20)).toHaveLength(1);
+    expect(check(null, 20)).toHaveLength(1);
+  });
+
+  it('does not ask a caller who may not change a field to fill it in', () => {
+    const rule = policy({ isRequired: true, editPermission: 'payroll.manage' });
+    expect(checkAgainstPolicies({}, [rule], { callerPermissions: [] })).toEqual([]);
+  });
+
   it('does not fire for a field the caller is not touching', () => {
     const violations = checkAgainstPolicies({ phone: '123' }, [
       policy({ fieldKey: 'hourlyRate', editPermission: 'payroll.manage' }),
@@ -210,7 +224,7 @@ describe('assertPolicies', () => {
         { field: 'phone', message: 'phone is required' },
         { field: 'position', message: 'position is required' },
       ])
-    ).toThrow(/phone.*position/);
+    ).toThrow(expect.objectContaining({ status: 400, code: 'FIELD_POLICY_VIOLATION', message: expect.stringMatching(/phone.*position/) }));
   });
 });
 
@@ -224,7 +238,6 @@ describe('storing a policy', () => {
   const input = (over: Record<string, unknown> = {}) => ({
     fieldKey: 'phone',
     isRequired: true,
-    visiblePermission: null,
     editPermission: null,
     minLength: null,
     maxLength: null,
@@ -251,6 +264,17 @@ describe('storing a policy', () => {
       .rejects.toThrow(/not a valid regular expression/);
   });
 
+  it('refuses a permission that does not exist, and accepts one that does', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ code: 'user.manage' }]]);
+    await expect(new EmployeeFieldPolicyService(pool).upsert(input({ editPermission: 'payroll.manage' })))
+      .rejects.toThrow('Permission "payroll.manage" does not exist');
+
+    execute.mockResolvedValueOnce([[{ code: 'user.manage' }]]);
+    await new EmployeeFieldPolicyService(pool).upsert(input({ editPermission: 'user.manage' }));
+    expect(execute.mock.calls[2][1]).toContain('user.manage');
+  });
+
   it('refuses an over-long pattern', async () => {
     const { pool } = makePool();
     await expect(new EmployeeFieldPolicyService(pool).upsert(input({ pattern: 'a'.repeat(201) })))
@@ -262,7 +286,7 @@ describe('storing a policy', () => {
     await new EmployeeFieldPolicyService(pool).upsert(input({ fieldKey: 'email', isRequired: false }));
 
     // Corrected rather than refused: someone may legitimately want a row here
-    // for its validation or visibility rule, and a stored `isRequired: false`
+    // for its validation or edit rule, and a stored `isRequired: false`
     // would be configuration claiming something the system does not do.
     expect(execute.mock.calls[0][1][1]).toBe(true);
   });

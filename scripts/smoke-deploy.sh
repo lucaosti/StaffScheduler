@@ -130,6 +130,8 @@ step "back up, lose the database, restore"
 backup_run() { compose run --rm --entrypoint "$1" backup "${@:2}"; }
 backup_run /scripts/backup.sh
 compose stop backend
+# It closed its connections by itself instead of being killed.
+[[ $(compose logs backend) == *"process exiting"* ]]
 # The variables are the backup container's own: the application user, not root.
 # shellcheck disable=SC2016
 backup_run bash -c 'mysql -h"$DB_HOST" -u"$DB_USER" -p"$DB_PASSWORD" -e "DROP DATABASE $DB_NAME"'

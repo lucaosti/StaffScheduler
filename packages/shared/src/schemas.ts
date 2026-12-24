@@ -590,7 +590,6 @@ export const calendarAggregateQuery = z.object({
 export const employeeFieldPolicyBody = z.object({
   fieldKey: z.string().min(1).max(80),
   isRequired: z.boolean().optional(),
-  visiblePermission: z.string().min(1).max(64).nullable().optional(),
   editPermission: z.string().min(1).max(64).nullable().optional(),
   minLength: z.number().int().min(0).max(65535).nullable().optional(),
   maxLength: z.number().int().min(1).max(65535).nullable().optional(),

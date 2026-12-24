@@ -158,6 +158,7 @@ POSTS="$(grep -c ' POST ' "$POLL_LOG" || true)"
 echo "[deploy] probes: ${TOTAL} total (${POSTS} POST), ${FAILURES} dropped"
 if [ "$FAILURES" -ne 0 ]; then
   grep '^FAIL' "$POLL_LOG" | sort | uniq -c >&2
+  compose logs backend-lb 2>&1 | grep "\[error\]" | tail -n 20 >&2 || true
   echo "[deploy] ERROR: ${FAILURES} request(s) were dropped during the deploy" >&2
   exit 1
 fi

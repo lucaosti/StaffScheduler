@@ -22,6 +22,11 @@
  * and the frontend now derives its payload type from it rather than mirroring
  * it by hand.
  *
+ * WHY EVERY ANSWER GOES THROUGH `shown`. `employee.read` is held by every
+ * employee, and the hourly rate and the last sign-in of a colleague are not
+ * theirs to read (`AccessPolicy.hidePrivate`). The export needs no such step:
+ * neither value is one of its columns.
+ *
  * @author Luca Ostinelli
  */
 
@@ -32,11 +37,6 @@ import { authenticate, requirePermission } from '../middleware/auth';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { z } from 'zod';
-import {
-  EmployeeFieldPolicyService,
-  assertPolicies,
-  checkAgainstPolicies,
-} from '../services/EmployeeFieldPolicyService';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
@@ -45,41 +45,18 @@ import { accessScope } from '../middleware/accessScope';
 import { employeeColumns } from '../services/exportColumns';
 import { idParam, departmentIdParam, idAndSkillIdParam, createUserBody, updateUserBody, addEmployeeSkillBody, employeeListQuery, batchCreateEmployeesBody } from '../schemas';
 import { runBatch } from '../utils/batch';
+import { User } from '../types';
 
 export const createEmployeesRouter = (pool: Pool) => {
   const router = Router();
   const employeeService = new EmployeeService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
-  const fieldPolicies = new EmployeeFieldPolicyService(pool);
   // These endpoints write accounts and role grants exactly like `/users`, so
   // they are held to the same authority rules (#809, #810).
   const authority = new UserAuthorityService(pool, 'employee.manage');
   const scope = accessScope(pool);
-
-/**
- * The field rules, applied AFTER the Zod schema.
- *
- * The two answer different questions and must stay separate: Zod says what the
- * API accepts and is the published contract, while a policy says what this
- * organization requires and is configuration. Folding the second into the first
- * would publish one customer's rules in the OpenAPI document as though they
- * were the API's.
- */
-const enforceFieldPolicy = async (
-  req: Request,
-  payload: Record<string, unknown>,
-  isPartial: boolean
-): Promise<void> => {
-  const policies = await fieldPolicies.list();
-  if (policies.length === 0) return;
-  assertPolicies(
-    checkAgainstPolicies(payload, policies, {
-      isPartial,
-      callerPermissions: req.user?.permissions ?? [],
-    })
-  );
-};
-
+  const shown = <T extends User>(req: Request, people: T[]): Promise<T[]> => scope.policy.hidePrivate(req.user!, people);
+  const shownOne = async <T extends User>(req: Request, person: T): Promise<T> => (await shown(req, [person]))[0];
 
 /**
  * The listing filters, including the caller's org-unit scope.
@@ -115,10 +92,10 @@ router.get('/', authenticate, requirePermission('employee.read'), validateQuery(
       employeeService.countEmployees(activeFilters),
       employeeService.getAllEmployees(activeFilters, { limit: pagination.pageSize, offset: pagination.offset }),
     ]);
-    return sendPaginated(res, employees, total, pagination);
+    return sendPaginated(res, await shown(req, employees), total, pagination);
   }
   const employees = await employeeService.getAllEmployees(activeFilters);
-  res.json({ success: true, data: employees });
+  res.json({ success: true, data: await shown(req, employees) });
 });
 
 // `/export` is declared before `/:id` so Express does not read "export" as an id.
@@ -137,7 +114,7 @@ router.get('/export', authenticate, requirePermission('employee.read'), validate
   });
 });
 
-router.get('/:id', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (_req: Request, res: Response) => {
+router.get('/:id', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
   const employee = await employeeService.getEmployeeById(id);
@@ -148,19 +125,18 @@ router.get('/:id', authenticate, requirePermission('employee.read'), validatePar
     });
   }
 
-  res.json({ success: true, data: employee });
+  res.json({ success: true, data: await shownOne(req, employee) });
 });
 
 // The new account belongs nowhere yet, but the departments and the org unit it
 // is placed in are named in the body and must be the caller's to staff.
 router.post('/', authenticate, requirePermission('employee.manage'), validateBody(createUserBody), scope.reach('employee.manage', 'department', 'body.departmentIds[]'), scope.reach('employee.manage', 'orgUnit', 'body.orgUnitId'), async (req: Request, res: Response) => {
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds);
-  await enforceFieldPolicy(req, res.locals.body, false);
-  const employee = await employeeService.createEmployee(res.locals.body);
+  const employee = await employeeService.createEmployee(res.locals.body, req.user!);
 
   res.status(201).json({
     success: true,
-    data: employee,
+    data: await shownOne(req, employee),
     message: 'Employee created successfully'
   });
 });
@@ -182,8 +158,7 @@ router.post('/batch', authenticate, requirePermission('employee.manage'), valida
     (employeeData.departmentIds ?? []).forEach(departmentInScope);
     if (employeeData.orgUnitId) orgUnitInScope(employeeData.orgUnitId);
     await authority.assertCanAssignRoles(req.user!, employeeData.roleIds);
-    await enforceFieldPolicy(req, employeeData, false);
-    return employeeService.createEmployee(employeeData);
+    return shownOne(req, await employeeService.createEmployee(employeeData, req.user!));
   });
 
   res.status(207).json({
@@ -202,11 +177,10 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   await authority.assertCanManageUser(req.user!, id, { deactivate: res.locals.body.isActive === false });
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds, id);
   await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
-  await enforceFieldPolicy(req, res.locals.body, true);
-  const employee = await employeeService.updateEmployee(id, res.locals.body);
+  const employee = await employeeService.updateEmployee(id, res.locals.body, req.user!);
   res.json({
     success: true,
-    data: employee,
+    data: await shownOne(req, employee),
     message: 'Employee updated successfully'
   });
 });
@@ -222,11 +196,11 @@ router.delete('/:id', authenticate, requirePermission('employee.manage'), valida
   });
 });
 
-router.get('/department/:departmentId', authenticate, requirePermission('employee.read'), validateParams(departmentIdParam), scope.reach('employee.read', 'department', 'params.departmentId'), async (_req: Request, res: Response) => {
+router.get('/department/:departmentId', authenticate, requirePermission('employee.read'), validateParams(departmentIdParam), scope.reach('employee.read', 'department', 'params.departmentId'), async (req: Request, res: Response) => {
   const { departmentId } = res.locals.params;
 
   const employees = await employeeService.getEmployeesByDepartment(departmentId);
-  res.json({ success: true, data: employees });
+  res.json({ success: true, data: await shown(req, employees) });
 });
 
 router.get('/:id/skills', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (_req: Request, res: Response) => {

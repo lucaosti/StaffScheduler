@@ -21,6 +21,7 @@
 
 import React, { useState } from 'react';
 import AggregateFeedBuilder from './AggregateFeedBuilder';
+import QueryState from '../../components/QueryState';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
@@ -88,7 +89,7 @@ const CalendarSection: React.FC = () => {
   // No success banner here — the fresh-URL reveal and the list re-rendering
   // are the confirmation; `run`'s success path is unused, only its error
   // handling is.
-  const { error: actionError, setError, run } = useSettingsSectionSave();
+  const { error, setError, run } = useSettingsSectionSave();
 
   // The filter options for the aggregate builder. Only a role manager may list
   // the roles. Both are ordinary cached queries; a failure leaves the selects empty rather than breaking the page,
@@ -99,10 +100,6 @@ const CalendarSection: React.FC = () => {
 
   const tokensQuery = useCalendarTokensQuery();
   const tokens: CalendarToken[] = tokensQuery.data ?? [];
-  const loading = tokensQuery.isLoading;
-  const error = tokensQuery.isError
-    ? (tokensQuery.error as Error).message || 'Failed to load calendar tokens.'
-    : actionError;
   const { create, revoke } = useCalendarTokenMutations();
   const busy = create.isPending || revoke.isPending;
 
@@ -236,21 +233,20 @@ const CalendarSection: React.FC = () => {
               </div>
             </form>
 
-            {loading ? (
-              <div className="d-flex align-items-center gap-2 text-muted">
-                <span
-                  className="spinner-border spinner-border-sm"
-                  role="status"
-                  aria-hidden="true"
-                ></span>
-                Loading…
-              </div>
-            ) : tokens.length === 0 ? (
-              <p className="text-muted mb-0">
-                No feed URLs yet. Create one above, name it after the device or app you will
-                subscribe with, and you can revoke it on its own if you lose that device.
-              </p>
-            ) : (
+            <QueryState
+              isLoading={tokensQuery.isLoading}
+              isError={tokensQuery.isError}
+              error={tokensQuery.error}
+              onRetry={() => tokensQuery.refetch()}
+              isEmpty={tokens.length === 0}
+              loadingMessage="Loading…"
+              empty={
+                <p className="text-muted mb-0">
+                  No feed URLs yet. Create one above, name it after the device or app you will
+                  subscribe with, and you can revoke it on its own if you lose that device.
+                </p>
+              }
+            >
               <table className="table table-sm align-middle mb-0">
                 <thead>
                   <tr>
@@ -292,16 +288,19 @@ const CalendarSection: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            )}
+            </QueryState>
           </div>
         </div>
 
         <div className="mb-4">
-          <AggregateFeedBuilder
-            tokens={tokens}
-            departments={(departmentsQuery.data ?? []).map((d) => ({ id: Number(d.id), name: d.name }))}
-            roles={(rolesQuery.data?.roles ?? []).map((r) => ({ id: Number(r.id), name: r.name }))}
-          />
+          {/* It asks for a first feed URL when there are none, so not before they are known. */}
+          {tokensQuery.data && (
+            <AggregateFeedBuilder
+              tokens={tokens}
+              departments={(departmentsQuery.data ?? []).map((d) => ({ id: Number(d.id), name: d.name }))}
+              roles={(rolesQuery.data?.roles ?? []).map((r) => ({ id: Number(r.id), name: r.name }))}
+            />
+          )}
         </div>
 
         {/* Per-client instructions */}

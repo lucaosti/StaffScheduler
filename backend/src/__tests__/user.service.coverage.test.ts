@@ -264,7 +264,8 @@ describe('UserService.updateUser position / hourlyRate / roleIds', () => {
     conn.execute
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE base fields
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE roles
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT roles
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // INSERT roles
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // DELETE the handed-over link
     execute
       .mockResolvedValueOnce([[userRow], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)

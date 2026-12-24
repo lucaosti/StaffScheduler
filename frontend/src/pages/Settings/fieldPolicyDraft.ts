@@ -29,7 +29,6 @@ export const ALWAYS_REQUIRED = new Set(['email', 'firstName', 'lastName']);
 export interface Draft {
   fieldKey: string;
   isRequired: boolean;
-  visiblePermission: string;
   editPermission: string;
   minLength: string;
   maxLength: string;
@@ -43,7 +42,6 @@ export interface Draft {
 export const toDraft = (fieldKey: string, policy: FieldPolicy | undefined): Draft => ({
   fieldKey,
   isRequired: policy?.isRequired ?? false,
-  visiblePermission: policy?.visiblePermission ?? '',
   editPermission: policy?.editPermission ?? '',
   minLength: policy?.minLength?.toString() ?? '',
   maxLength: policy?.maxLength?.toString() ?? '',
@@ -62,7 +60,6 @@ const numberOrNull = (value: string): number | null =>
 export const fromDraft = (draft: Draft): FieldPolicy => ({
   fieldKey: draft.fieldKey,
   isRequired: draft.isRequired,
-  visiblePermission: orNull(draft.visiblePermission),
   editPermission: orNull(draft.editPermission),
   minLength: numberOrNull(draft.minLength),
   maxLength: numberOrNull(draft.maxLength),

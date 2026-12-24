@@ -115,7 +115,7 @@ const GenerateScheduleModal: React.FC<Props> = ({
                   </>
                 ) : (
                   <>
-                    <i className="bi bi-magic me-2"></i>{t('schedule.generate')}
+                    <i className="bi bi-magic me-2" aria-hidden="true"></i>{t('schedule.generate')}
                   </>
                 )}
               </button>

@@ -60,6 +60,7 @@ const account = (over: Record<string, unknown> = {}) => ({
   firstName: 'Ada',
   lastName: 'Lovelace',
   isActive: true,
+  lastLogin: null,
   roles: [{ id: 2, name: 'Manager' }],
   ...over,
 });
@@ -67,7 +68,7 @@ const account = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   permissions = ['user.read', 'user.manage', 'role.manage'];
   getUserAccounts.mockReset().mockImplementation(() => okResponse([account()]));
-  getUserAccount.mockReset().mockImplementation((id: number) => okResponse(account({ id, futureShifts: 3 })));
+  getUserAccount.mockReset().mockImplementation((id: number) => okResponse(account({ id, futureShifts: 3, futureOnCallPeriods: 1 })));
   createUserAccount.mockReset().mockImplementation(() => okResponse(account({ id: 2 })));
   updateUserAccount.mockReset().mockImplementation(() => okResponse(account()));
   deactivateUserAccount.mockReset().mockImplementation(() => okResponse(undefined));
@@ -216,6 +217,12 @@ describe('sending a link to set a password', () => {
     expect(await screen.findByLabelText(/give ada@example\.com this one-time link/i)).toHaveValue(link);
   });
 
+  it('does not claim an invitation when the server withholds the last sign-in', async () => {
+    getUserAccounts.mockImplementation(() => okResponse([account({ lastLogin: undefined })]));
+    render(<UserAccounts />);
+    expect(await screen.findByRole('button', { name: 'Password link' })).toBeInTheDocument();
+  });
+
   it.each([
     ['deactivated', { isActive: false }],
     ['the administrator\'s own', { id: 5 }],
@@ -243,9 +250,9 @@ describe('deactivating', () => {
     return within(screen.getByRole('dialog', { name: 'Deactivate Ada Lovelace' }));
   };
 
-  it('deactivates an account once the number of freed shifts was shown', async () => {
+  it('deactivates an account once the number of freed duties was shown', async () => {
     const dialog = await openDeactivate();
-    expect(await dialog.findByText(/Future shifts left without this person: 3\./)).toBeInTheDocument();
+    expect(await dialog.findByText(/Left without this person: future shifts 3, on-call periods 1\./)).toBeInTheDocument();
     expect(getUserAccount).toHaveBeenCalledWith(1);
     expect(deactivateUserAccount).not.toHaveBeenCalled();
 
@@ -261,10 +268,10 @@ describe('deactivating', () => {
     expect(deactivateUserAccount).not.toHaveBeenCalled();
   });
 
-  it('still says that shifts are freed when their number cannot be read', async () => {
+  it('still says that duties are freed when their number cannot be read', async () => {
     getUserAccount.mockImplementation(() => Promise.reject(new Error('Not found')));
     const dialog = await openDeactivate();
-    expect(dialog.getByText(/future shifts of this person will be left without them/)).toBeInTheDocument();
+    expect(dialog.getByText(/future shifts and on-call periods of this person will be left without them/)).toBeInTheDocument();
   });
 
   it('offers reactivation on a deactivated account', async () => {
@@ -299,7 +306,7 @@ describe('personal data', () => {
 
   it('erases only once the full name is typed', async () => {
     const dialog = await openErase();
-    expect(await dialog.findByText('Future shifts left without this person: 3.')).toBeInTheDocument();
+    expect(await dialog.findByText('Left without this person: future shifts 3, on-call periods 1.')).toBeInTheDocument();
     const name = dialog.getByLabelText('Type Ada Lovelace to confirm');
     await userEvent.type(name, 'Ada');
     await userEvent.click(dialog.getByRole('button', { name: 'Erase data' }));

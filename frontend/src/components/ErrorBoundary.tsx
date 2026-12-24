@@ -52,11 +52,11 @@ class ErrorBoundary extends React.Component<Props, State> {
       return (
         <div className="d-flex align-items-center justify-content-center min-vh-100">
           <div className="text-center p-4">
-            <i className="bi bi-exclamation-triangle text-danger" style={{ fontSize: '3rem' }}></i>
+            <i className="bi bi-exclamation-triangle text-danger" style={{ fontSize: '3rem' }} aria-hidden="true"></i>
             <h2 className="mt-3">Something went wrong.</h2>
             <p className="text-muted">Please reload the page and try again.</p>
             <button className="btn btn-primary mt-2" onClick={this.handleReload}>
-              <i className="bi bi-arrow-clockwise me-2"></i>
+              <i className="bi bi-arrow-clockwise me-2" aria-hidden="true"></i>
               Reload the page
             </button>
           </div>

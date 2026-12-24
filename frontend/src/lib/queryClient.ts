@@ -33,6 +33,10 @@
  *   time the tab regains focus is noise, not value, and can clobber a form the
  *   user just tabbed away from. Explicit invalidation after mutations, and
  *   `useLiveUpdates` for the changes of others, cover the cases that matter.
+ * - networkMode always: the default pauses a request made offline, and a paused
+ *   first load looks like an empty list, a paused save like one that never
+ *   ends. A failure is shown instead; stale lists load again on reconnecting,
+ *   which this mode would otherwise turn off.
  *
  * @author Luca Ostinelli
  */
@@ -47,7 +51,10 @@ const createQueryClient = (): QueryClient =>
         staleTime: 30_000,
         retry: 1,
         refetchOnWindowFocus: false,
+        networkMode: 'always',
+        refetchOnReconnect: true,
       },
+      mutations: { networkMode: 'always' },
     },
   });
 

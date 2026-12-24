@@ -10,13 +10,14 @@ import { ALWAYS_REQUIRED, type Draft } from './fieldPolicyDraft';
 
 interface Props {
   editing: Draft;
+  permissionCodes: string[];
   saving: boolean;
   onChange: (draft: Draft) => void;
   onSubmit: (event: React.FormEvent) => void;
   onCancel: () => void;
 }
 
-const FieldPolicyForm: React.FC<Props> = ({ editing, saving, onChange, onSubmit, onCancel }) => (
+const FieldPolicyForm: React.FC<Props> = ({ editing, permissionCodes, saving, onChange, onSubmit, onCancel }) => (
   <form className="border rounded p-3 mt-3" onSubmit={onSubmit}>
     <h6 className="mb-3">
       Rule for <code>{editing.fieldKey}</code>
@@ -45,31 +46,22 @@ const FieldPolicyForm: React.FC<Props> = ({ editing, saving, onChange, onSubmit,
         )}
       </div>
 
-      <div className="col-md-4">
+      <div className="col-md-8">
         <label className="form-label" htmlFor="policy-edit-permission">
           Changing it needs
         </label>
-        <input
+        <select
           id="policy-edit-permission"
-          className="form-control"
-          placeholder="e.g. payroll.manage"
+          className="form-select"
           value={editing.editPermission}
           onChange={(e) => onChange({ ...editing, editPermission: e.target.value })}
-        />
-        <div className="form-text">A permission code. Leave empty for no restriction.</div>
-      </div>
-
-      <div className="col-md-4">
-        <label className="form-label" htmlFor="policy-visible-permission">
-          Seeing it needs
-        </label>
-        <input
-          id="policy-visible-permission"
-          className="form-control"
-          placeholder="e.g. payroll.read"
-          value={editing.visiblePermission}
-          onChange={(e) => onChange({ ...editing, visiblePermission: e.target.value })}
-        />
+        >
+          <option value="">No further permission</option>
+          {/* A stored code that no longer exists must stay visible, or it would read as no restriction. */}
+          {Array.from(new Set([...permissionCodes, editing.editPermission])).filter(Boolean).map((code) => (
+            <option key={code} value={code}>{code}</option>
+          ))}
+        </select>
       </div>
 
       <div className="col-md-3">

@@ -37,7 +37,7 @@ jest.mock('../../services/employeeService', () => ({
 
 jest.mock('../../services/userAccountService', () => ({
   __esModule: true,
-  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2 } }),
+  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2, futureOnCallPeriods: 0 } }),
 }));
 
 jest.mock('../../services/skillService', () => ({
@@ -140,6 +140,7 @@ describe('<Employees />', () => {
     render(<Employees />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add|import|edit|delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Hourly Rate' })).not.toBeInTheDocument();
 
     // The skills stay readable, without the controls that change them.
     await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
@@ -223,7 +224,7 @@ describe('<Employees />', () => {
     await userEvent.click(delBtn);
     // ConfirmModal should now be visible
     const confirmModal = await screen.findByRole('dialog');
-    expect(await within(confirmModal).findByText(/Future shifts left without this person: 2\./)).toBeInTheDocument();
+    expect(await within(confirmModal).findByText(/Left without this person: future shifts 2, on-call periods 0\./)).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
   });
@@ -285,10 +286,43 @@ describe('<Employees />', () => {
       });
     });
 
+    it('leaves out an hourly rate the server did not show, so that saving keeps it', async () => {
+      servePages([{ id: 1, employeeId: 'E-001', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', isActive: true }]);
+      const sent = await editAda(async () => {
+        expect(screen.queryByLabelText(/^hourly rate/i)).not.toBeInTheDocument();
+      });
+      expect(sent).not.toHaveProperty('hourlyRate');
+    });
+
     it('leaves the departments out when they were not changed', async () => {
       const sent = await editAda(() => userEvent.type(screen.getByLabelText(/first name/i), '2'));
       expect(sent).not.toHaveProperty('departmentIds');
     });
+  });
+
+  it('keeps the form open with the reason of a refused save, and drops it on closing', async () => {
+    mockUpdateEmployee.mockRejectedValueOnce(new Error('Field policy: phone — Include the area code'));
+    render(<Employees />);
+    const edit = async () => {
+      const row = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+      await userEvent.click(within(row).getByTitle(/edit employee/i));
+    };
+    await edit();
+    await userEvent.click(screen.getByRole('button', { name: /update employee/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Include the area code');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await edit();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows why a deletion was refused', async () => {
+    mockDeleteEmployee.mockRejectedValueOnce(new Error('You cannot delete yourself'));
+    render(<Employees />);
+    const row = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByTitle(/delete employee/i));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^delete$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('You cannot delete yourself');
   });
 
   // #943: only the first 50 people were ever reachable, and the count and the

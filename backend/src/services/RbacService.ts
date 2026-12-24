@@ -16,7 +16,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Permission,
@@ -28,6 +28,7 @@ import {
 } from '../types';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
+import { PasswordTokenService } from './PasswordTokenService';
 import { ValidationUtils } from '../utils';
 
 /**
@@ -54,8 +55,10 @@ export const grantRoles = async (
 
 export class RbacService {
   private audit: AuditLogService;
+  private passwordTokens: PasswordTokenService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
+    this.passwordTokens = new PasswordTokenService(pool);
   }
 
   /**
@@ -294,21 +297,18 @@ export class RbacService {
   // User-role grants
   // --------------------------------------------------------------------------
 
-  /** Replaces the user's unscoped role grants with the provided role ids. */
-  async setUserRoles(userId: number, roleIds: number[]): Promise<void> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
+  /** Gives people a role, or a new expiry to one they hold in the same unit. */
+  private async grant(userIds: number[], roleId: number, scopeOrgUnitId: number | null, expiresAt: Date | null): Promise<void> {
+    await withTransaction(this.pool, async (connection) => {
+      for (const userId of userIds) {
         await connection.execute(
-          'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
-          [userId]
+          `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)`,
+          [userId, roleId, scopeOrgUnitId, expiresAt]
         );
-        await grantRoles(connection, userId, roleIds);
-        await connection.commit();
-      } catch (error) {
-        await connection.rollback();
-        throw error;
       }
+      await this.passwordTokens.revokeHandedOver(userIds, connection);
     });
   }
 
@@ -320,12 +320,7 @@ export class RbacService {
     actorId?: number | null,
     justification?: string | null
   ): Promise<void> {
-    await this.pool.execute(
-      `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)`,
-      [userId, roleId, scopeOrgUnitId, expiresAt]
-    );
+    await this.grant([userId], roleId, scopeOrgUnitId, expiresAt);
     await this.audit.write({
       actorId: actorId ?? null,
       action: 'role.grant',
@@ -347,23 +342,7 @@ export class RbacService {
   ): Promise<{ assigned: number }> {
     if (userIds.length === 0) return { assigned: 0 };
 
-    await usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        for (const userId of userIds) {
-          await connection.execute(
-            `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)`,
-            [userId, roleId, scopeOrgUnitId, expiresAt]
-          );
-        }
-        await connection.commit();
-      } catch (error) {
-        await connection.rollback();
-        throw error;
-      }
-    });
+    await this.grant(userIds, roleId, scopeOrgUnitId, expiresAt);
 
     // Audit writes are append-only; run after commit so a write failure
     // does not roll back the role grants.

@@ -18,12 +18,13 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import { errorMessage } from '../../utils/notify';
 import { CsvImportResult, Employee, Invited } from '../../types';
 import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/employeeService';
 import ConfirmModal from '../../components/ConfirmModal';
 import CsvImportNotice from '../../components/CsvImportNotice';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { useFreedShiftsText } from '../../hooks/useUserAccounts';
+import { useFreedDutiesText } from '../../hooks/useUserAccounts';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -69,8 +70,7 @@ const Employees: React.FC = () => {
   const [skillsEmployee, setSkillsEmployee] = useState<Employee | null>(null);
   const [limitsEmployee, setLimitsEmployee] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; employeeId: number | string | null }>({ open: false, employeeId: null });
-  // One-off error from a mutation (save/delete), separate from the query's own
-  // load error which comes straight from the hook.
+  // Why a deletion was refused; the form shows the error of a save itself.
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<(Employee & Invited) | null>(null);
   const [showImport, setShowImport] = useState(false);
@@ -89,7 +89,7 @@ const Employees: React.FC = () => {
   const departmentsQuery = useDepartmentsQuery();
   const deleteEmployee = useDeleteEmployee();
   const saveEmployee = useSaveEmployee();
-  const freedShifts = useFreedShiftsText(confirmDelete.employeeId === null ? undefined : Number(confirmDelete.employeeId));
+  const freedDuties = useFreedDutiesText(confirmDelete.employeeId === null ? undefined : Number(confirmDelete.employeeId));
 
   const { employees, total } = employeesQuery.data ?? { employees: [], total: 0 };
   const departments = departmentsQuery.data ?? [];
@@ -109,16 +109,18 @@ const Employees: React.FC = () => {
     if (confirmDelete.employeeId === null) return;
     const id = confirmDelete.employeeId;
     setConfirmDelete({ open: false, employeeId: null });
+    setActionError(null);
     try {
       await deleteEmployee.mutateAsync(id);
-    } catch (_err) {
-      setActionError(t('employees.deleteFailed'));
+    } catch (error) {
+      setActionError(errorMessage(error, t('employees.deleteFailed')));
     }
   };
 
   const closeModal = () => {
     setShowAddModal(false);
     setEditingEmployee(null);
+    saveEmployee.reset();
   };
 
   const handleSaveEmployee = async (data: CreateEmployeeData | UpdateEmployeeData) => {
@@ -136,8 +138,8 @@ const Employees: React.FC = () => {
       closeModal();
       // The new person may sort onto any page: search for them so the row is visible.
       if (!editingEmployee) applyFilters(data.email ?? '', '');
-    } catch (_err) {
-      setActionError(t('employees.saveFailed'));
+    } catch {
+      // The form stays open and shows `saveEmployee.error`.
     }
   };
 
@@ -253,7 +255,7 @@ const Employees: React.FC = () => {
       <ConfirmModal
         show={confirmDelete.open}
         title={t('employees.deleteModal.title')}
-        message={`${t('employees.deleteModal.message')} ${freedShifts}`}
+        message={`${t('employees.deleteModal.message')} ${freedDuties}`}
         confirmLabel={t('common.delete')}
         onConfirm={executeDelete}
         onCancel={() => setConfirmDelete({ open: false, employeeId: null })}
@@ -263,6 +265,7 @@ const Employees: React.FC = () => {
         <EmployeeModal
           editingEmployee={editingEmployee}
           departments={departments}
+          error={saveEmployee.error}
           onClose={closeModal}
           onSubmit={handleSaveEmployee}
         />

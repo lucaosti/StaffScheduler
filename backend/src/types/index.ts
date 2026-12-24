@@ -43,7 +43,7 @@ export interface User extends SharedUser {
    * `AccessPolicy.scopeFor`, never directly.
    */
   permissionScopes?: Record<string, number[] | null>;
-  /** Access tokens carrying another number are revoked (see RefreshTokenService.revokeAllForUser). */
+  /** Access tokens carrying another number are revoked (see RefreshTokenService.revokeAllForUser). Never sent. */
   tokenVersion?: number;
   departments?: UserDepartment[];
   /** Convenience field: name of the user's primary department (list queries). */

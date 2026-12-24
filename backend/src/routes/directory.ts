@@ -62,7 +62,7 @@ export const createDirectoryRouter = (pool: Pool): Router => {
   router.put('/users/:id/fields', requirePermission('user.manage'), validateParams(idParam), validateBody(directoryFieldsBody), async (req: Request, res: Response) => {
     await authority.assertCanManageUser(req.user!, res.locals.params.id);
     const fields = res.locals.body.fields;
-    await service.setFields(res.locals.params.id, fields);
+    await service.setFields(res.locals.params.id, fields, req.user!);
     const profile = await service.getProfile(res.locals.params.id);
     res.json({ success: true, data: profile });
   });
@@ -73,7 +73,7 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     validateParams(idAndKeyParam),
     async (req: Request, res: Response) => {
       await authority.assertCanManageUser(req.user!, res.locals.params.id);
-      const ok = await service.removeField(res.locals.params.id, res.locals.params.key);
+      const ok = await service.removeField(res.locals.params.id, res.locals.params.key, req.user!);
       if (!ok) return error(res, 404, 'NOT_FOUND', 'Field not found');
       res.json({ success: true });
     }
@@ -105,9 +105,9 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     '/import-vcard/preview',
     requirePermission('user.manage'),
     validateBody(importVcardPreviewBody),
-    async (_req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const { vcf } = res.locals.body as { vcf: string };
-      const out = await service.previewImportVcf(vcf);
+      const out = await service.previewImportVcf(vcf, req.user!);
       res.json({ success: true, data: out });
     }
   );

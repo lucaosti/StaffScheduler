@@ -1,5 +1,5 @@
 /**
- * Enabled two-factor methods for the current user (TanStack Query).
+ * The current user's two-factor methods, enabled and available (TanStack Query).
  *
  * Only the list is a query. Enrollment and disable are multi-step ceremonies
  * (a server-issued challenge chained through a browser WebAuthn API call,
@@ -14,17 +14,13 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
-import { listTwoFactorMethods, type TwoFactorMethodType } from '../services/twoFactorService';
+import { listTwoFactorMethods, type TwoFactorMethods } from '../services/twoFactorService';
 
 export const twoFactorMethodsKey = ['two-factor-methods'] as const;
 
-/** The current user's enabled 2FA methods. */
 export function useTwoFactorMethodsQuery() {
   return useQuery({
     queryKey: twoFactorMethodsKey,
-    queryFn: async (): Promise<TwoFactorMethodType[]> => {
-      const res = await listTwoFactorMethods();
-      return res.data?.methods ?? [];
-    },
+    queryFn: async (): Promise<TwoFactorMethods> => (await listTwoFactorMethods()).data!,
   });
 }

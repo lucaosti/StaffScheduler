@@ -132,6 +132,35 @@ describe('AuthProvider bootstrap', () => {
   });
 });
 
+describe('AuthProvider restoring a session', () => {
+  const unreachable = new ApiError('The server cannot be reached.');
+
+  it('says why it cannot tell, and restores the session once the server answers', async () => {
+    mockedAuthService.verifyToken.mockRejectedValueOnce(unreachable);
+    mockedAuthService.refreshToken.mockRejectedValue(unreachable);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.restoreError).toBe(unreachable);
+
+    mockedAuthService.verifyToken.mockResolvedValue({ success: true, data: userA as never });
+    await act(async () => {
+      await result.current.restoreSession();
+    });
+    expect(result.current.restoreError).toBeNull();
+    expect(result.current.isAuthenticated).toBe(true);
+  });
+
+  it('has nothing to say when the session is refused', async () => {
+    const refused = new ApiError('Invalid refresh token', 401, 'INVALID_REFRESH_TOKEN');
+    mockedAuthService.verifyToken.mockRejectedValue(refused);
+    mockedAuthService.refreshToken.mockRejectedValue(refused);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.restoreError).toBeNull();
+    expect(result.current.isAuthenticated).toBe(false);
+  });
+});
+
 describe('AuthProvider actions', () => {
   it('login success sets user and isAuthenticated', async () => {
     mockedAuthService.verifyToken.mockRejectedValue(new Error('no session'));

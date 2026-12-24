@@ -9,6 +9,7 @@
  * - Automatic redirection to login page
  * - Loading state handling during auth checks
  * - Location preservation for post-login redirect
+ * - Staying on the page, with a way to try again, when the server does not answer
  * - Bootstrap-styled loading spinner
  * 
  * @author Luca Ostinelli
@@ -17,6 +18,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
+import ErrorAlert from '../ErrorAlert';
 
 /**
  * Props interface for ProtectedRoute component
@@ -32,7 +34,7 @@ interface ProtectedRouteProps {
  * @returns JSX element with protected content or login redirect
  */
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, restoreError, restoreSession } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -41,6 +43,14 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
         <div className="spinner-border text-primary" role="status">
           <span className="visually-hidden">Loading...</span>
         </div>
+      </div>
+    );
+  }
+
+  if (restoreError) {
+    return (
+      <div className="container py-5">
+        <ErrorAlert error={restoreError} onRetry={() => void restoreSession()} />
       </div>
     );
   }

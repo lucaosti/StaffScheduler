@@ -9,7 +9,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 
-/** Adds the department `name`, in this unit of the demo organization. */
+/** Adds the department `name`, in a unit of the demo organization unless another is named. */
 export async function addDepartment(planner: Page, name: string, unit = 'Surgery'): Promise<void> {
   await planner.goto('/org');
   await planner.getByRole('button', { name: 'Departments', exact: true }).click();
@@ -21,7 +21,7 @@ export async function addDepartment(planner: Page, name: string, unit = 'Surgery
   await expect(planner.getByRole('row').filter({ hasText: name })).toBeVisible();
 }
 
-/** Drafts a week for the department `name`, with one shift from 08:30 to 16:30 on its first day, `daysAhead` days from today. */
+/** Drafts a week for the department `name`, with one shift on its first day, `daysAhead` days from today. */
 export async function draftShift(planner: Page, name: string, daysAhead: number): Promise<void> {
   const date = todayIso(daysAhead);
   await planner.goto('/schedule');
@@ -33,7 +33,11 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
   await schedule.getByLabel('Department *').selectOption(name);
   await schedule.getByRole('button', { name: /create schedule/i }).click();
   await expect(schedule).toBeHidden();
+  await addShift(planner, name, date);
+}
 
+/** Adds a shift from 08:30 to 16:30 to the schedule `name`. */
+export async function addShift(planner: Page, name: string, date: string): Promise<void> {
   await planner.goto('/shifts');
   await planner.getByRole('button', { name: 'Add New Shift' }).click();
   const shift = planner.getByRole('dialog', { name: 'Add New Shift' });
@@ -45,10 +49,10 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
   await expect(shift).toBeHidden();
 }
 
-/** Opens the editor, the staffing panel or the cancel question of the department's only shift. */
-export async function openShift(planner: Page, department: string, action: 'Edit' | 'Staff' | 'Cancel shift'): Promise<Locator> {
+/** Opens the editor, the staffing panel or the cancel question of the shift whose card says `card`: its department and, when there are several, its date. */
+export async function openShift(planner: Page, card: string, action: 'Edit' | 'Staff' | 'Cancel shift'): Promise<Locator> {
   await planner.goto('/shifts');
-  await planner.locator('.card', { hasText: department }).getByRole('button', { name: 'Shift actions' }).click();
+  await planner.locator('.card', { hasText: card }).getByRole('button', { name: 'Shift actions' }).click();
   await planner.getByRole('menuitem', { name: action }).click();
   return planner.getByRole('dialog');
 }
