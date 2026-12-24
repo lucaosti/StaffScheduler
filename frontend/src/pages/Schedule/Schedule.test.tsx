@@ -515,14 +515,6 @@ describe('<Schedule />', () => {
     expect(screen.queryByText(/no shifts to display/i)).not.toBeInTheDocument();
   });
 
-  const findChevron = (className: string): HTMLElement => {
-    const icon = document.querySelector(className);
-    if (!icon) throw new Error(`icon ${className} not found`);
-    const button = icon.closest('button');
-    if (!button) throw new Error(`no button ancestor for ${className}`);
-    return button;
-  };
-
   it("renders today's shift in the monthly calendar grid", async () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -535,6 +527,18 @@ describe('<Schedule />', () => {
     expect(within(table).getAllByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes('08:00')).length).toBeGreaterThan(0);
   });
 
+  it('names the arrows after the period they move by', async () => {
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: /schedule management/i });
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next week' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /month/i }));
+
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeInTheDocument();
+  });
+
   it('fetches a fresh date range when navigating to the next month', async () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -543,7 +547,7 @@ describe('<Schedule />', () => {
     await screen.findByRole('table', { name: /monthly shift calendar/i });
     const callsBefore = mockGetShifts.mock.calls.length;
 
-    await userEvent.click(findChevron('.bi-chevron-right'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next month' }));
 
     expect(mockGetShifts.mock.calls.length).toBeGreaterThan(callsBefore);
     const lastCallArgs = mockGetShifts.mock.calls[mockGetShifts.mock.calls.length - 1][0];

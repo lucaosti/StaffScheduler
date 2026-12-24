@@ -236,6 +236,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('prev')}
+              aria-label={t(viewMode === 'week' ? 'schedule.previousWeek' : 'schedule.previousMonth')}
             >
               <i className="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
@@ -248,6 +249,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('next')}
+              aria-label={t(viewMode === 'week' ? 'schedule.nextWeek' : 'schedule.nextMonth')}
             >
               <i className="bi bi-chevron-right" aria-hidden="true"></i>
             </button>
