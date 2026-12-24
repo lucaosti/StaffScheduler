@@ -5894,6 +5894,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/preferences/me/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the working-time limits that apply to the caller today
+         * @description Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/preferences/{userId}": {
         parameters: {
             query?: never;
@@ -7562,7 +7600,7 @@ export interface paths {
         };
         /**
          * Get all system settings
-         * @description Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency and /settings/time-period instead.
+         * @description Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency instead.
          */
         get: {
             parameters: {
@@ -7667,78 +7705,12 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @enum {string} */
-                        currency: "EUR" | "USD";
+                        currency: string;
                     };
                 };
             };
             responses: {
                 /** @description Updated. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/settings/time-period": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the time-period display setting */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-            };
-        };
-        /**
-         * Update the time-period display setting
-         * @description Requires `settings.manage`.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        timePeriod: "daily" | "weekly" | "monthly" | "yearly";
-                    };
-                };
-            };
-            responses: {
-                /** @description Setting updated. */
                 200: {
                     headers: {
                         [name: string]: unknown;

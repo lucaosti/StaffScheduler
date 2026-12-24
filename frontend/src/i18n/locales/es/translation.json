@@ -264,7 +264,6 @@
   "attendance.planned": "Planificado",
   "attendance.actualApproved": "Real (aprobado)",
   "attendance.hoursValue": "{{hours}} h",
-  "attendance.currencyAmount": "{{amount}} €",
   "departments.name": "Nombre",
   "departments.description": "Descripción",
   "departments.manager": "Responsable",
@@ -608,7 +607,7 @@
   "employees.form.noneOption": "— ninguno —",
   "employees.form.position": "Puesto",
   "employees.form.positionPlaceholder": "p. ej. Ingeniero, Responsable",
-  "employees.form.hourlyRate": "Tarifa por hora (€)",
+  "employees.form.hourlyRate": "Tarifa por hora",
   "employees.modal.update": "Actualizar empleado",
   "employees.modal.create": "Crear empleado",
   "employees.skills.button": "Competencias de {{name}}",
@@ -1246,7 +1245,6 @@
   "settings.work.limitsNote": "Tus límites de jornada los fija tu responsable. Se muestran aquí porque determinan los turnos que se te pueden asignar.",
   "settings.work.maxHoursPerWeek": "Horas máximas por semana",
   "settings.work.maxConsecutiveDays": "Días consecutivos máximos",
-  "settings.work.noLimits": "No constan límites de jornada registrados para ti.",
   "settings.work.loading": "Cargando tus límites de jornada…",
   "dashboard.stats.unavailable": "No disponible"
 }

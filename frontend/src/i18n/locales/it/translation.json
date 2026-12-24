@@ -264,7 +264,6 @@
   "attendance.planned": "Pianificato",
   "attendance.actualApproved": "Effettivo (approvato)",
   "attendance.hoursValue": "{{hours}} h",
-  "attendance.currencyAmount": "€{{amount}}",
   "departments.name": "Nome",
   "departments.description": "Descrizione",
   "departments.manager": "Responsabile",
@@ -608,7 +607,7 @@
   "employees.form.noneOption": "— nessuno —",
   "employees.form.position": "Posizione",
   "employees.form.positionPlaceholder": "es. Ingegnere, Manager",
-  "employees.form.hourlyRate": "Tariffa oraria (€)",
+  "employees.form.hourlyRate": "Tariffa oraria",
   "employees.modal.update": "Aggiorna dipendente",
   "employees.modal.create": "Crea dipendente",
   "employees.skills.button": "Competenze di {{name}}",
@@ -1246,7 +1245,6 @@
   "settings.work.limitsNote": "I tuoi limiti di orario sono fissati dal tuo responsabile. Sono mostrati qui perché determinano i turni che ti possono essere assegnati.",
   "settings.work.maxHoursPerWeek": "Ore massime settimanali",
   "settings.work.maxConsecutiveDays": "Giorni consecutivi massimi",
-  "settings.work.noLimits": "Non risultano limiti di orario registrati per te.",
   "settings.work.loading": "Caricamento dei tuoi limiti di orario…",
   "dashboard.stats.unavailable": "Non disponibile"
 }

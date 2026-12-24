@@ -1,7 +1,7 @@
 /**
  * User preferences service.
  *
- * Wraps `GET /api/preferences/me` and `PUT /api/preferences/me`.
+ * Wraps `GET /api/preferences/me/limits` and `PUT /api/preferences/me`.
  *
  * Routed through the generated client so path, method and body are checked
  * against the OpenAPI contract at compile time; the request body is derived
@@ -36,8 +36,15 @@ export type UpsertPreferencesInput = NonNullable<
   paths['/preferences/me']['put']['requestBody']
 >['content']['application/json'];
 
-export const getMyPreferences = (): Promise<ApiResponse<UserPreferences>> =>
-  apiClient.get<UserPreferences, '/preferences/me'>('/preferences/me');
+/** The limits every schedule check applies to the caller today. */
+export interface WorkingTimeLimits {
+  maxHoursPerWeek: number;
+  maxConsecutiveDays: number;
+  minRestHoursBetweenShifts: number;
+}
+
+export const getMyWorkingTimeLimits = (): Promise<ApiResponse<WorkingTimeLimits>> =>
+  apiClient.get<WorkingTimeLimits, '/preferences/me/limits'>('/preferences/me/limits');
 
 export const updateMyPreferences = (
   input: UpsertPreferencesInput

@@ -14,7 +14,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatCurrency, todayIso, firstOfMonthIso } from '../../utils/format';
+import { todayIso, firstOfMonthIso } from '../../utils/format';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import BarChart from '../../components/BarChart';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import { errorMessage } from '../../utils/notify';
@@ -29,6 +30,7 @@ import {
 
 const Reports: React.FC = () => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
   const [start, setStart] = useState(() => firstOfMonthIso());
   const [end, setEnd] = useState(() => todayIso());
   const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);

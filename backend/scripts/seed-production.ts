@@ -28,6 +28,7 @@ import * as path from 'path';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 import { logger } from '../src/config/logger';
+import { findSetting } from '../src/services/settingsRegistry';
 
 dotenv.config();
 
@@ -208,6 +209,11 @@ async function seedShiftTemplates(
 }
 
 async function seedSystemSettings(pool: mysql.Pool, config: ProductionConfig): Promise<void> {
+  for (const { category, key, value } of config.systemSettings) {
+    if (!findSetting(category, key)?.schema.safeParse(value).success) {
+      throw new Error(`systemSettings: ${category}.${key} = "${value}" is not a setting the application reads`);
+    }
+  }
   const rows: ProductionSystemSetting[] = [
     // Built-in runtime mode marker — always set to production.
     { category: 'runtime', key: 'mode', value: 'production' },

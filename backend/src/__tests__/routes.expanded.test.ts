@@ -1348,7 +1348,7 @@ describe('settings router (extended)', () => {
     expect(res.status).toBe(403);
 
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
-    res = await request(app()).put('/api/settings/currency').send({ currency: 'XXX' });
+    res = await request(app()).put('/api/settings/currency').send({ currency: 'EURO' });
     expect(res.status).toBe(400);
 
     (SystemSettingsService.prototype.setCurrency as jest.Mock) = jest.fn().mockResolvedValue(undefined);
@@ -1359,40 +1359,6 @@ describe('settings router (extended)', () => {
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).put('/api/settings/currency').send({ currency: 'USD' });
-    expect(res.status).toBe(500);
-  });
-
-  it('time-period endpoints', async () => {
-    (SystemSettingsService.prototype.getTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue('monthly');
-    let res = await request(app()).get('/api/settings/time-period');
-    expect(res.status).toBe(200);
-
-    (SystemSettingsService.prototype.getTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new Error('x'));
-    res = await request(app()).get('/api/settings/time-period');
-    expect(res.status).toBe(500);
-
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'monthly' });
-    expect(res.status).toBe(403);
-
-    currentUser = { id: 1, role: 'admin', email: 'a@x' };
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'xxx' });
-    expect(res.status).toBe(400);
-
-    (SystemSettingsService.prototype.setTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue(undefined);
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'weekly' });
-    expect(res.status).toBe(200);
-
-    (SystemSettingsService.prototype.setTimePeriod as jest.Mock) = jest
-      .fn()
-      .mockRejectedValue(new Error('x'));
-    res = await request(app()).put('/api/settings/time-period').send({ timePeriod: 'weekly' });
     expect(res.status).toBe(500);
   });
 
@@ -1419,12 +1385,6 @@ describe('settings router (extended)', () => {
 
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
     res = await request(app()).put('/api/settings/cat/key').send({});
-    expect(res.status).toBe(400);
-
-    res = await request(app()).put('/api/settings/general/currency').send({ value: 'XXX' });
-    expect(res.status).toBe(400);
-
-    res = await request(app()).put('/api/settings/schedule/default_time_period').send({ value: 'xxx' });
     expect(res.status).toBe(400);
 
     (SystemSettingsService.prototype.updateSetting as jest.Mock) = jest.fn().mockResolvedValue(false);

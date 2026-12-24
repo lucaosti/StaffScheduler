@@ -879,8 +879,8 @@ The rule, per limit:
   6 days) a 48h / 6-day full-time contract resolved to 40h / 5, so applying a
   looser preset silently tightened everyone.
 - **With no policy value**, the contract, then the preference, then
-  `system_settings` (`scheduling.*`), then the defaults (40h, 5 days, 8h) —
-  the setting and the default are fallbacks, not rules anyone adopted.
+  `system_settings` (`scheduling.*`, by default 40h, 5 days, 8h) — a fallback,
+  not a rule anyone adopted.
 - **A contract covering only part of the period** governs only that part:
   the tighter of its value and what applies without it is used for the whole
   period, the same conservative choice the contract resolver makes between two
@@ -1258,6 +1258,19 @@ Managing devices and geofences follows the rule for editing the department itsel
 **An exception is for one person.** `POST /api/policies/exceptions` takes the `userId` it is for: the caller, or anyone in a unit where they hold `assignment.manage`. `PolicyExceptionService.hasApproved` matches the policy, the shift and that person, so a colleague on the same shift is still held to the rule. Exceptions approved before the person was stored name nobody and waive nothing.
 
 **Configurable compliance rule sets, seeded from a jurisdiction preset.** `ComplianceEngine.evaluateAssignmentCompliance`'s policy resolution used to stop at the user's employment contract, `user_preferences`, and the legacy `system_settings` keys — never the `policies` table, even though `PolicyValidator` had documented since its own introduction that "the heavy lifting... is performed by the existing ComplianceEngine." An organization's own rule set genuinely participates now: a GLOBAL, active `policies` row for `min_rest_hours` / `max_hours_week` / `max_consecutive_days` is a ceiling: a personal contract or preference may tighten it but never loosen it (every `user_preferences` row carries 40h / 5 days by default, so letting the preference win had made the policy reach almost nobody), and it beats the old system-wide fallback. **Not a hardcoded jurisdiction implementation**: the rule is an ordinary row created through the existing `POST/PUT/DELETE /api/policies` CRUD, editable or removable individually like any other policy. `CompliancePresetService` (`GET /api/policies/presets`, `POST /api/policies/presets/:code/apply`, both `policy.manage`-gated) is a convenience for loading a **named bundle** of these rows in one call rather than typing three by hand — the only preset is `eu_working_time_directive` (11h daily rest, 48h average week, 6 consecutive working days), upserting by key so re-applying never duplicates a row and a rule under a different key the organization already customized is left untouched. A preset is data, not enforcement code: each is an entry in `COMPLIANCE_PRESETS` over the same three policy keys. There is no FLSA or Fair Workweek preset.
+
+**System settings.** `services/settingsRegistry.ts` declares every setting with its type, default and reader; a migration seeds it, and `api.integration.test.ts` fails when the table and the registry differ. `PUT /api/settings/:category/:key` refuses a value outside the type.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `general.currency` | `EUR` | Currency of every amount in the app, any ISO 4217 code. Amounts already entered are not converted. |
+| `scheduling.max_hours_per_week` | 40 | Working-time fallbacks for a person whose contract, preferences and policies state no value (see §6). |
+| `scheduling.max_consecutive_days` | 5 | |
+| `scheduling.min_hours_between_shifts` | 8 | |
+| `attendance.late_clock_in_grace_minutes` | 10 | Minutes before a late clock-in is reported as an anomaly. |
+| `attendance.early_clock_out_grace_minutes` | 10 | The same for an early or missing clock-out. |
+
+`GET /api/preferences/me/limits` answers the working-time limits that apply to the caller today; Settings → Work Preferences shows them.
 
 **Every violation `evaluateAssignmentCompliance` detects is now persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`, written at the single point every caller already routes through rather than at each call site. This exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend view consumes it.
 

@@ -264,7 +264,6 @@
   "attendance.planned": "المخطَّط",
   "attendance.actualApproved": "الفعلي (معتمد)",
   "attendance.hoursValue": "{{hours}} س",
-  "attendance.currencyAmount": "{{amount}} يورو",
   "departments.name": "الاسم",
   "departments.description": "الوصف",
   "departments.manager": "المدير",
@@ -608,7 +607,7 @@
   "employees.form.noneOption": "— بلا —",
   "employees.form.position": "المنصب",
   "employees.form.positionPlaceholder": "مثال: مهندس، مدير",
-  "employees.form.hourlyRate": "الأجر بالساعة (€)",
+  "employees.form.hourlyRate": "الأجر بالساعة",
   "employees.modal.update": "تحديث الموظف",
   "employees.modal.create": "إنشاء الموظف",
   "employees.skills.button": "مهارات {{name}}",
@@ -1246,7 +1245,6 @@
   "settings.work.limitsNote": "يحدد مديرك حدود وقت عملك. تُعرض هنا لأنها تحدد المناوبات التي يمكن جدولتك فيها.",
   "settings.work.maxHoursPerWeek": "الحد الأقصى للساعات أسبوعيًا",
   "settings.work.maxConsecutiveDays": "الحد الأقصى للأيام المتتالية",
-  "settings.work.noLimits": "لا توجد حدود لوقت العمل مسجلة لك.",
   "settings.work.loading": "جارٍ تحميل حدود وقت عملك…",
   "dashboard.stats.unavailable": "غير متاح"
 }

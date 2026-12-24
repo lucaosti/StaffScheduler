@@ -22,6 +22,7 @@ import {
   useAttendanceMutations,
 } from '../../hooks/useAttendance';
 import { useEnabledModules } from '../../hooks/useModules';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import type { AttendanceRecord } from '../../types';
 import CorrectRecordModal from './CorrectRecordModal';
 import Timesheets from './Timesheets';
@@ -40,6 +41,7 @@ const formatDateTime = (value?: string | Date | null): string => {
 
 const Attendance: React.FC = () => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   const canApprove = can(user, 'attendance.approve');
   const { isModuleOn } = useEnabledModules();
@@ -303,12 +305,12 @@ const Attendance: React.FC = () => {
             <div className="row text-center">
               <div className="col">
                 <div className="text-muted small">{t('attendance.planned')}</div>
-                <div className="fs-4">{t('attendance.currencyAmount', { amount: cost.plannedCost.toFixed(2) })}</div>
+                <div className="fs-4">{formatCurrency(cost.plannedCost)}</div>
                 <div className="text-muted small">{t('attendance.hoursValue', { hours: cost.plannedHours.toFixed(1) })}</div>
               </div>
               <div className="col">
                 <div className="text-muted small">{t('attendance.actualApproved')}</div>
-                <div className="fs-4">{t('attendance.currencyAmount', { amount: cost.actualCost.toFixed(2) })}</div>
+                <div className="fs-4">{formatCurrency(cost.actualCost)}</div>
                 <div className="text-muted small">{t('attendance.hoursValue', { hours: cost.actualHours.toFixed(1) })}</div>
               </div>
             </div>

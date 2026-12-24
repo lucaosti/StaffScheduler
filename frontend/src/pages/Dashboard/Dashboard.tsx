@@ -27,7 +27,8 @@ import { useLocation, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { formatCurrency, formatPercentage as fmtPct, formatTime } from '../../utils/format';
+import { formatPercentage as fmtPct, formatTime } from '../../utils/format';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 import { useDashboardData, useAttentionItems, useRecentActivity } from '../../hooks/useDashboard';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -42,6 +43,7 @@ const NOT_LOADED = '—';
  */
 const Dashboard: React.FC = () => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   const location = useLocation();
   const permissionDenied = (location.state as { permissionDenied?: boolean } | null)?.permissionDenied === true;

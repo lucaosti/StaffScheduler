@@ -26,9 +26,8 @@
  *     governs the remaining days and the tighter of the two is used.
  *   - `user_preferences` (weekly hours and consecutive days only; it has no
  *     rest column).
- *   - `system_settings` (`scheduling.*`), then `DEFAULT_WORKING_TIME_LIMITS`:
- *     fallbacks used only when no policy value exists and no personal layer
- *     states one.
+ *   - `system_settings` (`scheduling.*`, see `settingsRegistry`): a fallback
+ *     used only when no policy value exists and no personal layer states one.
  *
  * WHY BATCHED. The optimizer resolves a whole candidate pool at once and the
  * compliance check one person; four queries for either, rather than four per
@@ -41,6 +40,7 @@ import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { inClause } from '../utils/sql';
 import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
+import { SETTINGS, readNumbers } from './settingsRegistry';
 
 /** The limits every engine and check enforces for one person. */
 export interface WorkingTimeLimits {
@@ -58,9 +58,9 @@ export interface WorkingTimeLimits {
  * lax is a labour-law problem.
  */
 export const DEFAULT_WORKING_TIME_LIMITS: WorkingTimeLimits = {
-  maxConsecutiveDays: 5,
-  minRestHoursBetweenShifts: 8,
-  maxHoursPerWeek: 40,
+  maxConsecutiveDays: Number(SETTINGS['scheduling.max_consecutive_days'].default),
+  minRestHoursBetweenShifts: Number(SETTINGS['scheduling.min_hours_between_shifts'].default),
+  maxHoursPerWeek: Number(SETTINGS['scheduling.max_hours_per_week'].default),
 };
 
 export interface ResolvedWorkingTime {
@@ -101,12 +101,7 @@ export class WorkingTimeLimitsService {
          FROM user_preferences
         WHERE user_id IN (${inClause(ids)})`
     );
-    const [settingRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT \`key\`, value
-         FROM system_settings
-         WHERE category = 'scheduling'
-           AND \`key\` IN ('min_hours_between_shifts', 'max_consecutive_days', 'max_hours_per_week')`
-    );
+    const settings = await readNumbers(this.pool, 'scheduling');
     const policies = await new PolicyService(this.pool).getGlobalValues([
       'min_rest_hours',
       'max_hours_week',
@@ -116,8 +111,6 @@ export class WorkingTimeLimitsService {
       this.pool
     ).resolveForPeriod(ids, startDate, endDate);
 
-    const settings: Record<string, string> = {};
-    for (const row of settingRows) settings[row.key as string] = row.value as string;
     const prefs = new Map(
       prefRows.map((r) => [
         Number(r.user_id),
@@ -132,11 +125,9 @@ export class WorkingTimeLimitsService {
       maxHoursPerWeek: policyNumber(policies.max_hours_week, 'hours'),
     };
     const fallback: WorkingTimeLimits = {
-      maxConsecutiveDays:
-        Number(settings.max_consecutive_days) || DEFAULT_WORKING_TIME_LIMITS.maxConsecutiveDays,
-      minRestHoursBetweenShifts:
-        Number(settings.min_hours_between_shifts) || DEFAULT_WORKING_TIME_LIMITS.minRestHoursBetweenShifts,
-      maxHoursPerWeek: Number(settings.max_hours_per_week) || DEFAULT_WORKING_TIME_LIMITS.maxHoursPerWeek,
+      maxConsecutiveDays: settings['scheduling.max_consecutive_days'],
+      minRestHoursBetweenShifts: settings['scheduling.min_hours_between_shifts'],
+      maxHoursPerWeek: settings['scheduling.max_hours_per_week'],
     };
 
     const limits = new Map<number, WorkingTimeLimits>();

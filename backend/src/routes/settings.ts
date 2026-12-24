@@ -2,8 +2,7 @@
  * System Settings Routes
  *
  * Handles system-wide configuration management including:
- * - Currency selection (EUR/USD as requested)
- * - Time period defaults (Monthly as requested)
+ * - Currency (ISO 4217)
  * - Other application settings
  *
  * Security:
@@ -18,15 +17,15 @@ import { Pool } from 'mysql2/promise';
 import { SystemSettingsService } from '../services/SystemSettingsService';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validation';
-import { updateCurrencyBody, updateTimePeriodBody, updateSettingValueBody, categoryParam, categoryKeyParam } from '../schemas';
+import { updateCurrencyBody, updateSettingValueBody, categoryParam, categoryKeyParam } from '../schemas';
 
 export const createSystemSettingsRouter = (pool: Pool) => {
   const router = Router();
   const settingsService = new SystemSettingsService(pool);
 
   // Get all system settings. Full-catalog reads are for the admin settings
-  // screen; regular users only need the dedicated /currency and /time-period
-  // reads below, which stay open to any authenticated user.
+  // screen; regular users only need the dedicated /currency read
+  // below, which stays open to any authenticated user.
   router.get('/', authenticate, requirePermission('settings.manage'), async (_req, res) => {
     const settings = await settingsService.getAllSettings();
 
@@ -78,37 +77,6 @@ export const createSystemSettingsRouter = (pool: Pool) => {
     });
   });
 
-  // Get current time period
-  router.get('/time-period', authenticate, async (_req, res) => {
-    const timePeriod = await settingsService.getTimePeriod();
-    res.json({
-      success: true,
-      data: { timePeriod }
-    });
-  });
-
-  // Update time period (admin only)
-  router.put('/time-period', authenticate, validateBody(updateTimePeriodBody), async (req, res) => {
-    const user = req.user!;
-
-    if (!userHasPermission(user, 'settings.manage')) {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Only administrators can change time period settings' }
-      });
-    }
-
-    const { timePeriod } = res.locals.body;
-
-    await settingsService.setTimePeriod(timePeriod);
-
-    res.json({
-      success: true,
-      message: 'Time period updated successfully',
-      data: { timePeriod }
-    });
-  });
-
   // Get specific setting value
   router.get('/:category/:key', authenticate, requirePermission('settings.manage'), validateParams(categoryKeyParam), async (_req, res) => {
     const { category, key } = res.locals.params;
@@ -141,25 +109,6 @@ export const createSystemSettingsRouter = (pool: Pool) => {
 
     const { category, key } = res.locals.params;
     const { value } = res.locals.body;
-
-    // Validate specific settings
-    if (category === 'general' && key === 'currency') {
-      if (!['EUR', 'USD'].includes(value)) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'INVALID_INPUT', message: 'Currency must be EUR or USD' }
-        });
-      }
-    }
-
-    if (category === 'schedule' && key === 'default_time_period') {
-      if (!['daily', 'weekly', 'monthly', 'yearly'].includes(value)) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'INVALID_INPUT', message: 'Time period must be daily, weekly, monthly, or yearly' }
-        });
-      }
-    }
 
     const updated = await settingsService.updateSetting(category, key, value);
 

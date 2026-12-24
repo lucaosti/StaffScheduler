@@ -150,6 +150,7 @@ async function routine(world: World, me: Actor, rng: Rng, ctx: RoundContext, tho
   }
   if (maybe(0.15)) {
     world.expectOk(me, await c.get('/preferences/me'), 'preferences.me');
+    world.expectOk(me, await c.get('/preferences/me/limits'), 'preferences.limits');
     const notes = `[SIM] round ${ctx.round} prefers ${rng.pick(['mornings', 'evenings', 'nights'])}`;
     if (world.expectOk(me, await c.put('/preferences/me', { notes }), 'preferences.save')) ledger.preferenceNotes.set(me.userId, notes);
   }
@@ -165,7 +166,6 @@ async function routine(world: World, me: Actor, rng: Rng, ctx: RoundContext, tho
     world.expectOk(me, await c.get('/org/loans'), 'loans.mine');
     world.expectOk(me, await c.get('/pending-approvals/count'), 'pending.count');
     world.expectOk(me, await c.get('/settings/currency'), 'settings.currency');
-    world.expectOk(me, await c.get('/settings/time-period'), 'settings.time_period');
     world.expectOk(me, await c.get('/delegations'), 'delegations.mine');
     world.expectOk(me, await c.get('/responsibility-rules/my-responsibilities'), 'responsibility.mine');
     world.expectOk(me, await c.get('/auth/2fa/methods'), '2fa.methods');
