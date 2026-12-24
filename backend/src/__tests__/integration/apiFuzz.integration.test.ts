@@ -1063,7 +1063,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /org/units/{id} | undocumented-status | 400': 903,
   'PUT /policies/{id} | undocumented-status | 400': 903,
   'PUT /preferences/me | undocumented-status | 400': 903,
-  'PUT /schedules/{id} | undocumented-status | 409': 903,
   'PUT /settings/currency | undocumented-status | 400': 903,
   'PUT /shifts/{id} | undocumented-status | 400': 903,
   'PUT /users/{id} | undocumented-status | 400': 903,

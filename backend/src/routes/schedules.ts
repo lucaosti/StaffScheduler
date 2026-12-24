@@ -193,11 +193,10 @@ router.patch('/:id/archive', authenticate, requirePermission('schedule.manage'),
   });
 });
 
-router.post('/:id/duplicate', authenticate, requirePermission('schedule.manage'), validateParams(idParam), validateBody(duplicateScheduleBody), scope.reach('schedule.manage', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
+router.post('/:id/duplicate', authenticate, requirePermission('schedule.manage'), validateParams(idParam), validateBody(duplicateScheduleBody), scope.reach('schedule.manage', 'schedule', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
-  const { name, startDate, endDate } = res.locals.body;
 
-  const newSchedule = await scheduleService.duplicateSchedule(id, name, startDate, endDate);
+  const newSchedule = await scheduleService.duplicateSchedule(id, res.locals.body, req.user!.id);
 
   res.status(201).json({
     success: true,

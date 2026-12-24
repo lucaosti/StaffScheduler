@@ -24,13 +24,9 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
-import { NotFoundError } from '../errors';
+import { Pool, RowDataPacket } from 'mysql2/promise';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { unitCondition } from './access/AccessPolicy';
 
 export class ScheduleOptimizationOrchestrator {
@@ -216,93 +212,6 @@ export class ScheduleOptimizationOrchestrator {
       logger.error('Failed to get schedule with shifts:', error);
       throw error;
     }
-  }
-
-  async cloneSchedule(sourceScheduleId: number, newName: string, newStartDate: string, newEndDate: string): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
-        const [sourceRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM schedules WHERE id = ? LIMIT 1',
-          [sourceScheduleId]
-        );
-        if (sourceRows.length === 0) throw new NotFoundError('Source schedule not found');
-
-        const source = sourceRows[0];
-        const [scheduleResult] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO schedules (name, description, department_id, start_date, end_date, status, created_by, notes)
-          VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`,
-          [newName, null, source.department_id, newStartDate, newEndDate, source.created_by, `Cloned from ${source.name}`]
-        );
-
-        const newScheduleId = scheduleResult.insertId;
-        // Whole calendar days between the two period starts, computed on
-        // "YYYY-MM-DD" strings anchored to UTC. The previous arithmetic
-        // subtracted the driver's LOCAL-midnight Date from a UTC-midnight one
-        // and rendered the result with `toISOString()`: west of UTC the
-        // offset floored one day short, east of UTC the rendering rolled back
-        // a day, so every cloned shift landed a day early on any server not
-        // running in UTC — and a 23-hour DST day could do the same on its own.
-        const dayOffset = Math.round(
-          (dateToMs(newStartDate) - dateToMs(DateUtils.toDateString(source.start_date))) / DAY_MS
-        );
-
-        const [shifts] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM shifts WHERE schedule_id = ?',
-          [sourceScheduleId]
-        );
-
-        // Build old->new shift ID map and insert all shifts.
-        const oldToNewShiftId = new Map<number, number>();
-        for (const shift of shifts) {
-          const shiftDate = new Date(
-            dateToMs(DateUtils.toDateString(shift.date)) + dayOffset * DAY_MS
-          )
-            .toISOString()
-            .slice(0, 10);
-          const [shiftResult] = await connection.execute<ResultSetHeader>(
-            `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
-            [newScheduleId, shift.department_id, shift.template_id, shiftDate, shift.start_time, shift.end_time, shift.min_staff, shift.max_staff, shift.notes]
-          );
-          oldToNewShiftId.set(shift.id as number, shiftResult.insertId);
-        }
-
-        // Bulk-fetch all skills for the original shifts, then bulk-insert for the clones.
-        if (oldToNewShiftId.size > 0) {
-          const oldIds = [...oldToNewShiftId.keys()];
-          const placeholders = oldIds.map(() => '?').join(', ');
-          const [allSkills] = await connection.execute<RowDataPacket[]>(
-            `SELECT shift_id, skill_id FROM shift_skills WHERE shift_id IN (${placeholders})`,
-            oldIds
-          );
-          if (allSkills.length > 0) {
-            const skillValues = allSkills.map((s) => [oldToNewShiftId.get(s.shift_id as number), s.skill_id]);
-            const skillPlaceholders = skillValues.map(() => '(?, ?)').join(', ');
-            await connection.execute(
-              `INSERT INTO shift_skills (shift_id, skill_id) VALUES ${skillPlaceholders}`,
-              skillValues.flat()
-            );
-          }
-        }
-
-        await connection.commit();
-        logger.info(`Schedule cloned: ${sourceScheduleId} -> ${newScheduleId}`);
-
-        const cloned = await this.fetchScheduleById(newScheduleId);
-        if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-        return cloned;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to clone schedule:', error);
-        throw error;
-      }
-    });
-  }
-
-  async duplicateSchedule(scheduleId: number, newName: string, newStartDate: string, newEndDate: string): Promise<Schedule> {
-    return this.cloneSchedule(scheduleId, newName, newStartDate, newEndDate);
   }
 
   async generateOptimizedSchedule(scheduleId: number, createdBy: number): Promise<{

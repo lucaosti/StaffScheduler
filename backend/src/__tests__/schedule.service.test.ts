@@ -42,7 +42,7 @@ const makePool = () => {
 describe('ScheduleService.createSchedule', () => {
   it('rejects when end_date is before start_date', async () => {
     const { pool, conn } = makePool();
-    // Service starts a transaction immediately, then validates createdBy + dates.
+    conn.execute.mockResolvedValueOnce([[{ id: 3 }], null]); // department exists
     const service = new ScheduleService(pool);
     await expect(
       service.createSchedule({
@@ -291,8 +291,7 @@ describe('ScheduleService predecessor', () => {
   it('refuses a schedule continuing from itself', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'draft' }], null]) // current status
-      .mockResolvedValueOnce([[{ department_id: 3, start_date: '2026-05-01' }], null]); // self
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, start_date: '2026-05-01' }], null]);
 
     await expect(
       new ScheduleService(pool).updateSchedule(9, { previousScheduleId: 9 })

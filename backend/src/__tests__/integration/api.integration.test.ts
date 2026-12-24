@@ -1658,6 +1658,86 @@ describe('schedule predecessors run against the real schema', () => {
   });
 });
 
+// #1008: only POST /schedules checked the period, so a copy or a new date could
+// put two live schedules of one department on the same days.
+describe('the period rules hold for every way to place a schedule', () => {
+  let dept: number;
+  const insert = async (sql: string, params: (string | number | null)[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+  const makeSchedule = (start: string, end: string): Promise<number> =>
+    insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('period', ?, ?, ?, 'draft', ?)`,
+      [start, end, dept, delegateeId]
+    );
+
+  beforeEach(async () => {
+    dept = await insert(`INSERT INTO departments (name, is_active) VALUES (?, 1)`, [
+      `period-${Date.now()}${process.hrtime()[1]}`,
+    ]);
+  });
+
+  it('refuses a copy onto an occupied or reversed period', async () => {
+    const source = await makeSchedule('2045-01-01', '2045-01-31');
+    const cookie = await authCookie();
+    const duplicate = (startDate: string, endDate: string) =>
+      request(app)
+        .post(`/api/v1/schedules/${source}/duplicate`)
+        .set('Cookie', cookie)
+        .send({ name: 'copy', startDate, endDate });
+
+    expect((await duplicate('2045-01-31', '2045-02-28')).status).toBe(409);
+    expect((await duplicate('2045-02-01', '2045-02-01')).status).toBe(409);
+  });
+
+  it('copies every skill requirement and names the caller as author', async () => {
+    const source = await makeSchedule('2045-01-01', '2045-01-31');
+    const shift = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, '2045-01-03', '08:00:00', '16:00:00', 1, 3, 'open')`,
+      [source, dept]
+    );
+    const skill = await insert(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [`period-${shift}`]);
+    await insert(
+      `INSERT INTO shift_skills (shift_id, skill_id, min_proficiency, min_qualified_level, min_qualified_staff)
+       VALUES (?, ?, 2, 4, 1)`,
+      [shift, skill]
+    );
+
+    const res = await request(app)
+      .post(`/api/v1/schedules/${source}/duplicate`)
+      .set('Cookie', await authCookie())
+      .send({ name: 'copy', startDate: '2045-02-01', endDate: '2045-02-28' });
+
+    expect(res.status).toBe(201);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT sc.created_by, DATE_FORMAT(s.date, '%Y-%m-%d') AS day,
+              ss.skill_id, ss.min_proficiency, ss.min_qualified_level, ss.min_qualified_staff
+         FROM schedules sc
+         JOIN shifts s ON s.schedule_id = sc.id
+         JOIN shift_skills ss ON ss.shift_id = s.id
+        WHERE sc.id = ?`,
+      [res.body.data.id]
+    );
+    expect(rows).toEqual([
+      { created_by: userId, day: '2045-02-03', skill_id: skill, min_proficiency: 2, min_qualified_level: 4, min_qualified_staff: 1 },
+    ]);
+  });
+
+  it('refuses to move a schedule onto another, and lets it overlap only itself', async () => {
+    await makeSchedule('2045-01-01', '2045-01-31');
+    const moved = await makeSchedule('2045-02-01', '2045-02-28');
+    const cookie = await authCookie();
+    const move = (dates: { startDate?: string; endDate?: string }) =>
+      request(app).put(`/api/v1/schedules/${moved}`).set('Cookie', cookie).send(dates);
+
+    expect((await move({ startDate: '2045-01-31' })).status).toBe(409);
+    // Each date alone passes the request schema; the pair is what is wrong.
+    expect((await move({ endDate: '2045-01-15' })).status).toBe(409);
+    expect((await move({ startDate: '2045-02-02', endDate: '2045-03-05' })).status).toBe(200);
+  });
+});
+
 /**
  * Replanning a published schedule end to end.
  *
