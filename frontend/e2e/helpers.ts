@@ -78,12 +78,12 @@ export async function employeePage(browser: Browser, options: PageOptions = {}):
   return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
-/** Opens the approvals inbox and returns the row of one request, which may be absent. */
-export async function inboxRow(page: Page, entity: string, id: number): Promise<Locator> {
+/** Opens the approvals inbox and returns the row of the request described so, which may be absent. */
+export async function inboxRow(page: Page, description: string): Promise<Locator> {
   await page.goto('/approvals/pending');
   // Loaded, so that an absent row means "not yours" and not "not yet".
   await expect(page.getByRole('table').or(page.getByText('No pending approvals for you.'))).toBeVisible();
-  return page.getByRole('row').filter({ hasText: new RegExp(`${entity} #${id}\\b`) });
+  return page.getByRole('row').filter({ hasText: description });
 }
 
 type Account = { email: string; password: string };

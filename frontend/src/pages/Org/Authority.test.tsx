@@ -15,7 +15,7 @@
  * @author Luca Ostinelli
  */
 
-import { render, screen } from '../../test-utils/renderWithClient';
+import { render, screen, within } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import Authority from './Authority';
 
@@ -27,6 +27,11 @@ jest.mock('../../contexts/AuthContext', () => ({
 const mockQuery = jest.fn();
 jest.mock('../../hooks/useOrg', () => ({
   useAuthorityQuery: (...args: unknown[]) => mockQuery(...args),
+}));
+
+const mockPeople = jest.fn();
+jest.mock('../../hooks/useEmployees', () => ({
+  usePeopleQuery: (...args: unknown[]) => mockPeople(...args),
 }));
 
 const person = (id: number, first = 'Anna', last = 'Rossi') => ({
@@ -42,7 +47,7 @@ const profile = (over: Record<string, unknown> = {}) => ({
   roleAdministrators: [{ ...person(3, 'Carla', 'Neri'), via: 'responsibility_rule' }],
   approvals: [
     {
-      changeType: 'time_off',
+      changeType: 'TimeOff.Request',
       description: null,
       steps: [
         {
@@ -69,6 +74,10 @@ const result = (data: unknown) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockUseAuth.mockReturnValue({ user: { id: 9, permissions: [] } });
+  mockPeople.mockReturnValue(result([
+    { id: 9, firstName: 'Mario', lastName: 'Bianchi', isActive: true },
+    { id: 4, firstName: 'Elena', lastName: 'Costa', isActive: true },
+  ]));
   mockQuery.mockReturnValue(result(profile()));
 });
 
@@ -127,7 +136,7 @@ describe('<Authority />', () => {
     render(<Authority />);
 
     expect(screen.getByText(/made responsible for you by a rule/i)).toBeInTheDocument();
-    expect(screen.getByText(/holds role.manage across the organization/i)).toBeInTheDocument();
+    expect(screen.getByText(/manages roles across the organization/i)).toBeInTheDocument();
   });
 
   it('names the approver and why they are the approver', () => {
@@ -138,7 +147,7 @@ describe('<Authority />', () => {
     expect(screen.getByRole('cell', { name: 'Time off' })).toBeInTheDocument();
   });
 
-  it('shows the permission code behind a responsibility-rule step', () => {
+  it('names the permission behind a responsibility-rule step', () => {
     mockQuery.mockReturnValue(
       result(
         profile({
@@ -150,7 +159,7 @@ describe('<Authority />', () => {
                 {
                   stepOrder: 1,
                   approverScope: 'responsibility_rule',
-                  permissionCode: 'change.approve',
+                  permissionCode: 'timeoff.approve',
                   approvers: [person(2)],
                   unresolved: false,
                 },
@@ -161,7 +170,7 @@ describe('<Authority />', () => {
       )
     );
     render(<Authority />);
-    expect(screen.getByRole('cell', { name: /change\.approve/ })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: /Decide time off/ })).toBeInTheDocument();
   });
 
   it('makes a step nobody can decide impossible to miss', () => {
@@ -170,7 +179,7 @@ describe('<Authority />', () => {
         profile({
           approvals: [
             {
-              changeType: 'time_off',
+              changeType: 'TimeOff.Request',
               description: null,
               steps: [
                 {
@@ -206,42 +215,35 @@ describe('<Authority />', () => {
   });
 
   describe('looking someone else up', () => {
-    it('is not offered without org_unit.read', () => {
+    it.each([[[]], [['org_unit.read']]])('is not offered to a caller holding %j', (permissions) => {
+      mockUseAuth.mockReturnValue({ user: { id: 9, permissions } });
       render(<Authority />);
       // Offering a field whose answer the server refuses is worse than not
       // offering it.
-      expect(screen.queryByLabelText(/look up another person/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Person')).not.toBeInTheDocument();
     });
 
-    it('is offered to a caller who holds it, and re-queries for that person', async () => {
-      mockUseAuth.mockReturnValue({ user: { id: 9, permissions: ['org_unit.read'] } });
+    it('asks for the person chosen by name, and for the caller again', async () => {
+      mockUseAuth.mockReturnValue({ user: { id: 9, permissions: ['org_unit.read', 'employee.read'] } });
       render(<Authority />);
+      const select = screen.getByLabelText('Person');
+      expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Me', 'Elena Costa']);
 
-      await userEvent.type(screen.getByLabelText(/look up another person/i), '4');
-      await userEvent.click(screen.getByRole('button', { name: 'Show' }));
-
+      await userEvent.selectOptions(select, 'Elena Costa');
       expect(mockQuery).toHaveBeenLastCalledWith(4);
+
+      await userEvent.selectOptions(select, 'Me');
+      expect(mockQuery).toHaveBeenLastCalledWith(null);
     });
 
     it('names whose profile is on screen when it is not your own', async () => {
-      mockUseAuth.mockReturnValue({ user: { id: 9, permissions: ['org_unit.read'] } });
+      mockUseAuth.mockReturnValue({ user: { id: 9, permissions: ['org_unit.read', 'employee.read'] } });
       mockQuery.mockReturnValue(result(profile({ subject: person(4, 'Elena', 'Costa') })));
       render(<Authority />);
 
-      await userEvent.type(screen.getByLabelText(/look up another person/i), '4');
-      await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+      await userEvent.selectOptions(screen.getByLabelText('Person'), 'Elena Costa');
 
       expect(screen.getByRole('note')).toHaveTextContent('Elena Costa');
-    });
-
-    it('falls back to your own profile on a non-numeric entry', async () => {
-      mockUseAuth.mockReturnValue({ user: { id: 9, permissions: ['org_unit.read'] } });
-      render(<Authority />);
-
-      await userEvent.type(screen.getByLabelText(/look up another person/i), 'abc');
-      await userEvent.click(screen.getByRole('button', { name: 'Show' }));
-
-      expect(mockQuery).toHaveBeenLastCalledWith(null);
     });
   });
 

@@ -46,14 +46,19 @@ test.describe('time off', () => {
 
     const row = employee.getByRole('row').filter({ hasText: `${from} → ${to}` });
     await expect(row).toContainText('pending');
-    return { id: (await response.json()).data.id as number, period: `${from} → ${to}`, row };
+    return {
+      id: (await response.json()).data.id as number,
+      period: `${from} → ${to}`,
+      description: `Klara Demo asks for time off (vacation) from ${from} to ${to}`,
+      row,
+    };
   };
 
   test('the manager of the unit approves, and the absence reaches the schedule', async ({ browser }) => {
-    const { id, period, row } = await request(0);
+    const { id, period, description, row } = await request(0);
 
     const otherManager = await managerPage(browser);
-    await expect(await inboxRow(otherManager, 'time_off_request', id)).toHaveCount(0);
+    await expect(await inboxRow(otherManager, description)).toHaveCount(0);
     await otherManager.context().close();
 
     const note = `Enjoy it (request ${id})`;
@@ -71,15 +76,14 @@ test.describe('time off', () => {
   });
 
   test('a rejection reaches the employee with its note', async () => {
-    const { id, period, row } = await request(1);
+    const { id, description, row } = await request(1);
     const note = `Two colleagues are already away (request ${id})`;
 
     await manager.goto('/time-off');
     await manager.getByRole('button', { name: /^notifications/i }).click();
-    const notice = `Klara Demo asks for time off (vacation) from ${period.replace('→', 'to')}`;
-    await expect(manager.getByRole('menuitem').filter({ hasText: notice })).toBeVisible();
+    await expect(manager.getByRole('menuitem').filter({ hasText: description })).toBeVisible();
 
-    const item = await inboxRow(manager, 'time_off_request', id);
+    const item = await inboxRow(manager, description);
     await item.getByRole('button', { name: /^reject/i }).click();
     await manager.getByRole('dialog').locator('#decisionNote').fill(note);
     await manager.getByRole('dialog').getByRole('button', { name: 'Confirm reject' }).click();
@@ -93,11 +97,11 @@ test.describe('time off', () => {
   });
 
   test('the employee cancels a pending request', async () => {
-    const { id, row } = await request(2);
+    const { description, row } = await request(2);
 
     await row.getByRole('button', { name: 'Cancel' }).click();
 
     await expect(row).toContainText('cancelled');
-    await expect(await inboxRow(manager, 'time_off_request', id)).toHaveCount(0);
+    await expect(await inboxRow(manager, description)).toHaveCount(0);
   });
 });

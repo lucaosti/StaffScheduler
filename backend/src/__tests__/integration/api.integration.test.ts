@@ -287,6 +287,26 @@ describe('delegations (real DB) — regression for the missing delegation.manage
     expect(me.status).toBe(200);
     expect(me.body.data.permissions).not.toContain('schedule.read');
   });
+
+  it('lists the delegations by the names of the people and of the org unit', async () => {
+    const cookie = await authCookie();
+    const send = (scopeOrgUnitId: number | null) =>
+      request(app)
+        .post('/api/v1/delegations')
+        .set('Cookie', cookie)
+        .send({ delegateeId, permissionCodes: ['schedule.read'], expiresAt: '2031-12-31T18:00:00Z', scopeOrgUnitId });
+    const [forUnit, forAll] = [(await send(orgUnitId)).body.data, (await send(null)).body.data];
+    const [[unit]] = await admin.query<mysql.RowDataPacket[]>('SELECT name FROM org_units WHERE id = ?', [orgUnitId]);
+
+    const listed = await request(app).get('/api/v1/delegations').set('Cookie', cookie);
+    await admin.query('DELETE FROM delegations WHERE id IN (?, ?)', [forUnit.id, forAll.id]);
+
+    const names = { delegatorName: 'Itest Admin', delegateeName: 'Itest Delegatee' };
+    expect(listed.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: forUnit.id, ...names, scopeOrgUnitName: unit.name }),
+      expect.objectContaining({ id: forAll.id, ...names, scopeOrgUnitName: null }),
+    ]));
+  });
 });
 
 describe('departments (real DB)', () => {

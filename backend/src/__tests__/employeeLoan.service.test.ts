@@ -7,7 +7,10 @@
  */
 
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { NotificationService } from '../services/NotificationService';
+import * as requestDescriptions from '../services/requestDescriptions';
 import { driverDate } from './helpers/driverDate';
+import { stubCancel } from './helpers/stubCancel';
 
 type Tuple = [unknown, unknown];
 
@@ -281,11 +284,35 @@ describe('EmployeeLoanService.approve/reject — decision arms', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // guarded UPDATE
       .mockResolvedValueOnce([[loanRow({ status: 'rejected' })], null]) // refresh
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const service = new EmployeeLoanService(pool);
     spyDecide(service, undefined);
 
     const rejected = await service.reject(1, 99, 'not needed');
     expect(rejected.status).toBe('rejected');
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 99, body: 'Pediatrics lends Klara Demo to Emergency. Note: not needed' })
+    );
+  });
+});
+
+describe('EmployeeLoanService.cancel', () => {
+  it.each([
+    ['ended', 1],
+    ['cancelled', 0],
+  ])('a loan that is now %s: the person gets %i notices', async (status, notices) => {
+    const { pool, execute } = makePool();
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ status })], null]);
+    jest.spyOn(requestDescriptions, 'describeRequest').mockResolvedValue('Pediatrics lends Klara Demo to Emergency');
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
+    notifyAsync.mockClear();
+
+    await new EmployeeLoanService(pool).cancel(1, 99);
+
+    const told = notifyAsync.mock.calls.filter(([notice]) => notice.userId === 7 && notice.type === 'loan.ended');
+    expect(told).toHaveLength(notices);
   });
 });

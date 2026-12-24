@@ -846,3 +846,47 @@ describe('the notice to the approver', () => {
     expect(await told()).toHaveLength(1);
   });
 });
+
+describe('what a request is about', () => {
+  it('is said in names, in the inbox, for every kind of request', async () => {
+    await setApprovers(manager);
+    for (const [changeType, file] of requestTypes) {
+      await setAutoApprove(changeType, false);
+      await file();
+    }
+
+    const items = await services.inbox.listForUser(manager, 'pending');
+
+    const day = '\\d{4}-\\d{2}-\\d{2}';
+    const shift = `${day} 09:00-17:00 Dept`;
+    const said = Object.fromEntries(items.map((item) => [item.changeType, item.description]));
+    expect(said).toEqual({
+      'TimeOff.Request': expect.stringMatching(`^manager Itest asks for time off \\(vacation\\) from ${day} to ${day}$`),
+      'Loan.Request': expect.stringMatching(`^Unit lends colleague Itest to Other from ${day} to ${day}$`),
+      'Policy.Exception': expect.stringMatching('^manager Itest asks for an exception to the policy ".+" for colleague Itest'),
+      'ShiftSwap.Request': expect.stringMatching(
+        `^manager Itest gives ${shift} to colleague Itest and takes ${shift}$`
+      ),
+    });
+  });
+
+  it('names the shift of a policy exception, and nothing an old row does not have', async () => {
+    const { describeRequests } = require('../../services/requestDescriptions');
+    const date = nextDate();
+    const assignment = await makeAssignment(employee, date);
+    const fileException = (person: number | null) =>
+      insert(
+        `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, user_id, requested_by_user_id)
+         SELECT ?, 'shift_assignment', shift_id, ?, ? FROM shift_assignments WHERE id = ?`,
+        [policy, person, manager, assignment]
+      );
+    const asked = 'manager Itest asks for an exception to the policy "itest"';
+
+    const [named, old] = [await fileException(employee), await fileException(null)];
+
+    expect(await describeRequests(admin, [{ policyExceptionId: old }, { policyExceptionId: named }])).toEqual([
+      `${asked} on ${date} 09:00-17:00 Dept`,
+      `${asked} for employee Itest on ${date} 09:00-17:00 Dept`,
+    ]);
+  });
+});

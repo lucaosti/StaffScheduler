@@ -17,14 +17,13 @@ const newestRequest = (page: Page) => page.getByRole('table').locator('tbody tr'
 
 const shiftOn = (day: string) => `${day} 08:00–16:00 — Pediatrics`;
 
-/** The id of what `act` creates with a POST to `path`. */
-async function createdId(page: Page, path: RegExp, act: () => Promise<void>): Promise<number> {
+/** Waits for `act` to create something with a POST to `path`. */
+async function creates(page: Page, path: RegExp, act: () => Promise<void>): Promise<void> {
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'POST' && path.test(r.url())),
     act(),
   ]);
   expect(response.status()).toBe(201);
-  return (await response.json()).data.id;
 }
 
 async function expectMyShifts(page: Page, { has, hasNot }: { has: string; hasNot: string }): Promise<void> {
@@ -94,19 +93,18 @@ test.describe.serial('shift swaps', () => {
   });
 
   /** Klara offers her first day for Luca's second one, from the list of candidates. */
-  const propose = async (): Promise<number> => {
+  const propose = async (): Promise<void> => {
     await openSwaps(klara);
     await klara.getByLabel('The shift you would give up').selectOption({ label: shiftOn(days[0]) });
     const candidate = klara.getByRole('listitem').filter({ hasText: `You take ${days[1]}` });
-    const id = await createdId(klara, /\/shift-swap$/, () =>
+    await creates(klara, /\/shift-swap$/, () =>
       candidate.getByRole('button', { name: 'Propose' }).click()
     );
     await expect(newestRequest(klara)).toContainText('Awaiting response');
-    return id;
   };
 
   test('the other person declines, and the manager never sees it', async () => {
-    const id = await propose();
+    await propose();
 
     await openSwaps(luca);
     await newestRequest(luca).getByRole('button', { name: 'Decline' }).click();
@@ -114,7 +112,7 @@ test.describe.serial('shift swaps', () => {
 
     await openSwaps(klara);
     await expect(newestRequest(klara)).toContainText('Declined by the other person');
-    await expect(await inboxRow(manager, 'shift_swap_request', id)).toHaveCount(0);
+    await expect(await inboxRow(manager, `Klara Demo gives ${days[0]}`)).toHaveCount(0);
   });
 
   test('the requester withdraws before the other person answers', async () => {
@@ -128,8 +126,8 @@ test.describe.serial('shift swaps', () => {
   });
 
   test('the manager decides only after the other person accepts, and the shifts change hands', async () => {
-    const id = await propose();
-    await expect(await inboxRow(manager, 'shift_swap_request', id)).toHaveCount(0);
+    await propose();
+    await expect(await inboxRow(manager, `Klara Demo gives ${days[0]}`)).toHaveCount(0);
 
     await openSwaps(luca);
     await expect(newestRequest(luca)).toContainText(`Klara DemoGives ${shiftOn(days[0])}`);
@@ -171,13 +169,13 @@ test.describe.serial('shift swaps', () => {
     await openSwaps(luca);
     await offerOf(luca).getByRole('button', { name: 'Claim' }).click();
     await offerOf(luca).getByLabel('Offer one of your shifts back').selectOption({ label: shiftOn(days[3]) });
-    const id = await createdId(luca, /\/shift-swap\/open\/\d+\/claim$/, () =>
+    await creates(luca, /\/shift-swap\/open\/\d+\/claim$/, () =>
       offerOf(luca).getByRole('button', { name: 'Confirm claim' }).click()
     );
     await expect(offerOf(luca)).toHaveCount(0);
     await expect(newestRequest(luca)).toContainText('Awaiting approval');
 
     // The claim is the other person's consent, so the manager is next.
-    await expect(await inboxRow(manager, 'shift_swap_request', id)).toBeVisible();
+    await expect(await inboxRow(manager, `Klara Demo gives ${days[2]}`)).toBeVisible();
   });
 });

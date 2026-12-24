@@ -16,6 +16,15 @@ jest.mock('../../services/approvalWorkflowService', () => ({
   deleteWorkflow: jest.fn(),
 }));
 
+jest.mock('../../services/employeeService', () => ({ getEmployees: jest.fn() }));
+jest.mock('../../services/rbacService', () => ({ listRoles: jest.fn(), listPermissions: jest.fn() }));
+
+const { getEmployees: mockGetEmployees } = jest.requireMock('../../services/employeeService') as { getEmployees: jest.Mock };
+const { listRoles: mockListRoles, listPermissions: mockListPermissions } = jest.requireMock('../../services/rbacService') as {
+  listRoles: jest.Mock;
+  listPermissions: jest.Mock;
+};
+
 const {
   listWorkflows: mockListWorkflows,
   createWorkflow: mockCreateWorkflow,
@@ -62,6 +71,12 @@ beforeEach(() => {
   mockCreateWorkflow.mockResolvedValue({ success: true, data: { ...WF_1, id: 3, changeType: 'Loan.Request' } });
   mockUpdateWorkflow.mockResolvedValue({ success: true, data: WF_1 });
   mockDeleteWorkflow.mockResolvedValue({ success: true });
+  mockGetEmployees.mockResolvedValue({ success: true, data: [{ id: 7, firstName: 'Anna', lastName: 'Rossi', isActive: true }] });
+  mockListRoles.mockResolvedValue({ success: true, data: [{ id: 2, name: 'Manager', isSystem: true }] });
+  mockListPermissions.mockResolvedValue({
+    success: true,
+    data: ['timeoff.approve', 'loan.approve'].map((code) => ({ code, resource: '', action: '' })),
+  });
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -74,8 +89,8 @@ describe('<ApprovalWorkflows />', () => {
 
   it('shows workflows after loading', async () => {
     render(<ApprovalWorkflows />);
-    expect(await screen.findByText('TimeOff.Request')).toBeInTheDocument();
-    expect(screen.getByText('ShiftSwap.Request')).toBeInTheDocument();
+    expect(await screen.findByText('Time off')).toBeInTheDocument();
+    expect(screen.getByText('Shift swap')).toBeInTheDocument();
   });
 
   it('shows "no workflows" when list is empty', async () => {
@@ -123,7 +138,7 @@ describe('<ApprovalWorkflows />', () => {
 
     const types = screen.getByLabelText(/change type/i);
     expect(within(types).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Choose a type', 'TimeOff.Request', 'Loan.Request', 'ShiftSwap.Request', 'Policy.Exception',
+      'Choose a type', 'Time off', 'Loan to another unit', 'Shift swap', 'Policy exception',
     ]);
     await userEvent.selectOptions(types, 'Loan.Request');
     await userEvent.click(screen.getByRole('button', { name: /create workflow/i }));
@@ -136,9 +151,9 @@ describe('<ApprovalWorkflows />', () => {
 
   it('opens edit modal pre-filled with workflow data', async () => {
     render(<ApprovalWorkflows />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText('Time off');
 
-    await userEvent.click(screen.getByRole('button', { name: /edit workflow timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /edit workflow time off/i }));
 
     const descInput = screen.getByLabelText(/description/i) as HTMLInputElement;
     expect(descInput.value).toBe('Time off approval chain');
@@ -150,9 +165,9 @@ describe('<ApprovalWorkflows />', () => {
 
   it('calls updateWorkflow on save in edit mode', async () => {
     render(<ApprovalWorkflows />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText('Time off');
 
-    await userEvent.click(screen.getByRole('button', { name: /edit workflow timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /edit workflow time off/i }));
     await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
 
     await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
@@ -166,7 +181,7 @@ describe('<ApprovalWorkflows />', () => {
   ])('saves a $approverScope step unchanged', async (scope) => {
     mockListWorkflows.mockResolvedValue({ success: true, data: [{ ...WF_1, steps: [{ ...WF_1.steps[0], ...scope }] }] });
     render(<ApprovalWorkflows />);
-    await userEvent.click(await screen.findByRole('button', { name: /edit workflow timeoff.request/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /edit workflow time off/i }));
     expect(screen.getByLabelText(/approver scope/i)).toHaveValue(scope.approverScope);
     await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
     await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
@@ -176,35 +191,62 @@ describe('<ApprovalWorkflows />', () => {
 
   it('edits the permission a responsibility rule is looked up by', async () => {
     render(<ApprovalWorkflows />);
-    await userEvent.click(await screen.findByRole('button', { name: /edit workflow timeoff.request/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /edit workflow time off/i }));
     await userEvent.selectOptions(screen.getByLabelText(/approver scope/i), 'responsibility_rule');
-    await userEvent.type(screen.getByLabelText(/permission code/i), 'loan.approve');
+    await screen.findByRole('option', { name: 'Decide loans of staff' });
+    await userEvent.selectOptions(screen.getByLabelText('Permission'), 'Decide loans of staff');
     await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
     await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
       1, expect.objectContaining({ steps: [expect.objectContaining({ approverPermissionCode: 'loan.approve' })] })
     ));
   });
 
+  it.each([
+    { approverScope: 'company_role', label: 'Role', option: 'Manager', saved: { approverRoleId: 2 } },
+    { approverScope: 'company_user', label: 'Person', option: 'Anna Rossi', saved: { approverUserId: 7 } },
+  ])('chooses a $approverScope approver by name', async ({ approverScope, label, option, saved }) => {
+    render(<ApprovalWorkflows />);
+    await userEvent.click(await screen.findByRole('button', { name: /edit workflow time off/i }));
+    await userEvent.selectOptions(screen.getByLabelText(/approver scope/i), approverScope);
+    await screen.findByRole('option', { name: option });
+    await userEvent.selectOptions(screen.getByLabelText(label), option);
+    await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
+    await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
+      1, expect.objectContaining({ steps: [expect.objectContaining(saved)] })
+    ));
+  });
+
+  it.each([
+    [{ approverRoleId: 2 }, 'role: Manager'],
+    [{ approverUserId: 7 }, 'person: Anna Rossi'],
+    [{ approverPermissionCode: 'timeoff.approve' }, 'Decide time off'],
+  ])('names the approver of a step with %j', async (approver, text) => {
+    mockListWorkflows.mockResolvedValue({ success: true, data: [{ ...WF_1, steps: [{ ...WF_1.steps[0], ...approver }] }] });
+    render(<ApprovalWorkflows />);
+    await userEvent.click(await screen.findByRole('button', { name: /show steps for time off/i }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it('shows and hides step list when steps count is clicked', async () => {
     render(<ApprovalWorkflows />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText('Time off');
 
-    await userEvent.click(screen.getByRole('button', { name: /show steps for timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /show steps for time off/i }));
     expect(screen.getByText('Unit Manager')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /collapse steps for timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /collapse steps for time off/i }));
     expect(screen.queryByText('Unit Manager')).not.toBeInTheDocument();
   });
 
   it('opens delete confirm dialog and calls deleteWorkflow on confirm', async () => {
     render(<ApprovalWorkflows />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText('Time off');
 
-    await userEvent.click(screen.getByRole('button', { name: /delete workflow timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /delete workflow time off/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /delete workflow/i })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /confirm delete workflow timeoff.request/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirm delete workflow time off/i }));
     await waitFor(() => expect(mockDeleteWorkflow).toHaveBeenCalledWith(1));
     await waitFor(() => expect(mockListWorkflows).toHaveBeenCalledTimes(2));
   });

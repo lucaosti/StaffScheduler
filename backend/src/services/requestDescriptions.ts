@@ -1,7 +1,7 @@
 /**
  * What a request is about, in names, dates, hours and departments. The swap
- * lists and the notifications read it here, so whoever has to answer is told
- * the same thing in both places.
+ * lists, the approvals inbox and the notifications read it here, so whoever has
+ * to answer is told the same thing in each place.
  *
  * @author Luca Ostinelli
  */
@@ -41,7 +41,7 @@ export const SWAP_FROM = `FROM shift_swap_requests r
   JOIN shifts ts ON ts.id = ta.shift_id
   JOIN departments td ON td.id = ts.department_id`;
 
-const mapShift = (row: RowDataPacket, side: 'requester' | 'target'): SwapShift => ({
+const mapShift = (row: RowDataPacket, side: 'requester' | 'target' | 'shift'): SwapShift => ({
   date: DateUtils.toDateString(row[`${side}_date`]),
   startTime: row[`${side}_start`] as string,
   endTime: row[`${side}_end`] as string,
@@ -55,30 +55,75 @@ export const mapSwapParties = (row: RowDataPacket): SwapParties => ({
   targetShift: mapShift(row, 'target'),
 });
 
+const describePeriod = (row: RowDataPacket): string =>
+  `from ${DateUtils.toDateString(row.start_date)} to ${DateUtils.toDateString(row.end_date)}`;
+
 export const describeShift = (shift: SwapShift): string =>
   `${shift.date} ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)} ${shift.departmentName}`;
 
 export const describeSwap = (swap: SwapParties): string =>
   `${swap.requesterName} gives ${describeShift(swap.requesterShift)} to ${swap.targetName} and takes ${describeShift(swap.targetShift)}`;
 
-/** The request behind a pending approval, for the person asked to decide it. */
-export async function describeRequest(db: Pool | PoolConnection, ref: PendingApprovalEntityRef): Promise<string> {
-  if (ref.shiftSwapRequestId) {
-    const [rows] = await db.execute<RowDataPacket[]>(`SELECT ${SWAP_COLUMNS} ${SWAP_FROM} WHERE r.id = ?`, [
-      ref.shiftSwapRequestId,
-    ]);
-    return describeSwap(mapSwapParties(rows[0]));
+const fullName = (user: string): string => `CONCAT(${user}.first_name, ' ', ${user}.last_name)`;
+
+/** For each kind of request, how it is read (as `r`) and said. */
+const REQUESTS: Record<keyof PendingApprovalEntityRef, { select: string; describe: (row: RowDataPacket) => string }> = {
+  shiftSwapRequestId: {
+    select: `SELECT ${SWAP_COLUMNS} ${SWAP_FROM}`,
+    describe: (row) => describeSwap(mapSwapParties(row)),
+  },
+  timeOffRequestId: {
+    select: `SELECT r.id, r.type, r.start_date, r.end_date, ${fullName('u')} AS name
+               FROM time_off_requests r JOIN users u ON u.id = r.user_id`,
+    describe: (row) => `${row.name} asks for time off (${row.type}) ${describePeriod(row)}`,
+  },
+  employeeLoanId: {
+    select: `SELECT r.id, r.start_date, r.end_date, ${fullName('u')} AS name, f.name AS from_unit, t.name AS to_unit
+               FROM employee_loans r
+               JOIN users u ON u.id = r.user_id
+               JOIN org_units f ON f.id = r.from_org_unit_id
+               JOIN org_units t ON t.id = r.to_org_unit_id`,
+    describe: (row) => `${row.from_unit} lends ${row.name} to ${row.to_unit} ${describePeriod(row)}`,
+  },
+  // Old rows name no person, or a target that is not a shift.
+  policyExceptionId: {
+    select: `SELECT r.id, REPLACE(p.policy_key, '_', ' ') AS policy, ${fullName('ru')} AS requester, ${fullName('u')} AS person,
+                    s.date AS shift_date, s.start_time AS shift_start, s.end_time AS shift_end, d.name AS shift_department
+               FROM policy_exception_requests r
+               JOIN policies p ON p.id = r.policy_id
+               JOIN users ru ON ru.id = r.requested_by_user_id
+               LEFT JOIN users u ON u.id = r.user_id
+               LEFT JOIN shifts s ON s.id = r.target_id AND r.target_type IN ('shift_assignment', 'shift')
+               LEFT JOIN departments d ON d.id = s.department_id`,
+    describe: (row) =>
+      `${row.requester} asks for an exception to the policy "${row.policy}"` +
+      (row.person ? ` for ${row.person}` : '') +
+      (row.shift_date ? ` on ${describeShift(mapShift(row, 'shift'))}` : ''),
+  },
+};
+
+/** What each of these pending approvals is about, in the same order, for the people asked to decide them. */
+export async function describeRequests(
+  db: Pool | PoolConnection,
+  refs: Array<Partial<Record<keyof PendingApprovalEntityRef, number | null>>>
+): Promise<string[]> {
+  const sentences: string[] = [];
+  for (const kind of Object.keys(REQUESTS) as Array<keyof PendingApprovalEntityRef>) {
+    const ids = refs.flatMap((ref) => ref[kind] ?? []);
+    if (ids.length === 0) continue;
+    const { select, describe } = REQUESTS[kind];
+    const [rows] = await db.execute<RowDataPacket[]>(`${select} WHERE r.id IN (${ids.map(() => '?').join(', ')})`, ids);
+    const byId = new Map(rows.map((row) => [row.id as number, describe(row)]));
+    refs.forEach((ref, index) => {
+      const id = ref[kind];
+      if (id) sentences[index] = byId.get(id) as string;
+    });
   }
-  if (ref.timeOffRequestId) {
-    const [[request]] = await db.execute<RowDataPacket[]>(
-      `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, r.type, r.start_date, r.end_date
-         FROM time_off_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?`,
-      [ref.timeOffRequestId]
-    );
-    return `${request.name} asks for time off (${request.type}) from ${DateUtils.toDateString(request.start_date)} to ${DateUtils.toDateString(request.end_date)}`;
-  }
-  return ref.employeeLoanId ? `loan request #${ref.employeeLoanId}` : `policy exception request #${ref.policyExceptionId}`;
+  return sentences;
 }
+
+export const describeRequest = async (db: Pool | PoolConnection, ref: PendingApprovalEntityRef): Promise<string> =>
+  (await describeRequests(db, [ref]))[0];
 
 /** A decision's note, as the end of the notification that announces it. */
 export const withNote = (body: string, note: string | null): string => (note ? `${body} Note: ${note}` : body);

@@ -16,8 +16,8 @@
  * The response types stay hand-written: pending approvals are not among the
  * entities declared in `packages/shared/src/domain.ts`, so there is nothing to
  * derive them from yet. `PendingApprovalItem` in particular carries joined
- * context fields (`changeType`, `proposedPayload`, `proposerUserId`) that are
- * a projection rather than a table.
+ * context fields (`changeType`, `description`) that are a projection rather
+ * than a table.
  *
  * @author Luca Ostinelli
  */
@@ -48,11 +48,9 @@ export interface PendingApprovalItem {
   updatedAt: string;
   // Context fields
   changeType: string;
-  targetEntityType: 'time_off_request' | 'employee_loan' | 'shift_swap_request';
-  targetEntityId: number | null;
-  proposedPayload: Record<string, unknown>;
+  /** The request in a sentence: who asks for what, and when. */
+  description: string;
   justification: string | null;
-  proposerUserId: number;
 }
 
 export interface PendingApprovalListResponse {

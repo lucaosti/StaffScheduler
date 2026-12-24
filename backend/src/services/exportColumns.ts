@@ -140,6 +140,7 @@ export const attendanceColumns: readonly CsvColumn<AttendanceExportRow>[] = [
 interface TimeOffExportRow {
   id: number;
   userId: number;
+  userName: string;
   startDate: string;
   endDate: string;
   type: string;
@@ -154,6 +155,7 @@ interface TimeOffExportRow {
 export const timeOffColumns: readonly CsvColumn<TimeOffExportRow>[] = [
   { header: 'ID', value: (r) => r.id },
   { header: 'Employee ID', value: (r) => r.userId },
+  { header: 'Employee', value: (r) => r.userName },
   { header: 'Start Date', value: (r) => dateOnly(r.startDate) },
   { header: 'End Date', value: (r) => dateOnly(r.endDate) },
   { header: 'Type', value: (r) => r.type },

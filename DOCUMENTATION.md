@@ -1687,7 +1687,7 @@ User A can grant User B a time-bounded subset of their own permissions.
 
 ```text
 POST   /api/delegations           { delegateeId, permissionCodes, expiresAt, scopeOrgUnitId? }   # expiresAt: ISO 8601 with an offset
-GET    /api/delegations           list own delegations (as delegator or delegatee)
+GET    /api/delegations           list own delegations (as delegator or delegatee), with the names of the people and of the org unit
 DELETE /api/delegations/:id       revoke (delegator only)
 ```
 
@@ -1781,6 +1781,8 @@ POST /api/pending-approvals/:id/delegate            { targetUserId } — hand it
 POST /api/pending-approvals/:id/open-to-structure   any member of the unit may now decide it
 GET  /api/pending-approvals/:id/chain               chain of command for this decision
 ```
+
+`GET /api/pending-approvals` says what each request is about in `description`, a sentence with names, dates and departments. The notices to approvers and borrowed employees carry the same sentence (`services/requestDescriptions.ts`).
 
 Every keep/delegate/open-to-structure action appends one row to `decision_reassignments` (`action`, `actor_user_id`, `target_user_id`, `created_at`) — an append-only audit trail, never overwritten. `GET .../chain` assembles: the assigned org unit and its head, the full `decision_reassignments` history in order, the current assignee, and who ultimately decided it (`pending_approvals.decided_by_user_id`).
 

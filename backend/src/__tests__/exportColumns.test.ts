@@ -60,6 +60,10 @@ describe('fallbacks', () => {
     expect(cell(assignmentColumns, 'Employee', { userId: 3 } as never)).toBe(3);
   });
 
+  it('names the person asking for time off', () => {
+    expect(cell(timeOffColumns, 'Employee', { userId: 3, userName: 'Anna Rossi' } as never)).toBe('Anna Rossi');
+  });
+
   it('writes yes/no where the value is a flag a person reads', () => {
     expect(cell(employeeColumns, 'Active', { isActive: false } as never)).toBe('no');
     expect(cell(timeOffColumns, 'Recorded As Unavailable', { unavailabilityId: 5 } as never)).toBe('yes');

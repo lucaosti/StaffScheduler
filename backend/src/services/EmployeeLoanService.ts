@@ -25,6 +25,7 @@ import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
+import { describeRequest, withNote } from './requestDescriptions';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
@@ -365,7 +366,7 @@ export class EmployeeLoanService {
       userId: refreshed.requestedBy,
       type: 'loan.rejected',
       title: 'Loan rejected',
-      body: notes ?? 'Your loan request was rejected.',
+      body: withNote(`${await describeRequest(this.pool, { employeeLoanId: id })}.`, notes),
     });
     return refreshed;
   }
@@ -399,6 +400,14 @@ export class EmployeeLoanService {
       description: `Employee loan ${refreshed.status}`,
       after: { status: refreshed.status },
     });
+    if (refreshed.status === 'ended') {
+      this.notifications.notifyAsync({
+        userId: refreshed.userId,
+        type: 'loan.ended',
+        title: 'Loan ended',
+        body: `This loan has ended: ${await describeRequest(this.pool, { employeeLoanId: id })}. Shifts already assigned to you stay.`,
+      });
+    }
     return refreshed;
   }
 
@@ -415,6 +424,7 @@ export class EmployeeLoanService {
     }
     if (loan.approverUserId && loan.status === 'pending') targets.delete(loan.approverUserId);
 
+    const description = await describeRequest(this.pool, { employeeLoanId: loan.id });
     for (const userId of targets) {
       this.notifications.notifyAsync({
         userId,
@@ -423,7 +433,7 @@ export class EmployeeLoanService {
           loan.status === 'approved'
             ? 'Loan auto-approved'
             : 'New loan request',
-        body: `User ${loan.userId} for ${loan.startDate} to ${loan.endDate}.`,
+        body: `${description}.`,
       });
     }
   }
