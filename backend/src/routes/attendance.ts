@@ -23,7 +23,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModule, requireModuleForUser, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, userHasPermission } from '../middleware/auth';
 import { authenticateKiosk } from '../middleware/kioskAuth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, timesheetQuery, closeAttendancePeriodBody, exportQuery, kioskPunchBody } from '../schemas';
@@ -111,7 +111,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     res.json({ success: true, data: updated });
   });
 
-  router.get('/cost-estimate', requireModuleForUser('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
+  router.get('/cost-estimate', requireModule('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
     const { startDate, endDate, departmentId } = res.locals.query;
     const estimate = await service.getCostEstimate({
       startDate,

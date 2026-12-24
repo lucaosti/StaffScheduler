@@ -44,7 +44,7 @@ export const SECTIONS = {
       sa.status, sa.notes, sa.assigned_at AS assignedAt, sa.confirmed_at AS confirmedAt
     FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id JOIN departments d ON d.id = s.department_id
     WHERE sa.user_id = ? ORDER BY s.date`,
-  onCall: `SELECT ${day('p.date')} AS date, p.start_time AS startTime, p.end_time AS endTime, a.status, a.notes
+  onCall: `SELECT ${day('p.date')} AS date, p.start_time AS startTime, p.end_time AS endTime, a.notes
     FROM on_call_assignments a JOIN on_call_periods p ON p.id = a.period_id WHERE a.user_id = ? ORDER BY p.date`,
   attendance: `SELECT clock_in AS clockIn, clock_out AS clockOut, source, status, notes, review_notes AS reviewNotes
     FROM attendance_records WHERE user_id = ? ORDER BY clock_in`,
@@ -128,7 +128,7 @@ export class PersonalDataService {
     const [[account]] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, email, first_name AS firstName, last_name AS lastName, employee_id AS employeeId, position,
               hourly_rate AS hourlyRate, phone, is_active AS isActive, last_login AS lastLogin,
-              organization_name AS organizationName, created_at AS createdAt, updated_at AS updatedAt,
+              created_at AS createdAt, updated_at AS updatedAt,
               erased_at AS erasedAt, CURRENT_TIMESTAMP AS exportedAt,
               DATE_FORMAT(CURRENT_TIMESTAMP, '%Y-%m-%d %H:%i:%s') AS asOf
          FROM users WHERE id = ?`,

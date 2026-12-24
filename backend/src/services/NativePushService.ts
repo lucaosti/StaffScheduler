@@ -14,10 +14,9 @@
  * (`isNativePushConfigured()` — a deployment without FCM/APNs credentials
  * sends nothing and creates no outbox intent, same reasoning as
  * `isPushConfigured()`/`isEmailConfigured()`), and every send attempted
- * while unconfigured fails loudly rather than silently doing nothing — the
- * same posture `GustoProvider` takes for its own "no vendor credentials in
- * this environment" case. No real vendor credentials exist in this
- * repository; implementation and tests use fixtures/mocks only.
+ * while unconfigured fails loudly rather than silently doing nothing. No real
+ * vendor credentials exist in this repository; implementation and tests use
+ * fixtures/mocks only.
  *
  * @author Luca Ostinelli
  */
@@ -209,8 +208,7 @@ async function sendApns(token: string, payload: NativePushPayload): Promise<void
     // payload), but this repository has no live Apple developer account to
     // integration-test the transport against continuously; verify the
     // current endpoint/transport requirements against Apple's own reference
-    // before relying on this in production, the same caveat `GustoProvider`
-    // carries for its own vendor integration.
+    // before relying on this in production.
     const response = await fetch(`https://api.push.apple.com/3/device/${token}`, {
       method: 'POST',
       headers: {

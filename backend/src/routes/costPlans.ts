@@ -8,10 +8,9 @@
  *
  * WHY `report.manage` AND NOT `report.read` FOR WRITES. Viewing the
  * comparison and deciding what the organization is being measured against
- * are different acts — the same read/write separation `payroll.manage`
- * already draws against its own read-side gates. `report.read` stays the
- * read-only gate for both the comparison on `/dashboard/stats` and listing
- * plans here; `report.manage` is required to create, update or delete one.
+ * are different acts. `report.read` stays the read-only gate for both the
+ * comparison on `/dashboard/stats` and listing plans here; `report.manage` is
+ * required to create, update or delete one.
  *
  * A plan belongs to its department, so every route is held to the caller's
  * org-unit scope through it (#813) — including the department named when
@@ -22,7 +21,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import {
@@ -39,7 +38,7 @@ export const createCostPlansRouter = (pool: Pool): Router => {
   const service = new CostPlanService(pool);
   const scope = accessScope(pool);
 
-  router.use(authenticate, requireModuleForUser('budgets'));
+  router.use(authenticate, requireModule('budgets'));
 
   router.get('/', requirePermission('report.read'), validateQuery(costPlanListQuery), async (req: Request, res: Response) => {
     const plans = await service.list(res.locals.query.departmentId, scopeFilter(req.user!, 'report.read'));

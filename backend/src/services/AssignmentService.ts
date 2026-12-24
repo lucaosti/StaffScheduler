@@ -128,16 +128,6 @@ export class AssignmentService {
     this.webhooks = new WebhookService(pool);
   }
 
-  /** See ScheduleService.resolveOrganization — same best-effort lookup, same reasoning. */
-  private async resolveOrganization(actorId?: number | null): Promise<string | null> {
-    if (!actorId) return null;
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT organization_name FROM users WHERE id = ? LIMIT 1`,
-      [actorId]
-    );
-    return (rows[0]?.organization_name as string | null) ?? null;
-  }
-
   async createAssignment(assignmentData: CreateAssignmentRequest): Promise<ShiftAssignment> {
     return usingConnection(this.pool, async (connection) => {
 
@@ -552,16 +542,13 @@ export class AssignmentService {
       description: `Assignment confirmed by user`,
       after: { status: 'confirmed' },
     });
-    const organizationName = await this.resolveOrganization(actorId);
-    if (organizationName) {
-      this.webhooks
-        .dispatch(organizationName, 'assignment.confirmed', {
-          assignmentId: id,
-          shiftId: result.shiftId,
-          userId: result.userId,
-        })
-        .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
-    }
+    this.webhooks
+      .dispatch('assignment.confirmed', {
+        assignmentId: id,
+        shiftId: result.shiftId,
+        userId: result.userId,
+      })
+      .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
     return result;
   }
 

@@ -1,15 +1,15 @@
 /**
- * Per-organization rules about employee fields, and their enforcement.
+ * The installation's rules about employee fields, and their enforcement.
  *
  * WHY THIS IS NOT A ZOD SCHEMA. The shared Zod schemas are the PUBLISHED
  * CONTRACT: they generate the OpenAPI document and the typed client, so what
  * they say is true of the API for everyone. A field policy is per-deployment
- * CONFIGURATION — one organization requiring a phone number is not a fact about
+ * CONFIGURATION — one deployment requiring a phone number is not a fact about
  * this API. Folding it into the shared schemas would publish one customer's
  * rules as the contract, and the generated client would carry them everywhere.
  *
  * So the two run in sequence and mean different things: Zod decides what the API
- * accepts, the policy decides what THIS organization requires, and a policy
+ * accepts, the policy decides what THIS deployment requires, and a policy
  * refusal carries its own code (`FIELD_POLICY_VIOLATION`) precisely because it
  * is not a contract violation.
  *
@@ -68,11 +68,6 @@ export interface FieldPolicy {
   helpText: string | null;
 }
 
-export interface FieldPolicyInput extends Omit<FieldPolicy, 'fieldKey'> {
-  fieldKey: string;
-  organizationName: string | null;
-}
-
 /** One refusal, named so the caller can point at the field that caused it. */
 export interface FieldViolation {
   field: string;
@@ -128,34 +123,13 @@ const mapRow = (row: RowDataPacket): FieldPolicy => ({
 export class EmployeeFieldPolicyService {
   constructor(private readonly pool: Pool) {}
 
-  /**
-   * The policies that apply to an organization, most specific first.
-   *
-   * A named row overrides the global one for the same field — the same
-   * resolution order module overrides use, so an administrator who has met one
-   * already knows this one.
-   */
-  async listForOrganization(organizationName: string | null): Promise<FieldPolicy[]> {
-    const [rows] = await this.pool.query<RowDataPacket[]>(
-      `SELECT * FROM employee_field_policies
-        WHERE organization_name IS NULL
-           OR organization_name = ?
-        ORDER BY field_key ASC, organization_name IS NULL ASC`,
-      [organizationName]
-    );
-
-    // First row per field wins: the ORDER BY puts the organization-specific one
-    // ahead of the global one.
-    const byField = new Map<string, FieldPolicy>();
-    for (const row of rows) {
-      const policy = mapRow(row);
-      if (!byField.has(policy.fieldKey)) byField.set(policy.fieldKey, policy);
-    }
-    return [...byField.values()];
+  async list(): Promise<FieldPolicy[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT * FROM employee_field_policies ORDER BY field_key');
+    return rows.map(mapRow);
   }
 
-  /** Creates or replaces one field's policy for an organization. */
-  async upsert(input: FieldPolicyInput): Promise<void> {
+  /** Creates or replaces one field's policy. */
+  async upsert(input: FieldPolicy): Promise<void> {
     if (!isGovernableField(input.fieldKey)) {
       // The allowlist refusal. Naming a column outside it is how a
       // configuration change would reach `password_hash`.
@@ -186,9 +160,9 @@ export class EmployeeFieldPolicyService {
 
     await this.pool.execute(
       `INSERT INTO employee_field_policies
-         (organization_name, field_key, is_required, visible_permission, edit_permission,
+         (field_key, is_required, visible_permission, edit_permission,
           min_length, max_length, min_value, max_value, pattern, allowed_values, help_text)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          is_required = VALUES(is_required),
          visible_permission = VALUES(visible_permission),
@@ -201,7 +175,6 @@ export class EmployeeFieldPolicyService {
          allowed_values = VALUES(allowed_values),
          help_text = VALUES(help_text)`,
       [
-        input.organizationName,
         input.fieldKey,
         input.isRequired,
         input.visiblePermission,
@@ -217,11 +190,10 @@ export class EmployeeFieldPolicyService {
     );
   }
 
-  async remove(organizationName: string | null, fieldKey: string): Promise<boolean> {
+  async remove(fieldKey: string): Promise<boolean> {
     const [result] = await this.pool.execute(
-      `DELETE FROM employee_field_policies
-        WHERE COALESCE(organization_name, '') = COALESCE(?, '') AND field_key = ?`,
-      [organizationName, fieldKey]
+      'DELETE FROM employee_field_policies WHERE field_key = ?',
+      [fieldKey]
     );
     return (result as { affectedRows: number }).affectedRows > 0;
   }

@@ -82,18 +82,6 @@ jest.mock('../services/WebhookWorker', () => ({
   stopWebhookWorker: (...args: unknown[]) => mockStopWebhookWorker(...args),
 }));
 
-// Left unmocked once before (this is the exact #394 pattern, for a worker
-// added later): the happy path would otherwise call the REAL
-// startPayrollExportWorker(pool) against mockPool, which has no
-// getConnection(), arming a real 60-second setInterval that fires against
-// this fixture from an unrelated suite later in the same --runInBand run.
-const mockStartPayrollExportWorker = jest.fn();
-const mockStopPayrollExportWorker = jest.fn();
-jest.mock('../services/PayrollExportWorker', () => ({
-  startPayrollExportWorker: (...args: unknown[]) => mockStartPayrollExportWorker(...args),
-  stopPayrollExportWorker: (...args: unknown[]) => mockStopPayrollExportWorker(...args),
-}));
-
 const mockStartEscalationWorker = jest.fn();
 const mockStopEscalationWorker = jest.fn();
 jest.mock('../services/EscalationWorker', () => ({
@@ -107,9 +95,10 @@ jest.mock('../services/RetentionWorker', () => ({
   stopRetentionWorker: (...args: unknown[]) => mockStopRetentionWorker(...args),
 }));
 
-// Same #394 pattern as PayrollExportWorker above, for the worker added
-// alongside native push: left unmocked, the happy path would call the REAL
-// startNativePushWorker(pool) against mockPool, arming a real leaked timer.
+// Left unmocked, the happy path would call the REAL startNativePushWorker(pool)
+// against mockPool, which has no getConnection(), arming a real 60-second
+// setInterval that fires against this fixture from an unrelated suite later in
+// the same --runInBand run (#394).
 const mockStartNativePushWorker = jest.fn();
 const mockStopNativePushWorker = jest.fn();
 jest.mock('../services/NativePushWorker', () => ({
@@ -138,8 +127,6 @@ describe('startServer()', () => {
     mockStopPushWorker.mockReset();
     mockStartWebhookWorker.mockReset();
     mockStopWebhookWorker.mockReset();
-    mockStartPayrollExportWorker.mockReset();
-    mockStopPayrollExportWorker.mockReset();
     mockStartNativePushWorker.mockReset();
     mockStopNativePushWorker.mockReset();
     mockStartEscalationWorker.mockReset();
@@ -230,7 +217,6 @@ describe('startServer()', () => {
       expect(mockStartOutboxWorker).not.toHaveBeenCalled();
       expect(mockStartPushWorker).not.toHaveBeenCalled();
       expect(mockStartWebhookWorker).not.toHaveBeenCalled();
-      expect(mockStartPayrollExportWorker).not.toHaveBeenCalled();
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
       expect(mockStartEscalationWorker).not.toHaveBeenCalled();
       expect(mockStartRetentionWorker).not.toHaveBeenCalled();
@@ -258,7 +244,6 @@ describe('startServer()', () => {
       expect(mockStartOutboxWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartPushWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartWebhookWorker).toHaveBeenCalledWith(mockPool);
-      expect(mockStartPayrollExportWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartNativePushWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartRetentionWorker).toHaveBeenCalledWith(mockPool);

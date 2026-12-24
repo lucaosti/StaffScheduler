@@ -44,10 +44,7 @@ let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
   listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
   listModules: jest.fn().mockResolvedValue({ success: true, data: [] }),
-  listModulesForOrg: jest.fn().mockResolvedValue({ success: true, data: [] }),
   setModuleEnabled: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  setModuleOrgOverride: jest.fn().mockResolvedValue({ success: true, data: {} }),
-  removeModuleOrgOverride: jest.fn().mockResolvedValue({ success: true }),
 }));
 
 jest.mock('../../services/fieldPolicyService', () => ({
@@ -119,6 +116,33 @@ describe('<Settings />', () => {
     expect(screen.getByRole('button', { name: 'Kiosk Devices' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cost Plans' })).not.toBeInTheDocument();
     mockModules = [];
+  });
+
+  it('shows the webhooks tab only to administrators and while integrations are on', async () => {
+    mockModules = ['integrations'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Webhooks' })).toBeInTheDocument();
+    unmount();
+
+    mockUseAuth.mockReturnValue({ user: { id: 2, email: 'planner@x', permissions: ['report.manage'] } });
+    mockModules = ['integrations', 'budgets'];
+    renderSettings();
+    expect(await screen.findByRole('button', { name: 'Cost Plans' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Webhooks' })).not.toBeInTheDocument();
+    mockModules = [];
+  });
+
+  it('shows the Single Sign-On tab only to an administrator with the module on (#886)', async () => {
+    mockModules = ['sso'];
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] } });
+    const { unmount } = renderSettings();
+    expect(await screen.findByRole('button', { name: 'Single Sign-On' })).toBeInTheDocument();
+    unmount();
+
+    mockModules = [];
+    renderSettings();
+    expect(screen.queryByRole('button', { name: 'Single Sign-On' })).not.toBeInTheDocument();
   });
 
   it('hides the System tab for non-admin users', () => {
@@ -210,7 +234,7 @@ describe('<Settings />', () => {
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: /^Modules$/ }));
-    expect(screen.getByText(/Global Modules/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeInTheDocument();
   });
 
   it('shows the Employee Fields tab for admin users', () => {
@@ -232,7 +256,7 @@ describe('<Settings />', () => {
 
   it('renders FieldPolicySection when admin clicks the Employee Fields tab', async () => {
     mockUseAuth.mockReturnValue({
-      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'], organizationName: 'Acme' },
+      user: { id: 1, email: 'admin@x', permissions: ['settings.manage'] },
     });
 
     renderSettings();

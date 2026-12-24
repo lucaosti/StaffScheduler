@@ -180,8 +180,6 @@ export interface UpdateUserRequest {
   /** When provided, replaces the user's department memberships. */
   departmentIds?: number[];
   isActive?: boolean;
-  /** Organization name for per-org module override resolution. Null clears the assignment. */
-  organizationName?: string | null;
 }
 
 // ============================================================================
