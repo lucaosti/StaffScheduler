@@ -16,7 +16,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Permission,
@@ -230,7 +230,7 @@ export class RbacService {
         );
         const roleId = res.insertId;
         await this.replacePermissionsTx(connection, roleId, input.permissionCodes || []);
-        await connection.commit();
+        await commit(connection);
         logger.info(`Role created: ${roleId} (${input.name})`);
         const role = await this.getRoleById(roleId);
         if (!role) throw new Error('Failed to retrieve created role');
@@ -272,7 +272,7 @@ export class RbacService {
         if (input.permissionCodes !== undefined) {
           await this.replacePermissionsTx(connection, id, input.permissionCodes);
         }
-        await connection.commit();
+        await commit(connection);
         logger.info(`Role updated: ${id}`);
         const role = await this.getRoleById(id);
         if (!role) throw new NotFoundError('Role not found');

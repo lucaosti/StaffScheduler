@@ -42,7 +42,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { ReplanProposal } from '@staff-scheduler/shared';
 import { ValidationUtils } from '../utils';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
@@ -124,7 +124,7 @@ export class ReplanProposalService {
           },
           conn
         );
-        await conn.commit();
+        await commit(conn);
         if (superseded.affectedRows > 0) {
           logger.info(
             `Replan proposal for schedule=${input.scheduleId} superseded ` +

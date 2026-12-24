@@ -16,7 +16,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope, CreateApprovalWorkflowRequest } from '../types';
 
@@ -103,7 +103,7 @@ export class ApprovalWorkflowService {
         );
         const workflowId = res.insertId;
         await this.insertSteps(connection, workflowId, input.steps);
-        await connection.commit();
+        await commit(connection);
         const workflow = await this.getWorkflowById(workflowId);
         if (!workflow) throw new Error('Failed to retrieve created workflow');
         return workflow;
@@ -141,7 +141,7 @@ export class ApprovalWorkflowService {
           await connection.execute('UPDATE approval_steps SET workflow_id = ? WHERE workflow_id = ?', [replaced.insertId, id]);
           await this.insertSteps(connection, id, patch.steps);
         }
-        await connection.commit();
+        await commit(connection);
         const workflow = await this.getWorkflowById(id);
         if (!workflow) throw new NotFoundError('Workflow not found');
         return workflow;

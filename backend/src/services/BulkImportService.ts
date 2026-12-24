@@ -17,7 +17,7 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import bcrypt from 'bcrypt';
 import { z, ZodSafeParseResult } from 'zod';
 import { config } from '../config';
@@ -211,7 +211,7 @@ export class BulkImportService {
           return { inserted: 0, errors };
         }
         await this.audit.write({ ...entry, throwOnFailure: true }, conn);
-        await conn.commit();
+        await commit(conn);
         return { inserted: rows.length, errors };
       } catch (err) {
         await conn.rollback();

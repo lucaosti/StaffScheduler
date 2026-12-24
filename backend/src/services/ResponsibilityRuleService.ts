@@ -22,7 +22,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import {
   ResponsibilityRule,
@@ -491,7 +491,7 @@ export class ResponsibilityRuleService {
             insertIds.push(res.insertId);
           }
         }
-        await conn.commit();
+        await commit(conn);
 
         if (insertIds.length === 0) return [];
         const placeholders = insertIds.map(() => '?').join(',');

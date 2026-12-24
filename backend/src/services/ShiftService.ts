@@ -122,7 +122,7 @@ export class ShiftService {
           connection
         );
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Shift created successfully: ${shiftId}`);
 
@@ -680,7 +680,7 @@ export class ShiftService {
           await addRequiredSkills(connection, 'shift', result.insertId, requiredSkills.get(templateId));
         }
 
-        await connection.commit();
+        await commit(connection);
         logger.info(`Created ${shiftIds.length} shifts from template ${templateId}`);
 
         await this.audit.write({

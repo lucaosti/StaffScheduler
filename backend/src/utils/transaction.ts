@@ -66,8 +66,8 @@ export const commit = async (conn: PoolConnection): Promise<void> => {
  * typed errors (`ConflictError`, `NotFoundError`, …) are how the route layer
  * renders a status, so swallowing one here would turn a 409 into a 500.
  *
- * Transactions are the caller's business: begin, commit and roll back on the
- * connection this hands over.
+ * Transactions are the caller's business: begin and roll back on the connection
+ * this hands over, and end with `commit(conn)`.
  */
 export const usingConnection = async <T>(
   pool: Pool,

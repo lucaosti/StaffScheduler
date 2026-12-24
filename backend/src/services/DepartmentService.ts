@@ -17,7 +17,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { assertNotCut, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { 
@@ -91,7 +91,7 @@ export class DepartmentService {
 
         const departmentId = result.insertId;
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Department created successfully: ${deptData.name}`, { departmentId });
 
@@ -316,7 +316,7 @@ export class DepartmentService {
           );
         }
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Department updated successfully: ${id}`);
 
@@ -365,7 +365,7 @@ export class DepartmentService {
           throw new NotFoundError('Department not found');
         }
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Department deleted successfully: ${id}`);
         return true;
@@ -436,7 +436,7 @@ export class DepartmentService {
         }
 
         if (userIds.length === 0) {
-          await connection.commit();
+          await commit(connection);
           return;
         }
 
@@ -460,7 +460,7 @@ export class DepartmentService {
           );
         }
 
-        await connection.commit();
+        await commit(connection);
         logger.info(`Employees assigned to department: ${departmentId}`, { userIds });
       } catch (error) {
         await connection.rollback();

@@ -17,7 +17,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { SystemSetting } from '../types';
 import { logger } from '../config/logger';
@@ -183,7 +183,7 @@ export class SystemSettingsService {
           [category, key]
         );
 
-        await connection.commit();
+        await commit(connection);
       
         logger.info(`Setting ${category}.${key} updated`);
         return updatedRows[0] as SystemSetting;
@@ -246,7 +246,7 @@ export class SystemSettingsService {
           [category, key]
         );
 
-        await connection.commit();
+        await commit(connection);
       
         logger.info(`Setting ${category}.${key} reset to default`);
         return updatedRows[0] as SystemSetting;

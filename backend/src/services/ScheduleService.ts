@@ -21,7 +21,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
@@ -796,7 +796,7 @@ export class ScheduleService {
         );
         if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
 
-        await connection.commit();
+        await commit(connection);
         logger.info(`Schedule archived successfully: ${id}`);
 
         const archivedSchedule = await this.getScheduleById(id);

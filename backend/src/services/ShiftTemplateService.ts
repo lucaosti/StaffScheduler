@@ -15,7 +15,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import {
   ShiftTemplate,
@@ -105,7 +105,7 @@ export class ShiftTemplateService {
           },
           connection
         );
-        await connection.commit();
+        await commit(connection);
         logger.info('Shift template created: ' + result.insertId);
         const created = await this.getShiftTemplateById(result.insertId);
         if (!created) throw new Error('Failed to retrieve created shift template');
@@ -176,7 +176,7 @@ export class ShiftTemplateService {
           },
           connection
         );
-        await connection.commit();
+        await commit(connection);
         logger.info('Shift template updated: ' + id);
         return this.getShiftTemplateById(id);
       } catch (error) {
@@ -219,7 +219,7 @@ export class ShiftTemplateService {
             connection
           );
         }
-        await connection.commit();
+        await commit(connection);
         if (result.affectedRows === 0) return false;
         logger.info('Shift template deleted: ' + id);
         return true;
