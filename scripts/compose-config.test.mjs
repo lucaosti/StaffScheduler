@@ -89,6 +89,11 @@ test('every variable in .env.example reaches a container (#759)', () => {
   assert.deepEqual(names.filter((name) => !model.includes(markers[name])), []);
 });
 
+test('MySQL and everything that writes to it as the application run in one time zone (#1139)', () => {
+  const { services } = resolved({ profiles: ['seed'], env: { ...REQUIRED_ENV, TZ: 'Europe/Rome' } });
+  for (const name of ['mysql', 'backend', 'seed']) assert.equal(services[name].environment.TZ, 'Europe/Rome', name);
+});
+
 test('the optimizer settings reach the backend (#734)', () => {
   const defaults = resolved().services.backend.environment;
   assert.equal(defaults.OPTIMIZATION_ENGINE, 'or-tools');
