@@ -198,7 +198,7 @@ export const userSchema = z.object({
   employeeId: z.string().optional(),
   phone: z.string().optional(),
   position: z.string().optional(),
-  /** Null when not set; absent when the caller may not see it, like `lastLogin` (`AccessPolicy.hidePrivate`). */
+  /** Null when not set; absent when the caller may not see it, like `lastLogin` and `twoFactorEnabled` (`AccessPolicy.hidePrivate`). */
   hourlyRate: z.number().nullable().optional(),
   isActive: z.boolean(),
   /**

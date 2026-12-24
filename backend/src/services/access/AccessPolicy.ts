@@ -441,16 +441,19 @@ export class AccessPolicy {
   }
 
   /**
-   * `people` as the caller may see them: the hourly rate and the last sign-in
-   * only of the caller and of whoever they hold `employee.manage` over (#1282).
-   * A value left out is absent from the answer; one that is not set is null.
+   * `people` as the caller may see them: the hourly rate, the last sign-in and
+   * whether two-factor is on only of the caller and of whoever they hold
+   * `employee.manage` over, and the token version of nobody (#1282). A value
+   * left out is absent from the answer; one that is not set is null.
    */
   async hidePrivate<T extends User>(caller: User, people: T[]): Promise<T[]> {
     const scope = scopeFor(caller, 'employee.manage');
     const managed = scope?.length === 0 ? new Set<number>() : await this.within('user', scope, people.map((p) => p.id));
-    return people.map((p) =>
-      p.id === caller.id || managed.has(p.id) ? p : { ...p, hourlyRate: undefined, lastLogin: undefined }
-    );
+    return people.map((p) => ({
+      ...p,
+      tokenVersion: undefined,
+      ...(p.id !== caller.id && !managed.has(p.id) && { hourlyRate: undefined, lastLogin: undefined, twoFactorEnabled: undefined }),
+    }));
   }
 
   /**

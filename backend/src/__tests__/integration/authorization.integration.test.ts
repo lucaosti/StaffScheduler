@@ -1225,18 +1225,21 @@ describe('the hourly rate and the last sign-in of a person (#1282)', () => {
   const send = (cookie: string, method: 'get' | 'put', path: string, body?: object) =>
     request(app)[method](`${API}${path}`).set('Cookie', cookie).send(body);
 
-  /** Who of the people in the answer comes with either value. */
+  /** Who of the people in the answer comes with a private value; nobody comes with the token version. */
   const paid = async (cookie: string, path: string): Promise<number[]> => {
     const res = await send(cookie, 'get', path);
     expect({ path, status: res.status }).toEqual({ path, status: 200 });
-    return ([] as Person[]).concat(res.body.data)
-      .filter((p) => 'hourlyRate' in p || 'lastLogin' in p).map((p) => p.id).sort((a, b) => a - b);
+    const people = ([] as Person[]).concat(res.body.data);
+    expect(people.filter((p) => 'tokenVersion' in p)).toEqual([]);
+    return people
+      .filter((p) => 'hourlyRate' in p || 'lastLogin' in p || 'twoFactorEnabled' in p).map((p) => p.id).sort((a, b) => a - b);
   };
 
   it('are an employee\'s own only', async () => {
     const cookie = cookies.employee!;
     const own = (await send(cookie, 'get', `/employees/${f.empA}`)).body.data;
-    expect(own).toMatchObject({ hourlyRate: 20, lastLogin: expect.any(String) });
+    expect(own).toMatchObject({ hourlyRate: 20, lastLogin: expect.any(String), twoFactorEnabled: false });
+    expect((await send(cookie, 'get', '/auth/verify')).body.data).not.toHaveProperty('tokenVersion');
     expect(idsOf(await send(cookie, 'get', '/employees'))).toContain(f.empB);
     for (const path of ['/employees', '/employees?page=1&pageSize=100', `/employees/department/${f.deptA}`, `/users/${f.empA}`]) {
       expect({ path, paid: await paid(cookie, path) }).toEqual({ path, paid: [f.empA] });

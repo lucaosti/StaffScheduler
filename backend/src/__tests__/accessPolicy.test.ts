@@ -143,15 +143,16 @@ describe('AccessPolicy', () => {
     expect(p.execute).not.toHaveBeenCalled();
   });
 
-  it('hides the pay and the last sign-in of everyone but the caller and the people they manage', async () => {
+  it('hides the pay, the last sign-in and the second factor of everyone but the caller and the people they manage', async () => {
     const p = policyPool();
     p.execute.mockResolvedValue([[{ id: 1, unit: 3 }, { id: 2, unit: 1 }, { id: 4, unit: 3 }]]);
-    const people = [1, 2, 4].map((id) => user({ id, hourlyRate: 20, lastLogin: null }));
+    const people = [1, 2, 4].map((id) => user({ id, hourlyRate: 20, lastLogin: null, twoFactorEnabled: false, tokenVersion: 3 }));
     /** The people of whom the caller is shown either value. */
     const shownTo = async (caller: User): Promise<number[]> => {
       const answer = JSON.parse(JSON.stringify(await new AccessPolicy(p.pool).hidePrivate(caller, people))) as User[];
       expect(answer).toHaveLength(3);
-      return answer.filter((x) => 'hourlyRate' in x || 'lastLogin' in x).map((x) => x.id);
+      expect(answer.some((x) => 'tokenVersion' in x)).toBe(false);
+      return answer.filter((x) => 'hourlyRate' in x || 'lastLogin' in x || 'twoFactorEnabled' in x).map((x) => x.id);
     };
 
     expect(await shownTo(user())).toEqual([1]);

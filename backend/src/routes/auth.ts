@@ -309,7 +309,7 @@ router.get('/verify', authenticate, (req: Request, res: Response) => {
   // relies on.
   res.json({
     success: true,
-    data: req.user!
+    data: { ...req.user!, tokenVersion: undefined }
   });
 });
 
