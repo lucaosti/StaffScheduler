@@ -586,7 +586,8 @@ export async function destroy(world: World, state: AdminState, tag: string, sche
           // Let a solve that could not be cancelled finish first.
           for (let i = 0; i < 600; i++) {
             const st = await dept.head.client.get<{ state: string }>(`/schedules/${copyId}/optimization`);
-            if (st.status !== 200 || ['completed', 'failed', 'cancelled'].includes(st.body.data?.state)) break;
+            const state = st.body.data?.state;
+            if (st.status !== 200 || state === 'completed' || state === 'failed' || state === 'cancelled') break;
             await new Promise((r) => setTimeout(r, 500));
           }
         }
