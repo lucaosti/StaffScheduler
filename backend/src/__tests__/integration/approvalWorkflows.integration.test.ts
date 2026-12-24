@@ -709,6 +709,36 @@ describe('deciding in someone\'s place', () => {
     await expectMayDecide(colleague, request.id, true);
   });
 
+  it('never covers a loan of oneself, though whoever asked for it sees who decides', async () => {
+    await setAutoApprove('Loan.Request', false);
+    const date = nextDate();
+    const loan = await services.loans.create({
+      userId: employee,
+      fromOrgUnitId: unit,
+      toOrgUnitId: otherUnit,
+      startDate: date,
+      endDate: date,
+      requestedBy: standIn,
+    });
+    const [[step]] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT id, assigned_to_user_id AS assignee FROM pending_approvals WHERE employee_loan_id = ?',
+      [loan.id]
+    );
+    expect(step.assignee).toBe(manager);
+    expect((await services.decisions.getDecisionChain(step.id, standIn)).pendingApprovalId).toBe(step.id);
+
+    await openToUnit();
+    await admin.query(
+      `INSERT INTO delegations (delegator_id, delegatee_id, permission_codes, starts_at, expires_at)
+       VALUES (?, ?, '["loan.approve"]', NOW() - INTERVAL 1 HOUR, NOW() + INTERVAL 1 HOUR)`,
+      [manager, employee]
+    );
+    for (const party of [employee, standIn]) {
+      await expect(services.decide(step.id, party, 'approved')).rejects.toMatchObject({ status: 403 });
+    }
+    expect(await services.decide(step.id, colleague, 'approved')).toMatchObject({ status: 'approved' });
+  });
+
   it('never covers a policy exception for oneself, filed by someone else', async () => {
     await setAutoApprove('Policy.Exception', false);
     const file = Object.fromEntries(requestTypes)['Policy.Exception'];

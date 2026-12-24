@@ -188,7 +188,7 @@ export class ApprovalDecisionService {
       pa.timeOffRequestId !== null
         ? ['time_off_requests', 'user_id', pa.timeOffRequestId]
         : pa.employeeLoanId !== null
-          ? ['employee_loans', 'user_id', pa.employeeLoanId]
+          ? ['employee_loans', 'requested_by', pa.employeeLoanId]
           : pa.shiftSwapRequestId !== null
             ? ['shift_swap_requests', 'requester_user_id', pa.shiftSwapRequestId]
             : ['policy_exception_requests', 'requested_by_user_id', pa.policyExceptionId];
