@@ -15,6 +15,8 @@ const idOf = async (response: APIResponse): Promise<number> => {
   return (await response.json()).data.id;
 };
 
+test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
+
 test('a missing punch is added and approved, and the reports show what to look into', async ({ browser }) => {
   const lastName = `Reports ${Date.now()}`;
   const yesterday = todayIso(-1);
@@ -43,8 +45,7 @@ test('a missing punch is added and approved, and the reports show what to look i
   await expect(employee.getByRole('cell', { name: 'approved' })).toBeVisible();
 
   // Two shifts of one day with two hours between them, far from other specs' days.
-  const { project, retry } = test.info();
-  const date = todayIso(500 + (project.name === 'webkit' ? 60 : 0) + retry * 7);
+  const date = todayIso(500 + test.info().retry * 7);
   const departments = await rowsOf<{ id: number; name: string }>(admin, 'departments');
   const departmentId = departments.find((d) => d.name === 'Surgery')!.id;
   const people = await rowsOf<{ id: number; email: string }>(admin, 'employees');
