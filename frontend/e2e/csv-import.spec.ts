@@ -15,9 +15,10 @@ test('a file with a wrong row is corrected, and an imported person signs in', as
     name: 'employees.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(
-      'email,firstName,lastName,role,hourlyRate\r\n' +
-        `${imported.email},Ines,Imported,Employee,21.50\r\n` +
-        `imported-too-${stamp}@example.invalid,Ivo,Imported,Employee,${rate}\r\n`
+      // As Excel saves it in Italian; without a role, both get the default one.
+      'email;firstName;lastName;role;hourlyRate\r\n' +
+        `${imported.email};Ines;Imported;;21,50\r\n` +
+        `imported-too-${stamp}@example.invalid;Ivo;Imported;;${rate}\r\n`
     ),
   });
 

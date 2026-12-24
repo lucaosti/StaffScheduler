@@ -47,7 +47,8 @@
  * and leave role assignment to role administration.
  *
  * WHY THE DEFAULT ROLE PASSES THE SCOPE RULE AND NOT THE SUBSET RULE. An
- * account created without `roleIds`, or from a vCard naming no known role, gets
+ * account created without `roleIds`, from a CSV row without a role or from a
+ * vCard naming no known role, gets
  * the default role (#1180). An administrator chose it for everyone, so a scoped
  * actor may create such an account. The actor may also choose its password, so
  * a default role with a permission they do not hold is still refused.

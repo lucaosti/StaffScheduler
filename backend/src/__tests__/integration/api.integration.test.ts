@@ -3283,6 +3283,29 @@ describe('user-management authority (#809, #810)', () => {
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
     });
+
+    it('imports people without naming a role, and they get the default one', async () => {
+      const unit = await makeUnit();
+      const cookie = await loginCookie((await scopedManager(unit)).email, PASSWORD);
+      const [first, second] = [`authority-csv-${tag()}@example.com`, `authority-csv-${tag()}@example.com`];
+      const csv = await request(app)
+        .post('/api/v1/import/employees')
+        .set('Cookie', cookie)
+        .send({
+          csv: `email;firstName;lastName;role;hourlyRate\n${first};O;K;;21,50\n${second};O;K;;`,
+          orgUnitId: unit,
+          defaultPassword: 'Password1!',
+        });
+      expect(csv.status).toBe(200);
+      expect(await roleNamesOf((await userByEmail(first))!)).toEqual(['Employee']);
+      expect(await roleNamesOf((await userByEmail(second))!)).toEqual(['Employee']);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT u.hourly_rate, m.org_unit_id FROM users u JOIN user_org_units m ON m.user_id = u.id WHERE u.email = ?',
+        [first]
+      );
+      expect(rows).toEqual([{ hourly_rate: expect.anything(), org_unit_id: unit }]);
+      expect(Number(rows[0].hourly_rate)).toBe(21.5);
+    });
   });
 
   describe('the default role (#1180)', () => {
@@ -3337,6 +3360,11 @@ describe('user-management authority (#809, #810)', () => {
       const { email, res } = await importCard(cookie);
       expect(res.status).toBe(403);
       expect(await userByEmail(email)).toBeNull();
+      const csvEmail = `default-csv-${tag()}@example.com`;
+      const csv = await request(app).post('/api/v1/import/employees').set('Cookie', cookie)
+        .send({ csv: `email,firstName,lastName\n${csvEmail},New,Person`, orgUnitId, defaultPassword: PASSWORD });
+      expect(csv.status).toBe(403);
+      expect(await userByEmail(csvEmail)).toBeNull();
     });
 
     it.each([

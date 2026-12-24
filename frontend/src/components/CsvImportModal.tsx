@@ -42,6 +42,7 @@ const CsvImportModal: React.FC<Props> = ({
   const { t } = useTranslation();
   const id = useId();
   const [csv, setCsv] = useState('');
+  const [notUtf8, setNotUtf8] = useState(false);
   const refusedRows = error instanceof ApiError ? (error.details ?? []).filter(({ row }) => row !== undefined) : [];
 
   const chooseFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -49,9 +50,17 @@ const CsvImportModal: React.FC<Props> = ({
     if (!file) return;
     onReset();
     setCsv('');
+    setNotUtf8(false);
     const reader = new FileReader();
-    reader.onload = () => setCsv(String(reader.result));
-    reader.readAsText(file);
+    reader.onload = () => {
+      try {
+        // readAsText would replace the letters it cannot read, and import garbled names.
+        setCsv(new TextDecoder('utf-8', { fatal: true }).decode(reader.result as ArrayBuffer));
+      } catch {
+        setNotUtf8(true);
+      }
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   // A browser reports no change when the same file, now corrected, is chosen again.
@@ -68,7 +77,7 @@ const CsvImportModal: React.FC<Props> = ({
   return (
     <FormModal
       title={title}
-      error={error}
+      error={notUtf8 ? t('csvImport.notUtf8') : error}
       isSaving={isImporting}
       submitLabel={t('csvImport.submit')}
       canSubmit={isReady && csv !== ''}

@@ -11,7 +11,8 @@ import {
   parseCsv,
 } from '../services/BulkImportService';
 import { PasswordTokenService } from '../services/PasswordTokenService';
-import { ADMIN_ACTOR } from './helpers/permissions';
+import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
+import { ForbiddenError } from '../errors';
 
 describe('parseCsv', () => {
   it('parses a plain header + row', () => {
@@ -38,6 +39,14 @@ describe('parseCsv', () => {
       ['1', '2'],
     ]);
   });
+
+  it.each([
+    ['semicolons when the header has one', 'a;b\n1,5;2\n', [['a', 'b'], ['1,5', '2']]],
+    ['commas when the header has its only semicolon in quotes', '"a;x",b\n1;5,2\n', [['a;x', 'b'], ['1;5', '2']]],
+    ['commas when only a row has a semicolon', 'a,b\n1;5,2\n', [['a', 'b'], ['1;5', '2']]],
+  ])('separates the columns by %s', (_label, text, rows) => {
+    expect(parseCsv(text)).toEqual(rows);
+  });
 });
 
 describe('mapEmployeeRows', () => {
@@ -49,6 +58,7 @@ describe('mapEmployeeRows', () => {
     ['an hourly rate out of range', 'a@x.com,A,Ann,Manager,,,,100000000', /^hourlyRate: /],
     ['a negative hourly rate', 'a@x.com,A,Ann,Manager,,,,-1', /^hourlyRate: /],
     ['an hourly rate that is not a number', 'a@x.com,A,Ann,Manager,,,,abc', /^hourlyRate: /],
+    ['an hourly rate that may be a thousand or a one', 'a@x.com,A,Ann,Manager,,,,"1,000"', /^hourlyRate: /],
     ['a malformed email', 'not-an-email,A,Ann,Manager,,,,', /^email: /],
     ['a blank name', 'a@x.com,,Ann,Manager,,,,', /^Missing firstName$/],
   ])('reports %s with its row', (_label, line, message) => {
@@ -58,9 +68,9 @@ describe('mapEmployeeRows', () => {
   });
 
   it('numbers rows as a spreadsheet does, blank ones included', () => {
-    const out = mapEmployeeRows(parseCsv(`${HEADER}\na@x.com,A,Ann,Manager,,,,\n,,,,,,,\nb@x.com,B,Bob,,,,,\n`));
+    const out = mapEmployeeRows(parseCsv(`${HEADER}\na@x.com,A,Ann,Manager,,,,\n,,,,,,,\nb@x.com,B,,Manager,,,,\n`));
     expect(out.rows).toEqual([expect.objectContaining({ row: 3, email: 'a@x.com' })]);
-    expect(out.errors).toEqual([{ row: 5, message: 'Missing role' }]);
+    expect(out.errors).toEqual([{ row: 5, message: 'Missing lastName' }]);
   });
 
   it('reports an empty CSV', () => {
@@ -73,17 +83,17 @@ describe('mapEmployeeRows', () => {
     expect(out.errors[0].message).toMatch(/Missing required columns/);
   });
 
-  it('rejects rows with an empty role and continues with the rest', () => {
-    const csv = parseCsv(
-      'email,firstName,lastName,role\n' +
-        'a@x.com,A,A,Manager\n' +
-        'b@x.com,B,B,\n' +
-        'c@x.com,C,C,Employee\n'
-    );
-    const out = mapEmployeeRows(csv);
-    expect(out.rows.map((r) => r.email)).toEqual(['a@x.com', 'c@x.com']);
-    expect(out.errors).toHaveLength(1);
-    expect(out.errors[0].row).toBe(3);
+  it('needs neither a role nor its column', () => {
+    const blank = mapEmployeeRows(parseCsv('email,firstName,lastName,role\na@x.com,A,A,Manager\nb@x.com,B,B,\n'));
+    expect(blank).toMatchObject({ rows: [{ role: 'Manager' }, { row: 3 }], errors: [] });
+    expect(blank.rows[1].role).toBeUndefined();
+    const absent = mapEmployeeRows(parseCsv('email,firstName,lastName\nb@x.com,B,B\n'));
+    expect(absent).toMatchObject({ rows: [{ row: 2, email: 'b@x.com' }], errors: [] });
+  });
+
+  it('reads a decimal comma in the hourly rate', () => {
+    const out = mapEmployeeRows(parseCsv('email;firstName;lastName;hourlyRate\na@x.com;A;A;21,50\n'));
+    expect(out).toMatchObject({ rows: [{ hourlyRate: 21.5 }], errors: [] });
   });
 
   it('leaves optional fields undefined when their columns are absent', () => {
@@ -248,6 +258,26 @@ describe('BulkImportService.importEmployees', () => {
     expect(out.inserted).toBe(2);
     expect(out.errors).toHaveLength(0);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('gives a row without a role the default one, if the importer holds its permissions', async () => {
+    const csv = 'email,firstName,lastName\na@x.com,A,A\n';
+    const manager = { id: 1, ...orgWide(['employee.manage']) } as never;
+    const defaultRole = (permCodes: string) => [[{ id: 3, name: 'Employee', is_default: 1, perm_codes: permCodes }], null];
+
+    const refused = makePool();
+    refused.execute.mockResolvedValue(defaultRole('role.manage'));
+    await expect(new BulkImportService(refused.pool).importEmployees(csv, 4, 'pw', manager)).rejects.toThrow(ForbiddenError);
+    expect(refused.conn.beginTransaction).not.toHaveBeenCalled();
+
+    const { pool, execute, conn } = makePool();
+    execute.mockResolvedValue(defaultRole('employee.manage'));
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([{ insertId: 7, affectedRows: 1 }, null])
+      .mockResolvedValue([{ affectedRows: 1 }, null]);
+    expect(await new BulkImportService(pool).importEmployees(csv, 4, 'pw', manager)).toMatchObject({ inserted: 1, errors: [] });
+    expect(conn.execute).toHaveBeenCalledWith(expect.stringContaining('FROM roles WHERE is_default'), [7]);
   });
 
   it.each([

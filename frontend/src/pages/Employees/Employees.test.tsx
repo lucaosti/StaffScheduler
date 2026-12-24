@@ -306,11 +306,11 @@ describe('<Employees />', () => {
     mockImportEmployees
       .mockRejectedValueOnce(
         new ApiError('Some rows cannot be imported', 400, 'IMPORT_INVALID', undefined, undefined, [
-          { row: 3, message: 'Missing role' },
+          { row: 3, message: 'Missing lastName' },
         ])
       )
       .mockResolvedValueOnce(ok({ inserted: 2, errors: [], invitationLinks: [{ email: 'new@x.com', link }] }));
-    const csvFile = (text: string) => new File([text], 'people.csv', { type: 'text/csv' });
+    const csvFile = (text: BlobPart) => new File([text], 'people.csv', { type: 'text/csv' });
 
     render(<Employees />);
     await userEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
@@ -328,11 +328,20 @@ describe('<Employees />', () => {
     await waitFor(() => expect(submit).toBeEnabled());
     await userEvent.click(submit);
     expect(mockImportEmployees).toHaveBeenLastCalledWith('wrong', 4, { sendInvitation: true });
-    expect(await within(dialog).findByText('Row 3: Missing role')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Row 3: Missing lastName')).toBeInTheDocument();
 
     await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
-    await waitFor(() => expect(within(dialog).queryByText('Row 3: Missing role')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).queryByText('Row 3: Missing lastName')).not.toBeInTheDocument());
     await waitFor(() => expect(submit).toBeEnabled());
+
+    // 0xE8 alone is an accented letter in the encoding of older Excel files, and not UTF-8.
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile(new Uint8Array([0xe8])));
+    expect(await within(dialog).findByText(/This file is not saved as UTF-8/)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+
+    await userEvent.upload(within(dialog).getByLabelText('CSV file'), csvFile('right'));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(within(dialog).queryByText(/This file is not saved as UTF-8/)).not.toBeInTheDocument();
     await userEvent.click(submit);
     expect(mockImportEmployees).toHaveBeenLastCalledWith('right', 4, { sendInvitation: true });
     expect(await screen.findByText('Rows imported: 2')).toBeInTheDocument();

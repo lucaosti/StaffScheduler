@@ -544,16 +544,22 @@ universal links. The person signs in to the app with the new password.
 
 ### Importing files
 
-- **CSV**: employees need the columns `email`, `firstName`, `lastName` and `role`
-  (the name of a role) and may add `employeeId`, `phone`, `position` and
+- **CSV**: employees need the columns `email`, `firstName` and `lastName`
+  and may add `role` (the name of a role; blank means the
+  [default role](#anti-escalation)), `employeeId`, `phone`, `position` and
   `hourlyRate`; shifts need `scheduleId`, `departmentId`, `date`, `startTime`,
   `endTime`, `minStaff` and `maxStaff`. Columns may be in any order.
+- **Files of Excel**: the columns are separated by `;` when the header line has
+  one outside quotes, as Excel saves them in Italian, Spanish, German or French,
+  and by `,` otherwise. `21,50` is read as 21.5. The web app refuses a file that
+  is not UTF-8 instead of importing garbled names.
 - **A row is held to the schema of the single create endpoint**
   (`createUserBody`, `createShiftBody`), so an import accepts nothing the API
-  would refuse. A CSV is imported whole or not at all: `400 IMPORT_INVALID` lists
-  the first problem of each refused row in `error.details`, by the row number a
-  spreadsheet shows. A vCard file instead skips the refused cards and names the
-  reason of each.
+  would refuse. A shift must also fit its schedule and name an active
+  department, as with `POST /shifts`. A CSV is imported whole or not at all:
+  `400 IMPORT_INVALID` lists the first problem of each refused row in
+  `error.details`, by the row number a spreadsheet shows. A vCard file instead
+  skips the refused cards and names the reason of each.
 - **No text of the database reaches the client**: a constraint a row violates is
   reported in the words of `toAppError`.
 - **In the web app** employees are imported on the Employees page
@@ -561,9 +567,8 @@ universal links. The person signs in to the app with the new password.
   dialog, `CsvImportModal`: a template to download, the file, and the refused
   rows. No page shows the ids of a schedule and its department, so the template
   for shifts holds those of the schedule chosen in the dialog.
-- **A manager limited to one org unit** can import shifts there, but not
-  employees: every row grants a role, which such a manager may not do
-  (see [Anti-escalation](#anti-escalation)).
+- **A manager limited to one org unit** can import shifts and employees there,
+  but no row may name a role (see [Anti-escalation](#anti-escalation)).
 
 ### Mobile client: token-based variant
 
@@ -741,7 +746,7 @@ Every mounted operation's permission, ownership and scope rule is declared in `b
 One rule, enforced by `UserAuthorityService` on every surface that writes accounts — `/users`, `/employees` (single and batch), `POST /import/employees`, `POST /directory/import-vcard` and the directory-field writes under `/directory/users/:id/fields`:
 
 - **Granting roles**: an actor cannot assign a role containing a permission they do not hold. Imports name roles (`role` column, `X-ROLE` field); the names are resolved and checked for the whole file before anything is written. Changing one's own roles is always refused. Grants made through these surfaces are organization-wide, so an actor whose own roles are scoped to part of the organization cannot grant roles here at all.
-- **The default role**: an account created without `roleIds` (the Employees page, `POST /users`, a new SSO account whose provider has no default role), or imported from a vCard that names no known role in `X-ROLE`, gets the role marked as default, organization-wide. It is `Employee` until an administrator picks another in Roles & Permissions (`PUT /roles/:id` with `isDefault: true`), and it cannot be deleted while it is the default. An administrator chose it, so a scoped actor may create such an account, but the actor must hold every permission of that role (`403` otherwise). `roleIds: []` still creates an account with no role. The CSV import requires a role per row.
+- **The default role**: an account created without `roleIds` (the Employees page, `POST /users`, a new SSO account whose provider has no default role), imported from a CSV row without a `role`, or imported from a vCard that names no known role in `X-ROLE`, gets the role marked as default, organization-wide. It is `Employee` until an administrator picks another in Roles & Permissions (`PUT /roles/:id` with `isDefault: true`), and it cannot be deleted while it is the default. An administrator chose it, so a scoped actor may create such an account, but the actor must hold every permission of that role (`403` otherwise). `roleIds: []` still creates an account with no role.
 - **Writing accounts**: an actor cannot update, deactivate or delete another account whose effective permissions are not a subset of their own (so a Manager cannot reset an Administrator's password or strip their roles), and a scoped actor can only write accounts belonging to an org unit inside their scope for the surface's permission (`user.manage` or `employee.manage`, delegation scopes included) — or to no unit at all, such as one provisioned by SSO, which this guard is the one place to edit. Nobody can deactivate their own account (`400`).
 - **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).

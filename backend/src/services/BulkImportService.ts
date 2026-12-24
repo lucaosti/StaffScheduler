@@ -5,7 +5,7 @@
  * for two entity types:
  *   - employees: email,firstName,lastName,role,employeeId,phone,position,hourlyRate
  *       (the `role` column holds a role NAME, e.g. "Manager", resolved against
- *        the configurable `roles` table at import time)
+ *        the configurable `roles` table at import time; blank means the default role)
  *   - shifts:    scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff
  *
  * The parser is hand-rolled (no csv-parser dependency surface in the public
@@ -51,8 +51,12 @@ export interface ImportResult {
  * RFC 4180-ish CSV parser. Supports double-quoted fields, escaped quotes
  * inside quotes (`""`), and CRLF or LF line endings. Returns rows as arrays
  * of cell strings; the caller maps to typed objects.
+ *
+ * Excel separates columns with `;` in the languages that write decimals with a
+ * comma, so a header line with a `;` outside quotes decides for the whole file.
  */
 export const parseCsv = (text: string): string[][] => {
+  const separator = /^(?:[^";\n]|"[^"]*")*;/.test(text) ? ';' : ',';
   const rows: string[][] = [];
   let cell = '';
   let row: string[] = [];
@@ -70,7 +74,7 @@ export const parseCsv = (text: string): string[][] => {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === separator) {
       row.push(cell);
       cell = '';
     } else if (ch === '\n') {
@@ -90,6 +94,9 @@ export const parseCsv = (text: string): string[][] => {
   }
   return rows;
 };
+
+/** Reads `21,50` as 21.5. `1,000` stays refused: it may be a thousand or a one. */
+const toNumber = (text: string): number => Number(text.replace(/^(\d+),(\d{1,2})$/, '$1.$2'));
 
 interface Columns {
   required: string[];
@@ -126,7 +133,7 @@ const mapRows = <T extends object>(
     const cells: Record<string, string | number> = {};
     for (const name of [...required, ...optional]) {
       const text = line[header.indexOf(name.toLowerCase())]?.trim();
-      if (text) cells[name] = numeric.includes(name) ? Number(text) : text;
+      if (text) cells[name] = numeric.includes(name) ? toNumber(text) : text;
     }
     const blank = required.find((name) => !(name in cells));
     if (blank) {
@@ -140,14 +147,14 @@ const mapRows = <T extends object>(
   return mapped;
 };
 
-const employeeRow = createUserBody.and(z.object({ role: z.string() }));
+const employeeRow = createUserBody.and(z.object({ role: z.string().optional() }));
 
 export const mapEmployeeRows = (rows: string[][]) =>
   mapRows(
     rows,
     {
-      required: ['email', 'firstName', 'lastName', 'role'],
-      optional: ['employeeId', 'phone', 'position', 'hourlyRate'],
+      required: ['email', 'firstName', 'lastName'],
+      optional: ['role', 'employeeId', 'phone', 'position', 'hourlyRate'],
       numeric: ['hourlyRate'],
     },
     // The credential is chosen for the whole file, not per row.
@@ -208,10 +215,12 @@ export class BulkImportService {
     const parsed = parseCsv(csv);
     const { rows, errors } = mapEmployeeRows(parsed);
     if (errors.length > 0) return { inserted: 0, errors };
-    // Rows name their role, so an import is a role grant like any other and is
-    // held to the same anti-escalation rule — checked for the whole file before
-    // anything is written, consistent with the all-or-nothing import (#809).
-    await new UserAuthorityService(this.pool, 'employee.manage').assertCanAssignRoleNames(actor, rows.map((r) => r.role));
+    // An import is a role grant like any other and is held to the same
+    // anti-escalation rule — checked for the whole file before anything is
+    // written, consistent with the all-or-nothing import (#809).
+    const authority = new UserAuthorityService(this.pool, 'employee.manage');
+    await authority.assertCanAssignRoleNames(actor, rows.flatMap((r) => r.role ?? []));
+    if (rows.some((r) => r.role === undefined)) await authority.assertCanAssignRoles(actor, undefined);
 
     const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
     const invitations = new PasswordTokenService(this.pool);
@@ -222,8 +231,12 @@ export class BulkImportService {
         [r.email, r.employeeId ?? null]
       );
       if (existing.length > 0) throw new ConflictError(`Email or employee ID already exists: ${r.email}`);
-      const [roleRows] = await conn.execute<RowDataPacket[]>(`SELECT id FROM roles WHERE name = ? LIMIT 1`, [r.role]);
-      if (roleRows.length === 0) throw new NotFoundError(`Unknown role: ${r.role}`);
+      let roleIds: number[] | undefined;
+      if (r.role !== undefined) {
+        const [roleRows] = await conn.execute<RowDataPacket[]>(`SELECT id FROM roles WHERE name = ? LIMIT 1`, [r.role]);
+        if (roleRows.length === 0) throw new NotFoundError(`Unknown role: ${r.role}`);
+        roleIds = [roleRows[0].id];
+      }
       const [{ insertId: userId }] = await conn.execute<ResultSetHeader>(
         `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, position, hourly_rate, is_active)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
@@ -238,7 +251,7 @@ export class BulkImportService {
           r.hourlyRate ?? null,
         ]
       );
-      await grantRoles(conn, userId, [roleRows[0].id]);
+      await grantRoles(conn, userId, roleIds);
       await conn.execute('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [userId, orgUnitId]);
       if (defaultPassword === undefined) {
         const link = await invitations.invite(userId, conn);
