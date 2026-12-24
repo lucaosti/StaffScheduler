@@ -58,7 +58,7 @@ export function useMyAssignmentsQuery(userId: number | null) {
 }
 
 /**
- * Who may still be put on this shift.
+ * Who could be put on this shift, and why the others cannot.
  *
  * Gated with `enabled` rather than a conditional effect: the picker is only
  * open some of the time, and asking the server who is available for a shift
@@ -70,6 +70,8 @@ export function useAvailableEmployeesQuery(shiftId: number | null) {
     queryFn: async (): Promise<AvailableEmployee[]> =>
       (await getAvailableEmployees(shiftId as number)).data ?? [],
     enabled: shiftId !== null,
+    // The answer disables people, and a limit, an absence or a skill changed on another page alters it.
+    staleTime: 0,
   });
 }
 

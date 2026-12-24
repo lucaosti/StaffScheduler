@@ -39,7 +39,7 @@ beforeEach(() => {
   );
   getAvailableEmployees
     .mockReset()
-    .mockImplementation(() => okResponse([{ userId: 9, firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' }]));
+    .mockImplementation(() => okResponse([{ userId: 9, firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com', unavailableReason: null }]));
   createAssignment.mockReset().mockImplementation(() => okResponse({ id: 2 }));
   deleteAssignment.mockReset().mockImplementation(() => okResponse(undefined));
 });
@@ -72,6 +72,24 @@ describe('ShiftAssignmentPanel', () => {
     await waitFor(() => expect(createAssignment).toHaveBeenCalledWith({ shiftId: 10, userId: 9 }));
   });
 
+  it('shows why a person cannot take the shift, and does not let them be picked', async () => {
+    getAvailableEmployees.mockImplementation(() =>
+      okResponse([
+        { userId: 9, firstName: 'Grace', lastName: 'Hopper', email: 'g@example.com', unavailableReason: null },
+        { userId: 7, firstName: 'Alan', lastName: 'Turing', email: 'a@example.com', unavailableReason: 'they are absent that day' },
+      ])
+    );
+    render(<ShiftAssignmentPanel shiftId={10} canManage />);
+    await screen.findByText(/Ada Lovelace/);
+    await userEvent.click(screen.getByRole('button', { name: 'Assign someone' }));
+    await screen.findByText('they are absent that day');
+
+    const [grace, alan] = screen.getAllByRole('button', { name: 'Assign' });
+    expect(grace).toBeEnabled();
+    expect(alan).toBeDisabled();
+    expect(alan).toHaveAccessibleDescription('they are absent that day');
+  });
+
   it('explains an empty candidate list instead of showing nothing', async () => {
     getAvailableEmployees.mockImplementation(() => okResponse([]));
     render(<ShiftAssignmentPanel shiftId={10} canManage />);
@@ -79,7 +97,7 @@ describe('ShiftAssignmentPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Assign someone' }));
 
     // A blank list reads as a broken screen; the reason is the useful part.
-    expect(await screen.findByText(/unqualified, already committed, or unavailable/i)).toBeInTheDocument();
+    expect(await screen.findByText(/already on this shift/i)).toBeInTheDocument();
   });
 
   it('relays the rule the server refused on', async () => {
@@ -92,7 +110,7 @@ describe('ShiftAssignmentPanel', () => {
     await screen.findByText('Grace Hopper');
     await userEvent.click(screen.getByRole('button', { name: 'Assign' }));
 
-    // The picker narrows the candidates, but a rule can still fire between
+    // The picker disables who does not fit, but a rule can still fire between
     // opening it and clicking — and this message is the only place that rule
     // is ever explained to a person.
     expect(await screen.findByRole('alert')).toHaveTextContent(/conflicting assignment/);

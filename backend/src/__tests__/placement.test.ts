@@ -175,6 +175,20 @@ describe('findUnplaceable', () => {
     expect(refusals.map((r) => [r.userId, r.violations[0].code])).toEqual([[2, 'SHIFT_FULL']]);
   });
 
+  it('judges choices for one place apart from each other, with the same reads for any number', async () => {
+    const { db, execute } = dbWith({ shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)] });
+    await expect(findUnplaceable(db, [on(10, 1), on(10, 2)], { choices: true })).resolves.toEqual([]);
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(resolve).toHaveBeenCalledTimes(1);
+
+    const { db: full } = dbWith({
+      shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],
+      seats: [{ id: 5, shift_id: 10, user_id: 8, status: 'confirmed' }],
+    });
+    const refusals = await findUnplaceable(full, [on(10, 1), on(10, 2)], { choices: true });
+    expect(refusals.map((r) => [r.userId, r.violations[0].code])).toEqual([[1, 'SHIFT_FULL'], [2, 'SHIFT_FULL']]);
+  });
+
   it('takes no new seat for assignments it moves, and leaves them out of the work', async () => {
     const { db, callTo } = dbWith({
       shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],

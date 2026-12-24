@@ -14172,6 +14172,7 @@ export interface components {
             firstName: string;
             lastName: string;
             email: string;
+            unavailableReason: string | null;
         };
         SoftRuleBreach: {
             /** @enum {string} */
