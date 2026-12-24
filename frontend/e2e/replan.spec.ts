@@ -27,13 +27,15 @@ test('a planner re-plans a published schedule and applies the proposal', async (
   const start = new Date();
   start.setDate(start.getDate() + 200 + (project.name === 'webkit' ? 60 : 0) + retry * 14);
   const date = start.toISOString().slice(0, 10);
+  start.setDate(start.getDate() + 6);
+  const endDate = start.toISOString().slice(0, 10);
   const name = `E2E re-plan ${Date.now().toString(36)}`;
 
   await page.goto('/schedule');
   const departments: Array<{ id: number; name: string }> = await dataOf(await page.request.get(`${API}/departments`));
   const departmentId = departments.find((d) => d.name === 'Surgery')?.id;
   const { id: scheduleId } = await dataOf(
-    await page.request.post(`${API}/schedules`, { data: { name, departmentId, startDate: date, endDate: date } })
+    await page.request.post(`${API}/schedules`, { data: { name, departmentId, startDate: date, endDate } })
   );
   await dataOf(
     await page.request.post(`${API}/shifts`, {
