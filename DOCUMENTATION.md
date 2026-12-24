@@ -2599,6 +2599,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `contract-rule.spec.ts` | Admin raises the days off in a row a contract asks for, and the schedule lists the rule it now breaks, and for whom |
+| `currency.spec.ts` | Admin changes the currency in Settings, and the employee list shows the hourly rate in it |
 | `dashboard.spec.ts` | A manager of a new org unit sees the counters, the hours, the cost and the understaffed list follow one shift from open to staffed, confirmed and published |
 | `declined-shift.spec.ts` | A person declines a published shift: the planner is told, the schedule lists the shift as short of people, and someone else gets it |
 | `finished-schedule.spec.ts` | Admin archives a schedule that is over: the work on it counts as done, and neither the pages nor one opened before can change it |
