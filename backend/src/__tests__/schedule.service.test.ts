@@ -424,7 +424,7 @@ describe('ScheduleService.deleteSchedule', () => {
 });
 
 describe('ScheduleService.generateOptimizedSchedule', () => {
-  it('delegates to AutoScheduleService.generate and wraps the result', async () => {
+  it('delegates to AutoScheduleService.generate', async () => {
     const { pool } = makePool();
     // The lazy require pattern in the service makes mocking via jest.mock
     // tricky; we use a property override to inject a fake AutoScheduleService.
@@ -446,7 +446,6 @@ describe('ScheduleService.generateOptimizedSchedule', () => {
     const { ScheduleService: Reloaded } = require('../services/ScheduleService');
     const service = new Reloaded(pool);
     const out = await service.generateOptimizedSchedule(1, 99);
-    expect(out.success).toBe(true);
     expect(out.assignmentsCreated).toBe(25);
   });
 });

@@ -519,7 +519,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["AvailableEmployee"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
@@ -7113,7 +7118,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["GenerationResult"];
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["GenerationResult"];
+                        };
                     };
                 };
                 /** @description Optimization queued; poll the optimization endpoint for status. */
@@ -13739,6 +13747,12 @@ export interface components {
             }[];
             degraded: boolean;
             degradedReason?: string;
+        };
+        AvailableEmployee: {
+            userId: number;
+            firstName: string;
+            lastName: string;
+            email: string;
         };
     };
     responses: {

@@ -11,11 +11,10 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ShiftAssignment } from '../types';
+import type { AvailableEmployee, ShiftAssignment } from '../types';
 import { schedulePageKey } from './useSchedulePage';
 import {
   AssignmentFilters,
-  AvailableEmployee,
   completeAssignment,
   confirmAssignment,
   createAssignment,

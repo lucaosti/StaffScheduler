@@ -30,6 +30,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { ShiftAssignment } from '../types';
+import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
@@ -220,7 +221,7 @@ export class AssignmentOrchestrator {
    * unavailability and skills go. Working-time limits and policies are checked
    * per person when the assignment is made.
    */
-  async getAvailableEmployeesForShift(shiftId: number): Promise<Array<{ userId: number; firstName: string; lastName: string; email: string }>> {
+  async getAvailableEmployeesForShift(shiftId: number): Promise<AvailableEmployee[]> {
     return usingConnection(this.pool, async (connection) => {
       try {
         const [shiftRows] = await connection.execute<RowDataPacket[]>(
@@ -273,7 +274,7 @@ export class AssignmentOrchestrator {
           ORDER BY u.last_name, u.first_name`,
           [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
         );
-        return userRows as Array<{ userId: number; firstName: string; lastName: string; email: string }>;
+        return userRows as AvailableEmployee[];
       } catch (error) {
         logger.error('Error getting available employees for shift:', error);
         throw error;
