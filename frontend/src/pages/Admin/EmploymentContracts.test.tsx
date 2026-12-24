@@ -263,12 +263,17 @@ describe('changing an assignment', () => {
 });
 
 it('can end an assignment whose contract is no longer active', async () => {
-  getContracts.mockImplementation(() => okResponse([contract({ isActive: false })]));
+  getContracts.mockImplementation(() =>
+    okResponse([contract({ isActive: false }), contract({ id: 2, name: 'Old', isActive: false }), contract({ id: 3, name: 'New' })])
+  );
   render(<EmploymentContracts />);
-  await screen.findByText('Inactive');
+  await screen.findByRole('cell', { name: 'New' });
   await userEvent.selectOptions(screen.getByLabelText('Person'), '9');
+  const offered = () => within(screen.getByLabelText('Contract')).getAllByRole('option').slice(1).map((o) => o.textContent);
+  expect(offered()).toEqual(['New']);
   const from = await screen.findByRole('cell', { name: '2033-01-01' });
   await userEvent.click(within(from.closest('tr') as HTMLElement).getByRole('button', { name: 'Edit' }));
+  expect(offered()).toEqual(['Full time', 'New']);
   expect(screen.getByLabelText('Contract')).toHaveDisplayValue('Full time');
 
   fireEvent.change(screen.getByLabelText('Until (optional)'), { target: { value: '2033-06-30' } });

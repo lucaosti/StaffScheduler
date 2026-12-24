@@ -15309,6 +15309,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "The contract is not active."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -15387,6 +15390,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The contract is not active."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"

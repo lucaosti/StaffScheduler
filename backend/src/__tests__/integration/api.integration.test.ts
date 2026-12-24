@@ -2649,6 +2649,34 @@ describe('employment contracts run against the real schema', () => {
     expect(clash.status).toBe(400);
   });
 
+  it('keeps a person on a contract made inactive, and puts nobody new on it', async () => {
+    const cookie = await authCookie();
+    const newContract = async (): Promise<number> => {
+      const created = await request(app).post('/api/v1/employment-contracts').set('Cookie', cookie)
+        .send({ name: `Inactive ${tag()}`, maxHoursPerWeek: 30 });
+      return created.body.data.id;
+    };
+    const [current, other] = [await newContract(), await newContract()];
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const period = { effectiveFrom: '2043-01-01', effectiveTo: '2043-12-31' };
+    const assigned = await request(app).post(path).set('Cookie', cookie).send({ contractId: current, ...period });
+    expect(assigned.status).toBe(201);
+    for (const id of [current, other]) {
+      const off = await request(app).put(`/api/v1/employment-contracts/${id}`).set('Cookie', cookie).send({ isActive: false });
+      expect(off.status).toBe(200);
+    }
+
+    const again = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: current, effectiveFrom: '2044-01-01', effectiveTo: '2044-06-30' });
+    expect(again.status).toBe(409);
+    const row = `${path}/${assigned.body.data.id}`;
+    const change = await request(app).put(row).set('Cookie', cookie).send({ contractId: other, ...period });
+    expect(change.status).toBe(409);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId: current, ...period, effectiveTo: '2043-06-30' });
+    expect(ended.status).toBe(200);
+  });
+
   it('replaces an open contract on a date, then corrects and removes the new one', async () => {
     const cookie = await authCookie();
     const created = await request(app)

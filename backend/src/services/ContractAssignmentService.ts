@@ -9,7 +9,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { NotFoundError, ValidationError } from '../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
@@ -44,8 +44,19 @@ const assertPeriodFree = (others: ContractAssignment[], { effectiveFrom, effecti
   }
 };
 
-const assertAssigned = (history: ContractAssignment[], id: number): void => {
-  if (!history.some((a) => a.id === id)) throw new NotFoundError('Contract assignment not found');
+const findAssigned = (history: ContractAssignment[], id: number): ContractAssignment => {
+  const assigned = history.find((a) => a.id === id);
+  if (!assigned) throw new NotFoundError('Contract assignment not found');
+  return assigned;
+};
+
+/** An unknown contract is left to the foreign key. */
+const assertActive = async (conn: PoolConnection, contractId: number): Promise<void> => {
+  const [rows] = await conn.execute<RowDataPacket[]>(
+    'SELECT name FROM employment_contracts WHERE id = ? AND is_active = 0',
+    [contractId]
+  );
+  if (rows.length > 0) throw new ConflictError(`"${rows[0].name}" is no longer active. Choose an active contract`);
 };
 
 export class ContractAssignmentService {
@@ -79,6 +90,7 @@ export class ContractAssignmentService {
   /** Puts a person on a contract. An open one that started earlier ends on the day before. */
   assign(userId: number, period: ContractPeriod, actorId: number): Promise<ContractAssignment> {
     return this.change(userId, actorId, 'contract_assignment.create', async (conn, history) => {
+      await assertActive(conn, period.contractId);
       const replaced = history.find((a) => a.effectiveTo === null && a.effectiveFrom < period.effectiveFrom);
       assertPeriodFree(history.filter((a) => a !== replaced), period);
       if (replaced) {
@@ -96,10 +108,10 @@ export class ContractAssignmentService {
     });
   }
 
-  /** Ends an assignment, or corrects its contract or its days. */
+  /** Ends an assignment, or corrects its contract or its days. One on an inactive contract may stay on it. */
   correct(userId: number, id: number, period: ContractPeriod, actorId: number): Promise<ContractAssignment> {
     return this.change(userId, actorId, 'contract_assignment.update', async (conn, history) => {
-      assertAssigned(history, id);
+      if (findAssigned(history, id).contractId !== period.contractId) await assertActive(conn, period.contractId);
       assertPeriodFree(history.filter((a) => a.id !== id), period);
       await conn.execute<ResultSetHeader>(
         'UPDATE user_employment_contracts SET contract_id = ?, effective_from = ?, effective_to = ? WHERE id = ?',
@@ -112,7 +124,7 @@ export class ContractAssignmentService {
   /** Removes an assignment that was a mistake. */
   async remove(userId: number, id: number, actorId: number): Promise<void> {
     await this.change(userId, actorId, 'contract_assignment.delete', async (conn, history) => {
-      assertAssigned(history, id);
+      findAssigned(history, id);
       await conn.execute<ResultSetHeader>('DELETE FROM user_employment_contracts WHERE id = ?', [id]);
       return id;
     });

@@ -6,7 +6,7 @@
  */
 
 import { ContractAssignmentService } from '../services/ContractAssignmentService';
-import { NotFoundError, ValidationError } from '../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
 const row = (id: number, from: string, to: string | null, name = 'Full time') => ({
@@ -18,11 +18,13 @@ const row = (id: number, from: string, to: string | null, name = 'Full time') =>
   effective_to: to && driverDate(to),
 });
 
-/** Answers the reads of the history in turn, and every write with row 9. */
+/** Answers the reads of the history in turn, and every write with row 9. Contract 8 is the inactive one. */
 const setup = (...histories: Array<Array<ReturnType<typeof row>>>) => {
-  const execute = jest.fn(async (sql: string, _params?: unknown[]) =>
-    sql.includes('SELECT uec.id') ? [histories.shift(), []] : [{ insertId: 9 }, []]
-  );
+  const execute = jest.fn(async (sql: string, params?: unknown[]) => {
+    if (sql.includes('SELECT uec.id')) return [histories.shift(), []];
+    if (sql.includes('is_active = 0')) return [params?.[0] === 8 ? [{ name: 'Old' }] : [], []];
+    return [{ insertId: 9 }, []];
+  });
   const conn = {
     execute,
     beginTransaction: jest.fn(),
@@ -78,6 +80,14 @@ describe('assign', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
+  it('refuses a contract that is no longer active', async () => {
+    const { service, params } = setup([]);
+    const refused = service.assign(7, { ...partTime, contractId: 8 }, 1);
+    await expect(refused).rejects.toBeInstanceOf(ConflictError);
+    await expect(refused).rejects.toThrow('"Old" is no longer active');
+    expect(params('INSERT INTO user_employment_contracts')).toEqual([]);
+  });
+
   it('refuses an end before the start', async () => {
     const { service } = setup([]);
     await expect(service.assign(7, { ...partTime, effectiveTo: '2033-03-31' }, 1)).rejects.toThrow(
@@ -92,6 +102,15 @@ describe('correct', () => {
     const ended = { contractId: 1, effectiveFrom: '2030-01-01', effectiveTo: '2033-03-31' };
     await expect(service.correct(7, 3, ended, 1)).resolves.toMatchObject({ id: 3, effectiveTo: '2033-03-31' });
     expect(params('SET contract_id')).toEqual([[1, '2030-01-01', '2033-03-31', 3]]);
+  });
+
+  it('refuses a change to a contract that is no longer active, not staying on one', async () => {
+    const period = { contractId: 8, effectiveFrom: '2030-01-01', effectiveTo: '2033-03-31' };
+    await expect(setup([row(3, '2030-01-01', null)]).service.correct(7, 3, period, 1)).rejects.toBeInstanceOf(ConflictError);
+
+    const onIt = (to: string | null) => [{ ...row(3, '2030-01-01', to, 'Old'), contract_id: 8 }];
+    const { service } = setup(onIt(null), onIt('2033-03-31'));
+    await expect(service.correct(7, 3, period, 1)).resolves.toMatchObject({ contractId: 8, effectiveTo: '2033-03-31' });
   });
 
   it('refuses a period that reaches the next contract', async () => {

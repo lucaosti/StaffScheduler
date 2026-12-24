@@ -59,7 +59,7 @@ const AssignmentForm: React.FC<FormProps> = ({ contracts, history, editing, busy
           {...register('contractId', { valueAsNumber: true })}
         >
           <option value="">{t('admin.employmentContracts.assignment.chooseContract')}</option>
-          {contracts.map((c) => (
+          {contracts.filter((c) => c.isActive || c.id === editing?.contractId).map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
