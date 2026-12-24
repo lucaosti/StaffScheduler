@@ -383,7 +383,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /shift-swap/open': self('offers within the caller\'s units'),
   'POST /shift-swap/open': self('the caller must own the offered assignment'),
   'POST /shift-swap/open/{id}/cancel': self('the offerer only'),
-  'POST /shift-swap/open/{id}/claim': self('a claimant within the offer\'s units'),
+  'POST /shift-swap/open/{id}/claim': self('the caller must own the assignment they give in exchange'),
 
   'GET /shifts': filtered('schedule.read'),
   'GET /shifts/export': filtered('schedule.read'),
@@ -414,8 +414,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /sso/providers/{id}': mod('sso', org(CONFIG, 'settings.manage')),
   'GET /system/info': pub('version information'),
 
-  'GET /time-off': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
-  'GET /time-off/export': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
+  'GET /time-off': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
+  'GET /time-off/export': h({ requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
   'POST /time-off': self('a request for the caller themselves'),
   'GET /time-off/{id}': owned('the requester, or timeoff.approve over their unit'),
   'POST /time-off/{id}/approve': unit('timeoff.approve'),

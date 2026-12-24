@@ -23,6 +23,12 @@
  *     unit A only is probed the same way (#814), list endpoints must not return
  *     unit B's rows, and the same calls on unit A's rows succeed, so the scope
  *     check is not simply refusing everything.
+ *  5. OWNERSHIP AND HANDLER CHECKS WORK (#1049). Every self-service operation
+ *     on an id refuses someone else's row, and every operation that decides
+ *     inside its handler refuses a caller without the permission.
+ *  6. EXPIRED ACCESS GIVES NOTHING (#1049). Several callers also hold expired
+ *     grants and delegations wider than their live ones, so every probe above
+ *     fails if one of those still counts.
  *
  * Run with: npm run test:integration (provisions and drops its own database).
  *
@@ -76,6 +82,11 @@ interface Fixtures {
   /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
   deptA1: number;
   fenceB: number; kioskB: number; pairingA: number; exceptionA: number;
+  attA: number; loanA: number; cpA: number; policyId: number;
+  /** Rows of `empB`: a second assignment, an open offer of it, a notification, a feed token, a decision to take. */
+  asgBSoon: number; offerB: number; noticeB: number; tokenB: number; approvalB: number;
+  /** A revoked delegation given by the unscoped manager. */
+  revokedDelegation: number;
   /** A person in no org unit whom no probe ever places. */
   loose: number;
   users: Record<Principal, number>;
@@ -282,7 +293,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /directory/vcard.vcf': [{ query: { ids: `${f.empA},${f.empB}` } }],
     'GET /org/authority/{userId}': [{ params: { userId: f.empB } }],
     'GET /org/history/{userId}': [{ params: { userId: f.empB }, query: { asOf: '2026-06-01' } }],
-    'GET /org/manager-chain/{userId}': [{ params: { userId: f.empB } }, { as: 'nobody', params: { userId: f.empB }, status: 403 }],
+    'GET /org/manager-chain/{userId}': [{ params: { userId: f.empB } }],
     'GET /skill-gap': [{ query: { departmentId: f.deptB, start: D1, end: D2 } }],
     'POST /policies/validate/assignment': [
       { body: { shiftId: f.shiftB, userId: f.empA } },
@@ -335,6 +346,88 @@ const unassignedPersonProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['POST /employee-pairings', { body: { userId: f.empA, otherUserId: f.loose, kind: 'requires' } }],
   ['GET /employees/{id}', { params: { id: f.loose } }],
 ];
+
+/**
+ * Someone else's row, for every self-service operation that takes its id: 403
+ * unless stated. The prober is the administrator where possible, since no
+ * permission may stand in for ownership.
+ */
+const foreignOwnerProbes = (f: Fixtures): Record<string, Probe> => {
+  const approval = { params: { id: f.approvalB } };
+  return {
+    'GET /assignments/{id}/swap-candidates': { params: { id: f.asgB } },
+    'POST /attendance/{id}/clock-out': { params: { id: f.attB } },
+    'DELETE /calendar/tokens/{id}': { params: { id: f.tokenB }, status: 404 },
+    'DELETE /delegations/{id}': { params: { id: f.revokedDelegation } },
+    'PATCH /notifications/{id}/read': { params: { id: f.noticeB }, status: 404 },
+    // The administrator requested this loan.
+    'POST /org/loans/{id}/cancel': { as: 'unscopedManager', params: { id: f.loanB } },
+    'POST /pending-approvals/{id}/approve': approval,
+    'POST /pending-approvals/{id}/reject': approval,
+    'POST /pending-approvals/{id}/keep': approval,
+    'POST /pending-approvals/{id}/delegate': { ...approval, body: { targetUserId: f.empB } },
+    'POST /pending-approvals/{id}/open-to-structure': approval,
+    'GET /pending-approvals/{id}/chain': approval,
+    'POST /policies/exceptions/{id}/cancel': { params: { id: f.exceptionB } },
+    // The employee, because a requester without a primary unit gets the same 409.
+    'POST /shift-swap': { as: 'employee', body: { requesterAssignmentId: f.asgB, targetAssignmentId: f.asgBSoon }, status: 409 },
+    'POST /shift-swap/{id}/cancel': { params: { id: f.swapAB } },
+    'POST /shift-swap/{id}/respond': { params: { id: f.swapAB }, body: { accepted: true } },
+    'POST /shift-swap/open': { body: { assignmentId: f.asgB }, status: 409 },
+    'POST /shift-swap/open/{id}/cancel': { params: { id: f.offerB } },
+    'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 409 },
+    'POST /time-off/{id}/cancel': { params: { id: f.toB } },
+  };
+};
+
+/**
+ * Operations whose permission is checked past the route's `requirePermission`,
+ * as a caller who holds none of the codes and does not own the row: 403 unless
+ * stated.
+ */
+const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
+  const dept = (params: Record<string, number> = {}) => ({ params: { id: f.deptA, ...params } });
+  const person = { params: { userId: f.empA } };
+  // A Manager holds policy.manage but not settings.manage, and did not impose this one.
+  const policy: Probe = { as: 'unscopedManager', params: { id: f.policyId } };
+  const setting = { params: { category: 'general', key: 'currency' } };
+  return {
+    'GET /assignments/{id}': { params: { id: f.asgB } },
+    'PATCH /assignments/{id}/confirm': { params: { id: f.asgB } },
+    'PATCH /assignments/{id}/decline': { params: { id: f.asgB } },
+    'GET /assignments/user/{userId}': person,
+    'GET /attendance/{id}': { params: { id: f.attA } },
+    // A department the caller may not see looks missing.
+    'GET /departments/{id}': { ...dept(), status: 404 },
+    'GET /departments/{id}/stats': { ...dept(), status: 404 },
+    'PUT /departments/{id}': { ...dept(), body: { description: 'x' } },
+    'DELETE /departments/{id}': dept(),
+    'GET /departments/{id}/geofences': dept(),
+    'POST /departments/{id}/geofences': { ...dept(), body: FENCE },
+    'PUT /departments/{id}/geofences/{geofenceId}': { ...dept({ geofenceId: f.fenceB }), body: { name: 'x' } },
+    'DELETE /departments/{id}/geofences/{geofenceId}': dept({ geofenceId: f.fenceB }),
+    'GET /departments/{id}/kiosks': dept(),
+    'POST /departments/{id}/kiosks': { ...dept(), body: { name: 'Tablet' } },
+    'DELETE /departments/{id}/kiosks/{kioskId}': dept({ kioskId: f.kioskB }),
+    'POST /departments/{id}/users': { ...dept(), body: { userId: f.empA } },
+    'DELETE /departments/{id}/users/{userId}': dept({ userId: f.empA }),
+    'GET /org/authority/{userId}': person,
+    'GET /org/history/{userId}': { ...person, query: { asOf: '2026-06-01' } },
+    'GET /org/manager-chain/{userId}': person,
+    'PUT /policies/{id}': { ...policy, body: { description: 'x' } },
+    'DELETE /policies/{id}': policy,
+    'GET /schedules/user/{userId}': person,
+    'PUT /settings/{category}/{key}': { ...setting, body: { value: 'EUR' } },
+    'POST /settings/{category}/{key}/reset': setting,
+    'PUT /settings/currency': { body: { currency: 'EUR' } },
+    'PUT /settings/time-period': { body: { timePeriod: 'monthly' } },
+    'GET /shift-swap/{id}': { params: { id: f.swapA } },
+    'GET /time-off/{id}': { params: { id: f.toA } },
+    'GET /users/{id}': { params: { id: f.empA } },
+    'PUT /users/{id}': { params: { id: f.empA }, body: { firstName: 'Moved' } },
+    'DELETE /users/{id}': { params: { id: f.empA } },
+  };
+};
 
 /**
  * Delegations of codes that act organization-wide cannot be bounded by a unit,
@@ -390,7 +483,7 @@ interface ListProbe {
   query?: Record<string, string>;
   /** True when the response carries a unit-B row. */
   leaks: (res: request.Response) => boolean;
-  /** True when it carries the unit-A row it should (omitted where no fixture exists). */
+  /** True when it carries the unit-A row it should. Omitted only for `nobody`, who should see nothing. */
   has?: (res: request.Response) => boolean;
 }
 
@@ -401,6 +494,13 @@ interface ListProbe {
 const B_MARKERS = ['Sched B', 'Dept B', 'authz-emp-b', 'AUTHZ_B'];
 const textLeaks = (res: request.Response) => B_MARKERS.some((m) => (res.text ?? '').includes(m));
 const idsOf = (res: request.Response, key = 'id'): number[] => (res.body?.data ?? []).map((r: any) => r[key]);
+/** The ids in a CSV export; the time-off and attendance files name nobody. */
+const csvIds = (res: request.Response): number[] =>
+  (res.text ?? '').split(/\r?\n/).slice(1).filter(Boolean).map((line) => Number(line.split(',')[0]));
+
+/** Someone without any permission, unit or row of their own: whatever a list shows them is a leak. */
+const NOBODY: ListProbe = { as: 'nobody', leaks: (r) => idsOf(r).length > 0 };
+const NOBODY_CSV: ListProbe = { as: 'nobody', leaks: (r) => csvIds(r).length > 0 };
 
 /**
  * List and aggregate endpoints — every `filtered` operation of the matrix must
@@ -411,32 +511,37 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
   return {
     'GET /schedules': [{ leaks: (r) => idsOf(r).includes(f.schedB), has: (r) => idsOf(r).includes(f.schedA) }],
     'GET /shifts': [{ leaks: (r) => idsOf(r).includes(f.shiftB), has: (r) => idsOf(r).includes(f.shiftA) }],
-    'GET /shifts/export': [{ leaks: textLeaks }],
+    'GET /shifts/export': [{ leaks: textLeaks, has: (r) => r.text.includes('Dept A') }],
     'GET /assignments': [{ leaks: (r) => idsOf(r).includes(f.asgB), has: (r) => idsOf(r).includes(f.asgA) }],
-    'GET /assignments/export': [{ leaks: textLeaks }],
+    'GET /assignments/export': [{ leaks: textLeaks, has: (r) => r.text.includes('authz-emp-a') }],
     'GET /employees': [{ leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) }],
-    'GET /employees/export': [{ leaks: textLeaks }],
-    'GET /time-off': [{ leaks: (r) => idsOf(r).includes(f.toB), has: (r) => idsOf(r).includes(f.toA) }],
+    'GET /employees/export': [{ leaks: textLeaks, has: (r) => r.text.includes('authz-emp-a') }],
+    'GET /time-off': [{ leaks: (r) => idsOf(r).includes(f.toB), has: (r) => idsOf(r).includes(f.toA) }, NOBODY],
     'GET /shift-swap': [
       { leaks: (r) => idsOf(r).includes(f.swapAB), has: (r) => idsOf(r).includes(f.swapA) },
       // A party keeps seeing their own swap across units.
       { as: 'employee', leaks: () => false, has: (r) => idsOf(r).includes(f.swapAB) },
+      NOBODY,
     ],
-    'GET /time-off/export': [{ leaks: textLeaks }],
-    'GET /attendance': [{ leaks: (r) => idsOf(r).includes(f.attB) }],
-    'GET /attendance/export': [{ leaks: textLeaks }],
-    'GET /org/loans': [{ leaks: (r) => idsOf(r).includes(f.loanB) }],
-    'GET /cost-plans': [{ leaks: (r) => idsOf(r).includes(f.cpB) }],
+    'GET /time-off/export': [{ leaks: (r) => csvIds(r).includes(f.toB), has: (r) => csvIds(r).includes(f.toA) }, NOBODY_CSV],
+    'GET /attendance': [{ leaks: (r) => idsOf(r).includes(f.attB), has: (r) => idsOf(r).includes(f.attA) }, NOBODY],
+    'GET /attendance/export': [{ leaks: (r) => csvIds(r).includes(f.attB), has: (r) => csvIds(r).includes(f.attA) }, NOBODY_CSV],
+    'GET /org/loans': [{ leaks: (r) => idsOf(r).includes(f.loanB), has: (r) => idsOf(r).includes(f.loanA) }, NOBODY],
+    'GET /cost-plans': [{ leaks: (r) => idsOf(r).includes(f.cpB), has: (r) => idsOf(r).includes(f.cpA) }],
     'GET /reports/cost-by-department': [{
       query: range,
       leaks: (r) => idsOf(r, 'departmentId').includes(f.deptB),
       has: (r) => idsOf(r, 'departmentId').includes(f.deptA),
     }],
-    'GET /reports/cost-by-department/export': [{ query: range, leaks: textLeaks }],
-    'GET /reports/attendance-anomalies': [{ query: range, leaks: (r) => idsOf(r, 'attendanceRecordId').includes(f.attB) }],
+    'GET /reports/cost-by-department/export': [{ query: range, leaks: textLeaks, has: (r) => r.text.includes('Dept A') }],
+    'GET /reports/attendance-anomalies': [{
+      query: range,
+      leaks: (r) => idsOf(r, 'attendanceRecordId').includes(f.attB),
+      has: (r) => idsOf(r, 'attendanceRecordId').includes(f.attA),
+    }],
     'GET /on-call/periods': [{ leaks: (r) => idsOf(r).includes(f.onCallB), has: (r) => idsOf(r).includes(f.onCallA) }],
     'GET /shifts/templates': [{ leaks: (r) => idsOf(r).includes(f.templateB), has: (r) => idsOf(r).includes(f.templateA) }],
-    'GET /reports/compliance-violations-trend': [{ query: { startDate: '2031-03-01', endDate: '2031-03-31' }, leaks: textLeaks }],
+    'GET /reports/compliance-violations-trend': [{ query: { startDate: '2031-03-01', endDate: '2031-03-31' }, leaks: textLeaks, has: (r) => r.text.includes('AUTHZ_A') }],
     'GET /departments': [
       { leaks: (r) => idsOf(r).includes(f.deptB), has: (r) => idsOf(r).includes(f.deptA) && idsOf(r).includes(f.deptA1) },
       { as: 'scopedAdmin', leaks: (r) => idsOf(r).includes(f.deptB), has: (r) => idsOf(r).includes(f.deptA) },
@@ -444,21 +549,25 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
       { as: 'employee', leaks: (r) => idsOf(r).some((id) => id !== f.deptA), has: (r) => idsOf(r).includes(f.deptA) },
     ],
     'GET /employee-pairings': [{ leaks: (r) => idsOf(r).includes(f.pairingAB), has: (r) => idsOf(r).includes(f.pairingA) }],
-    'GET /policies/exceptions': [{ leaks: (r) => idsOf(r).includes(f.exceptionB), has: (r) => idsOf(r).includes(f.exceptionA) }],
+    'GET /policies/exceptions': [{ leaks: (r) => idsOf(r).includes(f.exceptionB), has: (r) => idsOf(r).includes(f.exceptionA) }, NOBODY],
     'GET /users': [
       { leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) },
       { as: 'scopedAdmin', leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) },
+      NOBODY,
     ],
     // Each department has a cost plan of 100 for the current month.
     'GET /dashboard/stats': [
       { leaks: (r) => r.body.data.monthlyCostPlan > 100, has: (r) => r.body.data.monthlyCostPlan === 100 },
       { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostPlan !== null },
     ],
-    'GET /dashboard/attention-items': [{ leaks: textLeaks, has: (r) => r.text.includes('Dept A') }],
+    'GET /dashboard/attention-items': [
+      { leaks: textLeaks, has: (r) => r.text.includes('Dept A') },
+      { as: 'nobody', leaks: (r) => r.text.includes('Dept ') },
+    ],
     'GET /timeline': [
-      { query: { from: '2031-03-01', to: '2031-03-31' }, leaks: textLeaks },
+      { query: { from: '2031-03-01', to: '2031-03-31' }, leaks: textLeaks, has: (r) => r.text.includes('Dept A') },
       // Delegated timeline.read_all for unit A lifts the membership bound only there (#814 review).
-      { as: 'delegatee', query: { from: '2031-03-01', to: '2031-03-31' }, leaks: textLeaks },
+      { as: 'delegatee', query: { from: '2031-03-01', to: '2031-03-31' }, leaks: textLeaks, has: (r) => r.text.includes('Dept A') },
     ],
   };
 };
@@ -579,7 +688,7 @@ beforeAll(async () => {
      VALUES (?, ?, CURDATE() + INTERVAL 2 DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
     [schedB, deptB]
   );
-  await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shiftBSoon, empB]);
+  const asgBSoon = await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shiftBSoon, empB]);
   const shiftASoon = await insert(
     `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
      VALUES (?, ?, CURDATE() + INTERVAL 2 DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
@@ -588,16 +697,25 @@ beforeAll(async () => {
   const asgASoon = await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shiftASoon, empA]);
   const toA = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empA, D1, D1]);
   const toB = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empB, D1, D1]);
+  // Closed, or the employee could not clock in later.
+  const attA = await insert(
+    `INSERT INTO attendance_records (user_id, clock_in, clock_out, status) VALUES (?, '2031-03-05 09:00:00', '2031-03-05 17:00:00', 'pending')`,
+    [empA]
+  );
   const attB = await insert(`INSERT INTO attendance_records (user_id, clock_in, status) VALUES (?, '2031-03-05 09:00:00', 'pending')`, [empB]);
-  const loanB = await insert(
+  const loan = (person: number, from: number, to: number) => insert(
     `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status, requested_by)
      VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
-    [empB, unitC, unitB, D1, D2, users.admin]
+    [person, from, to, D1, D2, users.admin]
   );
-  const cpB = await insert(
+  const loanA = await loan(empA, unitA, unitA1);
+  const loanB = await loan(empB, unitC, unitB);
+  const costPlan = (dept: number) => insert(
     `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id) VALUES (?, ?, ?, 100, ?)`,
-    [deptB, D1, D2, users.admin]
+    [dept, D1, D2, users.admin]
   );
+  const cpA = await costPlan(deptA);
+  const cpB = await costPlan(deptB);
   for (const [dept, sched] of [[deptA, schedA], [deptB, schedB]]) {
     await insert(
       `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
@@ -648,7 +766,45 @@ beforeAll(async () => {
   );
   const swapA = await swap(empA, asgA, empA, asgASoon);
   const swapAB = await swap(empA, asgA, empB, asgB);
-  await insert(`INSERT INTO compliance_violations (user_id, code, message, detected_at) VALUES (?, 'AUTHZ_B', 'b', '2031-03-05 10:00:00')`, [empB]);
+  await insert(
+    `INSERT INTO compliance_violations (user_id, code, message, detected_at)
+     VALUES (?, 'AUTHZ_A', 'a', '2031-03-05 10:00:00'), (?, 'AUTHZ_B', 'b', '2031-03-05 10:00:00')`,
+    [empA, empB]
+  );
+  // The other assignment of empB, since an assignment on offer cannot be offered again.
+  const offerB = await insert(`INSERT INTO shift_swap_offers (assignment_id, user_id) VALUES (?, ?)`, [asgBSoon, empB]);
+  const noticeB = await insert(`INSERT INTO notifications (user_id, type, title) VALUES (?, 'authz', 'B')`, [empB]);
+  const tokenB = await insert(`INSERT INTO calendar_tokens (user_id, label, token_hash) VALUES (?, 'B', ?)`, [empB, 'c'.repeat(64)]);
+  await admin.query('UPDATE org_units SET manager_user_id = ? WHERE id = ?', [empB, unitB]);
+  const approvalB = await insert(
+    `INSERT INTO pending_approvals (time_off_request_id, workflow_id, step_id, step_order, assigned_to_user_id, assigned_to_org_unit_id)
+     SELECT ?, w.id, s.id, s.step_order, ?, ? FROM approval_workflows w
+       JOIN approval_steps s ON s.workflow_id = w.id WHERE w.change_type = 'TimeOff.Request'`,
+    [toB, empB, unitB]
+  );
+
+  // Access that no longer counts, always wider than what its holder has.
+  const expiredRole = (person: number, role: string) => admin.query(
+    'INSERT INTO user_roles (user_id, role_id, expires_at) SELECT ?, id, NOW() - INTERVAL 1 DAY FROM roles WHERE name = ?',
+    [person, role]
+  );
+  await expiredRole(users.nobody, 'Administrator');
+  await expiredRole(users.scopedManager, 'Manager');
+  await expiredRole(loose, 'Administrator');
+  const delegate = (from: number, to: number, startsInDays: number, endsInDays: number, active: boolean) => insert(
+    `INSERT INTO delegations (delegator_id, delegatee_id, permission_codes, starts_at, expires_at, is_active)
+     VALUES (?, ?, '["schedule.read", "schedule.manage", "shift.manage", "assignment.manage", "timeoff.approve"]',
+             NOW() + INTERVAL ? DAY, NOW() + INTERVAL ? DAY, ?)`,
+    [from, to, startsInDays, endsInDays, active]
+  );
+  let revokedDelegation = 0;
+  for (const person of [users.nobody, users.delegatee]) {
+    await delegate(users.unscopedManager, person, -2, -1, true);
+    await delegate(users.unscopedManager, person, 1, 2, true);
+    revokedDelegation = await delegate(users.unscopedManager, person, -1, 1, false);
+    // In force, but its delegator's own role has expired.
+    await delegate(loose, person, -1, 1, true);
+  }
   await admin.query('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 3)', [empB, skill]);
 
   f = {
@@ -656,6 +812,7 @@ beforeAll(async () => {
     empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
     onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
+    attA, loanA, cpA, policyId, asgBSoon, offerB, noticeB, tokenB, approvalB, revokedDelegation,
   };
 
   const { database } = require('../../config/database');
@@ -736,11 +893,30 @@ describe('the matrix covers every mounted operation', () => {
     const probes = listProbes(f);
     const wrong = Object.entries(AUTHORIZATION_MATRIX).flatMap(([op, rule]) => [
       ...(rule.scope === 'filtered' && !probes[op]?.length ? [`${op} is filtered but has no list probe`] : []),
+      ...(rule.scope === 'filtered' && rule.handler?.length && !probes[op]?.some((p) => p.as === 'nobody' || p.as === 'employee')
+        ? [`${op} checks ${rule.handler} in its handler but has no list probe without them`] : []),
     ]);
-    for (const op of Object.keys(probes)) {
+    for (const [op, list] of Object.entries(probes)) {
       if (AUTHORIZATION_MATRIX[op]?.scope !== 'filtered') wrong.push(`${op} is list-probed but not declared filtered`);
+      if (list.some((p) => !p.has && p.as !== 'nobody')) wrong.push(`${op} has a list probe that an empty answer would pass`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  it('probes every self-service operation on an id with someone else\'s row', () => {
+    const probes = foreignOwnerProbes(f);
+    const missing = Object.entries(AUTHORIZATION_MATRIX)
+      .filter(([op, rule]) => rule.scope === 'self' && op.includes('{') && !probes[op])
+      .map(([op]) => op);
+    expect(missing).toEqual([]);
+    expect(Object.keys(probes).filter((op) => AUTHORIZATION_MATRIX[op]?.scope !== 'self')).toEqual([]);
+  });
+
+  it('probes every operation that checks a permission past the route gate without it', () => {
+    const pastTheGate = Object.entries(AUTHORIZATION_MATRIX)
+      .filter(([, rule]) => rule.scope !== 'filtered' && (rule.handler?.length || (rule.scope === 'unit' && !rule.requires.length)))
+      .map(([op]) => op);
+    expect(Object.keys(handlerGateProbes(f)).sort()).toEqual(pastTheGate.sort());
   });
 });
 
@@ -871,6 +1047,29 @@ describe('the gate refuses callers without it', () => {
       if (res.status !== 403) wrong.push(`${op} as ${as} → ${res.status}`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  /** The probes that do not answer their expected status, 403 unless stated. */
+  const notRefused = async (probes: Record<string, Probe>, by: Principal): Promise<string[]> => {
+    const wrong: string[] = [];
+    for (const [op, probe] of Object.entries(probes)) {
+      const res = await call(probe.as ?? by, op, probe);
+      if (res.status !== (probe.status ?? 403)) wrong.push(`${op} → ${res.status} ${JSON.stringify(res.body?.error ?? {})}`);
+    }
+    return wrong;
+  };
+
+  it('refuses a caller without the permission where the handler decides', async () => {
+    expect(await notRefused(handlerGateProbes(f), 'nobody')).toEqual([]);
+  });
+
+  it('refuses someone else\'s row on self-service operations, to an administrator too', async () => {
+    expect(await notRefused(foreignOwnerProbes(f), 'admin')).toEqual([]);
+  });
+
+  it('gives nothing through an expired role or a delegation that is not in force', async () => {
+    const { body } = await call('nobody', 'GET /auth/verify');
+    expect({ permissions: body.data.permissions, roles: body.data.roles }).toEqual({ permissions: [], roles: [] });
   });
 });
 
