@@ -9,8 +9,6 @@ import * as path from 'path';
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import * as fs from 'fs';
-import * as path from 'path';
 import { useTranslation } from 'react-i18next';
 import i18n, { isRtl, isSupportedLocale, SUPPORTED_LOCALES } from './index';
 import { applyOrganizationOverrides } from './organizationOverrides';

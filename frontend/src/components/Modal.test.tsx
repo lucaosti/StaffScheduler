@@ -5,7 +5,6 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ConfirmModal from './ConfirmModal';
