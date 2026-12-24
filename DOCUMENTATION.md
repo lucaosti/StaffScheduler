@@ -2770,6 +2770,17 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `public-holidays.spec.ts` | Admin adds a public holiday to a unit; a manager sees it there, on the unit below and on the Schedule page, without the buttons to change it, until it is removed |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |
+| `contract-rule.spec.ts` | Admin raises the days off in a row a contract asks for, and the schedule lists the rule it now breaks, and for whom |
+| `currency.spec.ts` | Admin changes the currency in Settings, and the employee list shows the hourly rate in it |
+| `dashboard.spec.ts` | A manager of a new org unit sees the counters, the hours, the cost and the understaffed list follow one shift from open to staffed, confirmed and published |
+| `declined-shift.spec.ts` | A person declines a published shift: the planner is told, the schedule lists the shift as short of people, and someone else gets it |
+| `finished-schedule.spec.ts` | Admin archives a schedule that is over: the work on it counts as done, and neither the pages nor one opened before can change it |
+| `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
+| `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
+| `pairing-rule.spec.ts` | Admin keeps two people apart: generation leaves a place empty rather than put both on one shift, and fills it once the rule is deleted |
+| `personal-data.spec.ts` | Admin downloads the data of a person and erases it after typing the full name: the person can no longer sign in, and their shift ahead shows a cancelled, nameless assignment |
+| `person-limits.spec.ts` | Admin limits the weekly hours of one person: an assignment beyond them is refused with the reason, and accepted once the limit is raised |
+| `previous-schedule.spec.ts` | Admin chooses the schedule a new period continues from, and the form shows it again later |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page, and is back for an employee once enabled again |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
