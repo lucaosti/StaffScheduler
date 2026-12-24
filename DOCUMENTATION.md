@@ -2032,7 +2032,9 @@ ops/deploy/rolling-deploy.sh 2      # replica count (default 2)
 Compose has no native per-replica rolling update, so the script starts the new
 replicas beside the old ones and retires the old ones **by id**:
 
-1. build the new image and record the ids of the replicas running now;
+1. build the new image, record the ids of the replicas running now and run the
+   `migrate` service. A failed migration ends the deploy here, with the old
+   replicas still serving;
 2. `up --no-recreate --scale backend=<old + N>`: the old replicas are left
    untouched and only the added ones start, on the new image;
 3. wait until every **new** replica's own healthcheck reports `healthy` (an
@@ -2046,6 +2048,12 @@ replicas beside the old ones and retires the old ones **by id**:
    retries on another replica, POSTs included, because nothing was sent — then
    remove them;
 6. wait `DRAIN_SECONDS` again, so the proxies forget the old addresses.
+
+The old replicas keep serving on the migrated schema until step 5, so every
+migration must work with the version that is already running. Add a column or a
+table in one release; drop or rename what the old code reads in a later one, once
+no replica uses it. A migration that cannot do this needs a stop of the backend
+instead of a rolling deploy.
 
 Throughout, a poller sends a GET (`/health`) and a POST (`/auth/refresh` with
 no token, answered 401 without touching the database) every second, and the
