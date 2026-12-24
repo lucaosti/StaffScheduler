@@ -33,6 +33,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
   const canRequest = can(user, 'loan.request');
   const canDecide = can(user, 'loan.approve');
   const [busy, setBusy] = useState(false);
+  const unitName = (id: number) => units.find((u) => u.id === id)?.name ?? `#${id}`;
   const [loanForm, setLoanForm] = useState({
     userId: '',
     fromOrgUnitId: '',
@@ -123,6 +124,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
             <div className="col-md-2">
               <select
                 className="form-select"
+                aria-label={t('orgManagement.loans.fromUnit')}
                 value={loanForm.fromOrgUnitId}
                 onChange={(e) => setLoanForm({ ...loanForm, fromOrgUnitId: e.target.value })}
                 required
@@ -138,6 +140,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
             <div className="col-md-2">
               <select
                 className="form-select"
+                aria-label={t('orgManagement.loans.toUnit')}
                 value={loanForm.toOrgUnitId}
                 onChange={(e) => setLoanForm({ ...loanForm, toOrgUnitId: e.target.value })}
                 required
@@ -154,6 +157,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
               <input
                 type="date"
                 className="form-control"
+                aria-label={t('orgManagement.loans.startDate')}
                 value={loanForm.startDate}
                 onChange={(e) => setLoanForm({ ...loanForm, startDate: e.target.value })}
                 required
@@ -163,6 +167,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
               <input
                 type="date"
                 className="form-control"
+                aria-label={t('orgManagement.loans.endDate')}
                 value={loanForm.endDate}
                 onChange={(e) => setLoanForm({ ...loanForm, endDate: e.target.value })}
                 required
@@ -206,7 +211,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                 <tr key={l.id}>
                   <td>{personName(people, l.userId)}</td>
                   <td>
-                    {t('orgManagement.loans.fromToValue', { from: l.fromOrgUnitId, to: l.toOrgUnitId })}
+                    {t('orgManagement.loans.fromToValue', { from: unitName(l.fromOrgUnitId), to: unitName(l.toOrgUnitId) })}
                   </td>
                   <td>
                     {t('common.timeRange', { start: l.startDate, end: l.endDate })}
@@ -221,7 +226,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                             : 'bg-secondary'
                       }`}
                     >
-                      {l.status}
+                      {t(`orgManagement.loans.status.${l.status}`)}
                     </span>
                   </td>
                   <td className="text-end">

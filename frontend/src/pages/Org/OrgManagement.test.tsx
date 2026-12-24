@@ -1,8 +1,9 @@
-import { screen, within, render as rtlRender, waitFor } from '@testing-library/react';
+import { act, screen, within, render as rtlRender, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { orgKeys } from '../../hooks/useOrg';
+import i18n from '../../i18n';
 
 const mockListUnits = jest.fn();
 const mockGetTree = jest.fn();
@@ -83,7 +84,10 @@ describe('<OrgManagement />', () => {
   beforeEach(() => {
     mockPermissions = ALL_CODES;
     mockModules = ['loans'];
-    mockListUnits.mockResolvedValue(ok([{ id: 10, name: 'ER', parentId: null, managerUserId: 1 }]));
+    mockListUnits.mockResolvedValue(ok([
+      { id: 10, name: 'ER', parentId: null, managerUserId: 1 },
+      { id: 11, name: 'Surgery', parentId: null, managerUserId: 1 },
+    ]));
     mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', managerUserId: 1, children: [], isActive: true }]));
     mockListLoans.mockResolvedValue(
       ok([
@@ -125,7 +129,8 @@ describe('<OrgManagement />', () => {
     mockCancelLoan.mockResolvedValue(ok({ id: 50 }));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await i18n.changeLanguage('en');
     jest.restoreAllMocks();
   });
 
@@ -218,22 +223,15 @@ describe('<OrgManagement />', () => {
 
     expect(screen.getByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Person'), 'Ada Lovelace');
-    const selects = screen.getAllByRole('combobox');
-    // In Loans tab, the from/to selects are the last 2 comboboxes.
-    await userEvent.selectOptions(selects[selects.length - 2], '10');
-    await userEvent.selectOptions(selects[selects.length - 1], '10');
-
-    const dateInputs = screen.getAllByDisplayValue('');
-    const loanDateInputs = dateInputs.filter(
-      (el): el is HTMLInputElement =>
-        el instanceof HTMLInputElement && el.type === 'date'
-    );
-    expect(loanDateInputs.length).toBeGreaterThanOrEqual(2);
-    await userEvent.type(loanDateInputs[0], '2026-04-01');
-    await userEvent.type(loanDateInputs[1], '2026-04-02');
+    await userEvent.selectOptions(screen.getByLabelText('Lending unit'), 'ER');
+    await userEvent.selectOptions(screen.getByLabelText('Borrowing unit'), 'Surgery');
+    await userEvent.type(screen.getByLabelText('First day'), '2026-04-01');
+    await userEvent.type(screen.getByLabelText('Last day'), '2026-04-02');
 
     await userEvent.click(requestBtn);
-    expect(mockCreateLoan).toHaveBeenCalledWith(expect.objectContaining({ userId: 2 }));
+    expect(mockCreateLoan).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 2, fromOrgUnitId: 10, toOrgUnitId: 11, startDate: '2026-04-01', endDate: '2026-04-02',
+    }));
 
     await userEvent.click(await screen.findByRole('button', { name: /approve/i }));
     expect(mockApproveLoan).toHaveBeenCalled();
@@ -241,6 +239,20 @@ describe('<OrgManagement />', () => {
     expect(mockRejectLoan).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelLoan).toHaveBeenCalled();
+  });
+
+  it('names the units of a loan, and its status in the language of the reader', async () => {
+    mockListLoans.mockResolvedValue(ok([
+      { id: 53, userId: 2, requestedBy: 9, fromOrgUnitId: 10, toOrgUnitId: 99, startDate: '2026-04-01', endDate: '2026-04-02', status: 'cancelled' },
+    ]));
+    render(<OrgManagement />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Loans' }));
+    // A unit that is gone keeps its number, as a person does.
+    expect(screen.getByRole('cell', { name: 'ER → #99' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'cancelled' })).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('it'));
+    expect(screen.getByRole('cell', { name: 'annullato' })).toBeInTheDocument();
   });
 
   it('ends an approved loan that is not over yet', async () => {
