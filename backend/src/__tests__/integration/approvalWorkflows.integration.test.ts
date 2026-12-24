@@ -193,7 +193,9 @@ const setAutoApprove = (changeType: string, enabled: boolean) =>
 
 /** Gives time off these approvers, one step each; null is a step nobody can decide. */
 const setApprovers = async (...approvers: Array<number | null>): Promise<void> => {
-  await admin.query('DELETE FROM pending_approvals'); // earlier requests still reference the steps
+  // Earlier requests still reference the steps, and their reassignments the requests.
+  await admin.query('DELETE FROM decision_reassignments');
+  await admin.query('DELETE FROM pending_approvals');
   await admin.query(
     `DELETE s FROM approval_steps s JOIN approval_workflows w ON w.id = s.workflow_id
       WHERE w.change_type = 'TimeOff.Request'`
