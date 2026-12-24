@@ -228,8 +228,6 @@ export interface Skill {
 export interface Schedule extends SharedSchedule {
   /** Server-only: the owning department's org unit, used for approval routing. */
   departmentOrgUnitId?: number | null;
-  /** Populated by the with-shifts endpoint. */
-  shifts?: Shift[];
 }
 
 export interface CreateScheduleRequest {

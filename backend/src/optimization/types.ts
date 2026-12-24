@@ -48,21 +48,47 @@ export interface OptimizationConfig {
   };
 }
 
+/**
+ * What one contract asks of a person on the days it is in force.
+ *
+ * Dated because a schedule can start before a contract does or run past its
+ * end: a 6 h daily cap that ends on the 15th says nothing about the 16th.
+ * Every limit is optional because a contract need not constrain it.
+ */
+export interface ContractTerms {
+  /** First day in force, "YYYY-MM-DD". Absent means from before the period. */
+  from?: string;
+  /** Last day in force, inclusive. Absent means still in force after it. */
+  to?: string;
+  min_hours_per_week?: number;
+  /** Daily hours cap. On a day no contract caps, `max(8, max_hours_per_week / 5)` applies. */
+  max_hours_per_day?: number;
+  /**
+   * Consecutive days off, at least once per rolling 7-day window.
+   *
+   * Distinct from `max_consecutive_days`, which bounds how long someone works
+   * without a break and says nothing about the break itself: five-on/one-off
+   * repeated satisfies that cap completely while never giving two days
+   * together.
+   */
+  min_consecutive_days_off?: number;
+  /**
+   * Minimum total days off per 7-day reference period, independent of how
+   * they're distributed — a rate, not an absolute count, prorated against the
+   * days of the schedule the contract covers. Distinct from
+   * `min_consecutive_days_off`, which asks for one consecutive block per
+   * rolling week and says nothing about the total.
+   */
+  min_days_off_per_period?: number;
+}
+
 export interface Employee {
   id: string;
   max_hours_per_week: number;
+  /** The person's own preference; a contract's minimum is in `contract_terms`. */
   min_hours_per_week?: number;
-  /**
-   * Daily hours cap, from the employee's contract.
-   *
-   * Optional only for the transition: every engine used to DERIVE this as
-   * `max(8, max_hours_per_week / 5)` — a formula that appeared in no contract,
-   * no policy table and no documentation as a decision, yet was enforced as a
-   * hard constraint against real people. When absent the old formula is still
-   * applied, so a caller that has not been migrated behaves exactly as before;
-   * when present the contract's stored value wins.
-   */
-  max_hours_per_day?: number;
+  /** The contracts in force during the schedule. They never overlap. */
+  contract_terms?: ContractTerms[];
   /**
    * Minimum rest between two of this employee's shifts, in hours.
    *
@@ -76,24 +102,6 @@ export interface Employee {
    * limit.
    */
   min_hours_between_shifts?: number;
-  /**
-   * Consecutive days off the contract asks for, at least once per rolling
-   * 7-day window.
-   *
-   * Distinct from `max_consecutive_days`, which bounds how long someone works
-   * without a break and says nothing about the break itself: five-on/one-off
-   * repeated satisfies that cap completely while never giving two days
-   * together. Optional because a contract need not constrain it.
-   */
-  min_consecutive_days_off?: number;
-  /**
-   * Minimum total days off per 7-day reference period, independent of how
-   * they're distributed — a rate, not an absolute count, prorated against
-   * whatever period a schedule actually spans. Distinct from
-   * `min_consecutive_days_off`, which asks for one consecutive block per
-   * rolling week and says nothing about the total.
-   */
-  min_days_off_per_period?: number;
   /**
    * Cost per hour worked, used only to steer CP-SAT's search toward cheaper
    * schedules among otherwise-equal candidates (see `_labour_cost_terms` in

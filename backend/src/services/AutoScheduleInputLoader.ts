@@ -22,7 +22,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { inClause } from '../utils/sql';
+import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
@@ -410,7 +410,7 @@ export class AutoScheduleInputLoader {
     // ComplianceEngine applies to a manual assignment (contract, preference,
     // policy, system setting); the contracts read on the way supply the
     // contract-only limits too.
-    const { limits: workingTimeLimits, contracts: contractLimits } = await new WorkingTimeLimitsService(
+    const { limits: workingTimeLimits, contracts } = await new WorkingTimeLimitsService(
       this.pool
     ).resolve(employeeIds, startDate, endDate);
 
@@ -469,7 +469,7 @@ export class AutoScheduleInputLoader {
              JOIN schedules sc ON sc.id = s.schedule_id
             WHERE s.schedule_id != ?
               AND NOT (sc.department_id = ? AND sc.id <> ?
-                       AND (sc.status = 'draft' OR (sc.status = 'archived' AND sc.published_at IS NULL)))
+                       AND ${UNPUBLISHED_SQL})
               AND sa.status IN ('pending', 'confirmed')
               AND sa.user_id IN (${ids})
               AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
@@ -499,7 +499,7 @@ export class AutoScheduleInputLoader {
         other_id: String(r.other_user_id),
         kind: r.kind as 'apart' | 'requires',
       })),
-      contractLimits,
+      contracts,
       workingTimeLimits,
       unavailableByUser: expandUnavailability(unavailRows),
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),

@@ -2,6 +2,7 @@ import { screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { toLocalDateString } from '../../utils/format';
+import type { ScheduleWithShifts } from '../../types';
 
 const mockGetSchedules = jest.fn();
 const mockGetScheduleWithShifts = jest.fn();
@@ -42,6 +43,36 @@ jest.mock('../../services/departmentService', () => ({
 const Schedule = require('./Schedule').default;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
+
+/**
+ * The with-shifts response, one person on shift 100. Typed, so a fixture the
+ * API would never send does not compile (#998). User 999 is not in the
+ * employee list: the name has to come from the response itself.
+ */
+const scheduleWithAssignment = (id: number, shiftDate: string): ScheduleWithShifts => ({
+  id,
+  name: 'Week 1',
+  startDate: '2020-01-01',
+  endDate: '2099-12-31',
+  status: 'draft',
+  shifts: [
+    {
+      id: 100,
+      scheduleId: id,
+      departmentId: 10,
+      date: shiftDate,
+      startTime: '08:00:00',
+      endTime: '16:00:00',
+      minStaff: 2,
+      maxStaff: 3,
+      assignedStaff: 1,
+      status: 'open',
+      assignments: [
+        { id: 500, shiftId: 100, userId: 999, userName: 'Grace Hopper', shiftDate, status: 'pending' },
+      ],
+    },
+  ],
+});
 
 /** The single shift every month-grid assertion is written against. */
 let monthShiftFixture: Record<string, unknown>;
@@ -103,25 +134,7 @@ describe('<Schedule />', () => {
       ])
     );
 
-    mockGetScheduleWithShifts.mockResolvedValue(
-      ok({
-        id: 1,
-        shifts: [
-          {
-            id: 100,
-            assignments: [
-              {
-                id: 500,
-                shiftId: 100,
-                userId: 999, // unknown -> "Unknown" branch
-                shiftDate: todayIso,
-                status: 'pending',
-              },
-            ],
-          },
-        ],
-      })
-    );
+    mockGetScheduleWithShifts.mockResolvedValue(ok(scheduleWithAssignment(1, todayIso)));
 
     mockCreateSchedule.mockResolvedValue(ok({ id: 2 }));
     mockGenerateSchedule.mockResolvedValue(ok({ message: 'done' }));
@@ -165,8 +178,8 @@ describe('<Schedule />', () => {
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
 
-    // Assignment cell should show Unknown and "Need more" for minStaff 2 with only 1 assignment
-    expect(await screen.findByText(/Unknown/i)).toBeInTheDocument();
+    // The cell names the person and shows "Need more" for minStaff 2 with only 1 assignment
+    expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
     expect(screen.getByText(/Need 1 more/i)).toBeInTheDocument();
 
     // Toggle month view (branch)
@@ -198,19 +211,7 @@ describe('<Schedule />', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
 
-    mockGetScheduleWithShifts.mockResolvedValue(
-      ok({
-        id: 1,
-        shifts: [
-          {
-            id: 100,
-            assignments: [
-              { id: 501, shiftId: 100, userId: 1, shiftDate: '2026-08-06', status: 'pending' }, // Thursday
-            ],
-          },
-        ],
-      })
-    );
+    mockGetScheduleWithShifts.mockResolvedValue(ok(scheduleWithAssignment(1, '2026-08-06'))); // Thursday
 
     render(<Schedule />);
     await screen.findByRole('heading', { name: /schedule management/i });
@@ -225,8 +226,8 @@ describe('<Schedule />', () => {
 
     const shiftRow = rows[1];
     const cells = within(shiftRow).getAllByRole('cell');
-    expect(within(cells[thursdayIndex]).getByText('Ada Lovelace')).toBeInTheDocument();
-    expect(within(cells[sundayIndex]).queryByText('Ada Lovelace')).not.toBeInTheDocument();
+    expect(within(cells[thursdayIndex]).getByText('Grace Hopper')).toBeInTheDocument();
+    expect(within(cells[sundayIndex]).queryByText('Grace Hopper')).not.toBeInTheDocument();
   });
 
   // #844: only `schedules[0]`'s assignments were loaded, so a week staffed
@@ -244,18 +245,12 @@ describe('<Schedule />', () => {
       ])
     );
     mockGetScheduleWithShifts.mockImplementation((id: number) =>
-      ok({
-        id,
-        shifts:
-          id === 2
-            ? [{ id: 100, assignments: [{ id: 501, shiftId: 100, userId: 1, shiftDate: '2026-08-06', status: 'pending' }] }]
-            : [],
-      })
+      ok(id === 2 ? scheduleWithAssignment(2, '2026-08-06') : { ...scheduleWithAssignment(id, '2026-08-06'), shifts: [] })
     );
 
     render(<Schedule />);
 
-    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
     expect(mockGetScheduleWithShifts).toHaveBeenCalledWith(2);
     // July does not overlap the visible week, so it is not fetched at all.
     expect(mockGetScheduleWithShifts).not.toHaveBeenCalledWith(1);
@@ -371,26 +366,14 @@ describe('<Schedule />', () => {
       jest.useFakeTimers();
       jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
 
-      mockGetScheduleWithShifts.mockResolvedValue(
-        ok({
-          id: 1,
-          shifts: [
-            {
-              id: 100,
-              assignments: [
-                { id: 501, shiftId: 100, userId: 1, shiftDate: '2026-08-06', status: 'pending' }, // Thursday
-              ],
-            },
-          ],
-        })
-      );
+      mockGetScheduleWithShifts.mockResolvedValue(ok(scheduleWithAssignment(1, '2026-08-06'))); // Thursday
 
       render(<Schedule />);
       await screen.findByRole('heading', { name: /schedule management/i });
 
       // No wide multi-column grid at all — one card per day instead.
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
-      expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+      expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
     });
 
     it('renders the month view as a day list instead of a 7-column grid', async () => {

@@ -28,7 +28,7 @@ import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { SHIFT_ABS_END_SQL } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
-import { memberCondition, unitCondition } from './access/AccessPolicy';
+import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
 
@@ -184,6 +184,7 @@ export class AttendanceService {
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
         WHERE sa.user_id = ? AND s.date = CURDATE()
+          AND ${visibleSchedule([])}
           AND sa.status IN ('pending', 'confirmed')`,
       [userId]
     );

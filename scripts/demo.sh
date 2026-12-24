@@ -2,10 +2,12 @@
 # Demo profile orchestration.
 #
 # Usage:
-#   ./scripts/demo.sh up        Start docker stack, wait for MySQL, init schema, seed demo data.
+#   ./scripts/demo.sh up        Build and start the docker stack, seed demo data.
 #   ./scripts/demo.sh reset     Truncate every app table and re-seed. Stack stays up.
 #   ./scripts/demo.sh down      Stop and remove the demo stack and its volumes (clean slate).
 #   ./scripts/demo.sh status    Show whether the stack is up and whether mode=demo is set.
+#
+# Needs only Docker and a root .env (start from .env.example).
 #
 # Runs as the separate compose project "staffscheduler-demo": nothing here
 # touches the deployment started by start.sh or `docker compose up`.
@@ -16,7 +18,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="${ROOT_DIR}/docker-compose.yml"
-BACKEND_DIR="${ROOT_DIR}/backend"
 
 # The demo is its own compose project (#847). Under the deployment's default
 # project, `down -v` deleted the production database volume — the demo and
@@ -53,31 +54,17 @@ require_compose() {
   fi
 }
 
-wait_for_mysql() {
-  echo "Waiting for MySQL to accept connections…"
-  local i
-  for i in $(seq 1 60); do
-    if compose exec -T mysql mysqladmin ping -h 127.0.0.1 --silent >/dev/null 2>&1; then
-      echo "MySQL is up."
-      return 0
-    fi
-    sleep 2
-  done
-  echo "Timed out waiting for MySQL." >&2
-  exit 1
-}
+# Through the compose `seed` service: MySQL is not published to the host, and
+# the host needs no Node toolchain.
+seed_demo() { compose run --rm --build seed npm run db:seed:demo; }
 
 cmd_up() {
   require_compose
   echo "Starting Docker stack…"
-  compose up -d
-  wait_for_mysql
-
-  echo "Initializing database schema…"
-  (cd "${BACKEND_DIR}" && npm run db:init --silent)
+  compose up --detach --build --wait
 
   echo "Seeding demo data…"
-  (cd "${BACKEND_DIR}" && npm run db:seed:demo --silent)
+  seed_demo
 
   echo
   echo "Demo is up."
@@ -88,9 +75,8 @@ cmd_up() {
 
 cmd_reset() {
   require_compose
-  wait_for_mysql
   echo "Re-seeding demo data (idempotent: wipes app tables, re-inserts)…"
-  (cd "${BACKEND_DIR}" && npm run db:seed:demo --silent)
+  seed_demo
   echo "Reset done."
 }
 
@@ -119,7 +105,7 @@ cmd_status() {
 }
 
 usage() {
-  sed -n '2,12p' "$0"
+  sed -n '2,14p' "$0"
   exit "${1:-0}"
 }
 

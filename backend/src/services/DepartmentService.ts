@@ -30,6 +30,7 @@ import {
   CreateDepartmentRequest, 
   UpdateDepartmentRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
+import { visibleSchedule } from './access/AccessPolicy';
 
 /**
  * DepartmentService Class
@@ -579,16 +580,15 @@ export class DepartmentService {
           d.name,
           d.description,
           d.manager_id AS managerId,
+          d.org_unit_id AS orgUnitId,
           d.is_active AS isActive,
           d.created_at AS createdAt,
           d.updated_at AS updatedAt,
-          COUNT(DISTINCT ud.user_id) AS userCount,
-          COUNT(DISTINCT s.id) AS shiftCount,
+          COUNT(DISTINCT ud.user_id) AS employeeCount,
           CONCAT(u.first_name, ' ', u.last_name) AS managerName
         FROM departments d
         INNER JOIN user_departments ud2 ON d.id = ud2.department_id
         LEFT JOIN user_departments ud ON d.id = ud.department_id
-        LEFT JOIN shifts s ON d.id = s.department_id
         LEFT JOIN users u ON d.manager_id = u.id
         WHERE ud2.user_id = ?
         GROUP BY d.id
@@ -630,7 +630,7 @@ export class DepartmentService {
    * Gets statistics for a specific department
    *
    * @param departmentId - The department to get stats for
-   * @returns Per-department employee count, shift count, and active schedule count
+   * @returns Per-department employee count, published shift count, and active schedule count
    */
   async getDepartmentStatsByDepartment(departmentId: number): Promise<{
     departmentId: number;
@@ -645,7 +645,7 @@ export class DepartmentService {
       );
 
       const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) as count FROM shifts WHERE department_id = ?',
+        `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${visibleSchedule([])}`,
         [departmentId]
       );
 
