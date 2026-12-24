@@ -29,7 +29,6 @@ import { usePendingApprovalsQuery, usePendingApprovalMutations } from '../../hoo
 import ApprovalRow from './ApprovalRow';
 import DecisionModal from './DecisionModal';
 import QueryState from '../../components/QueryState';
-import ErrorAlert from '../../components/ErrorAlert';
 
 type DecisionMode = 'approve' | 'reject';
 
@@ -98,17 +97,13 @@ const PendingApprovals: React.FC = () => {
         </div>
       </div>
 
-      {queueQuery.isError && (
-        <ErrorAlert
-          message={(queueQuery.error as Error).message ?? t('approvals.loadFailed')}
-          onRetry={() => queueQuery.refetch()}
-        />
-      )}
-
       <div className="card">
         <div className="card-body p-0">
           <QueryState
             isLoading={queueQuery.isLoading}
+            isError={queueQuery.isError}
+            error={queueQuery.error}
+            onRetry={() => queueQuery.refetch()}
             loadingMessage={t('common.loading')}
             isEmpty={items.length === 0}
             empty={
