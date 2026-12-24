@@ -154,7 +154,7 @@ export interface AttendanceCostEstimate {
 }
 
 /** Hours of one person in a period; night and Sunday hours are part of the total. */
-export interface TimesheetLine {
+interface TimesheetLine {
   userId: number;
   fullName: string;
   ordinaryHours: number;

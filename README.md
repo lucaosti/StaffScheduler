@@ -87,7 +87,7 @@ Constraints, objective levels and the fallback rules are in
 
 Employees clock in and out, and a manager corrects, approves or rejects each
 record. A timesheet shows the hours per person of an org unit: ordinary,
-overtime, night and Sunday. A manager closes a period to fix its hours, and the
+overtime, night and Sunday. A manager closes a period to lock its hours, and the
 records and the hours of a closed period can be exported.
 
 ### Security and access control
