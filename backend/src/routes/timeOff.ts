@@ -46,11 +46,11 @@ export const createTimeOffRouter = (pool: Pool): Router => {
    * can download other people's stated reasons for absence.
    */
   const listFilters = (req: Request, query: z.infer<typeof timeOffListQuery>) => {
-    const { userId, status } = query;
+    const { userId, status, startDate: rangeStart, endDate: rangeEnd } = query;
     const isManager = userHasPermission(req.user, 'timeoff.approve');
     return isManager
-      ? { userId, status: status as never, orgUnitIds: scopeFilter(req.user!, 'timeoff.approve') }
-      : { userId: req.user!.id, status: status as never };
+      ? { userId, status: status as never, rangeStart, rangeEnd, orgUnitIds: scopeFilter(req.user!, 'timeoff.approve') }
+      : { userId: req.user!.id, status: status as never, rangeStart, rangeEnd };
   };
 
   router.use(authenticate);

@@ -11,10 +11,11 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { render } from '../../test-utils/renderWithClient';
+import { todayIso } from '../../utils/format';
 import TimeOff from './TimeOff';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -52,6 +53,8 @@ jest.mock('../../services/employeeService', () => ({
 }));
 
 const renderPage = () => render(<MemoryRouter><TimeOff /></MemoryRouter>);
+/** The request form: the list below it has a From and a To of its own. */
+const form = () => within(screen.getByRole('form', { name: 'Request' }));
 
 const uncoveredShifts = [
   { shiftId: 30, date: '2033-04-02', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward' },
@@ -97,17 +100,32 @@ describe('TimeOff', () => {
   it('asks only for the signed-in user\'s requests', async () => {
     renderPage();
     await screen.findByText('2033-04-01 → 2033-04-03');
-    expect(getTimeOffRequests).toHaveBeenCalledWith({ userId: 5 });
+    expect(getTimeOffRequests).toHaveBeenCalledWith({ userId: 5, startDate: todayIso(-30) });
+  });
+
+  it('asks for the dates chosen for the list, and exports the same ones', async () => {
+    renderPage();
+    await screen.findByText('2033-04-01 → 2033-04-03');
+    fireEvent.change(screen.getAllByLabelText('From')[1], { target: { value: '2033-01-01' } });
+    fireEvent.change(screen.getAllByLabelText('To')[1], { target: { value: '2033-12-31' } });
+
+    await waitFor(() =>
+      expect(getTimeOffRequests).toHaveBeenLastCalledWith({ userId: 5, startDate: '2033-01-01', endDate: '2033-12-31' })
+    );
+    expect(await screen.findByRole('link', { name: 'Export CSV' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/time-off/export?startDate=2033-01-01&endDate=2033-12-31')
+    );
   });
 
   it('submits a request', async () => {
     renderPage();
     await screen.findByText('2033-04-01 → 2033-04-03');
 
-    await userEvent.clear(screen.getByLabelText('From'));
-    await userEvent.type(screen.getByLabelText('From'), '2033-05-01');
-    await userEvent.clear(screen.getByLabelText('To'));
-    await userEvent.type(screen.getByLabelText('To'), '2033-05-05');
+    await userEvent.clear(form().getByLabelText('From'));
+    await userEvent.type(form().getByLabelText('From'), '2033-05-01');
+    await userEvent.clear(form().getByLabelText('To'));
+    await userEvent.type(form().getByLabelText('To'), '2033-05-05');
     await userEvent.click(screen.getByRole('button', { name: 'Request' }));
 
     await waitFor(() =>
@@ -129,10 +147,10 @@ describe('TimeOff', () => {
       )
     );
     renderPage();
-    await userEvent.clear(screen.getByLabelText('To'));
-    await userEvent.type(screen.getByLabelText('To'), '2034-01-03');
-    await userEvent.clear(screen.getByLabelText('From'));
-    await userEvent.type(screen.getByLabelText('From'), '2033-12-30');
+    await userEvent.clear(form().getByLabelText('To'));
+    await userEvent.type(form().getByLabelText('To'), '2034-01-03');
+    await userEvent.clear(form().getByLabelText('From'));
+    await userEvent.type(form().getByLabelText('From'), '2033-12-30');
 
     expect(
       await screen.findByText(/2033: days used 2, left 13 of 25; 2034: days used 3, already taken 0/)
@@ -150,9 +168,9 @@ describe('TimeOff', () => {
   it('asks for some hours of one day', async () => {
     renderPage();
     await userEvent.click(screen.getByLabelText('Part of a day'));
-    expect(screen.queryByLabelText('To')).not.toBeInTheDocument();
-    await userEvent.clear(screen.getByLabelText('From'));
-    await userEvent.type(screen.getByLabelText('From'), '2033-05-01');
+    expect(form().queryByLabelText('To')).not.toBeInTheDocument();
+    await userEvent.clear(form().getByLabelText('From'));
+    await userEvent.type(form().getByLabelText('From'), '2033-05-01');
     await userEvent.type(screen.getByLabelText('From time'), '12:00');
     await userEvent.type(screen.getByLabelText('To time'), '08:00');
     await waitFor(() =>

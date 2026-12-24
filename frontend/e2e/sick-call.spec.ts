@@ -30,8 +30,9 @@ test('a sick call opens the shift, and someone else takes it', async ({ browser 
 
   await planner.goto('/time-off');
   await planner.getByLabel('For', { exact: true }).selectOption(`E2E ${sick}`);
-  await planner.getByLabel('From', { exact: true }).fill(date);
-  await planner.getByLabel('To', { exact: true }).fill(date);
+  const form = planner.getByRole('form', { name: 'Request' });
+  await form.getByLabel('From', { exact: true }).fill(date);
+  await form.getByLabel('To', { exact: true }).fill(date);
   await planner.getByLabel('Type', { exact: true }).selectOption('Sick');
   await planner.getByRole('button', { name: 'Record absence' }).click();
   const recorded = planner.getByRole('status').filter({ hasText: `Absence approved: ${date}.` });
