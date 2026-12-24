@@ -20,10 +20,10 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { nextState, actionForDecision } from './ApprovalStateMachine';
 import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
 import { logger } from '../config/logger';
-import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
+import { ApproverResolutionService, MAX_ORG_DEPTH, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
-import { DecisionAuthority } from './access/DecisionAuthority';
+import { DecisionAuthority, notAParty } from './access/DecisionAuthority';
 
 /** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
 export interface PendingApprovalEntityRef {
@@ -534,10 +534,10 @@ export class ApprovalDecisionService {
   }
 
   /**
-   * Hands every overdue pending_approvals row to the manager of its assignee's
-   * unit: the row becomes 'escalated' and a new one opens for that manager. A
-   * row whose assignee has no manager above stays pending, since escalating it
-   * would leave nobody to decide.
+   * Hands every overdue pending_approvals row to the next manager above its
+   * assignee: the row becomes 'escalated' and a new one opens for that manager.
+   * A row with no such manager stays pending, since escalating it would leave
+   * nobody to decide.
    *
    * Each row is its own transaction, and the successor is opened only when the
    * guarded UPDATE took effect, so a parallel run or a decision in between
@@ -548,19 +548,9 @@ export class ApprovalDecisionService {
     items: Array<{ pendingApprovalId: number; entityRef: PendingApprovalEntityRef; escalatedToUserId: number }>;
   }> {
     const [overdue] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT pa.*, u.id AS manager_id
+      `SELECT pa.*
          FROM pending_approvals pa
          JOIN approval_steps ast ON ast.id = pa.step_id
-         JOIN users u ON u.id = (
-           SELECT ou.manager_user_id
-             FROM user_org_units uou
-             JOIN org_units ou ON ou.id = uou.org_unit_id
-            WHERE uou.user_id = pa.assigned_to_user_id
-              AND ou.manager_user_id IS NOT NULL
-              AND ou.manager_user_id != pa.assigned_to_user_id
-            ORDER BY ou.id ASC
-            LIMIT 1
-         )
         WHERE pa.status = 'pending'
           AND ast.escalate_after_hours IS NOT NULL
           AND DATE_ADD(pa.created_at, INTERVAL ast.escalate_after_hours HOUR) < NOW()`
@@ -570,27 +560,55 @@ export class ApprovalDecisionService {
     for (const row of overdue) {
       const pa = mapPendingApprovalRow(row);
       const entityRef = this.entityRefFromPendingApproval(pa);
-      const escalatedToUserId = row.manager_id as number;
-      const escalated = await withTransaction(this.pool, async (conn) => {
+      const escalatedToUserId = await withTransaction(this.pool, async (conn) => {
+        const nextManager = await this.findNextManager(conn, pa);
+        if (nextManager === null) return null;
         const [result] = await conn.execute<ResultSetHeader>(
           `UPDATE pending_approvals
               SET status = ?, escalated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND status = 'pending'`,
           [nextState('pending', 'escalate'), pa.id]
         );
-        if (result.affectedRows === 0) return false;
+        if (result.affectedRows === 0) return null;
         await this.insertPendingApproval(conn, entityRef, {
           ...pa,
-          assignedToUserId: escalatedToUserId,
+          assignedToUserId: nextManager,
           assignedToOrgUnitId: null,
         });
-        await this.notifyApprover(conn, escalatedToUserId, entityRef);
-        return true;
+        await this.notifyApprover(conn, nextManager, entityRef);
+        return nextManager;
       });
-      if (escalated) items.push({ pendingApprovalId: pa.id, entityRef, escalatedToUserId });
+      if (escalatedToUserId !== null) items.push({ pendingApprovalId: pa.id, entityRef, escalatedToUserId });
     }
 
     if (items.length > 0) logger.info(`Escalation run: ${items.length} pending approval(s) escalated`);
     return { escalated: items.length, items };
+  }
+
+  /** The closest active manager above the step's assignee who is not a party to the request. */
+  private async findNextManager(conn: PoolConnection, pa: PendingApproval): Promise<number | null> {
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `WITH RECURSIVE chain AS (
+         SELECT ou.id, ou.manager_user_id, ou.parent_id, 0 AS depth
+           FROM user_org_units uou
+           JOIN org_units ou ON ou.id = uou.org_unit_id
+          WHERE uou.user_id = ?
+         UNION ALL
+         SELECT ou.id, ou.manager_user_id, ou.parent_id, c.depth + 1
+           FROM org_units ou
+           JOIN chain c ON ou.id = c.parent_id
+          WHERE c.depth < ${MAX_ORG_DEPTH}
+       )
+       SELECT chain.manager_user_id
+         FROM chain
+         JOIN users u ON u.id = chain.manager_user_id AND u.is_active = 1
+         JOIN pending_approvals pa ON pa.id = ?
+        WHERE chain.manager_user_id != pa.assigned_to_user_id
+          AND ${notAParty('chain.manager_user_id')}
+        ORDER BY chain.depth, chain.id
+        LIMIT 1`,
+      [pa.assignedToUserId, pa.id]
+    );
+    return rows.length === 0 ? null : (rows[0].manager_user_id as number);
   }
 }

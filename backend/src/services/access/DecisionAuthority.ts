@@ -28,9 +28,12 @@ const REQUESTS: Array<{ permission: string; kind: ScopedKind; column: string; ta
   { permission: 'policy.approve', kind: 'policyException', column: 'policy_exception_id', table: 'policy_exception_requests', parties: ['requested_by_user_id'] },
 ];
 
-const NOT_A_PARTY = REQUESTS.map(
-  ({ column, table, parties }) => `NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.id = pa.${column} AND ? IN (${parties.map((p) => `r.${p}`).join(', ')}))`
-).join(' AND ');
+/** SQL over `pending_approvals pa` for "`person` (a column or `?`) is not a party to the request". */
+export const notAParty = (person: string): string =>
+  REQUESTS.map(
+    ({ column, table, parties }) =>
+      `NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.id = pa.${column} AND ${person} IN (${parties.map((p) => `r.${p}`).join(', ')}))`
+  ).join(' AND ');
 
 export class DecisionAuthority {
   private rbac: RbacService;
@@ -46,7 +49,7 @@ export class DecisionAuthority {
     const delegated = await this.delegatedTo(userId, db);
     return {
       sql: `(pa.assigned_to_user_id = ?
-             OR (${NOT_A_PARTY}
+             OR (${notAParty('?')}
                  AND ((pa.open_to_structure = TRUE
                        AND pa.assigned_to_org_unit_id IN (SELECT org_unit_id FROM user_org_units WHERE user_id = ?))
                       OR ${delegated.length > 0 ? `pa.id IN (${delegated.map(() => '?').join(', ')})` : 'FALSE'})))`,
