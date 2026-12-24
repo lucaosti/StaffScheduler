@@ -59,6 +59,7 @@
   "credential.passwordHelp": "8 أحرف على الأقل.",
   "orgUnitSelect.label": "الوحدة التنظيمية",
   "orgUnitSelect.choose": "اختر وحدة تنظيمية",
+  "orgUnitSelect.none": "لا توجد وحدات تنظيمية بعد: أنشئ واحدة أولاً في صفحة Organization.",
   "invitation.emailed": "الدعوة في طريقها إلى {{email}}.",
   "invitation.handOver": "هذا النظام لا يرسل بريدًا إلكترونيًا. سلّم {{email}} هذا الرابط الذي يُستخدم مرة واحدة؛ لن يظهر مرة أخرى.",
   "invitation.send": "إرسال دعوة",
