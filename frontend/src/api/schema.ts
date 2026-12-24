@@ -594,7 +594,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        status?: string;
+                        /** @enum {string} */
+                        status?: "pending" | "confirmed" | "completed" | "cancelled";
                         notes?: string;
                         reason?: string;
                     };
@@ -608,6 +609,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -1211,7 +1213,7 @@ export interface paths {
         put?: never;
         /**
          * Begin 2FA setup for a method
-         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active.
+         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active. Once the account has an enabled method, `currentCode` must hold a code for it (`currentMethodType`, `totp` by default) or a recovery code.
          */
         post: {
             parameters: {
@@ -1225,6 +1227,9 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         methodType?: "totp" | "webauthn" | "email";
+                        currentCode?: string;
+                        /** @enum {string} */
+                        currentMethodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1237,6 +1242,13 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description The account already has an enabled method and `currentCode` is missing or invalid (`FORBIDDEN`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description The method is already enabled — disable it with a valid code before setting it up again — or is not available (`CONFLICT`). */
                 409: {
                     headers: {
@@ -2469,6 +2481,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -3222,19 +3235,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Skill list. */
+                /** @description The skills the employee holds, with the level of each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["EmployeeSkill"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
         };
         put?: never;
-        /** Add skill to employee */
+        /** Give a skill to an employee, or change its level */
         post: {
             parameters: {
                 query?: never;
@@ -3253,7 +3271,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Skill added. */
+                /** @description Skill saved. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -8381,6 +8399,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -8745,6 +8764,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8826,6 +8846,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -9879,6 +9900,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -10654,6 +10676,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12085,6 +12108,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -13037,6 +13061,12 @@ export interface components {
             confirmedAt?: string;
             notes?: string;
         };
+        EmployeeSkill: {
+            id: number;
+            name: string;
+            description: string | null;
+            proficiencyLevel: number;
+        };
         TimeOffRequest: {
             id: number;
             userId: number;
@@ -13263,6 +13293,15 @@ export interface components {
         };
         /** @description Request body or path parameter failed Zod validation. */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description A record named in the request does not exist (`REFERENCE_NOT_FOUND`). */
+        ReferenceNotFound: {
             headers: {
                 [name: string]: unknown;
             };

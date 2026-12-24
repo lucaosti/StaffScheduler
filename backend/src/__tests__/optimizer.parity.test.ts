@@ -44,7 +44,7 @@ import {
   type ValidatedAssignment,
 } from '../optimization/constraintValidator';
 import { exceedsHours, formatHours, shiftBoundsMs, shiftHours, shiftMinutes } from '../optimization/shiftTime';
-import type { ContractTerms } from '../optimization/types';
+import type { ContractTerms, OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { allFixtures, fairnessBystanderFixture, feasibleFixtures } from './fixtures/optimizerFixtures';
 import { buildOptimizationProblem } from '../services/autoScheduleProblem';
 
@@ -710,6 +710,37 @@ describeOrtools('CP-SAT results through optimize()', () => {
       );
       expect(a).not.toHaveProperty('employee_id');
     }
+  });
+
+  it('never fills fewer seats than the greedy when the time limit cuts the search off (#962)', async () => {
+    const days = Array.from({ length: 14 }, (_, d) => `2026-03-${String(d + 2).padStart(2, '0')}`);
+    const problem: OptimizationProblem = {
+      shifts: days.flatMap((date) =>
+        ['06:00', '14:00', '22:00'].map((start_time, i) => ({
+          id: `${date}-${i}`,
+          date,
+          start_time,
+          end_time: ['14:00', '22:00', '06:00'][i],
+          min_staff: 8,
+          max_staff: 10,
+        }))
+      ),
+      employees: Array.from({ length: 40 }, (_, i) => ({
+        id: `e${i}`,
+        max_hours_per_week: 40,
+        max_consecutive_days: 5,
+        skills: [],
+        unavailable_dates: [days[i % days.length]],
+      })),
+    };
+    const optimizer = new ScheduleOptimizer();
+    const missing = (assignments: ScheduleAssignment[]) =>
+      coverageShortfalls(problem, assignments).reduce((sum, s) => sum + s.required - s.assigned, 0);
+
+    const result = await optimizer.optimize(problem, { timeLimitSeconds: 5 });
+
+    expect(result.assignments.length).toBeGreaterThan(0);
+    expect(missing(result.assignments)).toBeLessThanOrEqual(missing(await optimizer.generateGreedySchedule(problem)));
   });
 });
 
