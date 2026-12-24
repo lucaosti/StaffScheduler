@@ -242,7 +242,7 @@ export class UserDirectoryService {
                               employee_id, phone, position, is_active)
            VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
           [
-            account.email,
+            card.email,
             options.defaultPasswordHash,
             account.firstName,
             account.lastName,
