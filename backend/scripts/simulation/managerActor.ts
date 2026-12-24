@@ -12,7 +12,8 @@
  *   generate — run the optimizer through the API (queued when Redis is up,
  *              polled to completion), publish, and look at the result.
  *   manage   — the rest of a head's surface: pairings, preferences and
- *              contracts of their people, delegations, cost plans, reports and exports.
+ *              contracts of their people, delegations, cost plans, reports
+ *              and exports.
  *   probe    — the same operations aimed at ANOTHER department. The head's
  *              reach is what `/auth/verify` reported, and every target here
  *              is outside it, so the only correct answer is 403/404.
