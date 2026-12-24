@@ -82,7 +82,7 @@
               },
               "details": {
                 "type": "array",
-                "description": "Field-level validation errors (present on VALIDATION_ERROR).",
+                "description": "Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID).",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -91,6 +91,10 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "row": {
+                      "type": "integer",
+                      "description": "Row number in the imported file."
                     }
                   }
                 }
@@ -5906,7 +5910,7 @@
           "Import"
         ],
         "summary": "Bulk import employees from CSV/JSON",
-        "description": "Admin only. Idempotent by email — existing employees are updated. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
+        "description": "Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5955,7 +5959,7 @@
           "Import"
         ],
         "summary": "Bulk import shifts",
-        "description": "Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written.",
+        "description": "Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9247,8 +9251,29 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Role granted."
+          "201": {
+            "description": "Role granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "assigned": {
+                          "type": "integer",
+                          "description": "Number of users who received the role."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
