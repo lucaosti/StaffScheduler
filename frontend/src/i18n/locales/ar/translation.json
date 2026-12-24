@@ -304,7 +304,7 @@
   "policies.list.scopes.schedule": "جدول",
   "policies.list.scopes.shiftTemplate": "قالب وردية",
   "policies.list.form.scopeIdPlaceholder": "معرّف النطاق",
-  "policies.list.form.policyKeyPlaceholder": "مفتاح السياسة (مثال: min_rest_hours)",
+  "policies.list.form.pickKey": "اختر مفتاح السياسة…",
   "policies.list.form.valueJsonPlaceholder": "قيمة JSON، مثال: {\"hours\":11}",
   "policies.list.form.descriptionPlaceholder": "الوصف",
   "policies.list.form.add": "إضافة",

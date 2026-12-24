@@ -115,8 +115,8 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     world.expectOk(d.head, await d.head.client.get('/shifts/templates'), 'shift_template.list');
   }
 
-  // Policies: a preset, a global policy employees may ask an exception to,
-  // and the read side.
+  // Policies: a preset, a global policy employees may ask an exception to
+  // (it lists no skill, so it blocks nobody), and the read side.
   const presets = await c.get<Array<{ key: string }>>('/policies/presets');
   if (ok(presets, 'policy.presets')) {
     const first = listOf<{ key: string }>(presets.body.data)[0];
@@ -125,8 +125,8 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const policy = await c.post<{ id: number }>('/policies', {
     scopeType: 'global',
     scopeId: null,
-    policyKey: `sim.dress_code.${tag}`,
-    policyValue: { strict: true },
+    policyKey: 'skill_required',
+    policyValue: { skillIds: [] },
     description: '[SIM] a policy employees ask exceptions to',
   });
   if (world.outcome(admin, policy, 'policy.create') && policy.body.data) {
@@ -135,7 +135,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     ok(await c.put(`/policies/${state.exceptionPolicyId}`, { description: '[SIM] edited' }), 'policy.update');
   }
   ok(await c.get('/policies'), 'policy.list');
-  const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: `sim.spare.${tag}`, policyValue: 1 });
+  const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: 'skill_required', policyValue: { skillIds: [] } });
   if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
   // Approval routing: a custom workflow.

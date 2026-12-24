@@ -304,7 +304,7 @@
   "policies.list.scopes.schedule": "Schedule",
   "policies.list.scopes.shiftTemplate": "Shift template",
   "policies.list.form.scopeIdPlaceholder": "Scope id",
-  "policies.list.form.policyKeyPlaceholder": "policy key (e.g. min_rest_hours)",
+  "policies.list.form.pickKey": "Pick a policy key…",
   "policies.list.form.valueJsonPlaceholder": "value JSON, e.g. {\"hours\":11}",
   "policies.list.form.descriptionPlaceholder": "Description",
   "policies.list.form.add": "Add",

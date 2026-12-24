@@ -33,7 +33,7 @@ import { ShiftAssignment } from '../types';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
-import { inClause } from '../utils/sql';
+import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -215,6 +215,11 @@ export class AssignmentOrchestrator {
     }
   }
 
+  /**
+   * Who `createAssignment` would accept on this shift as far as conflicts,
+   * unavailability and skills go. Working-time limits and policies are checked
+   * per person when the assignment is made.
+   */
   async getAvailableEmployeesForShift(shiftId: number): Promise<Array<{ userId: number; firstName: string; lastName: string; email: string }>> {
     return usingConnection(this.pool, async (connection) => {
       try {
@@ -228,6 +233,7 @@ export class AssignmentOrchestrator {
         if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
         const shift = shiftRows[0];
         const shiftDate = DateUtils.toDateString(shift.date as string | Date);
+        const [shiftStart, shiftEnd] = DateUtils.shiftBounds(shiftDate, shift.start_time, shift.end_time);
 
         // Department members, PLUS anyone on an approved loan into the
         // department's org unit for this shift's date — see EmployeeLoanService.
@@ -252,14 +258,20 @@ export class AssignmentOrchestrator {
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
             AND sa.status IN ('pending', 'confirmed')
-            AND s.date = ?
-            AND (
-              (s.start_time < ? AND s.end_time > ?) OR
-              (s.start_time >= ? AND s.start_time < ?)
+            AND ${SHIFT_OVERLAP_SQL}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM user_unavailability un
+            WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM shift_skills ss
+            WHERE ss.shift_id = ? AND NOT EXISTS (
+              SELECT 1 FROM user_skills us WHERE us.user_id = u.id AND us.skill_id = ss.skill_id
             )
           )
           ORDER BY u.last_name, u.first_name`,
-          [shift.department_id, shift.date, shift.end_time, shift.start_time, shift.start_time, shift.end_time]
+          [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
         );
         return userRows as Array<{ userId: number; firstName: string; lastName: string; email: string }>;
       } catch (error) {
