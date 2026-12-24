@@ -2729,6 +2729,7 @@ describe.each([
       [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
     ),
     unavailableByUser: new Map(),
+    unavailableShiftsByUser: new Map(),
     barredShiftsByUser: new Map([[7, ['1']]]),
     externalAssignmentsByUser: new Map(),
     carried: new Map(),

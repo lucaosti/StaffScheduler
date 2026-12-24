@@ -284,7 +284,7 @@ export class ScheduleService {
     sourceId: number,
     copy: Pick<CreateScheduleRequest, 'name' | 'startDate' | 'endDate'>,
     createdBy: number
-  ): Promise<Schedule> {
+  ): Promise<Schedule & { skippedShifts: number }> {
     try {
       const { newScheduleId, skippedShifts } = await withTransaction(this.pool, async (connection) => {
         const [sourceRows] = await connection.execute<RowDataPacket[]>(
