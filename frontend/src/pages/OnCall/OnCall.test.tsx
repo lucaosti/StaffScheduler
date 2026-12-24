@@ -227,7 +227,7 @@ describe('the period form', () => {
     permissions = ['schedule.read', 'oncall.manage'];
   });
 
-  it('creates a period and closes', async () => {
+  it('creates a period, closes and shows the day it is on', async () => {
     render(<OnCall />);
     await userEvent.click(await screen.findByRole('button', { name: 'New period' }));
     const dialog = screen.getByRole('dialog', { name: 'New period' });
@@ -244,6 +244,7 @@ describe('the period form', () => {
       })
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('To')).toHaveValue('2033-05-01');
   });
 
   it('sends nothing the shared schema refuses', async () => {

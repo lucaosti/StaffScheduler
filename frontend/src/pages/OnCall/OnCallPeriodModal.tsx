@@ -24,10 +24,11 @@ type PeriodValues = z.infer<typeof createOnCallPeriodBody>;
 
 interface Props {
   period?: OnCallPeriod;
+  onSaved: (date: string) => void;
   onClose: () => void;
 }
 
-const OnCallPeriodModal: React.FC<Props> = ({ period, onClose }) => {
+const OnCallPeriodModal: React.FC<Props> = ({ period, onSaved, onClose }) => {
   const { t } = useTranslation();
   const { create, update } = useOnCallMutations();
   const save = period ? update : create;
@@ -51,10 +52,11 @@ const OnCallPeriodModal: React.FC<Props> = ({ period, onClose }) => {
       : { date: '', startTime: '', endTime: '', minStaff: 1, maxStaff: 2, notes: '' },
   });
 
-  const submit = ({ departmentId, ...fields }: PeriodValues) =>
-    period
-      ? update.mutate({ id: period.id, ...fields }, { onSuccess: onClose })
-      : create.mutate({ departmentId, ...fields }, { onSuccess: onClose });
+  const submit = ({ departmentId, ...fields }: PeriodValues) => {
+    const onSuccess = () => onSaved(fields.date);
+    if (period) update.mutate({ id: period.id, ...fields }, { onSuccess });
+    else create.mutate({ departmentId, ...fields }, { onSuccess });
+  };
 
   const field = (
     name: 'date' | 'startTime' | 'endTime' | 'minStaff' | 'maxStaff',

@@ -65,6 +65,13 @@ const OnCall: React.FC = () => {
   const { remove, assign, unassign } = useOnCallMutations();
 
 
+  /** Widens the range to the period just saved, which would otherwise seem to be missing. */
+  const showSaved = (date: string) => {
+    setEditing(null);
+    if (from && date < from) setFrom(date);
+    if (to && date > to) setTo(date);
+  };
+
   const coverage = (p: OnCallPeriod) => {
     const short = p.assignedCount < p.minStaff;
     return (
@@ -290,6 +297,7 @@ const OnCall: React.FC = () => {
       {editing && (
         <OnCallPeriodModal
           period={editing === 'new' ? undefined : editing}
+          onSaved={showSaved}
           onClose={() => setEditing(null)}
         />
       )}
