@@ -19,6 +19,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import {
   useMyOnCallQuery,
@@ -30,6 +31,7 @@ import { usePeopleQuery } from '../../hooks/useEmployees';
 import type { OnCallPeriod } from '../../services/onCallService';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import OnCallPeriodModal from './OnCallPeriodModal';
 
 /** The shared formatter, with the dash these tables use for an absent time. */
 const shiftTime = (value?: string): string => formatTime(value) || '—';
@@ -45,19 +47,21 @@ const OnCall: React.FC = () => {
 
   const [from, setFrom] = useState(todayIso());
   const [to, setTo] = useState(todayIso(30));
-  const [openPeriod, setOpenPeriod] = useState<OnCallPeriod | null>(null);
+  const [openPeriodId, setOpenPeriodId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<OnCallPeriod | 'new' | null>(null);
   const [assignUserId, setAssignUserId] = useState('');
 
   const mine = useMyOnCallQuery({ start: from, end: to });
   // Gated on the permission rather than fetched and hidden: the rota is a
   // statement about where named colleagues have to be reachable.
   const periods = useOnCallPeriodsQuery({ start: from, end: to }, canRead);
-  const assignments = usePeriodAssignmentsQuery(openPeriod ? openPeriod.id : null);
+  const openPeriod = periods.data?.find((p) => p.id === openPeriodId);
+  const assignments = usePeriodAssignmentsQuery(openPeriod?.id ?? null);
   // A numeric id field would be unusable. Anyone holding `oncall.manage` also
   // holds `employee.read` in the default roles, so the real list is available
   // — and it is only asked for while a period is open and the caller can
   // actually add someone to it.
-  const employees = usePeopleQuery({ enabled: canManage && openPeriod !== null });
+  const employees = usePeopleQuery({ enabled: canManage && openPeriod !== undefined });
   const { remove, assign, unassign } = useOnCallMutations();
 
 
@@ -126,7 +130,14 @@ const OnCall: React.FC = () => {
 
       {canRead && (
         <>
-          <h2 className="h6">{t('onCall.periodsTitle')}</h2>
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h2 className="h6 mb-0">{t('onCall.periodsTitle')}</h2>
+            {canManage && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
+                {t('onCall.newPeriod')}
+              </button>
+            )}
+          </div>
           <QueryState
             isLoading={periods.isLoading}
             isError={periods.isError}
@@ -163,19 +174,28 @@ const OnCall: React.FC = () => {
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-secondary"
-                            onClick={() => setOpenPeriod(openPeriod?.id === p.id ? null : p)}
+                            onClick={() => setOpenPeriodId(openPeriodId === p.id ? null : p.id)}
                           >
                             {t('onCall.who')}
                           </button>
                           {canManage && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-danger"
-                              onClick={() => act(remove.mutateAsync(p.id))}
-                              disabled={remove.isPending}
-                            >
-                              {t('common.delete')}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => setEditing(p)}
+                              >
+                                {t('common.edit')}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger"
+                                onClick={() => act(remove.mutateAsync(p.id))}
+                                disabled={remove.isPending}
+                              >
+                                {t('common.delete')}
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -213,7 +233,7 @@ const OnCall: React.FC = () => {
                     key={a.id}
                     className="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
                   >
-                    <span>{a.userName ?? t('onCall.userFallback', { id: a.userId })}</span>
+                    <span>{a.userName}</span>
                     {canManage && (
                       <button
                         type="button"
@@ -253,11 +273,7 @@ const OnCall: React.FC = () => {
                     required
                   >
                     <option value="">{t('onCall.chooseSomeone')}</option>
-                    {(employees.data ?? []).map((e) => (
-                      <option key={String(e.id)} value={String(e.id)}>
-                        {[e.firstName, e.lastName].filter(Boolean).join(' ') || e.email}
-                      </option>
-                    ))}
+                    <PersonOptions people={employees.data ?? []} />
                   </select>
                 </div>
                 <div className="col-auto">
@@ -269,6 +285,13 @@ const OnCall: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {editing && (
+        <OnCallPeriodModal
+          period={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+        />
       )}
     </div>
   );

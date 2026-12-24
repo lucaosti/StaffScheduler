@@ -35,6 +35,7 @@ const I18N_ENFORCED_FILES = [
   'src/pages/Assignments/ShiftAssignmentPanel.tsx',
   'src/pages/Timeline/Timeline.tsx',
   'src/pages/OnCall/OnCall.tsx',
+  'src/pages/OnCall/OnCallPeriodModal.tsx',
   'src/pages/TimeOff/TimeOff.tsx',
   'src/pages/Attendance/Attendance.tsx',
   'src/pages/orgManagement/OrgTree.tsx',

@@ -5222,6 +5222,9 @@ describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
     expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['open', 1, 0]);
     expect((await send('post', `${period}/assign`, { userId: person })).status).toBe(201);
     expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['assigned', 0, 1]);
+    expect((await send('get', `${period}/assignments`)).body.data).toEqual([
+      expect.objectContaining({ userId: person, userName: 'Oncall Person' }),
+    ]);
     expect((await send('delete', `${period}/assign/${person}`)).status).toBe(200);
     expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['open', 1, 0]);
   });

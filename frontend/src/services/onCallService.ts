@@ -34,7 +34,7 @@ export interface OnCallAssignment {
   id: number;
   periodId: number;
   userId: number;
-  userName?: string;
+  userName: string;
   notes: string | null;
 }
 

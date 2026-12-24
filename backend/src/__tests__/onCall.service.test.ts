@@ -172,12 +172,12 @@ const transactionOn = (state: State) => {
 const CLASH = { shift_date: driverDate('2026-05-02'), start_time: '07:00:00', end_time: '15:00:00' };
 
 describe('OnCallService.assign', () => {
-  const saved = [[{ id: 5, period_id: 1, user_id: 7, assigned_at: '2026-04-26', assigned_by: 99, notes: null }], null];
+  const saved = [[{ id: 5, period_id: 1, user_id: 7, user_name: 'Ada Lovelace', assigned_at: '2026-04-26', assigned_by: 99, notes: null }], null];
 
   it('puts the person on call and tells them', async () => {
     const { service, execute, conn, statement } = transactionOn({ assigned: [8] });
     execute.mockResolvedValueOnce(saved);
-    expect((await service.assign(1, 7, 99)).userId).toBe(7);
+    expect(await service.assign(1, 7, 99)).toMatchObject({ userId: 7, userName: 'Ada Lovelace' });
     expect(statement('INSERT INTO notifications')![1]).toEqual([
       7, 'on_call.assigned', 'You are on call', 'Assigned to you: on call 2026-05-01 20:00–08:00.', '/on-call',
     ]);

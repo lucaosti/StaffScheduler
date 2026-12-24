@@ -66,6 +66,7 @@ interface OnCallAssignment {
   id: number;
   periodId: number;
   userId: number;
+  userName: string;
   assignedAt: string;
   assignedBy: number | null;
   notes: string | null;
@@ -120,6 +121,7 @@ const mapAssignment = (row: RowDataPacket): OnCallAssignment => ({
   id: row.id as number,
   periodId: row.period_id as number,
   userId: row.user_id as number,
+  userName: row.user_name as string,
   assignedAt: row.assigned_at as string,
   assignedBy: (row.assigned_by as number | null) ?? null,
   notes: (row.notes as string | null) ?? null,
@@ -377,7 +379,11 @@ export class OnCallService {
 
   async listAssignments(periodId: number): Promise<OnCallAssignment[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM on_call_assignments WHERE period_id = ? ORDER BY assigned_at`,
+      `SELECT a.*, CONCAT(u.first_name, ' ', u.last_name) AS user_name
+         FROM on_call_assignments a
+         JOIN users u ON u.id = a.user_id
+        WHERE a.period_id = ?
+        ORDER BY a.assigned_at`,
       [periodId]
     );
     return rows.map(mapAssignment);
