@@ -27,7 +27,6 @@
   "auth.methods.totp": "تطبيق المصادقة",
   "auth.methods.webauthn": "مفتاح المرور",
   "auth.methods.email": "رمز عبر البريد الإلكتروني",
-  "auth.methods.sms": "رسالة نصية قصيرة",
   "auth.loginFailed": "فشل تسجيل الدخول",
   "auth.challengeFailed": "تعذر طلب تحقق بخطوتين",
   "demo.banner": "بيئة تجريبية. يمكن إعادة تعيين البيانات في أي وقت.",

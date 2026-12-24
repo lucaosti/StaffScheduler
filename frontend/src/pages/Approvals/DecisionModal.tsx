@@ -13,7 +13,7 @@ import ButtonSpinner from '../../components/ButtonSpinner';
 type DecisionMode = 'approve' | 'reject';
 
 interface Props {
-  target: PendingApprovalItem | null;
+  target: PendingApprovalItem;
   mode: DecisionMode;
   deciding: boolean;
   onClose: () => void;
@@ -24,8 +24,6 @@ const DecisionModal: React.FC<Props> = ({ target, mode, deciding, onClose, onCon
   const { t } = useTranslation();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-
-  if (!target) return null;
 
   const handleConfirm = async () => {
     setError(null);

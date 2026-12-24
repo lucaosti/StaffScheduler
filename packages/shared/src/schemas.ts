@@ -966,7 +966,7 @@ export const updatePolicyBody = z.object({
  * which is the actual source of truth (a Zod-only definition here would be
  * one more place the set of methods could drift from what's registered).
  */
-export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email', 'sms']);
+export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email']);
 
 export const twoFactorSetupBody = z.object({
   methodType: twoFactorMethodType.optional(),

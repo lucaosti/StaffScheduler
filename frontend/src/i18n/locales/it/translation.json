@@ -27,7 +27,6 @@
   "auth.methods.totp": "App di autenticazione",
   "auth.methods.webauthn": "Passkey",
   "auth.methods.email": "Codice via email",
-  "auth.methods.sms": "SMS",
   "auth.loginFailed": "Accesso non riuscito",
   "auth.challengeFailed": "Impossibile richiedere una sfida a due fattori",
   "demo.banner": "Ambiente demo. I dati possono essere ripristinati in qualsiasi momento.",

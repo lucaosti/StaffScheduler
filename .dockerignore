@@ -1,0 +1,12 @@
+# Every image builds from the repository root. Host dependencies and build
+# output are for the host's OS, and secrets must not enter a layer.
+.git
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/logs
+**/.env
+**/.env.*
+!**/.env.example
+backend/scripts/fixtures/production/config.json

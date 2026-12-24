@@ -27,7 +27,6 @@
   "auth.methods.totp": "Authenticator app",
   "auth.methods.webauthn": "Passkey",
   "auth.methods.email": "Email code",
-  "auth.methods.sms": "SMS",
   "auth.loginFailed": "Login failed",
   "auth.challengeFailed": "Could not request a two-factor challenge",
   "demo.banner": "Demo environment. Data may be reset at any time.",

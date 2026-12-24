@@ -119,17 +119,25 @@ export const blacklistJti = async (jti: string, ttlMs: number): Promise<void> =>
   memBlacklist.set(jti, true, ttlMs);
 };
 
-/** True when the JTI has been revoked and not yet expired. */
+/**
+ * True when the JTI has been revoked and not yet expired, in EITHER store.
+ *
+ * A logout during a Redis outage is recorded only in memory, and Redis would
+ * deny it after recovering (#979). Other replicas still accept that access
+ * token until it expires; failing closed would make every Redis outage an
+ * authentication outage.
+ */
 export const isJtiBlacklisted = async (jti: string): Promise<boolean> => {
+  if (memBlacklist.get(jti) === true) return true;
   const client = redis();
   if (client) {
     try {
       return (await client.exists(`${BLACKLIST_PREFIX}${jti}`)) === 1;
     } catch {
-      /* fall through to memory */
+      /* the memory store has already answered */
     }
   }
-  return memBlacklist.get(jti) === true;
+  return false;
 };
 
 /** Returns the cached auth-context JSON for a user, or null on miss/expiry. */
