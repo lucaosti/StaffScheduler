@@ -24,7 +24,6 @@ import { WebhookService } from './WebhookService';
 
 /** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
 export interface PendingApprovalEntityRef {
-  changeRequestId?: number;
   timeOffRequestId?: number;
   employeeLoanId?: number;
   shiftSwapRequestId?: number;
@@ -36,11 +35,14 @@ export interface DecidePendingApprovalResult {
   decision: 'approved' | 'rejected';
   /** True when this was the last step (rejected, or approved with no further step). */
   isFinalStep: boolean;
+  /** True when the next step is the requester's own and may be approved at once — see `approveOwnStep`. */
+  autoApproveNext?: boolean;
 }
+
+const AUTO_APPROVAL_NOTE = 'auto-approved (the requester is the approver)';
 
 const mapPendingApprovalRow = (r: any): PendingApproval => ({
   id: r.id,
-  changeRequestId: r.change_request_id ?? null,
   timeOffRequestId: r.time_off_request_id ?? null,
   employeeLoanId: r.employee_loan_id ?? null,
   shiftSwapRequestId: r.shift_swap_request_id ?? null,
@@ -86,13 +88,16 @@ export class ApprovalDecisionService {
    * Otherwise resolves a single person exactly as `resolveStepApprover` does.
    * Returns null when a person-scoped step resolves to nobody (caller should
    * skip creating an approval gate in that case, matching existing behavior).
+   *
+   * `autoApprove` is the one evaluation of `autoApproveForOwner`, for every
+   * step of every request type; the caller hands it to `approveOwnStep`.
    */
   async createPendingApprovalForStep(
     workflowId: number,
     step: ApprovalStep,
     entityRef: PendingApprovalEntityRef,
     ctx: ResolveContext
-  ): Promise<PendingApproval | null> {
+  ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
     let assignedToUserId: number | null;
     let assignedToOrgUnitId: number | null = null;
 
@@ -107,11 +112,10 @@ export class ApprovalDecisionService {
 
     const [result] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO pending_approvals
-         (change_request_id, time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
+         (time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
           workflow_id, step_id, step_order, assigned_to_user_id, assigned_to_org_unit_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
       [
-        entityRef.changeRequestId ?? null,
         entityRef.timeOffRequestId ?? null,
         entityRef.employeeLoanId ?? null,
         entityRef.shiftSwapRequestId ?? null,
@@ -123,7 +127,26 @@ export class ApprovalDecisionService {
         assignedToOrgUnitId,
       ]
     );
-    return this.getPendingApprovalById(result.insertId);
+    const created = await this.getPendingApprovalById(result.insertId);
+    return created && { ...created, autoApprove: step.autoApproveForOwner && assignedToUserId === ctx.actorUserId };
+  }
+
+  /**
+   * Approves a just-opened step in the requester's name when `autoApprove` says
+   * it is their own. `approve` is the entity service's own approval, so its side
+   * effects and any later step run as for a decision by hand. A request that
+   * cannot be applied (a duplicate absence, a swap against working-time rules)
+   * stays pending.
+   */
+  async approveOwnStep<T>(autoApprove: boolean | undefined, request: T, approve: (note: string) => Promise<T>): Promise<T> {
+    if (!autoApprove) return request;
+    try {
+      return await approve(AUTO_APPROVAL_NOTE);
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      logger.info(`Auto-approval not applied, request left pending: ${error.message}`);
+      return request;
+    }
   }
 
   private async isAuthorizedToDecide(pa: PendingApproval, userId: number): Promise<boolean> {
@@ -147,9 +170,7 @@ export class ApprovalDecisionService {
           ? ['employee_loans', 'user_id', pa.employeeLoanId]
           : pa.shiftSwapRequestId !== null
             ? ['shift_swap_requests', 'requester_user_id', pa.shiftSwapRequestId]
-            : pa.policyExceptionId !== null
-              ? ['policy_exception_requests', 'requested_by_user_id', pa.policyExceptionId]
-              : ['change_requests', 'proposer_user_id', pa.changeRequestId];
+            : ['policy_exception_requests', 'requested_by_user_id', pa.policyExceptionId];
     if (id === null) return null;
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT ${column} AS proposer_user_id FROM ${table} WHERE id = ? LIMIT 1`,
@@ -179,7 +200,6 @@ export class ApprovalDecisionService {
   }
 
   private entityRefFromPendingApproval(pa: PendingApproval): PendingApprovalEntityRef {
-    if (pa.changeRequestId !== null) return { changeRequestId: pa.changeRequestId };
     if (pa.timeOffRequestId !== null) return { timeOffRequestId: pa.timeOffRequestId };
     if (pa.employeeLoanId !== null) return { employeeLoanId: pa.employeeLoanId };
     if (pa.shiftSwapRequestId !== null) return { shiftSwapRequestId: pa.shiftSwapRequestId };
@@ -207,10 +227,10 @@ export class ApprovalDecisionService {
    * Decides a pending_approvals row: authorizes the caller (either the
    * current assignee, or any member of the structure when opened), guards
    * the status transition against a race the same way
-   * AssignmentOrchestrator/ChangeRequestService already do (WHERE
-   * status='pending' on the UPDATE itself), and — on approval — advances to
+   * AssignmentOrchestrator already does (WHERE status='pending' on the
+   * UPDATE itself), and — on approval — advances to
    * the workflow's next step if one exists. Callers (TimeOffService,
-   * EmployeeLoanService, ShiftSwapService, ChangeRequestService) apply their
+   * EmployeeLoanService, ShiftSwapService, PolicyExceptionService) apply their
    * own entity-specific side effects only when `isFinalStep` is true.
    *
    * `resolveNextStepCtx` supplies the ResolveContext for the next step, if
@@ -257,7 +277,7 @@ export class ApprovalDecisionService {
     }
 
     // One event per decision, regardless of entity type (time off, employee
-    // loan, shift swap, change request all route through this one method) or
+    // loan, shift swap, policy exception all route through this one method) or
     // whether it's the final step of a multi-step workflow — a webhook
     // subscriber cares that a decision was made, not how many more steps
     // remain. Best-effort, same as ScheduleService/AssignmentService.
@@ -302,9 +322,9 @@ export class ApprovalDecisionService {
       escalateAfterHours: r.escalate_after_hours ?? null,
     };
     const nextCtx = await resolveNextStepCtx(pa);
-    await this.createPendingApprovalForStep(pa.workflowId, nextStep, this.entityRefFromPendingApproval(pa), nextCtx);
+    const next = await this.createPendingApprovalForStep(pa.workflowId, nextStep, this.entityRefFromPendingApproval(pa), nextCtx);
     const updated = await this.getPendingApprovalById(pendingApprovalId);
-    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false };
+    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false, autoApproveNext: next?.autoApprove };
   }
 
   /** Verifies `headUserId` really is the head of the structure this decision is assigned to. */
@@ -472,11 +492,8 @@ export class ApprovalDecisionService {
     items: Array<{ pendingApprovalId: number; entityRef: PendingApprovalEntityRef; escalatedToUserId: number | null }>;
   }> {
     // Find all pending approvals whose escalate_after_hours window has expired.
-    // Selects all four entity FKs (not just change_request_id) since
-    // pending_approvals covers time-off/loan/shift-swap too, not only
-    // change requests.
     const [overdueRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT pa.id, pa.change_request_id, pa.time_off_request_id, pa.employee_loan_id,
+      `SELECT pa.id, pa.time_off_request_id, pa.employee_loan_id,
               pa.shift_swap_request_id, pa.policy_exception_id, pa.workflow_id, pa.step_id, pa.step_order,
               pa.assigned_to_user_id,
               ast.escalate_after_hours,
@@ -505,7 +522,6 @@ export class ApprovalDecisionService {
     }
 
     const entityRefOf = (row: any): PendingApprovalEntityRef => {
-      if (row.change_request_id !== null) return { changeRequestId: row.change_request_id };
       if (row.time_off_request_id !== null) return { timeOffRequestId: row.time_off_request_id };
       if (row.employee_loan_id !== null) return { employeeLoanId: row.employee_loan_id };
       if (row.shift_swap_request_id !== null) return { shiftSwapRequestId: row.shift_swap_request_id };
@@ -534,15 +550,14 @@ export class ApprovalDecisionService {
     );
 
     // Batch INSERT — one row per item that has an identified manager. All
-    // four entity FK columns are always included (three NULL, one set) so
+    // entity FK columns are always included (one set, the others NULL) so
     // every row shares the same column list regardless of entity type.
     const escalatable = rows.filter((r) => (r.manager_id as number | null) !== null);
     if (escalatable.length > 0) {
-      const insertPlaceholders = escalatable.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\')').join(', ');
+      const insertPlaceholders = escalatable.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, \'pending\')').join(', ');
       const insertValues = escalatable.flatMap((r) => {
         const ref = entityRefOf(r);
         return [
-          ref.changeRequestId ?? null,
           ref.timeOffRequestId ?? null,
           ref.employeeLoanId ?? null,
           ref.shiftSwapRequestId ?? null,
@@ -555,7 +570,7 @@ export class ApprovalDecisionService {
       });
       await this.pool.execute(
         `INSERT INTO pending_approvals
-           (change_request_id, time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
+           (time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
             workflow_id, step_id, step_order, assigned_to_user_id, status)
          VALUES ${insertPlaceholders}`,
         insertValues

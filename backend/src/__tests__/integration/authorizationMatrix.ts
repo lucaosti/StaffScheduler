@@ -143,14 +143,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /calendar/tokens': self('the caller\'s own feed tokens'),
   'DELETE /calendar/tokens/{id}': self('the caller\'s own feed tokens'),
 
-  'GET /change-requests': gap(['change_request.review'], 'reviewers see every unit'),
-  'POST /change-requests': gap(['change_request.create'], 'target ids are not scope-checked'),
-  'GET /change-requests/{id}': h(gap([], 'proposer or reviewer, any unit'), 'change_request.review'),
-  'POST /change-requests/{id}/apply': unit('change_request.review'),
-  'POST /change-requests/{id}/approve': unit('change_request.review'),
-  'POST /change-requests/{id}/cancel': self('proposer only'),
-  'POST /change-requests/{id}/reject': unit('change_request.review'),
-
   'GET /cost-plans': mod('budgets', filtered('report.read')),
   'POST /cost-plans': mod('budgets', unit('report.manage')),
   'GET /cost-plans/{id}': mod('budgets', unit('report.read')),
@@ -309,8 +301,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /policies/{id}': org(POLICY, 'policy.read'),
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
-  'GET /policies/approval-matrix': h(org(APPROVAL_CONFIG)),
-  'PUT /policies/approval-matrix/{changeType}': org(APPROVAL_CONFIG, 'approval.manage'),
   'GET /policies/exceptions': mod('policy_exceptions', h(gap([], 'exceptions of any unit'), 'policy.approve')),
   'POST /policies/exceptions': mod('policy_exceptions', h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped'))),
   'POST /policies/exceptions/{id}/approve': mod('policy_exceptions', unit('policy.approve')),

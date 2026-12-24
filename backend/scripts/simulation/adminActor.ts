@@ -9,8 +9,8 @@
  *               and webhook integrations, kiosks and geofences, accounts
  *               imported by CSV and vCard. Each entity it creates is read back
  *               and edited through the API.
- *   review    — once per round: change requests (approve-and-apply or
- *               reject), cost plans, payroll export, audit log, escalation.
+ *   review    — once per round: cost plans, payroll export, audit log,
+ *               escalation.
  *   kiosk     — the shared tablet: a device credential, not a user session,
  *               punching employees in and out by employee code.
  *   twoFactor — one employee enrols TOTP, logs in with a code, and turns it
@@ -138,14 +138,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: `sim.spare.${tag}`, policyValue: 1 });
   if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
-  // Approval routing: matrix re-saved as it is, a custom workflow.
-  const matrix = await c.get<Array<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>>('/policies/approval-matrix');
-  if (ok(matrix, 'approval_matrix.list')) {
-    const row = listOf<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>(matrix.body.data).find((r) => r.changeType === 'Membership.Update');
-    if (row) {
-      ok(await c.put(`/policies/approval-matrix/${row.changeType}`, { approverScope: row.approverScope, autoApproveForOwner: row.autoApproveForOwner ?? true }), 'approval_matrix.update');
-    }
-  }
+  // Approval routing: a custom workflow.
   ok(await c.get('/approval-workflows'), 'workflow.list');
   ok(await c.get('/approval-workflows/TimeOff.Request'), 'workflow.get');
   const wf = await c.post<{ id: number }>('/approval-workflows', {
@@ -343,35 +336,6 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
   const admin = world.admin;
   const c = admin.client;
   const { ledger } = ctx;
-
-  // A request may already be approved through its approval step (the unit
-  // manager's queue); the administrator then applies it. Pending ones are
-  // reviewed here: one rejected for every two approved-and-applied, the
-  // rejection first so a run with a single pending request still has one.
-  const crs = await c.get<{ items: Array<{ id: number; status: string }> }>('/change-requests', { limit: 100 });
-  if (world.expectOk(admin, crs, 'admin.change_request.list')) {
-    let i = 0;
-    for (const cr of listOf<{ id: number; status: string }>(crs.body.data)) {
-      if (!ledger.changeRequests.has(cr.id)) continue;
-      if (cr.status === 'approved') {
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/apply`, { justification: '[SIM] applied' }), 'change_request.apply')) {
-          ledger.changeRequests.set(cr.id, 'applied');
-        }
-        continue;
-      }
-      if (cr.status !== 'pending') continue;
-      if (i++ % 3 === 0) {
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/reject`, { rejectionReason: '[SIM] not now' }), 'change_request.reject')) {
-          ledger.changeRequests.set(cr.id, 'rejected');
-        }
-      } else if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/approve`, { justification: '[SIM] fine' }), 'change_request.approve')) {
-        ledger.changeRequests.set(cr.id, 'approved');
-        if (world.outcome(admin, await c.post(`/change-requests/${cr.id}/apply`, { justification: '[SIM] applied' }), 'change_request.apply')) {
-          ledger.changeRequests.set(cr.id, 'applied');
-        }
-      }
-    }
-  }
 
   for (const d of world.departments) {
     const plan = await c.post<{ id: number }>('/cost-plans', {

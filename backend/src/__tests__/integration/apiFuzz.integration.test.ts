@@ -204,7 +204,6 @@ const COLLECTION_TABLES: Record<string, string> = {
   '/auth/sso': 'sso_providers',
   '/calendar/department': 'departments',
   '/calendar/tokens': 'user_calendar_tokens',
-  '/change-requests': 'change_requests',
   '/cost-plans': 'cost_plans',
   '/delegations': 'delegations',
   '/departments': 'departments',
@@ -267,7 +266,6 @@ const NAME_TABLES: Array<[RegExp, string]> = [
   [/attendance|record/, 'attendance_records'],
   [/approval/, 'pending_approvals'],
   [/rule/, 'responsibility_rules'],
-  [/request/, 'change_requests'],
   [/entity|delegat|employee|manager|approver|requester|proposer|target|member|partner|claimant|owner|user/, 'users'],
 ];
 
@@ -567,7 +565,7 @@ const loadFixtures = async (): Promise<void> => {
   };
   await strings('permission', 'SELECT code AS v FROM permissions ORDER BY id');
   await strings('organization', 'SELECT DISTINCT organization_name AS v FROM users WHERE organization_name IS NOT NULL');
-  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_matrix');
+  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows');
   await strings('module', 'SELECT code AS v FROM modules ORDER BY id');
   await strings('fieldKey', 'SELECT DISTINCT field_key AS v FROM user_custom_fields');
   await strings('setting', "SELECT CONCAT(category, '/', `key`) AS v FROM system_settings ORDER BY id");
@@ -852,7 +850,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /roles/bulk-assign | 5xx | 500': 900,
   'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
-  'DELETE /approval-workflows/{id} | undocumented-status | 400': 903,
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
   'DELETE /cost-plans/{id} | undocumented-status | 400': 903,
@@ -899,8 +896,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /calendar/aggregate.ics | undocumented-status | 400': 903,
   'GET /calendar/department/{id}.ics | undocumented-status | 400': 903,
   'GET /calendar/feed.ics | undocumented-status | 400': 903,
-  'GET /change-requests | undocumented-status | 400': 903,
-  'GET /change-requests/{id} | undocumented-status | 400': 903,
   'GET /cost-plans | undocumented-status | 400': 903,
   'GET /cost-plans/{id} | undocumented-status | 400': 903,
   'GET /departments | undocumented-status | 400': 903,
@@ -1002,9 +997,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /auth/login/challenge | undocumented-status | 400': 903,
   'POST /auth/refresh | undocumented-status | 400': 903,
   'POST /auth/refresh/logout | undocumented-status | 400': 903,
-  'POST /change-requests/{id}/apply | undocumented-status | 400': 903,
-  'POST /change-requests/{id}/approve | undocumented-status | 400': 903,
-  'POST /change-requests/{id}/cancel | undocumented-status | 400': 903,
   'POST /delegations | undocumented-status | 400': 903,
   'POST /delegations | undocumented-status | 403': 903,
   'POST /delegations | undocumented-status | 422': 903,
@@ -1102,7 +1094,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
   // #935: integer/decimal overflow reaches the database and returns 500.
-  'POST /approval-workflows | 5xx | 500': 935,
   'POST /departments/{id}/kiosks | 5xx | 500': 935,
   'POST /org/units/{id}/members | 5xx | 500': 935,
   'PUT /preferences/{userId} | 5xx | 500': 935,

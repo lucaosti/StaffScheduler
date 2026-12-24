@@ -51,7 +51,6 @@ const swapRow = (overrides: Record<string, unknown> = {}) => ({
 const workflow = {
   id: 10,
   changeType: 'ShiftSwap.Request',
-  requireAll: false,
   description: null,
   steps: [{ id: 20, workflowId: 10, stepOrder: 1, approverScope: 'unit_structure' }],
 };
@@ -334,6 +333,26 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       String(c[0]).includes("UPDATE shift_swap_offers SET status = 'open'")
     );
     expect(revertOffer).toBeDefined();
+  });
+
+  it('approves at once a step that belongs to the offer owner', async () => {
+    const { pool, execute, conn } = makePool();
+    execute
+      .mockResolvedValueOnce([[offerRow()], null] as Tuple)
+      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple);
+    conn.execute
+      .mockResolvedValueOnce([[{ status: 'open' }], null])
+      .mockResolvedValueOnce([{ insertId: 501 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValue([[swapRow()], null] as Tuple);
+    const swaps = new ShiftSwapService(pool as never);
+    const svc = new ShiftSwapOfferService(pool as never, swaps);
+    const internals = spyWorkflowResolution(svc);
+    jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 900, autoApprove: true } as never);
+    const approve = jest.spyOn(swaps, 'approve').mockResolvedValue({ id: 501, status: 'approved' } as never);
+
+    expect((await svc.claimOpenOffer(1, 9, 200)).status).toBe('approved');
+    expect(approve).toHaveBeenCalledWith(501, offerRow().user_id, expect.stringContaining('auto-approved'));
   });
 
   it('claims the offer end to end', async () => {

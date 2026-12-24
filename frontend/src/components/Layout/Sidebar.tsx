@@ -186,12 +186,6 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, drawerOpen = false }) => {
       requiredPermission: null,
     },
     {
-      path: '/change-requests',
-      icon: 'bi-pencil-square',
-      label: 'Change Requests',
-      requiredPermission: null,
-    },
-    {
       path: '/delegations',
       icon: 'bi-person-check',
       label: 'Delegations',
