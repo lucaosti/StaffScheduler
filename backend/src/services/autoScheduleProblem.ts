@@ -23,7 +23,7 @@
 import { DateUtils } from '../utils';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import type { OptimizationProblem } from '../optimization/types';
-import type { ContractLimits } from './EmploymentContractService';
+import type { DatedLimits } from './EmploymentContractService';
 import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
 
 /**
@@ -123,7 +123,7 @@ export interface ScheduleInputs {
    */
   held: HeldAssignment[];
   pairings: Array<{ employee_id: string; other_id: string; kind: 'apart' | 'requires' }>;
-  contractLimits: Map<number, ContractLimits>;
+  contracts: Map<number, DatedLimits[]>;
   /**
    * Weekly hours, consecutive days and minimum rest per employee, resolved
    * through the chain ComplianceEngine uses. Required for every employee in
@@ -258,8 +258,8 @@ export const carriedLoads = (
  * problem-wide limit at all.
  *
  * The contract's OTHER limits (minimum weekly hours, daily cap, days off) have
- * no policy or setting layer, so they still come from the contract directly,
- * with the preference row for minimum hours.
+ * no policy or setting layer, so they come from the contract directly, with
+ * the dates they hold for.
  *
  * WHAT IS ALREADY ON A DRAFT IS FIXED WORK (#963). A held assignment enters
  * the problem twice, through features both engines already enforce rather
@@ -308,20 +308,24 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
   return {
     shifts,
     employees: inputs.employees.map((e) => {
-      const limits = inputs.contractLimits.get(e.id);
       const working = inputs.workingTimeLimits.get(e.id);
       if (!working) throw new Error(`No working-time limits were resolved for employee ${e.id}`);
       return {
         id: String(e.id),
         max_hours_per_week: working.maxHoursPerWeek,
-        min_hours_per_week: limits?.minHoursPerWeek ?? e.min_hours_per_week,
+        min_hours_per_week: e.min_hours_per_week,
         max_consecutive_days: working.maxConsecutiveDays,
         min_hours_between_shifts: working.minRestHoursBetweenShifts,
-        // Absent when no contract sets one; the engines then fall back to the
-        // historical derived formula rather than leaving the day uncapped.
-        max_hours_per_day: limits?.maxHoursPerDay ?? undefined,
-        min_consecutive_days_off: limits?.minConsecutiveDaysOff ?? undefined,
-        min_days_off_per_period: limits?.minDaysOffPerPeriod ?? undefined,
+        // A limit a contract does not set is absent, never zero: the engines
+        // would read a zero as a real cap.
+        contract_terms: inputs.contracts.get(e.id)?.map((c) => ({
+          from: c.from,
+          to: c.to,
+          min_hours_per_week: c.minHoursPerWeek ?? undefined,
+          max_hours_per_day: c.maxHoursPerDay ?? undefined,
+          min_consecutive_days_off: c.minConsecutiveDaysOff ?? undefined,
+          min_days_off_per_period: c.minDaysOffPerPeriod ?? undefined,
+        })),
         // Steers the solver's search only — see the field's own doc comment
         // in optimization/types.ts for why this must never reach a log line
         // or an API response.
