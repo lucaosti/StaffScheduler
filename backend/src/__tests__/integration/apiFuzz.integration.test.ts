@@ -716,12 +716,6 @@ beforeAll(async () => {
     await conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
     return conn;
   }) as unknown as typeof mysql.createConnection);
-  const realCreatePool = mysql.createPool.bind(mysql);
-  const pinnedPool = jest.spyOn(mysql, 'createPool').mockImplementation(((options: mysql.PoolOptions) => {
-    const pool = realCreatePool(options);
-    pool.on('connection', (conn) => void conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]));
-    return pool;
-  }) as unknown as typeof mysql.createPool);
   try {
     await seedDemo();
   } finally {
