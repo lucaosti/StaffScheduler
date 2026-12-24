@@ -519,7 +519,7 @@ export async function manage(world: World, dept: SimDepartment, ctx: RoundContex
   // A one-week delegation of time-off approval to a deputy in the unit.
   if (people.length > 0 && maybe(0.3) && (world.can(head, 'delegation.manage') || world.can(head, 'delegation.self'))) {
     const deputy = rng.pick(people);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 3600_000).toISOString();
     const del = await c.post<{ id: number }>('/delegations', {
       delegateeId: deputy.userId,
       permissionCodes: ['timeoff.approve'],
