@@ -1042,10 +1042,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /shift-swap/{id}/decline | undocumented-status | 409': 903,
   'POST /shift-swap/open/{id}/cancel | undocumented-status | 400': 903,
   'POST /shifts/templates | undocumented-status | 400': 903,
-  'POST /time-off/{id}/approve | undocumented-status | 400': 903,
   'POST /time-off/{id}/cancel | undocumented-status | 403': 903,
-  'POST /time-off/{id}/reject | undocumented-status | 400': 903,
-  'POST /time-off/{id}/reject | undocumented-status | 409': 903,
   'POST /users | undocumented-status | 403': 903,
   'PUT /departments/{id} | undocumented-status | 400': 903,
   'PUT /departments/{id}/geofences/{geofenceId} | undocumented-status | 400': 903,
@@ -1097,7 +1094,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /preferences/{userId} | 5xx | 500': 935,
   // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
   'POST /integrations/payroll/export | 5xx | 500': 936,
-  'POST /time-off | 5xx | 500': 936,
   // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
   'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
   'GET /directory/vcard.vcf | valid-rejected | 400': 939,
