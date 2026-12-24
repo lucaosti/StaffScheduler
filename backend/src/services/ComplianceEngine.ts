@@ -22,6 +22,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 import {
   DEFAULT_WORKING_TIME_LIMITS,
   WorkingTimeLimitsService,
@@ -301,7 +302,7 @@ export const evaluateAssignmentCompliance = async (
        FROM shift_assignments sa
        JOIN shifts s ON sa.shift_id = s.id
       WHERE sa.user_id = ?
-        AND sa.status IN ('pending', 'confirmed')
+        AND ${ACTIVE_ASSIGNMENT}
         AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
     [userId, candidateDate, candidateDate]
   );

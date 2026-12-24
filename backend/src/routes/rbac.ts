@@ -10,7 +10,7 @@
  *   POST   /api/roles                        create a role
  *   GET    /api/roles/:id                     read a role
  *   PUT    /api/roles/:id                     update a role / its permissions
- *   DELETE /api/roles/:id                     delete a non-system role
+ *   DELETE /api/roles/:id                     delete a role, unless system or default
  *   POST   /api/roles/users/:userId           assign a role to a user
  *   DELETE /api/roles/users/:userId/:roleId   remove a role from a user
  *
@@ -21,7 +21,7 @@
 
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
-import { authenticate, requirePermission, requireModuleForUser, invalidateAuthContext } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, invalidateAuthContext } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { RbacService } from '../services/RbacService';
 import { RoleTimelineService } from '../services/RoleTimelineService';
@@ -76,6 +76,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
       name: res.locals.body.name,
       description: res.locals.body.description,
       permissionCodes: res.locals.body.permissionCodes,
+      isDefault: res.locals.body.isDefault,
     });
     res.json({ success: true, data: updated });
   });
@@ -138,7 +139,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
    * grant predating the audit log has no event, and an expired one produced no
    * event when it lapsed. See RoleTimelineService.
    */
-  roles.get('/users/:userId/timeline', requireModuleForUser('governance'), validateParams(userIdParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
+  roles.get('/users/:userId/timeline', requireModule('governance'), validateParams(userIdParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
     const data = await timeline.getTimeline({
       userId: res.locals.params.userId,
       ...(res.locals.query.since ? { since: res.locals.query.since } : {}),
@@ -147,7 +148,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
   });
 
   /** The same, from the role's side: everyone who has ever held it. */
-  roles.get('/:id/timeline', requireModuleForUser('governance'), validateParams(idParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
+  roles.get('/:id/timeline', requireModule('governance'), validateParams(idParam), validateQuery(roleTimelineQuery), async (_req: Request, res: Response) => {
     const data = await timeline.getTimeline({
       roleId: res.locals.params.id,
       ...(res.locals.query.since ? { since: res.locals.query.since } : {}),

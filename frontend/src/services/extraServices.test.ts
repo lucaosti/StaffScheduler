@@ -246,6 +246,20 @@ describe('employeeService extra', () => {
   });
 });
 
+describe('CSV imports', () => {
+  it('sends the file with the org unit and the first credential of everyone in it', async () => {
+    await employeeService.importEmployees('email', 4, { password: 'Temp1234!' });
+    expect(lastUrl()).toMatch(/\/import\/employees$/);
+    expect(JSON.parse(String(lastInit().body))).toEqual({ csv: 'email', orgUnitId: 4, defaultPassword: 'Temp1234!' });
+  });
+
+  it('sends the file of shifts', async () => {
+    await shiftService.importShifts('scheduleId');
+    expect(lastUrl()).toMatch(/\/import\/shifts$/);
+    expect(JSON.parse(String(lastInit().body))).toEqual({ csv: 'scheduleId' });
+  });
+});
+
 describe('shiftService extra', () => {
   it('updateShift / deleteShift', async () => {
     await shiftService.updateShift(1, { startTime: '08:00' } as never);

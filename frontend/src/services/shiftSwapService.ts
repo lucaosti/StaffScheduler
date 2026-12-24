@@ -29,7 +29,7 @@ type ClaimOpenOfferBody = NonNullable<
   paths['/shift-swap/open/{id}/claim']['post']['requestBody']
 >['content']['application/json'];
 
-export interface SwapCandidate {
+interface SwapCandidate {
   assignmentId: number;
   userId: number;
   userName: string;

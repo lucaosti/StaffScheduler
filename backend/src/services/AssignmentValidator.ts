@@ -39,7 +39,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
-import { SHIFT_OVERLAP_SQL, UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL, UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
 
 /** Anything that can run a prepared statement — a pool or a transaction connection. */
 type SqlExecutor = Pick<Pool, 'execute'>;
@@ -75,7 +75,7 @@ export class AssignmentValidator {
         JOIN shifts s ON sa.shift_id = s.id
         JOIN departments d ON s.department_id = d.id
         WHERE sa.user_id = ?
-        AND sa.status IN ('pending', 'confirmed')
+        AND ${ACTIVE_ASSIGNMENT}
         AND ${SHIFT_OVERLAP_SQL}`,
         [userId, date, date, candidateEnd, candidateStart]
       );
@@ -94,7 +94,8 @@ export class AssignmentValidator {
   }
 
   /**
-   * Returns true when no absence of the user keeps them off the shift.
+   * Returns true when no absence of the user keeps them off a shift, or an
+   * on-call period, at this time.
    *
    * An overnight shift is checked against its START date only, consistently
    * with how its hours are attributed (see `DateUtils.shiftBounds`). Someone
@@ -104,17 +105,19 @@ export class AssignmentValidator {
    */
   async checkUserAvailability(
     userId: number,
-    shiftId: number,
+    date: string | Date,
+    startTime: string,
+    endTime: string,
     executor: SqlExecutor = this.pool
   ): Promise<boolean> {
     try {
       const [rows] = await executor.execute<RowDataPacket[]>(
         `SELECT un.id
            FROM user_unavailability un
-           JOIN shifts s ON s.id = ?
+           JOIN (SELECT CAST(? AS DATE) AS date, CAST(? AS TIME) AS start_time, CAST(? AS TIME) AS end_time) s
           WHERE un.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL}
           LIMIT 1`,
-        [shiftId, userId]
+        [date, startTime, endTime, userId]
       );
 
       return rows.length === 0;

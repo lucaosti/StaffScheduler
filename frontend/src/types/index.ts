@@ -218,6 +218,13 @@ export interface Invited {
   invitationLink?: string | null;
 }
 
+/** What a CSV import created. */
+export interface CsvImportResult {
+  inserted: number;
+  /** One-time links to hand over; empty when the invitations were emailed. */
+  invitationLinks?: Array<{ email: string; link: string }>;
+}
+
 // Authentication types
 export interface LoginRequest {
   email: string;
@@ -286,9 +293,4 @@ export interface Module {
   description: string | null;
   isEnabled: boolean;
   updatedAt: string;
-}
-
-export interface ModuleWithOrgOverride extends Module {
-  effectiveEnabled: boolean;
-  orgOverride: boolean | null;
 }

@@ -12,25 +12,13 @@ import { useEnabledModules } from '../../hooks/useModules';
 
 const mockListModules = jest.fn();
 const mockListEnabledModules = jest.fn();
-const mockListModulesForOrg = jest.fn();
 const mockSetModuleEnabled = jest.fn();
-const mockSetModuleOrgOverride = jest.fn();
-const mockRemoveModuleOrgOverride = jest.fn();
 
 jest.mock('../../services/moduleService', () => ({
   listModules: () => mockListModules(),
   listEnabledModules: () => mockListEnabledModules(),
-  listModulesForOrg: (org: string) => mockListModulesForOrg(org),
   setModuleEnabled: (code: string, isEnabled: boolean, justification?: string) =>
     mockSetModuleEnabled(code, isEnabled, justification),
-  setModuleOrgOverride: (code: string, org: string, isEnabled: boolean, justification?: string) =>
-    mockSetModuleOrgOverride(code, org, isEnabled, justification),
-  removeModuleOrgOverride: (code: string, org: string) => mockRemoveModuleOrgOverride(code, org),
-}));
-
-const mockUseAuth = jest.fn();
-jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => mockUseAuth(),
 }));
 
 const MODULES = [
@@ -38,24 +26,9 @@ const MODULES = [
   { id: 2, code: 'audit', name: 'Audit', description: 'Audit logging', isEnabled: false, updatedAt: '2024-01-01' },
 ];
 
-const ORG_MODULES = [
-  {
-    id: 1, code: 'scheduling', name: 'Scheduling', description: null, isEnabled: true, updatedAt: '2024-01-01',
-    effectiveEnabled: false, orgOverride: false,
-  },
-  {
-    id: 2, code: 'audit', name: 'Audit', description: null, isEnabled: false, updatedAt: '2024-01-01',
-    effectiveEnabled: false, orgOverride: null,
-  },
-];
-
 beforeEach(() => {
-  mockUseAuth.mockReturnValue({ user: { id: 1, organizationName: 'Test Org' } });
   mockListModules.mockResolvedValue({ success: true, data: MODULES });
-  mockListModulesForOrg.mockResolvedValue({ success: true, data: ORG_MODULES });
   mockSetModuleEnabled.mockResolvedValue({ success: true, data: { ...MODULES[1], isEnabled: true } });
-  mockSetModuleOrgOverride.mockResolvedValue({ success: true, data: {} });
-  mockRemoveModuleOrgOverride.mockResolvedValue({ success: true });
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -66,7 +39,7 @@ describe('<ModulesSection />', () => {
     expect(screen.getByRole('status', { hidden: true })).toBeInTheDocument();
   });
 
-  it('renders the global module list after loading', async () => {
+  it('renders the module list after loading', async () => {
     render(<ModulesSection />);
     expect(await screen.findByText('Scheduling')).toBeInTheDocument();
     expect(screen.getByText('Audit')).toBeInTheDocument();
@@ -107,7 +80,7 @@ describe('<ModulesSection />', () => {
 
     expect(mockSetModuleEnabled).toHaveBeenCalledWith('audit', true, 'Needed for compliance');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByText(/enabled globally/i)).toBeInTheDocument();
+    expect(await screen.findByText(/'audit' enabled/i)).toBeInTheDocument();
   });
 
   it('updates what the rest of the app sees, without a reload', async () => {
@@ -155,67 +128,5 @@ describe('<ModulesSection />', () => {
     render(<ModulesSection />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(await screen.findByText(/network error/i)).toBeInTheDocument();
-  });
-
-  it('loads org modules when Load button is clicked', async () => {
-    render(<ModulesSection />);
-    await screen.findByText('Scheduling');
-
-    const orgInput = screen.getByLabelText(/organisation name/i);
-    await userEvent.clear(orgInput);
-    await userEvent.type(orgInput, 'My Hospital');
-
-    await userEvent.click(screen.getByRole('button', { name: /^load$/i }));
-
-    await waitFor(() => expect(mockListModulesForOrg).toHaveBeenCalledWith('My Hospital'));
-    expect(await screen.findByText('Per-Organisation Overrides')).toBeInTheDocument();
-  });
-
-  it('calls setModuleOrgOverride when an org override is set', async () => {
-    render(<ModulesSection />);
-    await screen.findByText('Scheduling');
-
-    const orgInput = screen.getByLabelText(/organisation name/i);
-    await userEvent.clear(orgInput);
-    await userEvent.type(orgInput, 'Test Org');
-    await userEvent.click(screen.getByRole('button', { name: /^load$/i }));
-
-    // Wait for org modules to appear
-    await screen.findAllByRole('button', { name: /set org override enabled for scheduling/i });
-
-    await userEvent.click(screen.getByRole('button', { name: /set org override enabled for scheduling/i }));
-    await userEvent.click(screen.getByRole('button', { name: /^enable$/i }));
-
-    expect(mockSetModuleOrgOverride).toHaveBeenCalledWith('scheduling', 'Test Org', true, undefined);
-  });
-
-  it('calls removeModuleOrgOverride when Reset is clicked', async () => {
-    render(<ModulesSection />);
-    await screen.findByText('Scheduling');
-
-    // Preload with the user's org (pre-filled from user context)
-    await userEvent.click(screen.getByRole('button', { name: /load/i }));
-    // scheduling has orgOverride=false → Reset button should be visible (aria-label: "Reset override for Scheduling")
-    const resetBtn = await screen.findByRole('button', { name: /reset override for scheduling/i });
-    await userEvent.click(resetBtn);
-
-    expect(mockRemoveModuleOrgOverride).toHaveBeenCalled();
-    expect(await screen.findByText(/override.*removed/i)).toBeInTheDocument();
-  });
-
-  it('shows org error when listModulesForOrg fails', async () => {
-    mockListModulesForOrg.mockRejectedValue(new Error('Org not found'));
-    render(<ModulesSection />);
-    await screen.findByText('Scheduling');
-
-    await userEvent.click(screen.getByRole('button', { name: /^load$/i }));
-
-    expect(await screen.findByText(/org not found/i)).toBeInTheDocument();
-  });
-
-  it('pre-fills org name from user context', async () => {
-    render(<ModulesSection />);
-    const orgInput = (await screen.findByLabelText(/organisation name/i)) as HTMLInputElement;
-    expect(orgInput.value).toBe('Test Org');
   });
 });

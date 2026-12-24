@@ -17,7 +17,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { PendingApprovalService } from './PendingApprovalService';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
@@ -130,7 +130,7 @@ export class DashboardService {
         JOIN shifts s ON sa.shift_id = s.id
         WHERE ${MONTH_WINDOW}
           AND ${shown}
-          AND sa.status = 'confirmed'
+          AND ${WORKED_ASSIGNMENT}
       `;
 
     const monthlyCostQuery = `
@@ -263,7 +263,7 @@ export class DashboardService {
          FROM shifts s
          JOIN departments d ON d.id = s.department_id
          LEFT JOIN shift_assignments sa
-           ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
+           ON sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.date >= CURDATE()
           AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
           AND s.status IN ('open', 'assigned', 'confirmed')

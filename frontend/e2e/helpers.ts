@@ -78,24 +78,32 @@ export async function employeePage(browser: Browser, options: PageOptions = {}):
   return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
-/** Opens the approvals inbox and returns the row of one request, which may be absent. */
-export async function inboxRow(page: Page, entity: string, id: number): Promise<Locator> {
+/** Opens the approvals inbox and returns the row of the request described so, which may be absent. */
+export async function inboxRow(page: Page, description: string): Promise<Locator> {
   await page.goto('/approvals/pending');
   // Loaded, so that an absent row means "not yours" and not "not yet".
   await expect(page.getByRole('table').or(page.getByText('No pending approvals for you.'))).toBeVisible();
-  return page.getByRole('row').filter({ hasText: new RegExp(`${entity} #${id}\\b`) });
+  return page.getByRole('row').filter({ hasText: description });
 }
 
 type Account = { email: string; password: string };
 
 /**
- * Signs in without the form. The backend allows ten logins per address in 15
- * minutes; it trusts one proxy here, so a random forwarded address keeps these
- * logins out of the limit the browser's logins share.
+ * The backend allows ten logins per address in 15 minutes; it trusts one proxy
+ * here, so a random forwarded address gives each login a limit of its own.
  */
+const ownAddress = () => ({ 'X-Forwarded-For': `10.0.${randomInt(256)}.${randomInt(256)}` });
+
+/** Gives the logins of the page's form an address of their own, as `apiLogin` has. */
+export async function loginFromOwnAddress(page: Page): Promise<void> {
+  await page.route('**/auth/login', (route) =>
+    route.continue({ headers: { ...route.request().headers(), ...ownAddress() } })
+  );
+}
+
+/** Signs in without the form. */
 export async function apiLogin(request: APIRequestContext, data: Account & { code?: string }): Promise<APIResponse> {
-  const address = `10.0.${randomInt(256)}.${randomInt(256)}`;
-  return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': address } });
+  return request.post('/api/v1/auth/login', { data, headers: ownAddress() });
 }
 
 /** The rows of an API list, as the signed-in page may see them. */
@@ -120,7 +128,8 @@ export async function newAccountPage(
   const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
   const orgUnitId = await idOf('org/units', unitName ?? 'Surgery');
   const created = await admin.request.post('/api/v1/users', {
-    data: { ...account, firstName: 'New', lastName: role, orgUnitId },
+    // No default role: it is organization-wide, and would widen a role held for one unit.
+    data: { ...account, firstName: 'New', lastName: role, orgUnitId, roleIds: [] },
   });
   expect(created.status()).toBe(201);
   const granted = await admin.request.post(`/api/v1/roles/users/${(await created.json()).data.id}`, {
@@ -142,6 +151,7 @@ export async function newAccountPage(
  * Sign in via the real login form and wait for redirect to /dashboard.
  */
 export async function login(page: Page, email: string, password: string): Promise<void> {
+  await loginFromOwnAddress(page);
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);

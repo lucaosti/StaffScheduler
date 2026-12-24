@@ -15,6 +15,12 @@ import { OrgUnitService } from '../services/OrgUnitService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { PolicyService } from '../services/PolicyService';
 import { PolicyValidator } from '../services/PolicyValidator';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -1082,21 +1088,9 @@ describe('EmployeeLoanService extended', () => {
       .mockResolvedValueOnce([[loanRow({ id: 1, status: 'rejected' })], null] as Tuple)
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)
       .mockResolvedValueOnce([
-        [
-          {
-            id: 1,
-            user_id: 99,
-            type: 'loan.rejected',
-            title: 't',
-            body: null,
-            link: null,
-            is_read: 0,
-            created_at: 'x',
-            read_at: null,
-          },
-        ],
+        [{ id: 1, name: 'Klara Demo', from_unit: 'A', to_unit: 'B', start_date: '2026-05-10', end_date: '2026-05-15' }],
         null,
-      ] as Tuple);
+      ] as Tuple); // what the loan is about
     const svc = new EmployeeLoanService(pool);
     const r = await svc.reject(1, 99, 'no');
     expect(r.status).toBe('rejected');
@@ -1131,13 +1125,6 @@ describe('EmployeeLoanService extended', () => {
         null,
       ] as Tuple);
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Cannot cancel/);
-  });
-
-  it('isOnLoan zero when count missing', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
-    const svc = new EmployeeLoanService(pool);
-    expect(await svc.isOnLoan(7, 2, '2026-05-12')).toBe(false);
   });
 
   it('getById returns null when missing', async () => {

@@ -27,7 +27,8 @@ import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { inClause, SHIFT_OVERLAP_SQL, UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL, UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
+import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -216,7 +217,7 @@ export class AssignmentOrchestrator {
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0
@@ -233,7 +234,7 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM shift_assignments sa
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
           AND NOT EXISTS (
@@ -241,12 +242,7 @@ export class AssignmentOrchestrator {
             JOIN shifts s ON s.id = ?
             WHERE un.user_id = u.id AND ${UNAVAILABLE_FOR_SHIFT_SQL}
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM shift_skills ss
-            WHERE ss.shift_id = ? AND NOT EXISTS (
-              SELECT 1 FROM user_skills us WHERE us.user_id = u.id AND us.skill_id = ss.skill_id
-            )
-          )
+          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
           ORDER BY u.last_name, u.first_name`,
           [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftId, shiftId]
         );

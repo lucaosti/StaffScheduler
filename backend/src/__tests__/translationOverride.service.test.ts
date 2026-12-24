@@ -1,11 +1,6 @@
 /**
- * Translation override CRUD, and the org-scoped resolution
+ * Translation override CRUD, one row per locale, and the lookup
  * `GET /api/i18n/overrides` reads through.
- *
- * The behaviour worth testing here is the NULL-fallback resolution order —
- * the organization's own row wins over the platform-wide one, same shape as
- * `SsoProviderService.listPublic` — and the upsert-by-(organizationName,
- * locale) semantics the unique key enforces.
  *
  * @author Luca Ostinelli
  */
@@ -22,7 +17,6 @@ const makePool = () => {
 
 const overrideRow = (over: Record<string, unknown> = {}) => ({
   id: 1,
-  organization_name: null,
   locale: 'en',
   overrides: JSON.stringify({ 'auth.signIn': 'Sign in' }),
   created_at: new Date('2026-08-01T00:00:00Z'),
@@ -31,48 +25,35 @@ const overrideRow = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('TranslationOverrideService.list', () => {
-  it('returns every row, most specific first per the SQL ordering', async () => {
+  it('returns every row', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
-      [overrideRow(), overrideRow({ id: 2, organization_name: 'Acme', overrides: JSON.stringify({ a: 'b' }) })],
+      [overrideRow(), overrideRow({ id: 2, locale: 'it', overrides: JSON.stringify({ a: 'b' }) })],
       undefined,
     ]);
 
     const rows = await new TranslationOverrideService(pool).list();
     expect(rows).toHaveLength(2);
-    expect(rows[1].organizationName).toBe('Acme');
+    expect(rows[1].locale).toBe('it');
     expect(rows[1].overrides).toEqual({ a: 'b' });
   });
 });
 
-describe('TranslationOverrideService.resolveForOrganization', () => {
-  it('returns the organization-specific row when one exists', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [overrideRow({ organization_name: 'Acme', overrides: JSON.stringify({ a: 'b' }) })],
-      undefined,
-    ]);
-
-    const result = await new TranslationOverrideService(pool).resolveForOrganization('Acme', 'en');
-    expect(result).toEqual({ a: 'b' });
-  });
-
-  it('falls back to the platform-wide row when the organization has none', async () => {
+describe('TranslationOverrideService.forLocale', () => {
+  it('returns the overrides of the locale', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[overrideRow()], undefined]);
 
-    const result = await new TranslationOverrideService(pool).resolveForOrganization('Acme', 'en');
+    const result = await new TranslationOverrideService(pool).forLocale('en');
     expect(result).toEqual({ 'auth.signIn': 'Sign in' });
-    const [sql, params] = execute.mock.calls[0];
-    expect(String(sql)).toContain('organization_name IS NULL OR organization_name = ?');
-    expect(params).toEqual(['en', 'Acme']);
+    expect(execute.mock.calls[0][1]).toEqual(['en']);
   });
 
-  it('returns an empty map when neither row exists', async () => {
+  it('returns an empty map when there are none', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], undefined]);
 
-    const result = await new TranslationOverrideService(pool).resolveForOrganization(null, 'en');
+    const result = await new TranslationOverrideService(pool).forLocale('en');
     expect(result).toEqual({});
   });
 });
@@ -99,22 +80,20 @@ describe('TranslationOverrideService.create', () => {
     execute.mockResolvedValueOnce([[overrideRow()], undefined]);
 
     const created = await new TranslationOverrideService(pool).create({
-      organizationName: null,
       locale: 'en',
       overrides: { 'auth.signIn': 'Sign in' },
     });
 
     expect(created.overrides).toEqual({ 'auth.signIn': 'Sign in' });
-    expect(created.organizationName).toBeNull();
+    expect(created.locale).toBe('en');
   });
 
-  it('upserts on the (organizationName, locale) unique key', async () => {
+  it('upserts on the locale', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ insertId: 1 }, undefined]);
     execute.mockResolvedValueOnce([[overrideRow()], undefined]);
 
     await new TranslationOverrideService(pool).create({
-      organizationName: 'Acme',
       locale: 'en',
       overrides: { a: 'b' },
     });
@@ -129,7 +108,7 @@ describe('TranslationOverrideService.create', () => {
     execute.mockResolvedValueOnce([[], undefined]);
 
     await expect(
-      new TranslationOverrideService(pool).create({ organizationName: null, locale: 'en', overrides: {} })
+      new TranslationOverrideService(pool).create({ locale: 'en', overrides: {} })
     ).rejects.toThrow('Failed to create translation override');
   });
 });

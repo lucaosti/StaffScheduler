@@ -44,7 +44,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { shiftBoundsMs } from '../optimization/shiftTime';
-import { inClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface TimelineLane {
@@ -61,7 +61,8 @@ export interface TimelineBar {
   end: string;
   label: string;
   source: string;
-  status: string;
+  /** Only a shift assignment has one. */
+  status?: string;
 }
 
 export interface Timeline {
@@ -90,7 +91,7 @@ interface SourceRow extends RowDataPacket {
   start_time: string;
   end_time: string;
   label: string;
-  status: string;
+  status?: string;
 }
 
 interface TimelineSource {
@@ -120,7 +121,7 @@ const SOURCES: TimelineSource[] = [
            JOIN shifts s ON s.id = sa.shift_id
            JOIN departments d ON d.id = s.department_id
            JOIN users u ON u.id = sa.user_id
-          WHERE sa.status IN ('pending', 'confirmed', 'completed')
+          WHERE ${ACTIVE_ASSIGNMENT}
             AND ${visibleSchedule(draftUnitIds)}
             AND s.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
           ORDER BY s.date, s.start_time`,
@@ -136,14 +137,12 @@ const SOURCES: TimelineSource[] = [
         `SELECT oca.user_id,
                 CONCAT(u.first_name, ' ', u.last_name) AS user_name,
                 ocp.date, ocp.start_time, ocp.end_time,
-                CONCAT('On call — ', d.name) AS label,
-                oca.status
+                CONCAT('On call — ', d.name) AS label
            FROM on_call_assignments oca
            JOIN on_call_periods ocp ON ocp.id = oca.period_id
            JOIN departments d ON d.id = ocp.department_id
            JOIN users u ON u.id = oca.user_id
-          WHERE oca.status IN ('pending', 'confirmed')
-            AND ocp.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
+          WHERE ocp.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
           ORDER BY ocp.date, ocp.start_time`,
         [from, to]
       );

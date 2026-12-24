@@ -21,19 +21,23 @@ import TwoFactorSection from '../Settings/TwoFactorSection';
 import GeofenceSection from '../Settings/GeofenceSection';
 import KioskDevicesSection from '../Settings/KioskDevicesSection';
 import CostPlansSection from '../Settings/CostPlansSection';
+import WebhooksSection from '../Settings/WebhooksSection';
 import TranslationOverridesSection from '../Settings/TranslationOverridesSection';
+import SsoProvidersSection from '../Settings/SsoProvidersSection';
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
   const { isModuleOn } = useEnabledModules();
   const isAdmin = can(user, 'settings.manage');
   const canManageKiosks = isAdmin && isModuleOn('kiosk');
+  const canManageSso = isAdmin && isModuleOn('sso');
   // Separate from `isAdmin`: deciding what the organization is measured
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
   const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
+  const canManageWebhooks = isAdmin && isModuleOn('integrations');
 
-  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'translations'>('personal');
+  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations' | 'sso'>('personal');
 
   return (
     <div className="container-fluid py-4">
@@ -56,7 +60,7 @@ const Settings: React.FC = () => {
                 className={`nav-link ${activeTab === 'personal' ? 'active' : ''}`}
                 onClick={() => setActiveTab('personal')}
               >
-                <i className="bi bi-person me-2"></i>Personal
+                <i className="bi bi-person me-2" aria-hidden="true"></i>Personal
               </button>
             </li>
             <li className="nav-item">
@@ -64,7 +68,7 @@ const Settings: React.FC = () => {
                 className={`nav-link ${activeTab === 'work' ? 'active' : ''}`}
                 onClick={() => setActiveTab('work')}
               >
-                <i className="bi bi-briefcase me-2"></i>Work Preferences
+                <i className="bi bi-briefcase me-2" aria-hidden="true"></i>Work Preferences
               </button>
             </li>
             <li className="nav-item">
@@ -72,7 +76,7 @@ const Settings: React.FC = () => {
                 className={`nav-link ${activeTab === 'calendar' ? 'active' : ''}`}
                 onClick={() => setActiveTab('calendar')}
               >
-                <i className="bi bi-calendar-event me-2"></i>Calendar
+                <i className="bi bi-calendar-event me-2" aria-hidden="true"></i>Calendar
               </button>
             </li>
             <li className="nav-item">
@@ -80,7 +84,7 @@ const Settings: React.FC = () => {
                 className={`nav-link ${activeTab === 'security' ? 'active' : ''}`}
                 onClick={() => setActiveTab('security')}
               >
-                <i className="bi bi-shield-lock me-2"></i>Security
+                <i className="bi bi-shield-lock me-2" aria-hidden="true"></i>Security
               </button>
             </li>
             {isAdmin && (
@@ -89,7 +93,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'system' ? 'active' : ''}`}
                   onClick={() => setActiveTab('system')}
                 >
-                  <i className="bi bi-gear me-2"></i>System
+                  <i className="bi bi-gear me-2" aria-hidden="true"></i>System
                 </button>
               </li>
             )}
@@ -99,7 +103,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'modules' ? 'active' : ''}`}
                   onClick={() => setActiveTab('modules')}
                 >
-                  <i className="bi bi-toggles me-2"></i>Modules
+                  <i className="bi bi-toggles me-2" aria-hidden="true"></i>Modules
                 </button>
               </li>
             )}
@@ -109,7 +113,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'fields' ? 'active' : ''}`}
                   onClick={() => setActiveTab('fields')}
                 >
-                  <i className="bi bi-input-cursor-text me-2"></i>Employee Fields
+                  <i className="bi bi-input-cursor-text me-2" aria-hidden="true"></i>Employee Fields
                 </button>
               </li>
             )}
@@ -119,7 +123,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'geofences' ? 'active' : ''}`}
                   onClick={() => setActiveTab('geofences')}
                 >
-                  <i className="bi bi-geo-alt me-2"></i>Geofences
+                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>Geofences
                 </button>
               </li>
             )}
@@ -129,7 +133,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'kiosks' ? 'active' : ''}`}
                   onClick={() => setActiveTab('kiosks')}
                 >
-                  <i className="bi bi-tablet me-2"></i>Kiosk Devices
+                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>Kiosk Devices
                 </button>
               </li>
             )}
@@ -139,7 +143,17 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'costPlans' ? 'active' : ''}`}
                   onClick={() => setActiveTab('costPlans')}
                 >
-                  <i className="bi bi-cash-coin me-2"></i>Cost Plans
+                  <i className="bi bi-cash-coin me-2" aria-hidden="true"></i>Cost Plans
+                </button>
+              </li>
+            )}
+            {canManageWebhooks && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'webhooks' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('webhooks')}
+                >
+                  <i className="bi bi-broadcast me-2" aria-hidden="true"></i>Webhooks
                 </button>
               </li>
             )}
@@ -149,7 +163,17 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'translations' ? 'active' : ''}`}
                   onClick={() => setActiveTab('translations')}
                 >
-                  <i className="bi bi-translate me-2"></i>Translations
+                  <i className="bi bi-translate me-2" aria-hidden="true"></i>Translations
+                </button>
+              </li>
+            )}
+            {canManageSso && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'sso' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('sso')}
+                >
+                  <i className="bi bi-box-arrow-in-right me-2" aria-hidden="true"></i>Single Sign-On
                 </button>
               </li>
             )}
@@ -169,9 +193,7 @@ const Settings: React.FC = () => {
 
       {activeTab === 'modules' && isAdmin && <ModulesSection />}
 
-      {activeTab === 'fields' && isAdmin && (
-        <FieldPolicySection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'fields' && isAdmin && <FieldPolicySection />}
 
       {activeTab === 'geofences' && canManageKiosks && <GeofenceSection />}
 
@@ -179,9 +201,11 @@ const Settings: React.FC = () => {
 
       {activeTab === 'costPlans' && canManageCostPlans && <CostPlansSection />}
 
-      {activeTab === 'translations' && isAdmin && (
-        <TranslationOverridesSection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'webhooks' && canManageWebhooks && <WebhooksSection />}
+
+      {activeTab === 'translations' && isAdmin && <TranslationOverridesSection />}
+
+      {activeTab === 'sso' && canManageSso && <SsoProvidersSection />}
     </div>
   );
 };

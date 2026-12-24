@@ -19,7 +19,7 @@
  * - POST   /api/org/loans                    create loan request (manager)
  * - POST   /api/org/loans/:id/approve        approve (approver)
  * - POST   /api/org/loans/:id/reject         reject (approver)
- * - POST   /api/org/loans/:id/cancel         cancel (requester)
+ * - POST   /api/org/loans/:id/cancel         cancel (requester) or end an approved one (receiving unit too)
  *
  * MEMBERSHIP AND LOAN WRITES ARE SCOPED (#813). Membership is what org-unit
  * scope is computed from, so an unscoped membership write was a way around
@@ -36,7 +36,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, userHasPermission } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, publicHolidayBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
 import { OrgUnitService } from '../services/OrgUnitService';
@@ -67,8 +67,8 @@ export const createOrgRouter = (pool: Pool): Router => {
   const memberAuthority = new UserAuthorityService(pool, 'employee.manage');
 
   router.use(authenticate);
-  router.use('/loans', requireModuleForUser('loans'));
-  router.use(['/authority', '/history'], requireModuleForUser('governance'));
+  router.use('/loans', requireModule('loans'));
+  router.use(['/authority', '/history'], requireModule('governance'));
 
   // ------------- Org units -------------
 
@@ -276,16 +276,16 @@ export const createOrgRouter = (pool: Pool): Router => {
   });
 
   router.post('/loans/:id/approve', requirePermission('loan.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
-    const updated = await loans.approve(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await loans.approve(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
   router.post('/loans/:id/reject', requirePermission('loan.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
-    const updated = await loans.reject(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await loans.reject(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
-  router.post('/loans/:id/cancel', validateParams(idParam), async (req: Request, res: Response) => {
+  router.post('/loans/:id/cancel', validateParams(idParam), scope.ownerOr('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
     const updated = await loans.cancel(res.locals.params.id, req.user!.id);
     res.json({ success: true, data: updated });
   });

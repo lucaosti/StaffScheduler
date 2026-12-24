@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -49,22 +49,6 @@ export class ScheduleService {
     this.orchestrator = new ScheduleOptimizationOrchestrator(pool);
     this.notifications = new NotificationService(pool);
     this.webhooks = new WebhookService(pool);
-  }
-
-  /**
-   * Resolves the acting user's `organization_name` — the tag webhook
-   * subscriptions are scoped by. Best-effort: a missing/unresolvable actor
-   * means no organization to dispatch against, not an error, since these
-   * dispatch calls sit alongside a notification loop that is itself
-   * best-effort (notifyAsync swallows its own failures).
-   */
-  private async resolveOrganization(actorId?: number | null): Promise<string | null> {
-    if (!actorId) return null;
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT organization_name FROM users WHERE id = ? LIMIT 1`,
-      [actorId]
-    );
-    return (rows[0]?.organization_name as string | null) ?? null;
   }
 
   async createSchedule(scheduleData: CreateScheduleRequest): Promise<Schedule> {
@@ -131,7 +115,7 @@ export class ScheduleService {
     selfId = 0
   ): Promise<void> {
     // Calendar days as `YYYY-MM-DD`, which compare correctly as strings.
-    if (period.startDate >= period.endDate) throw new ConflictError('End date must be after start date');
+    if (period.startDate > period.endDate) throw new ConflictError('End date must not be before start date');
 
     // FOR UPDATE acquires gap locks under InnoDB REPEATABLE READ, preventing
     // concurrent INSERTs in the same date window from racing past this check.
@@ -164,7 +148,7 @@ export class ScheduleService {
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
         LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id = ?
         GROUP BY s.id`,
         [id]
@@ -216,7 +200,7 @@ export class ScheduleService {
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
         LEFT JOIN shifts sh ON s.id = sh.schedule_id
-        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const conditions: string[] = [];
@@ -667,7 +651,7 @@ export class ScheduleService {
           `SELECT DISTINCT sa.user_id
              FROM shift_assignments sa
              JOIN shifts s ON s.id = sa.shift_id
-            WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
+            WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
           [id]
         );
         for (const row of assignedRows) {
@@ -681,18 +665,15 @@ export class ScheduleService {
         }
 
         // Best-effort, same as the notification loop above: a webhook
-        // subscriber (if the acting organization has any) hears about the
-        // publish as one event, not once per assigned employee.
-        const organizationName = await this.resolveOrganization(actorId);
-        if (organizationName) {
-          this.webhooks
-            .dispatch(organizationName, 'schedule.published', {
-              scheduleId: id,
-              name: publishedSchedule.name,
-              publishedAt: publishedSchedule.publishedAt,
-            })
-            .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
-        }
+        // subscriber hears about the publish as one event, not once per
+        // assigned employee.
+        this.webhooks
+          .dispatch('schedule.published', {
+            scheduleId: id,
+            name: publishedSchedule.name,
+            publishedAt: publishedSchedule.publishedAt,
+          })
+          .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
 
         return publishedSchedule;
       } catch (error) {

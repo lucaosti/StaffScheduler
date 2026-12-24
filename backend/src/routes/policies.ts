@@ -18,7 +18,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
 import { createPolicyExceptionBody, createPolicyBody, updatePolicyBody, validateAssignmentBody, optionalNotesBody, idParam, codeParam, policyExceptionListQuery } from '../schemas';
 import { PolicyService } from '../services/PolicyService';
@@ -43,7 +43,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
   const audit = new AuditLogService(pool);
 
   router.use(authenticate);
-  router.use('/exceptions', requireModuleForUser('policy_exceptions'));
+  router.use('/exceptions', requireModule('policy_exceptions'));
 
   // ------------- Compliance presets (declared before /:id) -------------
 
@@ -65,7 +65,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
 
   // ------------- Validation -------------
 
-  router.post('/validate/assignment', requirePermission('assignment.manage'), validateBody(validateAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.reach('assignment.manage', 'user', 'body.userId'), async (_req: Request, res: Response) => {
+  router.post('/validate/assignment', requirePermission('assignment.manage'), validateBody(validateAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.place('assignment.manage', 'body.shiftId', 'body.userId'), async (_req: Request, res: Response) => {
     const result = await validator.validateAssignment({
       userId: res.locals.body.userId,
       shiftId: res.locals.body.shiftId,
@@ -108,8 +108,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
     const updated = await exceptions.approve(
       res.locals.params.id,
       req.user!.id,
-      (res.locals.body.notes as string | null | undefined) ?? null,
-      req.user!.organizationName ?? null
+      (res.locals.body.notes as string | null | undefined) ?? null
     );
     res.json({ success: true, data: updated });
   });
@@ -118,8 +117,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
     const updated = await exceptions.reject(
       res.locals.params.id,
       req.user!.id,
-      (res.locals.body.notes as string | null | undefined) ?? null,
-      req.user!.organizationName ?? null
+      (res.locals.body.notes as string | null | undefined) ?? null
     );
     res.json({ success: true, data: updated });
   });

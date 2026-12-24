@@ -98,10 +98,8 @@ const PendingApprovals: React.FC = () => {
               <table className="table table-hover mb-0">
                 <thead className="table-light">
                   <tr>
-                    <th scope="col">#</th>
+                    <th scope="col">{t('approvals.columns.request')}</th>
                     <th scope="col">{t('approvals.columns.changeType')}</th>
-                    <th scope="col">{t('approvals.columns.entity')}</th>
-                    <th scope="col">{t('approvals.columns.proposerId')}</th>
                     <th scope="col">{t('approvals.columns.step')}</th>
                     <th scope="col">{t('approvals.columns.status')}</th>
                     <th scope="col">{t('approvals.columns.created')}</th>

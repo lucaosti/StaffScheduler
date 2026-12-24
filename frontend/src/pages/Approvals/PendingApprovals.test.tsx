@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import PendingApprovals from './PendingApprovals';
@@ -63,23 +63,19 @@ const ITEM_1: PendingApprovalItem = {
   createdAt: '2024-01-15T10:00:00.000Z',
   updatedAt: '2024-01-15T10:00:00.000Z',
   changeType: 'TimeOff.Request',
-  targetEntityType: 'time_off_request',
-  targetEntityId: null,
-  proposedPayload: { days: 3, type: 'vacation' },
+  description: 'Klara Demo asks for time off (vacation) from 2024-02-01 to 2024-02-03',
   justification: 'Family event',
-  proposerUserId: 3,
 };
 
 const ITEM_2: PendingApprovalItem = {
   ...ITEM_1,
   id: 2,
-  timeOffRequestId: 11,
+  timeOffRequestId: null,
+  employeeLoanId: 11,
   status: 'approved',
-  changeType: 'Schedule.Change',
-  targetEntityId: 42,
-  proposedPayload: { shiftId: 42 },
+  changeType: 'Loan.Request',
+  description: 'Surgery lends Luca Demo to Pediatrics from 2024-03-01 to 2024-03-05',
   justification: null,
-  proposerUserId: 7,
 };
 
 const makeResponse = (items: PendingApprovalItem[] = [ITEM_1, ITEM_2]) => ({
@@ -115,10 +111,12 @@ describe('<PendingApprovals />', () => {
     expect(screen.getByRole('heading', { name: /pending approvals/i })).toBeInTheDocument();
   });
 
-  it('shows items after loading', async () => {
+  it('says what each request is about and its type in words', async () => {
     render(<PendingApprovals />);
-    expect(await screen.findByText('TimeOff.Request')).toBeInTheDocument();
-    expect(screen.getByText('Schedule.Change')).toBeInTheDocument();
+    const timeOff = (await screen.findByText(ITEM_1.description)).closest('tr')!;
+    expect(within(timeOff).getByText('Time off')).toBeInTheDocument();
+    const loan = screen.getByText(ITEM_2.description).closest('tr')!;
+    expect(within(loan).getByText('Loan to another unit')).toBeInTheDocument();
   });
 
   it('shows empty state when no items', async () => {
@@ -135,30 +133,30 @@ describe('<PendingApprovals />', () => {
 
   it('shows Approve and Reject buttons only for pending items', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
     // ITEM_1 is pending → has approve and reject buttons
-    expect(screen.getByRole('button', { name: /approve — timeoff.request #1/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /reject — timeoff.request #1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /approve — klara demo asks for time off/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reject — klara demo asks for time off/i })).toBeInTheDocument();
 
     // ITEM_2 is approved → no approve/reject buttons for it
-    expect(screen.queryByRole('button', { name: /approve — schedule.change #2/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /approve — surgery lends luca demo/i })).not.toBeInTheDocument();
   });
 
   it('opens approve modal when Approve is clicked', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
-    expect(screen.getByRole('dialog', { name: /approve — timeoff.request #1/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /approve — klara demo asks for time off/i }));
+    expect(screen.getByRole('dialog', { name: /approve — klara demo asks for time off/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/note/i)).toBeInTheDocument();
   });
 
   it('calls approvePendingItem with note and reloads', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /approve — klara demo asks for time off/i }));
     await userEvent.type(screen.getByLabelText(/note/i), 'Approved by manager');
     await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
 
@@ -173,59 +171,58 @@ describe('<PendingApprovals />', () => {
   it('starts the next decision with an empty note', async () => {
     mockList.mockResolvedValue(makeResponse([ITEM_1, { ...ITEM_2, status: 'pending' }]));
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /approve — timeoff.request #1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /approve — klara demo asks for time off/i }));
     await userEvent.type(screen.getByLabelText(/note/i), 'Only for the first');
     await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: /reject — schedule.change #2/i }));
+    await userEvent.click(screen.getByRole('button', { name: /reject — surgery lends luca demo/i }));
     expect(screen.getByLabelText(/note/i)).toHaveValue('');
   });
 
   it('opens reject modal when Reject is clicked', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /reject — timeoff.request #1/i }));
-    expect(screen.getByRole('dialog', { name: /reject — timeoff.request #1/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /reject — klara demo asks for time off/i }));
+    expect(screen.getByRole('dialog', { name: /reject — klara demo asks for time off/i })).toBeInTheDocument();
   });
 
   it('calls rejectPendingItem and reloads on confirm', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /reject — timeoff.request #1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /reject — klara demo asks for time off/i }));
     await userEvent.click(screen.getByRole('button', { name: /confirm reject/i }));
 
     await waitFor(() => expect(mockReject).toHaveBeenCalledWith(1, undefined));
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
   });
 
-  it('expands row to show payload when change type is clicked', async () => {
+  it('expands the row to show the justification', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /expand details for item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^klara demo asks/i, expanded: false }));
     expect(screen.getByText(/family event/i)).toBeInTheDocument();
-    expect(screen.getByText(/proposed payload/i)).toBeInTheDocument();
   });
 
   it('collapses row on second click', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
-    await userEvent.click(screen.getByRole('button', { name: /expand details for item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^klara demo asks/i, expanded: false }));
     expect(screen.getByText(/family event/i)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /collapse details for item 1/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^klara demo asks/i, expanded: true }));
     expect(screen.queryByText(/family event/i)).not.toBeInTheDocument();
   });
 
   it('shows All filter button and loads all statuses when clicked', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
     await userEvent.click(screen.getByRole('button', { name: /^all$/i }));
     await waitFor(() =>
@@ -235,7 +232,7 @@ describe('<PendingApprovals />', () => {
 
   it('shows status badge for each item', async () => {
     render(<PendingApprovals />);
-    await screen.findByText('TimeOff.Request');
+    await screen.findByText(ITEM_1.description);
 
     expect(screen.getByText('pending')).toBeInTheDocument();
     expect(screen.getByText('approved')).toBeInTheDocument();
@@ -249,6 +246,7 @@ describe('<PendingApprovals />', () => {
       shiftSwapRequestId: 1,
       assignedToOrgUnitId: 3,
       changeType: 'ShiftSwap.Request',
+      description: 'Klara Demo gives a shift to Luca Demo',
     };
 
     it('shows a Structure badge and the chain of command once expanded', async () => {
@@ -268,10 +266,10 @@ describe('<PendingApprovals />', () => {
       });
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
+      await screen.findByText(STRUCTURE_ITEM.description);
       expect(screen.getByText('Structure')).toBeInTheDocument();
 
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
       expect(await screen.findByText('Emergency Department')).toBeInTheDocument();
       expect(screen.getByText(/awaiting decision/i)).toBeInTheDocument();
     });
@@ -284,8 +282,8 @@ describe('<PendingApprovals />', () => {
       });
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await screen.findByText(STRUCTURE_ITEM.description);
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
 
       expect(await screen.findByText(/you head this structure/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /keep for myself/i })).toBeInTheDocument();
@@ -299,10 +297,10 @@ describe('<PendingApprovals />', () => {
       mockList.mockResolvedValue(makeResponse([delegatedItem]));
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await screen.findByText(STRUCTURE_ITEM.description);
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
 
-      await screen.findByText(/proposed payload/i);
+      await screen.findByText(/chain of command/i);
       expect(screen.queryByText(/you head this structure/i)).not.toBeInTheDocument();
     });
 
@@ -312,8 +310,8 @@ describe('<PendingApprovals />', () => {
       mockList.mockResolvedValue(makeResponse([STRUCTURE_ITEM]));
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await screen.findByText(STRUCTURE_ITEM.description);
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
       await screen.findByRole('button', { name: /keep for myself/i });
 
       await userEvent.click(screen.getByRole('button', { name: /keep for myself/i }));
@@ -330,8 +328,8 @@ describe('<PendingApprovals />', () => {
       });
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await screen.findByText(STRUCTURE_ITEM.description);
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
       await screen.findByRole('combobox', { name: /delegate to team member/i });
 
       await userEvent.selectOptions(screen.getByRole('combobox', { name: /delegate to team member/i }), '12');
@@ -345,8 +343,8 @@ describe('<PendingApprovals />', () => {
       mockList.mockResolvedValue(makeResponse([STRUCTURE_ITEM]));
 
       render(<PendingApprovals />);
-      await screen.findByText('ShiftSwap.Request');
-      await userEvent.click(screen.getByRole('button', { name: /expand details for item 3/i }));
+      await screen.findByText(STRUCTURE_ITEM.description);
+      await userEvent.click(screen.getByRole('button', { name: /^klara demo gives/i, expanded: false }));
       await screen.findByRole('button', { name: /open to my team/i });
 
       await userEvent.click(screen.getByRole('button', { name: /open to my team/i }));

@@ -32,6 +32,7 @@ import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { grantRoles } from './RbacService';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
 
@@ -66,13 +67,7 @@ export class UserService {
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
         );
         const userId = result.insertId;
-        if (userData.roleIds && userData.roleIds.length > 0) {
-          const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-          await connection.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-            userData.roleIds.flatMap(roleId => [userId, roleId])
-          );
-        }
+        await grantRoles(connection, userId, userData.roleIds);
         if (userData.departmentIds && userData.departmentIds.length > 0) {
           const ph = userData.departmentIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -144,7 +139,7 @@ export class UserService {
   async getUserById(id: number): Promise<User | null> {
     try {
       const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at, token_version,
+        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, created_at, updated_at, token_version,
                 EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
            FROM users WHERE id = ?`,
         [id]
@@ -173,7 +168,6 @@ export class UserService {
         // application even though the endpoints all existed.
         twoFactorEnabled: Boolean(row.two_factor_enabled),
         lastLogin: row.last_login,
-        organizationName: (row.organization_name as string | null) ?? null,
         tokenVersion: row.token_version,
         departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
         skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
@@ -394,10 +388,6 @@ export class UserService {
           updates.push('is_active = ?');
           values.push(userData.isActive ? 1 : 0);
         }
-        if (Object.prototype.hasOwnProperty.call(userData, 'organizationName')) {
-          updates.push('organization_name = ?');
-          values.push(userData.organizationName ?? null);
-        }
         if (updates.length > 0) {
           values.push(id);
           await connection.execute(`UPDATE users SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
@@ -408,13 +398,7 @@ export class UserService {
             'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
             [id]
           );
-          if (userData.roleIds.length > 0) {
-            const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-            await connection.execute(
-              `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-              userData.roleIds.flatMap(roleId => [id, roleId])
-            );
-          }
+          await grantRoles(connection, id, userData.roleIds);
         }
         if (userData.departmentIds !== undefined) {
           await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [id]);

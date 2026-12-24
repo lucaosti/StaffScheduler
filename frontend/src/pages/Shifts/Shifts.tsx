@@ -128,6 +128,7 @@ const Shifts: React.FC = () => {
 
     const scheduleIdRaw = formData.get('scheduleId') as string;
     const departmentIdRaw = formData.get('departmentId') as string;
+    const templateIdRaw = formData.get('templateId') as string;
     const date = formData.get('date') as string;
     const startTime = formData.get('startTime') as string;
     const endTime = formData.get('endTime') as string;
@@ -165,6 +166,7 @@ const Shifts: React.FC = () => {
                 ...fields,
                 scheduleId: Number(scheduleIdRaw),
                 departmentId: Number(departmentIdRaw),
+                templateId: Number(templateIdRaw) || undefined,
                 notes: notes || undefined,
               },
             }
@@ -199,7 +201,7 @@ const Shifts: React.FC = () => {
             <button
               className="btn btn-primary"
               type="button"
-              disabled={schedules.length === 0 || departments.length === 0}
+              disabled={schedules.length === 0}
               onClick={() => {
                 setFormError(null);
                 setEditingShift(null);
@@ -293,7 +295,6 @@ const Shifts: React.FC = () => {
           key={editingShift?.id}
           editingShift={editingShift}
           schedules={schedules}
-          departments={departments}
           submitting={submitting}
           formError={formError}
           onClose={() => {

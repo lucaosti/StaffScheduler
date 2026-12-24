@@ -21,8 +21,8 @@
  * call): nothing is left to decide, so it is approved as it is saved.
  *
  * An absence is whole days, or some hours of one day. Either way an approved
- * one takes the person off the shifts it overlaps,
- * which are then open, and tells whoever approved or recorded it.
+ * one takes the person off call and off the shifts it overlaps, which are then
+ * open, and tells whoever has to cover them.
  *
  * The service is the single writer to `time_off_requests`. Routes are thin.
  *
@@ -40,6 +40,7 @@ import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { LeaveService } from './LeaveService';
 import { NotificationService } from './NotificationService';
+import { OnCallService } from './OnCallService';
 import { DateUtils } from '../utils';
 import { UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
 import { memberCondition } from './access/AccessPolicy';
@@ -142,6 +143,7 @@ export class TimeOffService {
   private notifications: NotificationService;
   private authority: DecisionAuthority;
   private leave: LeaveService;
+  private onCall: OnCallService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.workflows = new ApprovalWorkflowService(pool);
@@ -150,6 +152,7 @@ export class TimeOffService {
     this.notifications = new NotificationService(pool);
     this.authority = new DecisionAuthority(pool);
     this.leave = new LeaveService(pool);
+    this.onCall = new OnCallService(pool);
   }
 
   /** Creates a new pending request. Range is validated; reason is optional. */
@@ -344,8 +347,9 @@ export class TimeOffService {
 
   /**
    * Everything an approved absence does: blocks the days, approves the request
-   * and takes the person off the shifts they still had on them, which leaves
-   * those open. `reviewerId` is told which, since someone has to cover them.
+   * and takes the person off call and off the shifts they still had on them,
+   * which leaves those open. `reviewerId` is told which shifts, since someone has
+   * to cover them.
    */
   private async applyApproval(
     conn: PoolConnection,
@@ -371,6 +375,7 @@ export class TimeOffService {
         WHERE id = ?`,
       [reviewerId, notes, unavailRes.insertId, id]
     );
+    await this.onCall.takeOffForAbsence(conn, userId, unavailRes.insertId, reviewerId);
 
     const [rows] = await conn.execute<RowDataPacket[]>(
       `SELECT sa.id, s.id AS shift_id, s.date, s.start_time, s.end_time, d.name AS department_name,
@@ -419,8 +424,7 @@ export class TimeOffService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -444,8 +448,7 @@ export class TimeOffService {
         async (db) => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
           return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
-        },
-        organizationName
+        }
       );
       if (!result.isFinalStep) return result;
 
@@ -464,7 +467,7 @@ export class TimeOffService {
     if (!refreshed) throw new Error('Failed to retrieve approved request');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.userId, note, organizationName)
+        this.approve(id, existing.userId, note)
       );
     }
     logger.info(`Time-off request approved: id=${id} reviewer=${reviewerId}`);
@@ -492,8 +495,7 @@ export class TimeOffService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -513,8 +515,7 @@ export class TimeOffService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.userId }),
-        organizationName
+        async () => ({ actorUserId: existing.userId })
       );
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE time_off_requests

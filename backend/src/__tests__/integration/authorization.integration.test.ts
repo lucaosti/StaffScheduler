@@ -196,6 +196,11 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     ],
     'POST /org/loans/{id}/approve': [{ params: { id: f.loanB }, body: {} }],
     'POST /org/loans/{id}/reject': [{ params: { id: f.loanB }, body: {} }],
+    'POST /org/loans/{id}/cancel': [
+      { params: { id: f.loanB } },
+      // The administrator requested this loan, and withdrawing a pending one is theirs alone.
+      { as: 'unscopedManager', params: { id: f.loanB }, status: 403 },
+    ],
     'POST /org/units/{id}/members': [
       { params: { id: f.unitB }, body: { userId: f.empA } },
       // Pulling another unit's person into one's own unit (#813 review).
@@ -405,8 +410,6 @@ const foreignOwnerProbes = (f: Fixtures): Record<string, Probe> => {
     'DELETE /calendar/tokens/{id}': { params: { id: f.tokenB }, status: 404 },
     'DELETE /delegations/{id}': { params: { id: f.revokedDelegation } },
     'PATCH /notifications/{id}/read': { params: { id: f.noticeB }, status: 404 },
-    // The administrator requested this loan.
-    'POST /org/loans/{id}/cancel': { as: 'unscopedManager', params: { id: f.loanB } },
     'POST /pending-approvals/{id}/approve': approval,
     'POST /pending-approvals/{id}/reject': approval,
     'POST /pending-approvals/{id}/keep': approval,
@@ -458,6 +461,7 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'GET /org/authority/{userId}': person,
     'GET /org/history/{userId}': { ...person, query: { asOf: '2026-06-01' } },
     'GET /org/manager-chain/{userId}': person,
+    'POST /org/loans/{id}/cancel': { params: { id: f.loanA } },
     'PUT /policies/{id}': { ...policy, body: { description: 'x' } },
     'DELETE /policies/{id}': policy,
     'POST /policies/exceptions': { body: { policyId: f.policyId, targetType: 'shift_assignment', targetId: f.shiftA, userId: f.empA } },
@@ -1132,9 +1136,9 @@ describe('the gate refuses callers without it', () => {
 });
 
 describe('optional modules (#755)', () => {
-  const moduleOperations = (code: string, skipPublic = false): string[] =>
+  const moduleOperations = (code: string): string[] =>
     Object.entries(AUTHORIZATION_MATRIX)
-      .filter(([, rule]) => rule.module === code && !(skipPublic && rule.requires === 'public'))
+      .filter(([, rule]) => rule.module === code)
       .map(([op]) => op);
 
   /** Operations of the module that answer anything but the guard's 404. */
@@ -1159,28 +1163,11 @@ describe('optional modules (#755)', () => {
       const toggle = (isEnabled: boolean) => call('admin', 'PUT /modules/{code}', { params: { code }, body: { isEnabled } });
       expect((await toggle(false)).status).toBe(200);
       const answered = await reachable(moduleOperations(code), cookies.admin!);
+      const listed: string[] = (await call('admin', 'GET /modules/enabled')).body.data;
       expect((await toggle(true)).status).toBe(200);
+      expect(listed.sort()).toEqual(seededModules.map((m) => m.code).filter((other) => other !== code).sort());
       expect({ code, answered }).toEqual({ code, answered: [] });
     }
-  });
-
-  it('answers 404 to an organization that turned the module off, and only to it', async () => {
-    const org = 'authz-org';
-    const email = 'authz-org-admin@example.com';
-    const userId = await createUser(email, null, 'Administrator');
-    await admin.query('UPDATE users SET organization_name = ? WHERE id = ?', [org, userId]);
-    const orgCookie = await login(email);
-    for (const { code } of seededModules) {
-      const override = { params: { code, org }, body: { isEnabled: false } };
-      expect((await call('admin', 'PUT /modules/{code}/org/{org}', override)).status).toBe(200);
-      expect({ code, answered: await reachable(moduleOperations(code, true), orgCookie) }).toEqual({ code, answered: [] });
-    }
-    expect((await call('admin', 'GET /on-call/periods')).status).toBe(200);
-
-    const enabledFor = async (cookie: string): Promise<string[]> =>
-      (await request(app).get(`${API}/modules/enabled`).set('Cookie', cookie)).body.data;
-    expect(await enabledFor(orgCookie)).toEqual([]);
-    expect((await enabledFor(cookies.admin!)).sort()).toEqual(seededModules.map((m) => m.code).sort());
   });
 });
 
@@ -1222,6 +1209,35 @@ describe('org-unit scope (#813)', () => {
       const res = await call('scopedManager', op, probe);
       expect({ op, status: res.status }).toEqual({ op, status: probe.status });
     }
+  });
+
+  it('lets the manager of the borrowing unit place a borrowed person on the days of the loan, and end it (#1196)', async () => {
+    const dayAfter = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, '2031-03-13', '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [f.schedA, f.deptA]
+    );
+    const loan = await insert(
+      `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status, requested_by)
+       VALUES (?, ?, ?, '2031-03-12', '2031-03-12', 'approved', ?)`,
+      [f.empB, f.unitB, f.unitA, f.users.admin]
+    );
+    const place = (op: string, shiftId: number) =>
+      call('scopedManager', op, { body: op === 'POST /assignments/batch' ? { assignments: [{ shiftId, userId: f.empB }] } : { shiftId, userId: f.empB } });
+
+    expect((await place('POST /policies/validate/assignment', f.shiftA2)).status).toBe(200);
+    expect((await place('POST /assignments', dayAfter)).status).toBe(404);
+    expect((await place('POST /assignments/batch', dayAfter)).body.data).toMatchObject({ succeeded: 0, failed: 1 });
+    const placed = await place('POST /assignments', f.shiftA2);
+    expect(placed.status).toBe(201);
+    // The loan lends the person for shifts; the rest of their record stays with their own unit.
+    expect((await call('scopedManager', 'GET /assignments/user/{userId}', { params: { userId: f.empB } })).status).toBe(404);
+
+    const ended = await call('scopedManager', 'POST /org/loans/{id}/cancel', { params: { id: loan } });
+    expect({ status: ended.status, loan: ended.body.data?.status }).toEqual({ status: 200, loan: 'cancelled' });
+    await admin.query('DELETE FROM shift_assignments WHERE id = ?', [placed.body.data.id]);
+    expect((await place('POST /assignments', f.shiftA2)).status).toBe(404);
+    expect((await call('scopedManager', 'POST /org/loans/{id}/cancel', { params: { id: loan } })).status).toBe(409);
   });
 
   it('filters list endpoints to the caller\'s units', async () => {

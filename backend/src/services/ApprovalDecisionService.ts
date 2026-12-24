@@ -18,21 +18,13 @@ import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/pro
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
-import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
+import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, MAX_ORG_DEPTH, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
 import { describeRequest } from './requestDescriptions';
 import { DecisionAuthority, notAParty } from './access/DecisionAuthority';
-
-/** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
-export interface PendingApprovalEntityRef {
-  timeOffRequestId?: number;
-  employeeLoanId?: number;
-  shiftSwapRequestId?: number;
-  policyExceptionId?: number;
-}
 
 export interface DecidePendingApprovalResult {
   pendingApproval: PendingApproval;
@@ -250,15 +242,6 @@ export class ApprovalDecisionService {
    *
    * `resolveNextStepCtx` supplies the ResolveContext for the next step, if
    * any — entity-specific (e.g. re-deriving the proposer's org unit).
-   *
-   * `organizationName` is OPTIONAL and deliberately not resolved here via a
-   * lookup by `userId` — this method is the one seam all four entity
-   * services share, and an unconditional extra query here would land in
-   * EVERY test across all four that exercises a decision, whether or not it
-   * has anything to do with webhooks (#315). Callers that have the acting
-   * user's organization already in hand (every route does, via
-   * `req.user.organizationName`) pass it through; omitting it just means no
-   * webhook.decided event fires for that decision, not an error.
    */
   async decidePendingApproval(
     conn: PoolConnection,
@@ -266,8 +249,7 @@ export class ApprovalDecisionService {
     userId: number,
     decision: 'approved' | 'rejected',
     note: string | null,
-    resolveNextStepCtx: (conn: PoolConnection) => Promise<ResolveContext>,
-    organizationName?: string | null
+    resolveNextStepCtx: (conn: PoolConnection) => Promise<ResolveContext>
   ): Promise<DecidePendingApprovalResult> {
     const [locked] = await conn.execute<RowDataPacket[]>(
       'SELECT * FROM pending_approvals WHERE id = ? FOR UPDATE',
@@ -295,16 +277,8 @@ export class ApprovalDecisionService {
     // whether it's the final step of a multi-step workflow — a webhook
     // subscriber cares that a decision was made, not how many more steps
     // remain. Queued on the same connection, so a decision taken back is not
-    // announced. `organizationName` is caller-supplied (see this method's
-    // header) — omitted, dispatch is skipped rather than looked up here.
-    if (organizationName) {
-      await this.webhooks.dispatch(
-        organizationName,
-        'approval.decided',
-        { pendingApprovalId, decision, decidedBy: userId },
-        conn
-      );
-    }
+    // announced.
+    await this.webhooks.dispatch('approval.decided', { pendingApprovalId, decision, decidedBy: userId }, conn);
 
     if (decision === 'rejected') {
       const updated = await this.getPendingApprovalById(pendingApprovalId, conn);

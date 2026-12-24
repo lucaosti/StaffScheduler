@@ -153,9 +153,9 @@ export const limitOffsetClause = (
 };
 
 /**
- * True for an absence row aliased `un` that keeps its person off the shift
- * aliased `s`: the shift starts on one of its days and, when the absence takes
- * only some hours of the day, overlaps them.
+ * True for an absence row aliased `un` that keeps its person off the shift or
+ * on-call period aliased `s`: that starts on one of its days and, when the
+ * absence takes only some hours of the day, overlaps them.
  */
 export const UNAVAILABLE_FOR_SHIFT_SQL = `(
   s.date BETWEEN un.start_date AND un.end_date
@@ -175,3 +175,13 @@ export const SHIFT_OVERLAP_SQL = `(
   AND TIMESTAMP(s.date, s.start_time) < ?
   AND ${SHIFT_ABS_END_SQL} > ?
 )`;
+
+/**
+ * Which assignments count, for a `shift_assignments` row aliased `sa`.
+ *
+ * Active ones take a place on the shift and the person's time: a completed
+ * shift still counts toward rest, hours and capacity. Worked ones are hours to
+ * report and pay: a pending shift may still be declined.
+ */
+export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
+export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";

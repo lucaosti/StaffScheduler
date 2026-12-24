@@ -278,8 +278,15 @@ describe('AutoScheduleService.generate', () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute, {
       deptOrgUnit: [{ org_unit_id: 55 }],
-      loanedIn: [{ user_id: 42 }],
-      employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 42, skill_names: '' }],
+      shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11, date: '2026-05-02' }],
+      loanedIn: [42, 43].map((user_id) => ({
+        user_id, start_date: driverDate('2026-05-02'), end_date: driverDate('2026-05-02'),
+      })),
+      employees: [
+        { ...EMPLOYEE_ROW, member_of: 3 },
+        { ...EMPLOYEE_ROW, id: 42, member_of: null },
+        { ...EMPLOYEE_ROW, id: 43, member_of: 3 },
+      ],
     });
     conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
 
@@ -291,10 +298,15 @@ describe('AutoScheduleService.generate', () => {
 
     const [empSql] = queryFor(execute, 'employees');
     expect(empSql).toMatch(/LEFT JOIN user_departments ud/);
-    expect(empSql).toMatch(/u\.id IN \(42\)/);
+    expect(empSql).toMatch(/u\.id IN \(42,43\)/);
 
+    // Only on the days of the loan (#1196); a member stays free on the others.
     const problem = lastProblemGiven();
-    expect(problem.employees.map((e: any) => e.id)).toEqual(expect.arrayContaining(['1', '42']));
+    expect(problem.employees.map((e: any) => [e.id, e.unavailable_dates])).toEqual([
+      ['1', []],
+      ['42', ['2026-05-01']],
+      ['43', []],
+    ]);
   });
 
   /**
@@ -304,7 +316,7 @@ describe('AutoScheduleService.generate', () => {
    * lookups that need `YYYY-MM-DD` with `String(value).slice(0, 10)`, which on
    * a Date yields `'Fri May 01'`: not a date, and unparseable by MySQL.
    *
-   * The consequence was silent and total. `listLoanedInUserIds` matched no
+   * The consequence was silent and total. `listLoansInto` matched no
    * loan, so approving one never made anyone schedulable; `resolveLimitsForPeriod`
    * matched no contract, so every employee fell back to the `user_preferences`
    * defaults that contracts exist to replace. Both features appeared to work
@@ -387,7 +399,7 @@ describe('AutoScheduleService.generate', () => {
 
       await new AutoScheduleService(pool).generate(1, 7);
 
-      // listLoanedInUserIds binds [orgUnitId, endDate, startDate].
+      // listLoansInto binds [orgUnitId, endDate, startDate].
       expect(queryFor(execute, 'loanedIn')[1]).toEqual([55, '2026-05-31', '2026-05-01']);
     });
 
@@ -478,13 +490,16 @@ describe('AutoScheduleService.generate', () => {
       shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
       employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
     });
-    // INSERT IGNORE skipped one row (a duplicate assignment already existed).
-    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    // INSERT IGNORE skipped one row, and it was not a cancelled one to reopen.
+    conn.execute
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
     // Two assignments -> ONE statement with two value groups, not two statements.
-    expect(conn.execute).toHaveBeenCalledTimes(1);
+    const inserts = conn.execute.mock.calls.filter(([statement]) => String(statement).startsWith('INSERT'));
+    expect(inserts).toHaveLength(1);
     const [sql, params] = conn.execute.mock.calls[0] as [string, unknown[]];
     expect(sql).toMatch(/VALUES \(\?, \?, \?, \?\), \(\?, \?, \?, \?\)/);
     expect(params).toHaveLength(8); // 4 bound values per row
