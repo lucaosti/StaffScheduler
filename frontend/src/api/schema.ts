@@ -6722,7 +6722,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or does not end after it starts, or the previous schedule is not usable (`CONFLICT`). */
+                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6864,7 +6864,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The new period overlaps another draft or published schedule of the department, or does not end after it starts (`CONFLICT`). */
+                /** @description The new period overlaps another draft or published schedule of the department (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
