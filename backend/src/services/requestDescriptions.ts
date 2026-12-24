@@ -8,7 +8,7 @@
 
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import type { PendingApprovalEntityRef } from './ApprovalDecisionService';
+import type { PendingApprovalEntityRef } from '../types';
 
 interface SwapShift {
   date: string;

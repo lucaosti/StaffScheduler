@@ -18,21 +18,13 @@ import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/pro
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
-import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
+import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, MAX_ORG_DEPTH, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
 import { describeRequest } from './requestDescriptions';
 import { DecisionAuthority, notAParty } from './access/DecisionAuthority';
-
-/** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
-export interface PendingApprovalEntityRef {
-  timeOffRequestId?: number;
-  employeeLoanId?: number;
-  shiftSwapRequestId?: number;
-  policyExceptionId?: number;
-}
 
 export interface DecidePendingApprovalResult {
   pendingApproval: PendingApproval;

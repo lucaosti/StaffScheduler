@@ -414,6 +414,14 @@ export interface PendingApproval {
   updatedAt: string;
 }
 
+/** Exactly one of these must be set: the request a pending_approvals row decides on. */
+export interface PendingApprovalEntityRef {
+  timeOffRequestId?: number;
+  employeeLoanId?: number;
+  shiftSwapRequestId?: number;
+  policyExceptionId?: number;
+}
+
 export interface PendingApprovalWithContext extends PendingApproval {
   changeType: string;
   targetEntityType: PendingApprovalEntityType;
