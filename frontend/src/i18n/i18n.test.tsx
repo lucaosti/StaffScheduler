@@ -6,8 +6,10 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as fs from 'fs';
+import * as path from 'path';
 import { useTranslation } from 'react-i18next';
-import i18n, { isRtl, isSupportedLocale } from './index';
+import i18n, { isRtl, isSupportedLocale, SUPPORTED_LOCALES } from './index';
 import { applyOrganizationOverrides } from './organizationOverrides';
 import DirectionSync from './DirectionSync';
 import { configureBootstrapStylesheets } from './bootstrapStylesheet';
@@ -71,6 +73,21 @@ describe('locale switching + fallback', () => {
   it('falls back to the key itself when no locale has the key (no Italian override exists)', async () => {
     render(<Probe />);
     expect(screen.getByTestId('missing')).toHaveTextContent('this.key.does.not.exist');
+  });
+});
+
+describe('the texts the code asks for', () => {
+  const src = path.join(__dirname, '..');
+  const asked = (fs.readdirSync(src, { recursive: true }) as string[])
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|^i18n/.test(file))
+    .flatMap((file) => fs.readFileSync(path.join(src, file), 'utf8').match(/(?<=\bt\(\s*')[\w.]+(?=')/g) ?? []);
+
+  it.each(SUPPORTED_LOCALES)('exist in %s', (locale) => {
+    // A text with a count is stored once per plural form.
+    const texts = Object.keys(i18n.getResourceBundle(locale, 'translation')).flatMap((key) => [key, key.replace(/_[a-z]+$/, '')]);
+    const known = new Set(texts);
+    expect(asked.length).toBeGreaterThan(1000);
+    expect(asked.filter((key) => !known.has(key))).toEqual([]);
   });
 });
 
