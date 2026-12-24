@@ -2018,6 +2018,75 @@
         ],
         "additionalProperties": false
       },
+      "OpenShift": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "date": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "startTime",
+          "endTime",
+          "departmentName"
+        ],
+        "additionalProperties": false
+      },
+      "Unavailability": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userName": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "userName",
+          "startDate",
+          "endDate",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "SoftRuleBreach": {
         "type": "object",
         "properties": {
@@ -12089,6 +12158,80 @@
         }
       }
     },
+    "/shifts/open": {
+      "get": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "List open shifts the caller can take",
+        "description": "Shifts of published schedules, in the departments the caller belongs to and at most 60 days ahead, that are below their minimum staff and that the caller could be assigned to. `truncated` is true when more than 50 matched and only the first 50 were checked.",
+        "responses": {
+          "200": {
+            "description": "The open shifts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "shifts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/OpenShift"
+                          }
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/shifts/{id}/take": {
+      "post": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Take an open shift",
+        "description": "Puts the caller on the shift, already confirmed, and tells the department's manager. The checks are those of an assignment made by a planner: overlap, absence, skills, working-time limits and policies.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The confirmed assignment."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The shift already has the people it needs, or the caller cannot work it."
+          }
+        }
+      }
+    },
     "/shifts/{id}": {
       "get": {
         "tags": [
@@ -13018,6 +13161,138 @@
         }
       }
     },
+    "/time-off/unavailability": {
+      "get": {
+        "tags": [
+          "Time Off"
+        ],
+        "summary": "List the days people declared they cannot work",
+        "description": "The caller's own and, with `timeoff.approve`, those of the people in their scope. Declarations that are over, and the days of approved time off, are left out.",
+        "responses": {
+          "200": {
+            "description": "The declarations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Unavailability"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Time Off"
+        ],
+        "summary": "Declare days the caller cannot work",
+        "description": "Needs no approval; the manager of the caller's unit is told. Nobody is planned on those days afterwards.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "startDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "startDate",
+                  "endDate"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The declaration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Unavailability"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The caller is already unavailable, or already planned on a shift, on one of the days."
+          }
+        }
+      }
+    },
+    "/time-off/unavailability/{id}": {
+      "delete": {
+        "tags": [
+          "Time Off"
+        ],
+        "summary": "Remove a declaration of unavailability",
+        "description": "Their own, or with `timeoff.approve` that of a person in scope. Answers 404 for an unknown id, for someone outside the caller's scope, and for the days of approved time off. The person is told when someone else does it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/time-off/{id}": {
       "get": {
         "tags": [
@@ -13105,6 +13380,7 @@
           "Time Off"
         ],
         "summary": "Cancel an own time-off request",
+        "description": "A pending request, or approved time off that has not started: its days become workable again and whoever approved it is told.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -13124,7 +13400,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The request is no longer pending."
+            "description": "The request is decided, or its time off has started."
           }
         }
       }

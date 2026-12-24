@@ -13,7 +13,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, AvailableEmployee, ShiftAssignment } from '../types';
+import { ApiResponse, AvailableEmployee, OpenShifts, ShiftAssignment } from '../types';
 import type { DateRange } from '../components/DateRangeFields';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
@@ -85,3 +85,10 @@ export const getAvailableEmployees = (
     '/assignments/shift/{shiftId}/available-employees',
     { params: { shiftId } }
   );
+
+/** The shifts still short of people that the caller could take. */
+export const getOpenShifts = (): Promise<ApiResponse<OpenShifts>> =>
+  apiClient.get<OpenShifts, '/shifts/open'>('/shifts/open');
+
+export const takeShift = (id: number): Promise<ApiResponse<ShiftAssignment>> =>
+  apiClient.post<ShiftAssignment, '/shifts/{id}/take'>('/shifts/{id}/take', undefined, { params: { id } });

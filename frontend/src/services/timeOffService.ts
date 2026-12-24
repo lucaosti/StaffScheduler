@@ -13,13 +13,16 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, LeaveYear, TimeOffRequest } from '../types';
+import { ApiResponse, LeaveYear, TimeOffRequest, Unavailability } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
 export type TimeOffFilters = NonNullable<paths['/time-off']['get']['parameters']['query']>;
 export type CreateTimeOffBody = NonNullable<
   paths['/time-off']['post']['requestBody']
+>['content']['application/json'];
+type DeclareUnavailabilityBody = NonNullable<
+  paths['/time-off/unavailability']['post']['requestBody']
 >['content']['application/json'];
 
 export const getTimeOffRequests = (
@@ -43,3 +46,13 @@ export const cancelTimeOff = (id: number): Promise<ApiResponse<TimeOffRequest>> 
     undefined,
     { params: { id } }
   );
+
+/** The caller's own declarations and, for an approver, those of the people in their scope. */
+export const getUnavailability = (): Promise<ApiResponse<Unavailability[]>> =>
+  apiClient.get<Unavailability[], '/time-off/unavailability'>('/time-off/unavailability');
+
+export const declareUnavailability = (body: DeclareUnavailabilityBody): Promise<ApiResponse<Unavailability>> =>
+  apiClient.post<Unavailability, '/time-off/unavailability'>('/time-off/unavailability', body);
+
+export const removeUnavailability = (id: number): Promise<ApiResponse<void>> =>
+  apiClient.delete<void, '/time-off/unavailability/{id}'>('/time-off/unavailability/{id}', { params: { id } });

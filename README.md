@@ -66,14 +66,18 @@ Constraints, objective levels and the fallback rules are in
 
 ### Requests and approvals
 
-- Time off: request, approve or reject, cancel while pending. The optimizer and
+- Time off: request, approve or reject, cancel until it starts. The optimizer and
   manual assignment both respect approved absences, of whole days or of some
   hours. The form and the approver see how many days of the year's leave a
-  vacation uses, public holidays left out. A manager can record a sick
+  vacation uses, public holidays left out. People can also declare days they
+  cannot work, which needs no approval; whoever approves their time off sees
+  those days and can remove them. A manager can record a sick
   call for someone else, and the shifts an absence leaves open are listed with a
   link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
   open-shift board lets a shift be offered and claimed.
+- Open shifts: a person takes a published shift of their department that is still
+  short of people, and the manager is told.
 - Multi-step approval workflows, with approvers resolved from the org
   structure, and delegation of decisions. Overdue steps escalate on
   their own to the next manager above.

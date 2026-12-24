@@ -15,7 +15,8 @@
  *      rejects it. Approval inserts a row into `user_unavailability` and
  *      links it back via `unavailability_id`.
  *   3. Rejected and cancelled requests stay in the table for the audit trail
- *      but never produce an unavailability block.
+ *      and block no day. Approved leave can be withdrawn until it starts,
+ *      which removes its block again.
  *
  * A planner can also record an absence for someone in their scope (a sick
  * call): nothing is left to decide, so it is approved as it is saved.
@@ -307,8 +308,9 @@ export class TimeOffService {
   }
 
   /**
-   * Throws if `userId` already has a `user_unavailability` row for the exact
-   * same range (the table's unique constraint).
+   * Throws if `userId` already has an absence for the exact same range. A
+   * declared unavailability of that range is not one: the absence takes it over.
+   * The lock keeps two approvals of the same days from sharing one row.
    */
   private async checkNoDuplicateUnavailability(
     conn: PoolConnection,
@@ -317,7 +319,11 @@ export class TimeOffService {
     endDate: string
   ): Promise<void> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT id FROM user_unavailability WHERE user_id = ? AND start_date = ? AND end_date = ? LIMIT 1`,
+      `SELECT un.id
+         FROM user_unavailability un
+         JOIN time_off_requests r ON r.unavailability_id = un.id
+        WHERE un.user_id = ? AND un.start_date = ? AND un.end_date = ?
+        LIMIT 1 FOR UPDATE`,
       [userId, startDate, endDate]
     );
     if (rows.length > 0) {
@@ -341,8 +347,10 @@ export class TimeOffService {
     await this.checkNoDuplicateUnavailability(conn, userId, startDate, endDate);
 
     const [unavailRes] = await conn.execute<ResultSetHeader>(
+      // Hours over a day the person declared leave it whole: they cannot work the rest of it either.
       `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time, reason)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?) AS absence
+       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(user_unavailability.id), reason = absence.reason`,
       [userId, startDate, endDate, startTime, endTime, `[time-off-request:${id}] ${request.reason ?? request.type}`]
     );
     await conn.execute(
@@ -531,9 +539,8 @@ export class TimeOffService {
   }
 
   /**
-   * Cancellation by the requesting user. Only allowed while still pending,
-   * to avoid unilaterally undoing an already-approved time off (which would
-   * orphan the unavailability row).
+   * Cancellation by the requesting user: of a pending request, or of approved
+   * time off that has not started.
    */
   async cancel(id: number, requesterId: number): Promise<TimeOffRequest> {
     const cancelled = await this.decisions.cancelRequest(
@@ -547,7 +554,8 @@ export class TimeOffService {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Time-off request not found');
       if (existing.userId !== requesterId) throw new ForbiddenError('Forbidden');
-      throw new ConflictError(`Cannot cancel request in status '${existing.status}'`);
+      if (existing.status !== 'approved') throw new ConflictError(`Cannot cancel request in status '${existing.status}'`);
+      await this.withdraw(existing);
     }
     logger.info(`Time-off request cancelled: id=${id} user=${requesterId}`);
     const refreshed = await this.getById(id);
@@ -557,9 +565,38 @@ export class TimeOffService {
       action: 'time_off.cancel',
       entityType: 'time_off_request',
       entityId: id,
-      description: `Time-off request cancelled`,
+      description: cancelled ? 'Time-off request cancelled' : 'Approved time off withdrawn',
       after: { status: 'cancelled' },
     });
     return refreshed;
+  }
+
+  /**
+   * Makes the days of approved time off workable again and tells whoever
+   * approved it. The shifts it cost stay open: someone else may have them.
+   */
+  private async withdraw(request: TimeOffRequest): Promise<void> {
+    const { id, userId, reviewerId, unavailabilityId } = request;
+    await withTransaction(this.pool, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE time_off_requests
+            SET status = 'cancelled'
+          WHERE id = ? AND status = 'approved' AND start_date > CURDATE()`,
+        [id]
+      );
+      if (result.affectedRows === 0) throw new ConflictError('Approved time off can be withdrawn only before it starts');
+      await conn.execute(`DELETE FROM user_unavailability WHERE id = ?`, [unavailabilityId]);
+      if (!reviewerId || reviewerId === userId) return;
+      const [[person]] = await conn.execute<RowDataPacket[]>(
+        `SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id = ?`,
+        [userId]
+      );
+      await this.notifications.notifyWithin(conn, {
+        userId: reviewerId,
+        type: 'time_off.withdrawn',
+        title: 'Time off withdrawn',
+        body: `${person.name} withdrew the time off from ${describeAbsence(request)} and can work then.`,
+      });
+    });
   }
 }

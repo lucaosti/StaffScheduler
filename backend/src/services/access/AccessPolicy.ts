@@ -79,6 +79,7 @@ export type ScopedKind =
   | 'user'
   | 'assignment'
   | 'timeOff'
+  | 'unavailability'
   | 'attendance'
   | 'attendancePeriod'
   | 'loan'
@@ -289,6 +290,11 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
     label: 'Time-off request',
     sql: (ids) => `SELECT t.id, uou.org_unit_id AS unit, t.user_id AS owner, NULL AS party FROM time_off_requests t
             LEFT JOIN user_org_units uou ON uou.user_id = t.user_id WHERE t.id IN (${ids})`,
+  },
+  unavailability: {
+    label: 'Unavailability',
+    sql: (ids) => `SELECT un.id, uou.org_unit_id AS unit, un.user_id AS owner, NULL AS party FROM user_unavailability un
+            LEFT JOIN user_org_units uou ON uou.user_id = un.user_id WHERE un.id IN (${ids})`,
   },
   attendance: {
     label: 'Attendance record',

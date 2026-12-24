@@ -65,10 +65,10 @@ export interface SwapCandidates {
 }
 
 /** How far ahead a swap is worth offering. */
-const HORIZON_DAYS = 60;
+export const HORIZON_DAYS = 60;
 
 /** How many structurally-eligible candidates get the conflict check. */
-const MAX_CHECKED = 50;
+export const MAX_CHECKED = 50;
 
 export class SwapCandidateService {
   private validator: AssignmentValidator;

@@ -8667,6 +8667,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shifts/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List open shifts the caller can take
+         * @description Shifts of published schedules, in the departments the caller belongs to and at most 60 days ahead, that are below their minimum staff and that the caller could be assigned to. `truncated` is true when more than 50 matched and only the first 50 were checked.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The open shifts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: {
+                                shifts?: components["schemas"]["OpenShift"][];
+                                truncated?: boolean;
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shifts/{id}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an open shift
+         * @description Puts the caller on the shift, already confirmed, and tells the department's manager. The checks are those of an assignment made by a planner: overlap, absence, skills, working-time limits and policies.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The confirmed assignment. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description The shift already has the people it needs, or the caller cannot work it. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shifts/{id}": {
         parameters: {
             query?: never;
@@ -9376,6 +9471,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/time-off/unavailability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the days people declared they cannot work
+         * @description The caller's own and, with `timeoff.approve`, those of the people in their scope. Declarations that are over, and the days of approved time off, are left out.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The declarations. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["Unavailability"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        /**
+         * Declare days the caller cannot work
+         * @description Needs no approval; the manager of the caller's unit is told. Nobody is planned on those days afterwards.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: date */
+                        startDate: string;
+                        /** Format: date */
+                        endDate: string;
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The declaration. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["Unavailability"];
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                /** @description The caller is already unavailable, or already planned on a shift, on one of the days. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/time-off/unavailability/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a declaration of unavailability
+         * @description Their own, or with `timeoff.approve` that of a person in scope. Answers 404 for an unknown id, for someone outside the caller's scope, and for the days of approved time off. The person is told when someone else does it.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-off/{id}": {
         parameters: {
             query?: never;
@@ -9479,7 +9705,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel an own time-off request */
+        /**
+         * Cancel an own time-off request
+         * @description A pending request, or approved time off that has not started: its days become workable again and whoever approved it is told.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -9501,7 +9730,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description The request is no longer pending. */
+                /** @description The request is decided, or its time off has started. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -14611,6 +14840,21 @@ export interface components {
             lastName: string;
             email: string;
             unavailableReason: string | null;
+        };
+        OpenShift: {
+            id: number;
+            date: string;
+            startTime: string;
+            endTime: string;
+            departmentName: string;
+        };
+        Unavailability: {
+            id: number;
+            userId: number;
+            userName: string;
+            startDate: string;
+            endDate: string;
+            reason: string | null;
         };
         SoftRuleBreach: {
             /** @enum {string} */

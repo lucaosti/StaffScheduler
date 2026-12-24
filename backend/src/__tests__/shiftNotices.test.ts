@@ -6,7 +6,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { noticeDeclined, withShiftNotices } from '../services/shiftNotices';
+import { noticeDeclined, noticeTaken, withShiftNotices } from '../services/shiftNotices';
 import { driverDate } from './helpers/driverDate';
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -82,8 +82,8 @@ describe('withShiftNotices', () => {
   });
 });
 
-describe('noticeDeclined', () => {
-  const declined = {
+describe('notices to the planner', () => {
+  const assignment = {
     shiftId: 10,
     userName: 'Ada Lovelace',
     shiftDate: driverDate('2033-04-01'),
@@ -91,23 +91,26 @@ describe('noticeDeclined', () => {
     endTime: '17:00:00',
   };
 
-  it.each([
-    ['tells the planner, with a link to staff the shift', [{ planner_id: 9 }], 1],
-    ['says nothing when the planner declined it themselves', [{ planner_id: ACTOR }], 0],
-    ['says nothing when nobody is known to plan it', [{ planner_id: null }], 0],
-    ['says nothing about a shift that is not published', [], 0],
-  ])('%s', async (_name, published, notified) => {
-    const execute = jest.fn(async (sql: string, _params?: unknown[]) =>
-      sql.includes('FROM shifts') ? [published, null] : [{ insertId: 1 }, null]
-    );
-    await noticeDeclined({} as never, { execute } as never, declined as never, ACTOR);
-    const written = execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO notifications'));
-    expect(written).toHaveLength(notified);
-    if (notified) {
-      expect(written[0][1]).toEqual([
-        9, 'assignment.declined', 'A shift was declined', 'Ada Lovelace, 2033-04-01 09:00–17:00.', '/shifts?staff=10',
-      ]);
-    }
+  describe.each([
+    ['assignment.declined', 'A shift was declined', noticeDeclined],
+    ['assignment.taken', 'An open shift was taken', noticeTaken],
+  ])('%s', (type, title, send) => {
+    it.each([
+      ['tells the planner, with a link to staff the shift', [{ planner_id: 9 }], 1],
+      ['says nothing when the planner did it themselves', [{ planner_id: ACTOR }], 0],
+      ['says nothing when nobody is known to plan it', [{ planner_id: null }], 0],
+      ['says nothing about a shift that is not published', [], 0],
+    ])('%s', async (_name, published, notified) => {
+      const execute = jest.fn(async (sql: string, _params?: unknown[]) =>
+        sql.includes('FROM shifts') ? [published, null] : [{ insertId: 1 }, null]
+      );
+      await send({} as never, { execute } as never, assignment as never, ACTOR);
+      const written = execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO notifications'));
+      expect(written).toHaveLength(notified);
+      if (notified) {
+        expect(written[0][1]).toEqual([9, type, title, 'Ada Lovelace, 2033-04-01 09:00–17:00.', '/shifts?staff=10']);
+      }
+    });
   });
 });
 

@@ -8,7 +8,10 @@
  * - GET    /api/time-off/:id                   read one (own or manager)
  * - POST   /api/time-off/:id/approve           manager only
  * - POST   /api/time-off/:id/reject            manager only
- * - POST   /api/time-off/:id/cancel            requester only, while pending
+ * - POST   /api/time-off/:id/cancel            requester only: pending, or approved and not started
+ * - GET    /api/time-off/unavailability       days people declared they cannot work (own, or in scope)
+ * - POST   /api/time-off/unavailability       declare some
+ * - DELETE /api/time-off/unavailability/:id   take a declaration back (own or manager)
  *
  * @author Luca Ostinelli
  */
@@ -17,9 +20,10 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { createTimeOffBody, leaveUsageQuery, optionalNotesBody, idParam, timeOffListQuery } from '../schemas';
+import { createTimeOffBody, createUnavailabilityBody, leaveUsageQuery, optionalNotesBody, idParam, timeOffListQuery } from '../schemas';
 import { LeaveService } from '../services/LeaveService';
 import { TimeOffService } from '../services/TimeOffService';
+import { UnavailabilityService } from '../services/UnavailabilityService';
 import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
@@ -35,6 +39,7 @@ export const createTimeOffRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new TimeOffService(pool);
   const leave = new LeaveService(pool);
+  const unavailability = new UnavailabilityService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
   const scope = accessScope(pool);
 
@@ -89,6 +94,20 @@ export const createTimeOffRouter = (pool: Pool): Router => {
       filters,
       format: res.locals.query.format,
     });
+  });
+
+  // Before `/:id`, so "unavailability" is not read as a request id.
+  router.get('/unavailability', async (req: Request, res: Response) => {
+    res.json({ success: true, data: await unavailability.list(req.user!.id, scopeFilter(req.user!, 'timeoff.approve')) });
+  });
+
+  router.post('/unavailability', validateBody(createUnavailabilityBody), async (req: Request, res: Response) => {
+    res.status(201).json({ success: true, data: await unavailability.declare(req.user!.id, res.locals.body) });
+  });
+
+  router.delete('/unavailability/:id', validateParams(idParam), scope.ownerOr('timeoff.approve', 'unavailability', 'params.id'), async (req: Request, res: Response) => {
+    await unavailability.remove(res.locals.params.id, req.user!.id);
+    res.json({ success: true, data: null });
   });
 
   router.get('/:id', validateParams(idParam), scope.ownerOr('timeoff.approve', 'timeOff', 'params.id'), async (_req: Request, res: Response) => {

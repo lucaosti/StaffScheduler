@@ -407,6 +407,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /shifts/{id}': unit('shift.manage'),
   'GET /shifts/department/{departmentId}': unit('schedule.read'),
   'GET /shifts/schedule/{scheduleId}': unit('schedule.read'),
+  'GET /shifts/open': self('open shifts of the departments the caller belongs to'),
+  'POST /shifts/{id}/take': self('the caller takes it for themselves, in a department they belong to'),
   'GET /shifts/staffing-suggestion': mod('budgets', unit('schedule.read')),
   'GET /shifts/templates': filtered('schedule.read'),
   'POST /shifts/templates': unit('shift.manage'),
@@ -436,6 +438,9 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /time-off/{id}/approve': unit('timeoff.approve'),
   'POST /time-off/{id}/reject': unit('timeoff.approve'),
   'POST /time-off/{id}/cancel': self('the requester only'),
+  'GET /time-off/unavailability': h({ requires: [], owner: 'own declarations; timeoff.approve sees their scope', scope: 'filtered' }, 'timeoff.approve'),
+  'POST /time-off/unavailability': self('the caller\'s own declarations'),
+  'DELETE /time-off/unavailability/{id}': owned('the person, or timeoff.approve over their unit'),
 
   'GET /timeline': filtered('timeline.read'),
   // On CONSTANT_ENDPOINTS: it returns constants, so there is no owner to name.

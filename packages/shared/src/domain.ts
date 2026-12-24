@@ -375,6 +375,17 @@ export const timeOffRequestSchema = z.object({
 });
 export type TimeOffRequest = z.infer<typeof timeOffRequestSchema>;
 
+/** Days a person declared they cannot work. */
+export const unavailabilitySchema = z.object({
+  id: z.number().int(),
+  userId: z.number().int(),
+  userName: z.string(),
+  startDate: z.string(),
+  endDate: z.string(),
+  reason: z.string().nullable(),
+});
+export type Unavailability = z.infer<typeof unavailabilitySchema>;
+
 /**
  * A node in the organisational tree.
  *
@@ -558,6 +569,22 @@ export const availableEmployeeSchema = z.object({
   unavailableReason: z.string().nullable(),
 });
 export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
+
+/** A shift still short of people that the caller can take. */
+export const openShiftSchema = z.object({
+  id: z.number().int(),
+  date: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+  departmentName: z.string(),
+});
+export type OpenShift = z.infer<typeof openShiftSchema>;
+
+export interface OpenShifts {
+  shifts: OpenShift[];
+  /** True when there were more than were checked, so the list is a prefix. */
+  truncated: boolean;
+}
 
 /** What a generation run did, and how good its schedule is. */
 export const generationResultSchema = z.object({

@@ -218,3 +218,7 @@ export const SHIFT_OVERLAP_SQL = `(
  */
 export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
 export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";
+
+/** Whether the shift `s` still has fewer people than it needs. */
+export const SHORT_OF_PEOPLE_SQL = `s.min_staff > (
+            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT})`;

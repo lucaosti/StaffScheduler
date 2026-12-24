@@ -25,6 +25,7 @@ import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { ShiftService } from '../services/ShiftService';
 import { ShiftTemplateService } from '../services/ShiftTemplateService';
+import { OpenShiftService } from '../services/OpenShiftService';
 import { DemandForecastService } from '../services/DemandForecastService';
 import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
@@ -51,6 +52,7 @@ export const createShiftsRouter = (pool: Pool) => {
   const router = Router();
   const shiftService = new ShiftService(pool);
   const templateService = new ShiftTemplateService(pool);
+  const openShifts = new OpenShiftService(pool);
 const forecastService = new DemandForecastService(pool);
 const exporter = new ExportService(new AuditLogService(pool));
 // Org-unit scope for every route touching one shift, schedule or department —
@@ -177,6 +179,17 @@ router.get('/export', authenticate, requirePermission('schedule.read'), validate
 router.get('/staffing-suggestion', authenticate, requireModule('budgets'), requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
   const suggestion = await forecastService.suggestMinStaff(res.locals.query);
   res.json({ success: true, data: suggestion });
+});
+
+// Self-service: the shifts the caller could take, bounded by the departments they
+// belong to. Before `/:id`, so "open" is not read as a shift id.
+router.get('/open', authenticate, async (req: Request, res: Response) => {
+  res.json({ success: true, data: await openShifts.listFor(req.user!.id) });
+});
+
+router.post('/:id/take', authenticate, validateParams(idParam), async (req: Request, res: Response) => {
+  const assignment = await openShifts.take(res.locals.params.id, req.user!.id);
+  res.status(201).json({ success: true, data: assignment });
 });
 
 router.get('/:id', authenticate, requirePermission('schedule.read'), validateParams(idParam), scope.reach('schedule.read', 'shift', 'params.id'), async (_req: Request, res: Response) => {

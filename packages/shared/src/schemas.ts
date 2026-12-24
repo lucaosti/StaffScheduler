@@ -960,6 +960,12 @@ export const leaveEntitlementBody = z.object({
   days: z.number().nonnegative().max(366).multipleOf(0.5, 'Must be whole or half days'),
 });
 
+export const createUnavailabilityBody = z.object({
+  startDate: dateString,
+  endDate: dateString,
+  reason: note.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 export const clockInBody = z.object({
   notes: note.optional(),
   // Present only when the device provided geolocation. Geofence enforcement

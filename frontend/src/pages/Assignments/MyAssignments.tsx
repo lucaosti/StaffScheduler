@@ -6,11 +6,10 @@
  * "am I working on Tuesday, and do I accept it?" — could not be performed in
  * the application.
  *
- * WHY CONFIRM AND DECLINE ARE THE ONLY ACTIONS HERE. Creating and deleting an
- * assignment is a planner's act on a shift, not a person's act on their own
- * row; putting them on the same screen would suggest an employee can give
- * themselves work. Completing is likewise not self-service — the server gates
- * it, and a button that always 403s teaches the reader the app is broken.
+ * WHAT A PERSON CAN DO HERE. Confirm and decline what a planner gave them, and
+ * take a shift of their departments that is still short of people (OpenShifts).
+ * Completing is not self-service: the server gates it, and a button that always
+ * 403s teaches the reader the app is broken.
  *
  * WHY A DECLINED SHIFT STAYS VISIBLE. It is a record of a decision, and
  * removing it from the list would leave someone unsure whether their decline
@@ -28,6 +27,7 @@ import { useMyAssignmentsQuery, useAssignmentMutations } from '../../hooks/useAs
 import type { ShiftAssignment } from '../../types';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import OpenShifts from './OpenShifts';
 
 /** The shared formatter, with the dash these tables use for an absent time. */
 const shiftTime = (value?: string): string => formatTime(value) || '—';
@@ -140,6 +140,8 @@ const MyAssignments: React.FC = () => {
           </table>
         </div>
       </QueryState>
+
+      <OpenShifts />
     </div>
   );
 };
