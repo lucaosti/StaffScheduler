@@ -6856,27 +6856,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Generation result. */
+                /** @description Generation result. `coveragePercentage` is the filled share of the required seats, rounded down, and stays 0 for a `PROPOSED` plan. With `or-tools`, `solverStatus` says whether the schedule is proven optimal and `optimalityGap` how far it may be from the optimum. `degraded` marks a draft. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            assignmentsCreated?: number;
-                            totalShifts?: number;
-                            coveragePercentage?: number;
-                            status?: string;
-                            /**
-                             * @description Engine that produced the schedule: 'or-tools' is the optimal CP-SAT solver, 'greedy' is the best-effort draft engine.
-                             * @enum {string}
-                             */
-                            engine?: "or-tools" | "greedy";
-                            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
-                            degraded?: boolean;
-                            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
-                            degradedReason?: string;
-                        };
+                        "application/json": components["schemas"]["GenerationResult"];
                     };
                 };
                 /** @description Optimization queued; poll the optimization endpoint for status. */
@@ -10390,21 +10376,10 @@ export interface paths {
                                 /** @enum {string} */
                                 state?: "waiting" | "active" | "completed" | "failed" | "unknown";
                                 progress?: number;
-                                result?: {
-                                    assignmentsCreated?: number;
-                                    totalShifts?: number;
-                                    coveragePercentage?: number;
-                                    status?: string;
-                                    /**
-                                     * @description Engine that produced the schedule.
-                                     * @enum {string}
-                                     */
-                                    engine?: "or-tools" | "greedy";
-                                    /** @description True when the optimum was requested but the run fell back to greedy, or when the post-solve compliance check withheld assignments. */
-                                    degraded?: boolean;
-                                    degradedReason?: string;
-                                };
+                                result?: components["schemas"]["GenerationResult"];
                                 failedReason?: string;
+                                /** @description True once a running job has had time for a full solve and the greedy fallback after it; a client can stop polling. */
+                                overdue?: boolean;
                             };
                         };
                     };
@@ -13256,6 +13231,42 @@ export interface components {
                     shiftDate: string;
                 }[];
             }[];
+        };
+        GenerationResult: {
+            scheduleId: number;
+            assignmentsCreated: number;
+            totalShifts: number;
+            coveragePercentage: number;
+            status: string;
+            proposalId?: number;
+            proposedAssignments?: number;
+            /** @enum {string} */
+            engine: "or-tools" | "greedy";
+            /** @enum {string} */
+            solverStatus?: "OPTIMAL" | "FEASIBLE";
+            optimalityGap?: number;
+            understaffedShifts: {
+                shiftId: number;
+                missing: number;
+            }[];
+            qualifiedStaffShortfalls: {
+                shiftId: number;
+                skill: string;
+                level: number;
+                missing: number;
+            }[];
+            overCommittedEmployees: {
+                userId: number;
+                rule: string;
+                detail: string;
+            }[];
+            keptCommitments: number;
+            brokenCommitments: {
+                userId: number;
+                shiftId: number;
+            }[];
+            degraded: boolean;
+            degradedReason?: string;
         };
     };
     responses: {

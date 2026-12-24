@@ -1126,6 +1126,7 @@
   "schedule.draftOutcome": "تم توليد الجدول كمسودة وليس كجدول أمثل{{reason}}. راجعه قبل نشره.",
   "schedule.greedyOutcome": "تم توليد الجدول بالمحرك الاحتياطي البسيط.",
   "schedule.optimalOutcome": "اكتمل توليد الجدول بالمحرك الأمثل.",
+  "schedule.timeLimitedOutcome": "تم توليد الجدول: أفضل جدول عُثر عليه ضمن المهلة الزمنية، دون إثبات أنه الأمثل (الفارق {{gap}}%).",
   "schedule.publishSuccess": "تم نشر الجدول.",
   "schedule.publishFailed": "تعذّر نشر الجدول.",
   "schedule.archiveSuccess": "تمت أرشفة الجدول.",

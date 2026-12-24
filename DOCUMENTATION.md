@@ -696,6 +696,13 @@ means the optimum was requested but the run fell back to greedy, so the output
 is a draft; the UI surfaces this prominently and a warning is logged. This makes
 it unambiguous whenever a schedule is a draft rather than the optimum.
 
+With `engine: "or-tools"` the result also carries `solverStatus`: `OPTIMAL` is
+proven, `FEASIBLE` is the best schedule found when the time limit stopped the
+search, and `optimalityGap` is its relative distance from the best objective
+still possible. Every result lists `understaffedShifts`,
+`qualifiedStaffShortfalls` and `overCommittedEmployees`, measured on the plan
+after the compliance check below (#980).
+
 **Every run is re-checked by ComplianceEngine before anything is persisted or
 proposed** (#963). Both engines are held to the validator, which proves only that
 they obeyed the problem they were given; this check guards against the problem
@@ -730,7 +737,9 @@ a duplicate solve that would stack on the first. A named lock rather than
 keeps a transaction open across a solve, the server releases it if the holder
 dies, and it holds across replicas.
 
-On a re-run of a draft, `coveragePercentage` counts the rows the draft already held
+`coveragePercentage` is the filled share of the required seats (the sum of
+`minStaff`), rounded down: one person on a shift that needs three is 33. On a
+re-run of a draft it counts the rows the draft already held
 as well as those the run created — it describes the schedule, not the run.
 
 Install the Python solver in a virtual environment (the backend spawns `python3`
@@ -873,7 +882,8 @@ Redis is available (`backend/src/services/OptimizationQueue.ts`, BullMQ):
 
 - `POST /api/schedules/:id/generate` enqueues the solve and returns
   `202 { jobId }` immediately instead of holding the request open.
-- `GET /api/schedules/:id/optimization` reports the job `state`, `progress`
+- `GET /api/schedules/:id/optimization` reports the job `state`, `progress`,
+  `overdue` (running for more than twice `OPTIMIZATION_TIMEOUT`: stop polling)
   and `result`.
 - `DELETE /api/schedules/:id/optimization` cancels an in-flight job.
 - Progress is also pushed over the SSE stream as `optimization.progress`,
