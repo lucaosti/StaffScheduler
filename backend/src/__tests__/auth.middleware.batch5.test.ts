@@ -1,8 +1,7 @@
 /**
- * Auth middleware coverage batch 5 — fills remaining gaps in authenticate and requireModule:
+ * Auth middleware coverage batch 5 — fills remaining gaps in authenticate:
  *   authenticate — JWT payload userId not string/number → 401 (line 93)
  *   authenticate — JWT payload userId parses to NaN or ≤0 → 401 (line 97)
- *   requireModule — service throws → 503 SERVICE_UNAVAILABLE (lines 190-196)
  *
  * @author Luca Ostinelli
  */
@@ -11,13 +10,11 @@ import express from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
-import { authenticate, requireModule } from '../middleware/auth';
+import { authenticate } from '../middleware/auth';
 import { config } from '../config';
-import { ModuleService } from '../services/ModuleService';
 
 jest.mock('../services/UserService');
 jest.mock('../services/RbacService');
-jest.mock('../services/ModuleService');
 jest.mock('../config/database', () => ({
   database: { getPool: jest.fn().mockReturnValue({}) },
 }));
@@ -83,28 +80,5 @@ describe('authenticate — JWT payload userId parses to NaN or zero', () => {
     const res = await request(app).get('/protected').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_TOKEN');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// requireModule — ModuleService.isEnabled throws → 503
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('requireModule — service error returns 503 SERVICE_UNAVAILABLE', () => {
-  it('returns 503 when ModuleService.isEnabled throws', async () => {
-    (ModuleService.prototype.isEnabled as jest.Mock).mockRejectedValueOnce(
-      new Error('DB unreachable')
-    );
-    // Reset the module-service singleton so it picks up our fresh mock
-    // (auth.ts caches _moduleService; reset with jest.resetModules is not
-    // needed here because we mock the prototype, not the instance).
-    const app = express();
-    app.use(express.json());
-    app.get('/guarded', requireModule('notifications'), (_req, res) =>
-      res.json({ success: true })
-    );
-    const res = await request(app).get('/guarded');
-    expect(res.status).toBe(503);
-    expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
   });
 });

@@ -126,8 +126,6 @@ export class CoverageRecorder {
  * reviewed set of exceptions, not a filter.
  */
 export const NEVER_SUCCEEDS: Record<string, string> = {
-  'GET /auth/sso/{id}/callback':
-    'needs an authorization code signed by a real identity provider; the run proves a forged one is refused',
   'POST /auth/login/challenge':
     'only email/SMS methods issue a login challenge, and neither is deliverable without EMAIL_* or an SMS gateway',
   'POST /auth/2fa/challenge': 'same as /auth/login/challenge: TOTP has no server-issued challenge',

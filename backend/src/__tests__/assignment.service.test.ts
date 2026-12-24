@@ -76,14 +76,13 @@ describe('AssignmentService.confirmAssignment', () => {
     expect(conn.commit).toHaveBeenCalled();
   });
 
-  it('dispatches an assignment.confirmed webhook event when the actor resolves to an organization (#315)', async () => {
+  it('dispatches an assignment.confirmed webhook event (#315)', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
       .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockResolvedValueOnce([[{ id: 1, event_types: 'assignment.confirmed' }], null]) // dispatch: matching subscriptions
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // INSERT webhook_deliveries
 
@@ -104,7 +103,6 @@ describe('AssignmentService.confirmAssignment', () => {
       .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
-      .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
       .mockRejectedValueOnce(new Error('subscriptions table unavailable')); // WebhookService.dispatch's own SELECT
 
     const result = await new AssignmentService(pool).confirmAssignment(1, 9);

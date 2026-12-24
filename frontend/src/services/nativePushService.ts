@@ -27,14 +27,8 @@
  * crashing call. Defaulting to on was rejected too: a build without the
  * configuration would crash right after the first login.
  *
- * WHY THE NOTIFICATION-TAP HANDLER IS THIS MINIMAL. The design deliberately
- * keeps deep-linking out of this first version: `pushNotificationActionPerformed`
- * always navigates to the notifications list rather than routing per
- * notification type, which is tracked as its own fast-follow. A full
- * navigation (`navigateBrowser`, see `utils/navigateBrowser.ts`) rather than
- * a React Router `navigate()` call is used because this module runs outside
- * any component tree — there is no router context to call into from a
- * plugin listener registered once at app startup.
+ * WHY A TAP RELOADS THE APP. This module runs outside any component tree, so it
+ * has no router to call: `navigateBrowser` does a full navigation instead.
  */
 
 import { Capacitor } from '@capacitor/core';
@@ -43,8 +37,6 @@ import { apiClient } from '../api/client';
 import { navigateBrowser } from '../utils/navigateBrowser';
 import { isNativePlatform } from './mobileAuthStorage';
 import { listEnabledModules } from './moduleService';
-
-const NOTIFICATIONS_PATH = '/notifications';
 
 /**
  * True only for a build made with `REACT_APP_NATIVE_PUSH=true` (injected by
@@ -143,9 +135,8 @@ function attachListeners(): void {
     console.error('Native push registration error', err);
   });
 
-  // Deliberately minimal (see file header): any tap navigates to the
-  // notifications list rather than a per-notification-type destination.
-  PushNotifications.addListener('pushNotificationActionPerformed', () => {
-    navigateBrowser(NOTIFICATIONS_PATH);
+  // The server sends the page as `link`; a notification without one opens the app.
+  PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
+    navigateBrowser(notification.data?.link ?? '/');
   });
 }

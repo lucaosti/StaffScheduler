@@ -70,7 +70,6 @@ const TABLES: Record<string, string> = {
   deactivateDeviceTokenBody: 'device_push_tokens',
   createWebhookSubscriptionBody: 'webhook_subscriptions',
   updateWebhookSubscriptionBody: 'webhook_subscriptions',
-  createPayrollExportBody: 'payroll_export_jobs',
   correctAttendanceBody: 'attendance_records',
   createAttendanceBody: 'attendance_records',
   closeAttendancePeriodBody: 'attendance_periods',

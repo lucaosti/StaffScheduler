@@ -40,7 +40,7 @@ const ENV_KEYS = [
   'OPTIMIZATION_POPULATION_SIZE', 'OPTIMIZATION_MUTATION_RATE', 'OPTIMIZATION_CROSSOVER_RATE',
   'LOG_LEVEL', 'LOG_FILE', 'LOG_MAX_SIZE', 'LOG_MAX_FILES',
   'BCRYPT_ROUNDS', 'RATE_LIMIT_WINDOW_MS', 'RATE_LIMIT_MAX_REQUESTS',
-  'CORS_ORIGIN', 'NOTIFICATIONS_ENABLED', 'EMAIL_NOTIFICATIONS_ENABLED', 'IN_APP_NOTIFICATIONS_ENABLED',
+  'CORS_ORIGIN', 'SSO_SECRET_KEY', 'NOTIFICATIONS_ENABLED', 'EMAIL_NOTIFICATIONS_ENABLED', 'IN_APP_NOTIFICATIONS_ENABLED',
 ];
 
 const saved: Record<string, string | undefined> = {};
@@ -104,6 +104,7 @@ describe('defaults (bare environment)', () => {
     expect(config.logging).toEqual({ level: 'info', file: './logs/app.log', maxSize: '10m', maxFiles: 5 });
     expect(config.security).toEqual({ bcryptRounds: 12, rateLimitWindow: 60000, rateLimitMax: 200, rateLimitOrgMax: 2000, passwordResetTtlMs: 60 * 60 * 1000, invitationTtlMs: 7 * 24 * 60 * 60 * 1000 });
     expect(config.cors).toEqual({ origin: 'http://localhost:3000', allowedOrigins: ['http://localhost:3000'] });
+    expect(config.sso.secretKey).toBeNull();
     expect(config.notifications).toEqual({ enabled: false, emailEnabled: true, inAppEnabled: true });
   });
 });
@@ -186,6 +187,11 @@ describe('explicit environment (full profile)', () => {
 
   it('accepts the minimum OPTIMIZATION_TIMEOUT', () => {
     expect(loadConfig({ OPTIMIZATION_TIMEOUT: '10000' }).optimization.timeout).toBe(10000);
+  });
+
+  it('reads SSO_SECRET_KEY as 32 bytes and refuses anything else', () => {
+    expect(loadConfig({ SSO_SECRET_KEY: 'ab'.repeat(32) }).sso.secretKey).toEqual(Buffer.alloc(32, 0xab));
+    expect(() => loadConfig({ SSO_SECRET_KEY: 'too-short' })).toThrow(/SSO_SECRET_KEY must be 64 hexadecimal digits/);
   });
 
   it('enforces the bcrypt cost floor of 10', () => {

@@ -114,10 +114,11 @@ describe('EventBus.unsubscribe — removes subscriber set when empty', () => {
   it('deletes the subscriber entry when the last listener unsubscribes', () => {
     const fakeRes = {} as any;
     eventBus.subscribe(9999, fakeRes);
-    // Should not throw; set deletion is the branch being covered
+    expect(eventBus.size()).toBe(1);
     eventBus.unsubscribe(9999, fakeRes);
-    // A second unsubscribe on the now-gone entry should be a no-op
-    eventBus.unsubscribe(9999, fakeRes);
+    expect(eventBus.size()).toBe(0);
+    // The entry is gone: unsubscribing again does nothing.
+    expect(() => eventBus.unsubscribe(9999, fakeRes)).not.toThrow();
   });
 });
 

@@ -29,11 +29,9 @@ jest.mock('../config/redis', () => ({
 }));
 
 import {
-  readGlobalModules,
-  writeGlobalModules,
-  readOrgModules,
-  writeOrgModules,
-  clearModuleCaches,
+  readModules,
+  writeModules,
+  clearModuleCache,
   invalidateModuleCache,
   initModuleCacheInvalidation,
   resetModuleCacheForTests,
@@ -54,82 +52,58 @@ beforeEach(() => {
 });
 
 describe('read/write', () => {
-  it('returns what was written, per scope', () => {
-    writeGlobalModules(new Map([['a', true]]));
-    writeOrgModules('acme', new Map([['a', false]]));
-    expect(readGlobalModules()?.get('a')).toBe(true);
-    expect(readOrgModules('acme')?.get('a')).toBe(false);
-    expect(readOrgModules('other')).toBeNull();
+  it('returns what was written', () => {
+    writeModules(new Map([['a', true]]));
+    expect(readModules()?.get('a')).toBe(true);
   });
 
   it('returns null before anything is cached', () => {
-    expect(readGlobalModules()).toBeNull();
+    expect(readModules()).toBeNull();
   });
 });
 
 describe('TTL backstop', () => {
   it('treats an entry older than the TTL as absent', () => {
     jest.useFakeTimers();
-    writeGlobalModules(new Map([['a', true]]));
-    writeOrgModules('acme', new Map([['a', true]]));
-    expect(readGlobalModules()).not.toBeNull();
+    writeModules(new Map([['a', true]]));
+    expect(readModules()).not.toBeNull();
 
     jest.advanceTimersByTime(MODULE_CACHE_TTL_MS + 1);
-    expect(readGlobalModules()).toBeNull();
-    expect(readOrgModules('acme')).toBeNull();
+    expect(readModules()).toBeNull();
   });
 });
 
-describe('clearModuleCaches', () => {
-  it('clears only the named org when given one', () => {
-    writeGlobalModules(new Map([['a', true]]));
-    writeOrgModules('acme', new Map());
-    writeOrgModules('other', new Map());
+describe('clearModuleCache', () => {
+  it('clears the cached flags', () => {
+    writeModules(new Map([['a', true]]));
 
-    clearModuleCaches('acme');
+    clearModuleCache();
 
-    expect(readOrgModules('acme')).toBeNull();
-    expect(readOrgModules('other')).not.toBeNull();
-    expect(readGlobalModules()).not.toBeNull();
-  });
-
-  it('clears every scope when given none', () => {
-    writeGlobalModules(new Map([['a', true]]));
-    writeOrgModules('acme', new Map());
-
-    clearModuleCaches();
-
-    expect(readGlobalModules()).toBeNull();
-    expect(readOrgModules('acme')).toBeNull();
+    expect(readModules()).toBeNull();
   });
 });
 
 describe('invalidateModuleCache', () => {
-  it('clears locally and publishes the scope to other replicas', async () => {
-    writeGlobalModules(new Map([['a', true]]));
+  it('clears locally and tells the other replicas', async () => {
+    writeModules(new Map([['a', true]]));
     await invalidateModuleCache();
-    expect(readGlobalModules()).toBeNull();
+    expect(readModules()).toBeNull();
     expect(publish).toHaveBeenCalledWith('cache:modules', '*');
-
-    writeOrgModules('acme', new Map());
-    await invalidateModuleCache('acme');
-    expect(readOrgModules('acme')).toBeNull();
-    expect(publish).toHaveBeenLastCalledWith('cache:modules', 'acme');
   });
 
   it('still clears locally when Redis is unavailable', async () => {
     redisAvailable = false;
-    writeGlobalModules(new Map([['a', true]]));
+    writeModules(new Map([['a', true]]));
     await invalidateModuleCache();
-    expect(readGlobalModules()).toBeNull();
+    expect(readModules()).toBeNull();
     expect(publish).not.toHaveBeenCalled();
   });
 
   it('does not throw when publishing fails (TTL covers it)', async () => {
     publish.mockRejectedValueOnce(new Error('redis down'));
-    writeGlobalModules(new Map([['a', true]]));
+    writeModules(new Map([['a', true]]));
     await expect(invalidateModuleCache()).resolves.toBeUndefined();
-    expect(readGlobalModules()).toBeNull();
+    expect(readModules()).toBeNull();
   });
 });
 
@@ -140,18 +114,14 @@ describe('initModuleCacheInvalidation', () => {
     expect(subscribe).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledWith('cache:modules');
 
-    writeOrgModules('acme', new Map());
-    subscriberFake.emit('message', 'cache:modules', 'acme');
-    expect(readOrgModules('acme')).toBeNull();
-
-    writeGlobalModules(new Map([['a', true]]));
+    writeModules(new Map([['a', true]]));
     subscriberFake.emit('message', 'cache:modules', '*');
-    expect(readGlobalModules()).toBeNull();
+    expect(readModules()).toBeNull();
 
     // A frame from another channel is ignored.
-    writeGlobalModules(new Map([['a', true]]));
+    writeModules(new Map([['a', true]]));
     subscriberFake.emit('message', 'sse:user-events', '*');
-    expect(readGlobalModules()).not.toBeNull();
+    expect(readModules()).not.toBeNull();
   });
 
   it('is a no-op without Redis', async () => {
@@ -173,7 +143,7 @@ describe('initModuleCacheInvalidation', () => {
  * returns the SAME instance across calls, exactly as subscriberFake does
  * here). A reset-then-reinit cycle therefore stacked a second 'message'
  * listener instead of replacing the first, so a single real invalidation
- * fired clearModuleCaches once per accumulated listener.
+ * fired clearModuleCache once per accumulated listener.
  */
 describe('resetModuleCacheForTests and the subscriber listener', () => {
   it('does not accumulate a second listener across a reset + reinit cycle', async () => {

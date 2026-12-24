@@ -33,7 +33,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModule, userHasPermission } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
 import { OrgUnitService } from '../services/OrgUnitService';
@@ -62,8 +62,8 @@ export const createOrgRouter = (pool: Pool): Router => {
   const memberAuthority = new UserAuthorityService(pool, 'employee.manage');
 
   router.use(authenticate);
-  router.use('/loans', requireModuleForUser('loans'));
-  router.use(['/authority', '/history'], requireModuleForUser('governance'));
+  router.use('/loans', requireModule('loans'));
+  router.use(['/authority', '/history'], requireModule('governance'));
 
   // ------------- Org units -------------
 
@@ -245,12 +245,12 @@ export const createOrgRouter = (pool: Pool): Router => {
   });
 
   router.post('/loans/:id/approve', requirePermission('loan.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
-    const updated = await loans.approve(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await loans.approve(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 
   router.post('/loans/:id/reject', requirePermission('loan.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('loan.approve', 'loan', 'params.id'), async (req: Request, res: Response) => {
-    const updated = await loans.reject(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null, req.user!.organizationName ?? null);
+    const updated = await loans.reject(res.locals.params.id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
     res.json({ success: true, data: updated });
   });
 

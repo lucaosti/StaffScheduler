@@ -1,7 +1,7 @@
 /**
  * Translation overrides as server state — the admin CRUD side.
  *
- * The caller's-own-organization read (`getMyOverrides`) is not here: it is
+ * The read every user makes (`getMyOverrides`) is not here: it is
  * consumed directly by `AuthContext` on login and on locale change, outside
  * TanStack Query's cache, since it needs to run before most of the rest of
  * the app's data-fetching is relevant.

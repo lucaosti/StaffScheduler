@@ -43,7 +43,6 @@ jest.mock('../middleware/auth', () => ({
   },
   requirePermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   userHasPermission: () => hasPermission,
 }));
 

@@ -25,8 +25,7 @@ export async function dispatchPendingApprovalDecision(
   id: number,
   userId: number,
   decision: 'approved' | 'rejected',
-  note: string | null,
-  organizationName: string | null = null
+  note: string | null
 ): Promise<unknown> {
   const engine = new ApprovalDecisionService(pool);
   const pa = await engine.getPendingApprovalById(id);
@@ -37,26 +36,26 @@ export async function dispatchPendingApprovalDecision(
   if (pa.timeOffRequestId !== null) {
     const svc = new TimeOffService(pool);
     return decision === 'approved'
-      ? svc.approve(pa.timeOffRequestId, userId, note, organizationName)
-      : svc.reject(pa.timeOffRequestId, userId, note, organizationName);
+      ? svc.approve(pa.timeOffRequestId, userId, note)
+      : svc.reject(pa.timeOffRequestId, userId, note);
   }
   if (pa.employeeLoanId !== null) {
     const svc = new EmployeeLoanService(pool);
     return decision === 'approved'
-      ? svc.approve(pa.employeeLoanId, userId, note, organizationName)
-      : svc.reject(pa.employeeLoanId, userId, note, organizationName);
+      ? svc.approve(pa.employeeLoanId, userId, note)
+      : svc.reject(pa.employeeLoanId, userId, note);
   }
   if (pa.shiftSwapRequestId !== null) {
     const svc = new ShiftSwapService(pool);
     return decision === 'approved'
-      ? svc.approve(pa.shiftSwapRequestId, userId, note, organizationName)
-      : svc.decline(pa.shiftSwapRequestId, userId, note, organizationName);
+      ? svc.approve(pa.shiftSwapRequestId, userId, note)
+      : svc.decline(pa.shiftSwapRequestId, userId, note);
   }
   if (pa.policyExceptionId !== null) {
     const svc = new PolicyExceptionService(pool);
     return decision === 'approved'
-      ? svc.approve(pa.policyExceptionId, userId, note, organizationName)
-      : svc.reject(pa.policyExceptionId, userId, note, organizationName);
+      ? svc.approve(pa.policyExceptionId, userId, note)
+      : svc.reject(pa.policyExceptionId, userId, note);
   }
   throw new ConflictError('Pending approval has no linked entity');
 }

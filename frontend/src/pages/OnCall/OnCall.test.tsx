@@ -9,7 +9,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
 import OnCall from './OnCall';
@@ -27,6 +27,8 @@ const getPeriodAssignments = jest.fn();
 const assignToPeriod = jest.fn();
 const removeFromPeriod = jest.fn();
 const deleteOnCallPeriod = jest.fn();
+const createOnCallPeriod = jest.fn();
+const updateOnCallPeriod = jest.fn();
 
 jest.mock('../../services/onCallService', () => ({
   __esModule: true,
@@ -36,14 +38,19 @@ jest.mock('../../services/onCallService', () => ({
   assignToPeriod: (...a: unknown[]) => assignToPeriod(...a),
   removeFromPeriod: (...a: unknown[]) => removeFromPeriod(...a),
   deleteOnCallPeriod: (...a: unknown[]) => deleteOnCallPeriod(...a),
-  createOnCallPeriod: jest.fn(),
-  updateOnCallPeriod: jest.fn(),
+  createOnCallPeriod: (...a: unknown[]) => createOnCallPeriod(...a),
+  updateOnCallPeriod: (...a: unknown[]) => updateOnCallPeriod(...a),
 }));
 
 const getEmployees = jest.fn();
 jest.mock('../../services/employeeService', () => ({
   __esModule: true,
   getEmployees: (...a: unknown[]) => getEmployees(...a),
+}));
+
+jest.mock('../../services/departmentService', () => ({
+  __esModule: true,
+  getDepartments: () => Promise.resolve({ success: true, data: [{ id: 3, name: 'Ward A' }] }),
 }));
 
 const period = (over: Record<string, unknown> = {}) => ({
@@ -69,14 +76,19 @@ beforeEach(() => {
   getPeriodAssignments
     .mockReset()
     .mockImplementation(() =>
-      okResponse([{ id: 7, periodId: 1, userId: 9, userName: 'Grace Hopper', status: 'confirmed', notes: null }])
+      okResponse([{ id: 7, periodId: 1, userId: 9, userName: 'Grace Hopper', notes: null }])
     );
   getEmployees
     .mockReset()
-    .mockImplementation(() => okResponse([{ id: 9, firstName: 'Grace', lastName: 'Hopper' }]));
+    .mockImplementation(() => okResponse([
+      { id: 9, firstName: 'Grace', lastName: 'Hopper', isActive: true },
+      { id: 10, firstName: 'Gone', lastName: 'Person', isActive: false },
+    ]));
   assignToPeriod.mockReset().mockImplementation(() => okResponse({ id: 8 }));
   removeFromPeriod.mockReset().mockImplementation(() => okResponse(undefined));
   deleteOnCallPeriod.mockReset().mockImplementation(() => okResponse(undefined));
+  createOnCallPeriod.mockReset().mockImplementation(() => okResponse(period()));
+  updateOnCallPeriod.mockReset().mockImplementation(() => okResponse(period()));
 });
 
 describe('when I am on call', () => {
@@ -128,11 +140,13 @@ describe('the rota', () => {
 });
 
 describe('managing', () => {
-  it('offers no delete without oncall.manage', async () => {
+  it('offers no way to change a period without oncall.manage', async () => {
     permissions = ['schedule.read'];
     render(<OnCall />);
     await screen.findByRole('button', { name: 'Who' });
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    for (const name of ['New period', 'Edit', 'Delete']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 
   it('deletes a period with oncall.manage', async () => {
@@ -175,7 +189,10 @@ describe('managing', () => {
 
     // A numeric id field would be unusable by the person actually building a
     // rota.
-    await userEvent.selectOptions(await screen.findByLabelText('Person'), '9');
+    const person = await screen.findByLabelText('Person');
+    await within(person).findByRole('option', { name: 'Grace Hopper' });
+    expect(within(person).queryByRole('option', { name: 'Gone Person' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(person, '9');
     await userEvent.click(screen.getByRole('button', { name: 'Add to rota' }));
     await waitFor(() => expect(assignToPeriod).toHaveBeenCalledWith(1, 9));
   });
@@ -198,5 +215,68 @@ describe('managing', () => {
     await userEvent.selectOptions(await screen.findByLabelText('Person'), '9');
     await userEvent.click(screen.getByRole('button', { name: 'Add to rota' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/maximum staffing/);
+  });
+});
+
+describe('the period form', () => {
+  const setField = (dialog: HTMLElement, label: string, value: string) =>
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+  const save = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  beforeEach(() => {
+    permissions = ['schedule.read', 'oncall.manage'];
+  });
+
+  it('creates a period, closes and shows the day it is on', async () => {
+    render(<OnCall />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New period' }));
+    const dialog = screen.getByRole('dialog', { name: 'New period' });
+    await within(dialog).findByRole('option', { name: 'Ward A' });
+    setField(dialog, 'Department', '3');
+    setField(dialog, 'Date', '2033-05-01');
+    setField(dialog, 'Start', '20:00');
+    setField(dialog, 'End', '08:00');
+    await save(dialog);
+
+    await waitFor(() =>
+      expect(createOnCallPeriod).toHaveBeenCalledWith({
+        departmentId: 3, date: '2033-05-01', startTime: '20:00', endTime: '08:00', minStaff: 1, maxStaff: 2, notes: '',
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('To')).toHaveValue('2033-05-01');
+  });
+
+  it('sends nothing the shared schema refuses', async () => {
+    render(<OnCall />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New period' }));
+    const dialog = screen.getByRole('dialog', { name: 'New period' });
+    setField(dialog, 'Minimum people', '3');
+    await save(dialog);
+    expect(await within(dialog).findByText('Please select a department.')).toBeInTheDocument();
+    expect(createOnCallPeriod).not.toHaveBeenCalled();
+  });
+
+  it('edits a period from its present values', async () => {
+    render(<OnCall />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit on-call period' });
+    expect(within(dialog).queryByLabelText('Department')).not.toBeInTheDocument();
+    setField(dialog, 'End', '09:00');
+    await save(dialog);
+    await waitFor(() =>
+      expect(updateOnCallPeriod).toHaveBeenCalledWith(1, {
+        date: '2033-04-01', startTime: '18:00', endTime: '09:00', minStaff: 2, maxStaff: 3, notes: '',
+      })
+    );
+  });
+
+  it('stays open with the reason when the server refuses', async () => {
+    updateOnCallPeriod.mockImplementation(() => Promise.reject(new Error('Grace Hopper is absent on 2033-04-01')));
+    render(<OnCall />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit on-call period' });
+    await save(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Grace Hopper is absent');
   });
 });
