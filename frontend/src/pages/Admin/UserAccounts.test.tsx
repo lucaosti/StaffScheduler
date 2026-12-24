@@ -124,6 +124,7 @@ describe('creating', () => {
 
     // No roleIds: the server gives the default role. An empty array would mean no role.
     expect(screen.getByRole('option', { name: 'Default role' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Role')).toHaveAccessibleDescription(/For the whole organization, not only the org unit/);
     expect(await sentBody()).toEqual({
       email: 'grace@example.com',
       firstName: 'Grace',

@@ -128,7 +128,8 @@ export async function newAccountPage(
   const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
   const orgUnitId = await idOf('org/units', unitName ?? 'Surgery');
   const created = await admin.request.post('/api/v1/users', {
-    data: { ...account, firstName: 'New', lastName: role, orgUnitId },
+    // No default role: it is organization-wide, and would widen a role held for one unit.
+    data: { ...account, firstName: 'New', lastName: role, orgUnitId, roleIds: [] },
   });
   expect(created.status()).toBe(201);
   const granted = await admin.request.post(`/api/v1/roles/users/${(await created.json()).data.id}`, {

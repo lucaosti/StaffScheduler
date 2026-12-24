@@ -3401,6 +3401,41 @@ describe('user-management authority (#809, #810)', () => {
       expect((await remove()).status).toBe(200);
     });
 
+    it('stays organization-wide beside a role for one unit, until it is revoked', async () => {
+      const cookie = await authCookie();
+      const other = await makeDepartment(orgUnitId);
+      const colleague = (await createEmployee(cookie)).body.data.id;
+      const [schedule] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+         VALUES (?, '2031-04-01', '2031-04-30', ?, 'published', ?)`,
+        [`Other unit ${tag()}`, other, colleague]
+      );
+      const [unit] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO org_units (name, is_active) VALUES (?, 1)`,
+        [`Own unit ${tag()}`]
+      );
+      const email = `default-manager-${tag()}@example.com`;
+      const created = await request(app).post('/api/v1/users').set('Cookie', cookie)
+        .send({ email, password: PASSWORD, firstName: 'New', lastName: 'Manager', orgUnitId: unit.insertId });
+      const grants = `/api/v1/roles/users/${created.body.data.id}`;
+      const granted = await request(app).post(grants).set('Cookie', cookie)
+        .send({ roleId: await roleId('Manager'), scopeOrgUnitId: unit.insertId });
+      expect(granted.status).toBe(201);
+
+      const own = await loginCookie(email, PASSWORD);
+      const otherUnit = async () =>
+        Promise.all(
+          [`employees/${colleague}`, `schedules/${schedule.insertId}`].map(
+            async (path) => (await request(app).get(`/api/v1/${path}`).set('Cookie', own)).status
+          )
+        );
+      expect(await otherUnit()).toEqual([200, 200]);
+
+      const revoked = await request(app).delete(`${grants}/${await roleId('Employee')}`).set('Cookie', cookie).send({});
+      expect(revoked.status).toBe(200);
+      expect(await otherUnit()).toEqual([404, 404]);
+    });
+
     it('does not let a manager create an account with more permissions than their own', async () => {
       await editRole(await roleId('Administrator'), { isDefault: true });
       const manager = await makeUser('Manager');
