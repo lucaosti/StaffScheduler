@@ -1159,6 +1159,7 @@ export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
     key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
     value: note,
+    isPublic: z.boolean(),
   })),
 });
 
