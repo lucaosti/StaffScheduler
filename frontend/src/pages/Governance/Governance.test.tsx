@@ -288,7 +288,7 @@ describe('<Governance /> — rule mutations', () => {
     render(<Governance />);
     await screen.findByText('schedule.manage');
 
-    await userEvent.click(screen.getByTitle('Deactivate'));
+    await userEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
 
     await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, { isActive: false }));
   });
@@ -310,7 +310,7 @@ describe('<Governance /> — rule mutations', () => {
     render(<Governance />);
     await screen.findByText('schedule.manage');
 
-    await userEvent.click(screen.getByTitle('Delete'));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(mockDeleteRule).toHaveBeenCalledWith(1));
     confirmSpy.mockRestore();
@@ -321,7 +321,7 @@ describe('<Governance /> — rule mutations', () => {
     render(<Governance />);
     await screen.findByText('schedule.manage');
 
-    await userEvent.click(screen.getByTitle('Delete'));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     expect(mockDeleteRule).not.toHaveBeenCalled();
     confirmSpy.mockRestore();

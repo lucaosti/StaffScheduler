@@ -63,7 +63,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
         aria-expanded={sidebarExpanded}
         style={{ fontSize: '1.25rem' }}
       >
-        <i className="bi bi-list"></i>
+        <i className="bi bi-list" aria-hidden="true"></i>
       </button>
 
       {/* Truncates rather than widening the page on a phone (#947). */}
@@ -77,7 +77,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
           toggleLabel={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
           toggleContent={
             <>
-              <i className="bi bi-bell" style={{ fontSize: '1.25rem' }}></i>
+              <i className="bi bi-bell" style={{ fontSize: '1.25rem' }} aria-hidden="true"></i>
               {/* Positioned by `.notification-badge` in index.css rather than
                   start-100 + translate-middle, which overflow the screen in
                   Arabic (#947). */}
