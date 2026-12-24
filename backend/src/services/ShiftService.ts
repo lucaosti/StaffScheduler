@@ -32,7 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
-import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
+import { assertPlaceable, findUnplaceable, lockPersons, lockShifts } from './placement';
 import {
   Shift,
   CreateShiftRequest,
@@ -453,6 +453,7 @@ export class ShiftService {
    * assignments it returns: the move must not leave them worse placed.
    */
   private async lockForMove(connection: PoolConnection, id: number, edit: UpdateShiftRequest): Promise<RowDataPacket[]> {
+    await lockShifts(connection, [id]);
     const [[stored]] = await connection.execute<RowDataPacket[]>(
       'SELECT date, start_time, end_time FROM shifts WHERE id = ? FOR UPDATE',
       [id]

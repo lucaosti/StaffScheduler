@@ -406,7 +406,8 @@ describe('AssignmentService — audit log', () => {
   it('createAssignment writes assignment.create audit with justification', async () => {
     const { pool, execute, conn } = makeConnPool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 10 }], null] as Tuple) // shift FOR UPDATE
+      .mockResolvedValueOnce([[{ id: 10, schedule_id: 1 }], null] as Tuple) // shift FOR UPDATE
+      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple) // schedule FOR SHARE
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // user FOR UPDATE
       .mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
     // getAssignmentById after commit (pool.execute)

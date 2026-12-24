@@ -11,7 +11,7 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
-import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
+import { assertPlaceable, findUnplaceable, lockPersons, lockShifts } from '../services/placement';
 import { NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
@@ -168,6 +168,8 @@ describe('ShiftService.updateShift', () => {
     // Moved, so its people are locked before anything is read, and are judged
     // against how they fitted before the update.
     expect(lockPersons).toHaveBeenCalledWith(conn, [7, 8]);
+    const locks = [lockShifts, lockPersons].map((fn) => (fn as jest.Mock).mock.invocationCallOrder[0]);
+    expect(locks[0]).toBeLessThan(locks[1]);
     const people = [
       { userId: 7, shiftId: 1 },
       { userId: 8, shiftId: 1 },

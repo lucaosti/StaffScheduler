@@ -304,6 +304,15 @@ describe('placing people without POST /assignments (#987)', () => {
     );
     return rows.map((r) => r.shift_id as number);
   };
+  const publish = (schedule: number) =>
+    request(server).patch(`/api/v1/schedules/${schedule}/publish`).set('Cookie', cookie).send({});
+  const pinsOf = async (schedule: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT sa.is_pinned FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE s.schedule_id = ?',
+      [schedule]
+    );
+    return rows.map((r) => r.is_pinned as number);
+  };
   const post = (path: string, body: object = {}) =>
     request(server).post(`/api/v1${path}`).set('Cookie', cookie).send(body);
 
@@ -394,6 +403,63 @@ describe('placing people without POST /assignments (#987)', () => {
     const again = await post(`/schedules/${draft.scheduleId}/generate`);
     expect([again.status, again.body.data?.status]).toEqual([200, 'PROPOSED']);
     expect(await assigned()).toEqual([]);
+  }, 60_000);
+
+  it('publishes while a booking holds one of the shifts, and pins everyone booked before or after (#1260)', async () => {
+    const draft = { departmentId, scheduleId: await createSchedule(departmentId, 'draft') };
+    const shift = await createShift(day, '09:00:00', '17:00:00', draft);
+    const [before, after] = await createUsers('publish-person', 2);
+    await book(shift, before);
+
+    const booking = await mysql.createConnection({ ...DB, database: CTEST_DB });
+    try {
+      await booking.beginTransaction();
+      await booking.query('SELECT id FROM shifts WHERE id = ? FOR UPDATE', [shift]);
+      // Publishing holds the schedule by now, so waiting for the shift would be half of a deadlock.
+      expect((await publish(draft.scheduleId)).status).toBe(200);
+      await booking.commit();
+    } finally {
+      await booking.end();
+    }
+
+    expect((await post('/assignments', { shiftId: shift, userId: after })).status).toBe(201);
+    expect(await pinsOf(draft.scheduleId)).toEqual([1, 1]);
+  }, 60_000);
+
+  it('publishing and booking at the same time all succeed, and every booking is pinned (#1260)', async () => {
+    const PEOPLE = 8;
+    for (let round = 0; round < 10; round++) {
+      const draft = { departmentId, scheduleId: await createSchedule(departmentId, 'draft') };
+      const people = await createUsers(`publish-round-${round}`, PEOPLE);
+      const shifts: number[] = [];
+      for (let i = 0; i < PEOPLE; i++) shifts.push(await createShift(day, '09:00:00', '17:00:00', draft));
+
+      const responses = await Promise.all([
+        ...people.slice(0, PEOPLE / 2).map((userId, i) => post('/assignments', { shiftId: shifts[i], userId })),
+        publish(draft.scheduleId),
+        ...people.slice(PEOPLE / 2).map((userId, i) => post('/assignments', { shiftId: shifts[PEOPLE / 2 + i], userId })),
+      ]);
+
+      expect(responses.map((r) => r.status)).toEqual([201, 201, 201, 201, 200, 201, 201, 201, 201]);
+      expect(await pinsOf(draft.scheduleId)).toEqual(Array(PEOPLE).fill(1));
+    }
+  }, 60_000);
+
+  it('deletes a draft while people are booked onto it (#1260)', async () => {
+    for (let round = 0; round < 10; round++) {
+      const draft = { departmentId, scheduleId: await createSchedule(departmentId, 'draft') };
+      const people = await createUsers(`delete-round-${round}`, 4);
+      const shifts: number[] = [];
+      for (let i = 0; i < people.length; i++) shifts.push(await createShift(day, '09:00:00', '17:00:00', draft));
+
+      const [deleted] = await Promise.all([
+        request(server).delete(`/api/v1/schedules/${draft.scheduleId}`).set('Cookie', cookie),
+        ...people.map((userId, i) => post('/assignments', { shiftId: shifts[i], userId })),
+      ]);
+
+      expect(deleted.status).toBe(200);
+      for (const userId of people) expect(await shiftsOf(userId)).toEqual([]);
+    }
   }, 60_000);
 
   it('a replan approved days later is refused whole when one of its people has been booked since', async () => {

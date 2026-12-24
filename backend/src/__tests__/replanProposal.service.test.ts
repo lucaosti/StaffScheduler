@@ -13,7 +13,7 @@
 
 import { ReplanProposalService } from '../services/ReplanProposalService';
 import { AuditLogService } from '../services/AuditLogService';
-import { assertPlaceable, lockPersons } from '../services/placement';
+import { assertPlaceable, lockPersons, lockShifts } from '../services/placement';
 import { ConflictError, NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
@@ -191,6 +191,7 @@ describe('apply', () => {
 
     const out = await new ReplanProposalService(pool).apply(5, 3, 'Approved');
 
+    expect(lockShifts).toHaveBeenCalledWith(conn, [10, 11]);
     expect(out.removed).toBe(1);
     expect(out.inserted).toBe(2);
     // The deletion is the whole point: without it `brokenCommitments` names
