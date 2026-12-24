@@ -26,6 +26,7 @@ import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
+import ReplanReviewModal from '../Schedule/ReplanReviewModal';
 import WeekView from '../Schedule/WeekView';
 import MonthView from '../Schedule/MonthView';
 import StatsBadge from '../Schedule/StatsBadge';
@@ -335,6 +336,7 @@ const Schedule: React.FC = () => {
           <ScheduleList
             schedules={schedules}
             onGenerate={(schedule) => actions.openGenerateModal(schedule.id)}
+            onReviewReplan={actions.openReplanReview}
             onPublish={actions.handlePublish}
             onArchive={actions.handleArchive}
             onCreateNew={actions.openCreateModal}
@@ -361,6 +363,17 @@ const Schedule: React.FC = () => {
         onClose={actions.closeGenerateModal}
         onSubmit={actions.handleGenerateSchedule}
       />
+
+      {actions.reviewedScheduleId !== null && (
+        <ReplanReviewModal
+          scheduleId={actions.reviewedScheduleId}
+          employees={employees}
+          isDeciding={actions.isDecidingReplan}
+          decideError={actions.replanError}
+          onDecide={actions.handleDecideReplan}
+          onClose={actions.closeReplanReview}
+        />
+      )}
       </QueryState>
     </div>
   );

@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, Schedule, Shift, ShiftAssignment } from '../types';
+import { ApiResponse, ReplanProposal, Schedule, Shift, ShiftAssignment } from '../types';
 import { apiClient } from '../api/client';
 
 interface ShiftWithAssignments extends Shift {
@@ -154,6 +154,26 @@ export const getOptimizationStatus = (id: string | number) =>
 // job. The frontend cancel control lands with the Schedule page's server-state
 // migration (Phase 5); the client method is added there so it is not dead code
 // in the meantime.
+
+/** The re-plans of a published schedule, newest first; at most one is pending. */
+export const getReplanProposals = (id: string | number) =>
+  apiClient.get<ReplanProposal[], '/schedules/{id}/replan-proposals'>('/schedules/{id}/replan-proposals', {
+    params: { id: Number(id) },
+  });
+
+export const applyReplanProposal = (id: string | number, proposalId: number) =>
+  apiClient.post<unknown, '/schedules/{id}/replan-proposals/{proposalId}/apply'>(
+    '/schedules/{id}/replan-proposals/{proposalId}/apply',
+    undefined,
+    { params: { id: Number(id), proposalId } }
+  );
+
+export const rejectReplanProposal = (id: string | number, proposalId: number) =>
+  apiClient.post<unknown, '/schedules/{id}/replan-proposals/{proposalId}/reject'>(
+    '/schedules/{id}/replan-proposals/{proposalId}/reject',
+    undefined,
+    { params: { id: Number(id), proposalId } }
+  );
 
 export const publishSchedule = (id: string | number) =>
   apiClient.patch<Schedule, '/schedules/{id}/publish'>('/schedules/{id}/publish', undefined, {

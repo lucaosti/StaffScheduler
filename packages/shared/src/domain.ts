@@ -444,6 +444,28 @@ export const shiftAssignmentSchema = z.object({
 });
 export type ShiftAssignment = z.infer<typeof shiftAssignmentSchema>;
 
+const shiftPersonSchema = z.object({ shiftId: z.number().int(), userId: z.number().int() });
+
+/** A re-plan of a published schedule, waiting for a decision or already decided. */
+export const replanProposalSchema = z.object({
+  id: z.number().int(),
+  scheduleId: z.number().int(),
+  proposedBy: z.number().int().nullable(),
+  status: z.enum(['pending', 'applied', 'rejected', 'superseded']),
+  engine: z.string(),
+  payload: z.object({
+    /** The whole solved plan, not only what it changes. */
+    assignments: z.array(shiftPersonSchema),
+    brokenCommitments: z.array(shiftPersonSchema),
+    keptCommitments: z.number().int(),
+    totalShifts: z.number().int(),
+  }),
+  decidedBy: z.number().int().nullable(),
+  decisionReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type ReplanProposal = z.infer<typeof replanProposalSchema>;
+
 /**
  * The envelope every paginated listing returns alongside `data`.
  *

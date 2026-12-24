@@ -1,5 +1,5 @@
 /**
- * ScheduleList — List of schedule cards with generate/publish/archive actions.
+ * ScheduleList — List of schedule cards with generate/review/publish/archive actions.
  *
  * @author Luca Ostinelli
  */
@@ -12,6 +12,7 @@ import EmptyState from '../../components/EmptyState';
 interface Props {
   schedules: Schedule[];
   onGenerate: (schedule: Schedule) => void;
+  onReviewReplan: (id: string | number) => void;
   onPublish: (id: string | number) => void;
   onArchive: (id: string | number) => void;
   onCreateNew: () => void;
@@ -24,6 +25,7 @@ interface Props {
 const ScheduleList: React.FC<Props> = ({
   schedules,
   onGenerate,
+  onReviewReplan,
   onPublish,
   onArchive,
   onCreateNew,
@@ -83,6 +85,15 @@ const ScheduleList: React.FC<Props> = ({
                 >
                   <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
                 </button>
+                {schedule.status === 'published' && (
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    type="button"
+                    onClick={() => onReviewReplan(schedule.id)}
+                  >
+                    <i className="bi bi-arrow-left-right me-1"></i>{t('schedule.replan.review')}
+                  </button>
+                )}
                 {schedule.status === 'draft' && (
                   <button
                     className="btn btn-sm btn-outline-primary"

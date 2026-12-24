@@ -41,6 +41,7 @@ import type { Schedule as ScheduleType, ShiftAssignment, Employee, Shift } from 
 import * as scheduleService from '../services/scheduleService';
 import * as employeeService from '../services/employeeService';
 import * as shiftService from '../services/shiftService';
+import * as assignmentService from '../services/assignmentService';
 import * as departmentService from '../services/departmentService';
 import type { Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
@@ -139,9 +140,11 @@ export function useScheduleAssignments(
 
 /**
  * The engine-provenance subset of an optimization result the UI cares about.
- * Enough to tell the user whether they got the optimum or a signalled draft.
+ * Enough to tell the user whether they got the optimum, a signalled draft, or
+ * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision.
  */
 export interface OptimizationOutcome {
+  status?: string;
   engine?: 'or-tools' | 'greedy';
   degraded?: boolean;
   degradedReason?: string;
@@ -211,7 +214,35 @@ const ensureSuccess = async <R extends { success: boolean; error?: { message?: s
   return response;
 };
 
-/** Create / generate / publish / archive, each refreshing every dependent view. */
+/** The undecided re-plan of a schedule, if any, with the shifts and the live assignments it would change. */
+export function useReplanReview(scheduleId: string | number) {
+  const filters = { scheduleId: Number(scheduleId) };
+  return useQuery({
+    queryKey: [...schedulePageKey, 'replan', scheduleId] as const,
+    queryFn: async () => {
+      const [proposals, shifts, assignments] = await Promise.all([
+        ensureSuccess(scheduleService.getReplanProposals(scheduleId)),
+        ensureSuccess(shiftService.getShifts(filters)),
+        ensureSuccess(assignmentService.getAssignments(filters)),
+      ]);
+      return {
+        proposal: proposals.data?.find((p) => p.status === 'pending') ?? null,
+        shifts: shifts.data ?? [],
+        assignments: (assignments.data ?? []).filter((a) => a.status !== 'cancelled'),
+      };
+    },
+    // A decision must never be taken on a cached, since superseded plan.
+    gcTime: 0,
+  });
+}
+
+export interface ReplanDecision {
+  scheduleId: string | number;
+  proposalId: number;
+  decision: 'apply' | 'reject';
+}
+
+/** Create / generate / decide a re-plan / publish / archive, each refreshing every dependent view. */
 export function useScheduleMutations() {
   const queryClient = useQueryClient();
   const onSuccess = () => invalidateScheduleDependents(queryClient);
@@ -220,6 +251,15 @@ export function useScheduleMutations() {
     create: useMutation({
       mutationFn: (params: Parameters<typeof scheduleService.createSchedule>[0]) =>
         ensureSuccess(scheduleService.createSchedule(params)),
+      onSuccess,
+    }),
+    decideReplan: useMutation({
+      mutationFn: ({ scheduleId, proposalId, decision }: ReplanDecision) =>
+        ensureSuccess(
+          decision === 'apply'
+            ? scheduleService.applyReplanProposal(scheduleId, proposalId)
+            : scheduleService.rejectReplanProposal(scheduleId, proposalId)
+        ),
       onSuccess,
     }),
     publish: useMutation({

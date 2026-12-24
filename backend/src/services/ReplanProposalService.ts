@@ -42,6 +42,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import type { ReplanProposal } from '@staff-scheduler/shared';
 import { ValidationUtils } from '../utils';
 import { usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
@@ -51,37 +52,13 @@ import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 
-export interface ProposedAssignment {
-  shiftId: number;
-  userId: number;
-}
-
-export interface ReplanPayload {
-  assignments: ProposedAssignment[];
-  brokenCommitments: Array<{ userId: number; shiftId: number }>;
-  keptCommitments: number;
-  totalShifts: number;
-}
-
-export type ReplanStatus = 'pending' | 'applied' | 'rejected' | 'superseded';
-
-export interface ReplanProposal {
-  id: number;
-  scheduleId: number;
-  proposedBy: number | null;
-  status: ReplanStatus;
-  engine: string;
-  payload: ReplanPayload;
-  decidedBy: number | null;
-  decisionReason: string | null;
-  createdAt: string;
-}
+type ReplanPayload = ReplanProposal['payload'];
 
 const mapProposal = (row: RowDataPacket): ReplanProposal => ({
   id: row.id as number,
   scheduleId: row.schedule_id as number,
   proposedBy: (row.proposed_by as number | null) ?? null,
-  status: row.status as ReplanStatus,
+  status: row.status as ReplanProposal['status'],
   engine: row.engine as string,
   // Both driver shapes accepted, and a corrupted payload renders as an empty
   // plan rather than failing the whole proposal list — a proposal whose

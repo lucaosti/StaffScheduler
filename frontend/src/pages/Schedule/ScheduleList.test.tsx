@@ -25,6 +25,7 @@ describe('<ScheduleList />', () => {
   const defaultProps = {
     schedules: [],
     onGenerate: jest.fn(),
+    onReviewReplan: jest.fn(),
     onPublish: jest.fn(),
     onArchive: jest.fn(),
     onCreateNew: jest.fn(),
@@ -88,6 +89,15 @@ describe('<ScheduleList />', () => {
     render(<ScheduleList {...defaultProps} schedules={[schedule]} />);
     fireEvent.click(screen.getByRole('button', { name: /publish/i }));
     expect(defaultProps.onPublish).toHaveBeenCalledWith(42);
+  });
+
+  it('offers the re-plan review on published schedules only', () => {
+    const { rerender } = render(<ScheduleList {...defaultProps} schedules={[makeSchedule({ id: 9, status: 'published' })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /review re-plan/i }));
+    expect(defaultProps.onReviewReplan).toHaveBeenCalledWith(9);
+
+    rerender(<ScheduleList {...defaultProps} schedules={[makeSchedule({ status: 'draft' })]} />);
+    expect(screen.queryByRole('button', { name: /review re-plan/i })).not.toBeInTheDocument();
   });
 
   it('shows the Archive button for non-archived schedules', () => {

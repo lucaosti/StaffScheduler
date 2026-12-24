@@ -20,6 +20,8 @@ const mockGenerateSchedule = jest.fn();
 const mockGetOptimizationStatus = jest.fn();
 const mockPublishSchedule = jest.fn();
 const mockArchiveSchedule = jest.fn();
+const mockApplyReplanProposal = jest.fn();
+const mockRejectReplanProposal = jest.fn();
 
 jest.mock('../../services/scheduleService', () => ({
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
@@ -27,6 +29,8 @@ jest.mock('../../services/scheduleService', () => ({
   getOptimizationStatus: (...args: unknown[]) => mockGetOptimizationStatus(...args),
   publishSchedule: (...args: unknown[]) => mockPublishSchedule(...args),
   archiveSchedule: (...args: unknown[]) => mockArchiveSchedule(...args),
+  applyReplanProposal: (...args: unknown[]) => mockApplyReplanProposal(...args),
+  rejectReplanProposal: (...args: unknown[]) => mockRejectReplanProposal(...args),
 }));
 
 const CREATE_VALUES = {
@@ -174,6 +178,18 @@ describe('useScheduleActions', () => {
       expect(result.current.info).toBeNull();
     });
 
+    it('published schedule: says a proposal was created and opens it, instead of reporting success', async () => {
+      mockGenerateSchedule.mockResolvedValue({ success: true, data: { status: 'PROPOSED', engine: 'or-tools' } });
+      const { result } = renderActions();
+      act(() => result.current.openGenerateModal(5));
+
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+
+      expect(result.current.info).toMatch(/nothing has changed yet/i);
+      expect(result.current.showGenerateModal).toBe(false);
+      expect(result.current.reviewedScheduleId).toBe(5);
+    });
+
     it('API-level failure keeps the modal open and reports the message', async () => {
       mockGenerateSchedule.mockResolvedValue({ success: false, error: { message: 'No shifts to schedule' } });
       const { result } = renderActions();
@@ -254,6 +270,35 @@ describe('useScheduleActions', () => {
         expect(result.current.generateError).toBe('Optimization timed out.');
         expect(mockGetOptimizationStatus).toHaveBeenCalledTimes(150);
       });
+    });
+  });
+
+  describe('handleDecideReplan', () => {
+    it.each([
+      ['apply', mockApplyReplanProposal, 'Re-plan applied. The schedule now follows it.'],
+      ['reject', mockRejectReplanProposal, 'Re-plan rejected. The schedule is unchanged.'],
+    ] as const)('%s: calls its endpoint, closes the review and reloads', async (decision, endpoint, message) => {
+      endpoint.mockResolvedValue({ success: true });
+      const { result } = renderActions();
+      act(() => result.current.openReplanReview(5));
+
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision }));
+
+      expect(endpoint).toHaveBeenCalledWith(5, 8);
+      expect(result.current.reviewedScheduleId).toBeNull();
+      expect(result.current.info).toBe(message);
+      expect(loadData).toHaveBeenCalled();
+    });
+
+    it('keeps the review open with the reason when the plan can no longer be applied', async () => {
+      mockApplyReplanProposal.mockRejectedValue(new ApiError('Shift 3 has changed', 409, 'CONFLICT'));
+      const { result } = renderActions();
+      act(() => result.current.openReplanReview(5));
+
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision: 'apply' }));
+
+      expect(result.current.replanError).toBe('Shift 3 has changed');
+      expect(result.current.reviewedScheduleId).toBe(5);
     });
   });
 
