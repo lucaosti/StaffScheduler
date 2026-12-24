@@ -98,7 +98,7 @@ const ControlReports: React.FC<Props> = ({ start, end }) => {
           >
             <BarChart
               caption={t('reports.violations.chartCaption')}
-              data={[...perRule]
+              data={Array.from(perRule)
                 .sort(([, a], [, b]) => b - a)
                 .map(([code, value]) => ({ label: ruleName(code), value }))}
             />

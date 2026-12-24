@@ -57,7 +57,7 @@ export const fairnessReport = (scheduleId: number): Promise<ApiResponse<Fairness
     params: { scheduleId },
   });
 
-export interface AttendanceAnomaly {
+interface AttendanceAnomaly {
   attendanceRecordId: number;
   userId: number;
   fullName: string;
@@ -68,13 +68,13 @@ export interface AttendanceAnomaly {
   clockOut: string | null;
 }
 
-export interface ViolationsPerDayRow {
+interface ViolationsPerDayRow {
   date: string;
   code: string;
   count: number;
 }
 
-export interface SkillGapEntry {
+interface SkillGapEntry {
   skillId: number;
   skillName: string;
   demand: number;

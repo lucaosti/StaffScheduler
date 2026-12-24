@@ -146,7 +146,10 @@ export class ContractAssignmentService {
       const before = await this.listForUser(userId, conn);
       const id = await write(conn, before);
       const after = await this.listForUser(userId, conn);
-      await this.audit.write({ actorId, action, entityType: 'user', entityId: userId, before, after }, conn);
+      await this.audit.write(
+        { actorId, action, entityType: 'user', entityId: userId, before: { contracts: before }, after: { contracts: after } },
+        conn
+      );
       return after.find((a) => a.id === id) as ContractAssignment;
     });
   }

@@ -57,6 +57,7 @@ const Employees: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canManage = can(user, 'employee.manage');
+  const canEditLimits = can(user, 'preferences.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [page, setPage] = useState(1);
@@ -227,7 +228,7 @@ const Employees: React.FC = () => {
               canManage={canManage}
               onEdit={setEditingEmployee}
               onEditSkills={setSkillsEmployee}
-              onEditLimits={can(user, 'preferences.manage') ? setLimitsEmployee : undefined}
+              onEditLimits={canEditLimits ? setLimitsEmployee : undefined}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}
             />
