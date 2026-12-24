@@ -194,6 +194,16 @@ describe('cacheStore — Redis backend', () => {
     }
   });
 
+  it.each([
+    ['a permission invalidation', () => invalidateAuthContext(13), 'authctx.invalidate'],
+    ['a counter reset', () => resetCounter('k'), 'counter.reset'],
+  ])('reports %s that Redis refused, without failing the caller', async (_name, write, operation) => {
+    reportRedisFailure.mockClear();
+    redisMock.del.mockRejectedValue(new Error('redis down'));
+    await expect(write()).resolves.toBeUndefined();
+    expect(reportRedisFailure).toHaveBeenCalledWith(operation, expect.any(Error));
+  });
+
   it('reports every failed command, so the request path routes around a hung Redis (#970)', async () => {
     reportRedisFailure.mockClear();
     const timedOut = new Error('Command timed out');

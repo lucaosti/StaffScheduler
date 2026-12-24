@@ -256,6 +256,17 @@ describe('cooperative cancellation in the worker (#966)', () => {
     expect(redisExists).toHaveBeenCalledWith('optimization:cancel:schedule-5:1800');
   });
 
+  it('keeps solving when the cancellation flag cannot be read', async () => {
+    const q = load();
+    q.initOptimizationWorker({} as never);
+    redisExists.mockRejectedValue(new Error('Command timed out'));
+    generateMock.mockResolvedValue({ assignmentsCreated: 3 });
+
+    await expect(
+      workerProcessor!({ id: 'schedule-5', timestamp: 1700, data: { scheduleId: 5, createdBy: 9 }, updateProgress: jest.fn() })
+    ).resolves.toMatchObject({ assignmentsCreated: 3 });
+  });
+
   it('reports a job failed as cancelled as state "cancelled"', async () => {
     const q = load();
     queueGetJob.mockResolvedValue({

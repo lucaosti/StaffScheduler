@@ -6,8 +6,10 @@
  * on its own (no wrapper needed, unlike Express 4):
  *
  * - `AppError` subtypes are expected domain outcomes: rendered with their
- *   status and stable code, not logged as errors. A `ServiceUnavailableError`
- *   also carries `Retry-After`, which is what makes its 503 actionable.
+ *   status and stable code, not logged as errors. A database constraint
+ *   violation becomes one (`toAppError`), with the original logged once.
+ *   A `ServiceUnavailableError` also carries `Retry-After`, which is what makes
+ *   its 503 actionable.
  * - An http-errors instance marked `expose` (what Express's own body parser
  *   raises for a malformed JSON body or an oversized payload) is a fault in
  *   the client's request: rendered with its 4xx status as `BAD_REQUEST`.
@@ -46,7 +48,7 @@
 
 import { NextFunction, Request, Response } from 'express';
 import { logger } from '../config/logger';
-import { AppError, ServiceUnavailableError } from '../errors';
+import { ServiceUnavailableError, toAppError } from '../errors';
 import { getRequestId } from './requestContext';
 import { isInfrastructureError, OUTAGE_RETRY_AFTER_SECONDS } from '../utils/infrastructureError';
 
@@ -64,11 +66,13 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ): void => {
-  if (err instanceof AppError) {
-    if (err instanceof ServiceUnavailableError) res.setHeader('Retry-After', String(err.retryAfterSeconds));
-    res.status(err.status).json({
+  const appError = toAppError(err);
+  if (appError) {
+    if (appError !== err) logger.warn('Database constraint violation:', err);
+    if (appError instanceof ServiceUnavailableError) res.setHeader('Retry-After', String(appError.retryAfterSeconds));
+    res.status(appError.status).json({
       success: false,
-      error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) },
+      error: { code: appError.code, message: appError.message, ...(appError.details ? { details: appError.details } : {}) },
     });
     return;
   }

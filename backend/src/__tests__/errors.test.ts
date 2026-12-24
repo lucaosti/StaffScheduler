@@ -92,6 +92,30 @@ describe('errorHandler middleware', () => {
     expect(res.body.error).toEqual({ code: 'NOT_FOUND', message: 'Assignment not found' });
   });
 
+  it.each([
+    ['ER_DUP_ENTRY', 409, 'CONFLICT'],
+    ['ER_ROW_IS_REFERENCED_2', 409, 'IN_USE'],
+    ['ER_NO_REFERENCED_ROW_2', 422, 'REFERENCE_NOT_FOUND'],
+    ['ER_CHECK_CONSTRAINT_VIOLATED', 400, 'CONSTRAINT_VIOLATION'],
+  ])('renders %s as %i %s without the driver text, and logs it once', async (driverCode, status, code) => {
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    const violation = Object.assign(new Error('chk_shift_staff users.email'), { code: driverCode });
+    const app = express();
+    app.get('/constraint', async () => {
+      throw violation;
+    });
+    app.use(errorHandler);
+
+    const res = await request(app).get('/constraint');
+
+    expect(res.status).toBe(status);
+    expect(res.body.error.code).toBe(code);
+    expect(JSON.stringify(res.body)).not.toMatch(/chk_|users|ER_/);
+    expect(warnSpy.mock.calls).toEqual([[expect.any(String), violation]]);
+    expect(errorSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
   it('renders non-AppError exceptions as 500 INTERNAL_ERROR and logs them', async () => {
     const res = await request(buildScratchApp()).get('/untyped');
     expect(res.status).toBe(500);
