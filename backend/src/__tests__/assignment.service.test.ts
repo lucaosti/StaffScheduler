@@ -3,8 +3,7 @@
  *
  * The createAssignment path is exercised in compliance.engine.test.ts via
  * its integration with ComplianceEngine. This file covers the rest of the
- * surface: state-machine transitions, conflict / availability checks, and
- * read-side queries.
+ * surface: state-machine transitions and read-side queries.
  */
 
 import { AssignmentService } from '../services/AssignmentService';
@@ -167,29 +166,6 @@ describe('AssignmentService.getAssignmentById', () => {
     execute.mockResolvedValueOnce([[], null]);
     const service = new AssignmentService(pool);
     expect(await service.getAssignmentById(99)).toBeNull();
-  });
-});
-
-describe('AssignmentService.checkConflicts', () => {
-  it('returns conflicting assignments for the same time slot', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          id: 5,
-          user_id: 7,
-          shift_id: 11,
-          status: 'pending',
-          shiftDate: '2026-05-01',
-          startTime: '08:00',
-          endTime: '16:00',
-        },
-      ],
-      null,
-    ]);
-    const service = new AssignmentService(pool);
-    const conflicts = await service.checkConflicts(7, '2026-05-01', '08:00', '16:00');
-    expect(conflicts).toHaveLength(1);
   });
 });
 

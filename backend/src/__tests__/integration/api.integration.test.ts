@@ -253,6 +253,57 @@ describe('assignments (real DB) — regression for the users.role column drift',
   });
 });
 
+/**
+ * #830: a compliance violation is the planner's answer, not a fault. It was
+ * thrown as a plain Error with an ad-hoc `code`, which the error middleware
+ * renders as 500 INTERNAL_ERROR with the generic message — the violated rule
+ * and its explanation never reached the client.
+ */
+describe('assignment rule violations answer 409 with the rule (#830)', () => {
+  it('refuses an assignment past the contract weekly limit with 409, the compliance code and the violations', async () => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
+       VALUES ('itest-compliance@example.com', 'x', 'Itest', 'Compliance', 1)`
+    );
+    const [contract] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES ('Itest four hours', 4)`
+    );
+    await admin.query(
+      `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, CURDATE() - INTERVAL 30 DAY)`,
+      [person.insertId, contract.insertId]
+    );
+    const [shift] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, CURDATE() + INTERVAL 3 DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [scheduleId, departmentId]
+    );
+
+    const res = await request(app)
+      .post('/api/v1/assignments')
+      .set('Cookie', await authCookie())
+      .send({ shiftId: shift.insertId, userId: person.insertId });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('COMPLIANCE_MAX_WEEKLY_HOURS');
+    expect(res.body.error.message).toMatch(/Compliance violation/);
+    expect(res.body.error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'MAX_WEEKLY_HOURS', message: expect.any(String) })])
+    );
+    expectErrorEnvelope(res.body);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS n FROM shift_assignments WHERE user_id = ?`,
+      [person.insertId]
+    );
+    expect(Number(rows[0].n)).toBe(0);
+    // The refusal rolled the booking back; its record for the trend must survive.
+    const [recorded] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT code FROM compliance_violations WHERE user_id = ?`,
+      [person.insertId]
+    );
+    expect(recorded.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
+  });
+});
+
 describe('delegations (real DB) — regression for the missing delegation.manage catalog entry', () => {
   let delegationId: number;
 
@@ -2175,6 +2226,16 @@ describe('replanning a published schedule', () => {
 
   it('cancels, rather than deletes, an assignment that a swap refers to', async () => {
     const { scheduleId, shiftId } = await publishedScheduleWithShift();
+    // People of their own: whoever a plan names must be free that day.
+    const makeUser = async (name: string): Promise<number> => {
+      const [r] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Replan', ?, 1)`,
+        [`replan-${name}-${tag()}@example.com`, name]
+      );
+      return r.insertId;
+    };
+    const leaver = await makeUser('leaver');
+    const stayer = await makeUser('stayer');
     const assign = async (person: number): Promise<number> => {
       const [r] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
@@ -2186,10 +2247,10 @@ describe('replanning a published schedule', () => {
       `INSERT INTO shift_swap_requests
          (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
        VALUES (?, ?, ?, ?, 'approved')`,
-      [userId, await assign(userId), delegateeId, await assign(delegateeId)]
+      [leaver, await assign(leaver), stayer, await assign(stayer)]
     );
     const id = await proposal(scheduleId, {
-      assignments: [{ shiftId, userId: delegateeId }],
+      assignments: [{ shiftId, userId: stayer }],
       brokenCommitments: [],
       keptCommitments: 1,
       totalShifts: 1,
@@ -2207,8 +2268,8 @@ describe('replanning a published schedule', () => {
       [shiftId]
     );
     expect(rows).toEqual([
-      { user_id: userId, status: 'cancelled' },
-      { user_id: delegateeId, status: 'confirmed' },
+      { user_id: leaver, status: 'cancelled' },
+      { user_id: stayer, status: 'confirmed' },
     ]);
   });
 
@@ -4521,8 +4582,7 @@ describe('a module that is off leaves the core alone (#755)', () => {
  *
  * Each case below is judged exactly as the simulation judged it: every live
  * assignment on the generated schedule is re-checked with
- * `evaluateAssignmentCompliance`, the ComplianceEngine entry point a manual
- * assignment goes through.
+ * `findUnplaceable`, the check a manual assignment goes through.
  */
 describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
@@ -4622,31 +4682,24 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     };
   };
 
-  /** The simulation's re-check: every live assignment on the schedule through ComplianceEngine. */
+  /** The simulation's re-check: every live assignment on the schedule, as if it were booked now. */
   const complianceViolations = async (id: number): Promise<string[]> => {
-    const { evaluateAssignmentCompliance } =
-      require('../../services/ComplianceEngine') as typeof import('../../services/ComplianceEngine');
-    const { DateUtils } = require('../../utils') as typeof import('../../utils');
+    const { findUnplaceable } = require('../../services/placement') as typeof import('../../services/placement');
     const { database } = require('../../config/database');
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
-      `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
+      `SELECT sa.id, sa.user_id, sa.shift_id
          FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
         WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
       [id]
     );
     const found: string[] = [];
     for (const row of rows) {
-      const result = await evaluateAssignmentCompliance(
+      const [refusal] = await findUnplaceable(
         database.getPool(),
-        row.user_id as number,
-        {
-          date: DateUtils.toDateString(row.date as Date),
-          startTime: row.start_time as string,
-          endTime: row.end_time as string,
-        },
-        { excludeAssignmentId: row.id as number }
+        [{ userId: row.user_id as number, shiftId: row.shift_id as number }],
+        { moving: [row.id as number] }
       );
-      for (const v of result.violations) found.push(`assignment ${row.id}: ${v.code} ${v.message}`);
+      for (const v of refusal?.violations ?? []) found.push(`assignment ${row.id}: ${v.code} ${v.message}`);
     }
     return found;
   };

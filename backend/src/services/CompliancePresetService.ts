@@ -8,9 +8,9 @@
  * (`POST/PUT/DELETE /api/policies`) — which already existed and already had
  * an owner, an exception-request flow, and JSON-valued rules per key. What
  * was missing was two things: nothing had ever wired `ComplianceEngine` to
- * actually READ a `policies` row (see its `evaluateAssignmentCompliance`
- * resolution chain), and there was no convenient way to seed a starting rule
- * set rather than typing three rows by hand.
+ * actually READ a `policies` row (`WorkingTimeLimitsService` does now), and
+ * there was no convenient way to seed a starting rule set rather than typing
+ * three rows by hand.
  *
  * A preset here is exactly that convenience: a named bundle of ordinary
  * GLOBAL policy rows, applied once, then editable or removable individually

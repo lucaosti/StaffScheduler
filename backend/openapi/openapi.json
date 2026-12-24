@@ -82,11 +82,14 @@
               },
               "details": {
                 "type": "array",
-                "description": "Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID).",
+                "description": "Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`).",
                 "items": {
                   "type": "object",
                   "properties": {
                     "field": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     },
                     "message": {
@@ -2584,7 +2587,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Compliance or policy violation."
+            "description": "Compliance or policy violation: `COMPLIANCE_<rule>` or `POLICY_<key>`, with every violated rule in `error.details`."
           }
         }
       }
@@ -10091,7 +10094,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first.",
+            "description": "CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10102,6 +10105,16 @@
           },
           "500": {
             "description": "OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did), or an engine returned an assignment to a shift or person it was never given. Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue stopped answering, and the run may or may not have been queued. Retry after `Retry-After` seconds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10196,7 +10209,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, or the plan refers to shifts or people that have since changed."
+            "description": "Already decided, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
           }
         },
         "requestBody": {
@@ -11154,6 +11167,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already decided, an assignment has changed hands, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -12063,6 +12079,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -14856,6 +14875,7 @@
                             "active",
                             "completed",
                             "failed",
+                            "cancelled",
                             "unknown"
                           ]
                         },
@@ -14890,6 +14910,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       },
@@ -14898,7 +14928,7 @@
           "Schedules"
         ],
         "summary": "Cancel optimization job",
-        "description": "Cancels the schedule's in-flight or retained optimization job. Requires schedule.optimize.",
+        "description": "Cancels the schedule's optimization job. A job that has not started is removed (200). A running job is asked to stop (202): the solver is stopped and nothing is written, and the job then reports state `cancelled`; a run whose solve had already finished completes. A job that already completed or failed cannot be cancelled (409 `OPTIMIZATION_NOT_CANCELLABLE`). Requires schedule.optimize.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -14906,7 +14936,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cancelled.",
+            "description": "The job had not started and was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14914,6 +14944,46 @@
                   "properties": {
                     "success": {
                       "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The job is running; it was asked to stop and ends in state `cancelled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelling"
+                          ]
+                        }
+                      }
                     },
                     "message": {
                       "type": "string"
@@ -14934,6 +15004,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The job already completed or failed and cannot be cancelled (`OPTIMIZATION_NOT_CANCELLABLE`)."
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }

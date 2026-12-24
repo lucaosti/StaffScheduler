@@ -12,6 +12,7 @@ import type { ShiftAssignment } from '../types';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { NotificationService } from './NotificationService';
+import { lockShifts } from './placement';
 
 const describeTime = (date: string | Date, start: string, end: string): string =>
   `${DateUtils.toDateString(date)} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
@@ -65,7 +66,7 @@ export const withShiftNotices = async <T>(
   if (shiftIds.length === 0) return change();
 
   // The lock comes first so that `before` includes an assignment committed while waiting.
-  await conn.execute(`SELECT id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`);
+  await lockShifts(conn, shiftIds);
   const before = await publishedAssignments(conn, shiftIds);
   const result = await change();
   const after = await publishedAssignments(conn, shiftIds);

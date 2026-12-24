@@ -15,22 +15,20 @@ import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
-import * as Compliance from '../services/ComplianceEngine';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
 }));
 
-jest.mock('../services/ComplianceEngine', () => ({
-  ...jest.requireActual('../services/ComplianceEngine'),
-  evaluateAssignmentCompliance: jest.fn(),
+jest.mock('../services/placement', () => ({
+  ...jest.requireActual('../services/placement'),
+  findUnplaceable: async () => [],
 }));
 
 jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
     checkConflicts: jest.fn().mockResolvedValue([]),
-    checkUserAvailability: jest.fn().mockResolvedValue(true),
     canTake: jest.fn().mockResolvedValue(true),
   })),
 }));
@@ -362,7 +360,6 @@ describe('AssignmentService — audit log', () => {
 
   beforeEach(() => {
     spy = auditSpy();
-    (Compliance.evaluateAssignmentCompliance as jest.Mock).mockResolvedValue({ ok: true, violations: [] });
   });
   afterEach(() => spy.mockRestore());
 
@@ -408,12 +405,9 @@ describe('AssignmentService — audit log', () => {
 
   it('createAssignment writes assignment.create audit with justification', async () => {
     const { pool, execute, conn } = makeConnPool();
-    // shift lookup + user lookup + required skills + INSERT (all inside transaction via conn)
     conn.execute
-      .mockResolvedValueOnce([[{ id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00', max_staff: 5, department_id: 3, schedule_id: 1 }], null] as Tuple)
-      .mockResolvedValueOnce([[{ current_assignments: 2 }], null] as Tuple) // COUNT current assignments
-      .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple)  // required skills
+      .mockResolvedValueOnce([[{ id: 10 }], null] as Tuple) // shift FOR UPDATE
+      .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // user FOR UPDATE
       .mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
     // getAssignmentById after commit (pool.execute)
     execute.mockResolvedValueOnce([[assignmentRow({ id: 55 })], null] as Tuple);

@@ -11,11 +11,21 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
+import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
+import { NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
+// What fits a person is placement.test.ts's subject; here the check is told what to answer.
+jest.mock('../services/placement', () => ({
+  lockShifts: jest.fn(),
+  lockPersons: jest.fn(),
+  findUnplaceable: jest.fn(async () => []),
+  assertPlaceable: jest.fn(),
 }));
 
 type Tuple = [unknown, unknown];
@@ -130,9 +140,16 @@ describe('ShiftService.getAllShifts', () => {
 });
 
 describe('ShiftService.updateShift', () => {
+  const STORED = { date: driverDate('2026-05-01'), start_time: '08:00:00', end_time: '16:00:00' };
+
   it('updates dynamic fields and refreshes', async () => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[STORED], null]) // the shift, locked
+      .mockResolvedValueOnce([[{ id: 40, user_id: 7 }, { id: 41, user_id: 8 }], null]) // its people
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    const before = [{ userId: 7, shiftId: 1, message: 'already absent', violations: [] }];
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce(before);
     execute
       .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
@@ -148,11 +165,50 @@ describe('ShiftService.updateShift', () => {
       notes: 'note',
     } as never);
     expect(r.id).toBe(1);
+    // Moved, so its people are locked before anything is read, and are judged
+    // against how they fitted before the update.
+    expect(lockPersons).toHaveBeenCalledWith(conn, [7, 8]);
+    const people = [
+      { userId: 7, shiftId: 1 },
+      { userId: 8, shiftId: 1 },
+    ];
+    expect(findUnplaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41] });
+    expect(assertPlaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41], before });
+    const update = conn.execute.mock.invocationCallOrder[2];
+    expect((findUnplaceable as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(update);
+    expect((assertPlaceable as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(update);
+  });
+
+  it.each([
+    ['only the notes change', { notes: 'note' }],
+    ['the form sends the stored times back', { date: '2026-05-01', startTime: '08:00', endTime: '16:00' }],
+  ])('does not check the people of a shift that stays where it is: %s', async (_case, edit) => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValueOnce([[STORED], null]).mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute
+      .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple);
+    await new ShiftService(pool).updateShift(1, edit);
+    expect(lockPersons).not.toHaveBeenCalled();
+    expect(assertPlaceable).toHaveBeenCalledWith(conn, [], { moving: [], before: [] });
+  });
+
+  it('takes the move back when someone no longer fits', async () => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[STORED], null])
+      .mockResolvedValueOnce([[{ id: 40, user_id: 7 }], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    (assertPlaceable as jest.Mock).mockRejectedValueOnce(new PlacementRefusedError('Ann cannot take it', 7, []));
+    await expect(new ShiftService(pool).updateShift(1, { startTime: '09:00' })).rejects.toThrow(/Ann cannot take it/);
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('updates required skills (replace path)', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete existing skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // insert new skill
     execute
@@ -164,17 +220,23 @@ describe('ShiftService.updateShift', () => {
       requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
     });
     expect(r.id).toBe(1);
-    expect(conn.execute.mock.calls[1][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
+    expect(conn.execute.mock.calls[2][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
   });
 
   it('throws when refresh returns null', async () => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute.mockResolvedValueOnce([[STORED], null]).mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
     await expect(svc.updateShift(1, { status: 'cancelled' } as never)).rejects.toThrow(
       /Shift not found after update/
     );
+  });
+
+  it('answers 404 for a shift that is not there', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]);
+    await expect(new ShiftService(pool).updateShift(1, { notes: 'note' })).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 

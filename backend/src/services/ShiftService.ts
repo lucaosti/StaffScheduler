@@ -22,8 +22,8 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
@@ -32,6 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
+import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
 import {
   Shift,
   CreateShiftRequest,
@@ -371,10 +372,12 @@ export class ShiftService {
    * @returns Promise resolving to updated shift
    */
   async updateShift(id: number, shiftData: UpdateShiftRequest, actorId?: number): Promise<Shift> {
-    return usingConnection(this.pool, async (connection) => {
-    
-      try {
-        await connection.beginTransaction();
+    try {
+      await withTransaction(this.pool, async (connection) => {
+        const assigned = await this.lockForMove(connection, id, shiftData);
+        const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
+        const moving = assigned.map((a) => a.id as number);
+        const before = await findUnplaceable(connection, placements, { moving });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
@@ -428,23 +431,47 @@ export class ShiftService {
         }
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
+        await assertPlaceable(connection, placements, { moving, before });
+      });
 
-        await connection.commit();
+      logger.info(`Shift updated successfully: ${id}`);
 
-        logger.info(`Shift updated successfully: ${id}`);
-
-        const updatedShift = await this.getShiftById(id);
-        if (!updatedShift) {
-          throw new NotFoundError('Shift not found after update');
-        }
-
-        return updatedShift;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update shift:', error);
-        throw error;
+      const updatedShift = await this.getShiftById(id);
+      if (!updatedShift) {
+        throw new NotFoundError('Shift not found after update');
       }
-    });
+
+      return updatedShift;
+    } catch (error) {
+      logger.error('Failed to update shift:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Locks a shift and, when the edit moves it, the people assigned to it, whose
+   * assignments it returns: the move must not leave them worse placed.
+   */
+  private async lockForMove(connection: PoolConnection, id: number, edit: UpdateShiftRequest): Promise<RowDataPacket[]> {
+    const [[stored]] = await connection.execute<RowDataPacket[]>(
+      'SELECT date, start_time, end_time FROM shifts WHERE id = ? FOR UPDATE',
+      [id]
+    );
+    if (!stored) throw new NotFoundError('Shift not found');
+    const moves =
+      (edit.date !== undefined && edit.date !== DateUtils.toDateString(stored.date)) ||
+      (edit.startTime !== undefined && edit.startTime.slice(0, 5) !== stored.start_time.slice(0, 5)) ||
+      (edit.endTime !== undefined && edit.endTime.slice(0, 5) !== stored.end_time.slice(0, 5));
+    if (!moves) return [];
+
+    // A locking read: a plain one would fix the snapshot before the people are locked.
+    const [assigned] = await connection.execute<RowDataPacket[]>(
+      `SELECT id, user_id FROM shift_assignments
+        WHERE shift_id = ? AND status IN ('pending', 'confirmed') FOR UPDATE`,
+      [id]
+    );
+    if (assigned.length > 0) await lockPersons(connection, assigned.map((a) => a.user_id as number));
+    return assigned;
   }
 
   /**

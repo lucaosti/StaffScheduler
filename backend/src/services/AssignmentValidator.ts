@@ -1,10 +1,11 @@
 /**
  * Read-only checks that decide whether a person can take a shift.
  *
- * Extracted from `AssignmentService` — see that file for why the seam is drawn
- * here. This class performs no writes and opens no transactions, so it can be
- * exercised against a fixture database without setting anything up to tear
- * down. It answers questions; it never acts on the answers.
+ * What a swap is offered on; whether it goes through is decided by
+ * `placement.ts`, with the people locked. This class performs no writes and
+ * opens no transactions, so it can be exercised against a fixture database
+ * without setting anything up to tear down. It answers questions; it never acts
+ * on the answers.
  *
  * WHY CONFLICT DETECTION WORKS IN ABSOLUTE TIME. A shift is stored as a DATE
  * plus two TIME columns, so the obvious query — same date, compare wall-clock
@@ -41,9 +42,6 @@ import { DateUtils } from '../utils';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
 
-/** Anything that can run a prepared statement — a pool or a transaction connection. */
-type SqlExecutor = Pick<Pool, 'execute'>;
-
 export class AssignmentValidator {
   constructor(private pool: Pool) {}
 
@@ -54,20 +52,18 @@ export class AssignmentValidator {
    * mysql2 hands back for a DATE column; an `endTime` at or before
    * `startTime` means the shift runs into the following day.
    *
-   * Pass the transaction `connection` as `executor` when the check must see
-   * (and be serialized with) uncommitted rows of the surrounding transaction —
-   * otherwise two concurrent assignments can each find no conflict.
+   * A plain read, blind to other transactions' uncommitted inserts: it may
+   * inform an offer, never an insert (#829).
    */
   async checkConflicts(
     userId: number,
     date: string | Date,
     startTime: string,
-    endTime: string,
-    executor: SqlExecutor = this.pool
+    endTime: string
   ): Promise<any[]> {
     try {
       const [candidateStart, candidateEnd] = DateUtils.shiftBounds(date, startTime, endTime);
-      const [rows] = await executor.execute<RowDataPacket[]>(
+      const [rows] = await this.pool.execute<RowDataPacket[]>(
         `SELECT
           sa.id, s.date as shift_date, s.start_time, s.end_time,
           d.name as department_name
@@ -93,40 +89,9 @@ export class AssignmentValidator {
     }
   }
 
-  /**
-   * Returns true when the user has no unavailability window covering `date`.
-   * Unavailability is tracked per calendar day, so no time-of-day arguments.
-   *
-   * An overnight shift is checked against its START date only, consistently
-   * with how its hours are attributed (see `DateUtils.shiftBounds`). Someone
-   * unavailable on the 2nd can still hold a shift starting 22:00 on the 1st —
-   * which is the intended reading of a day off, since the shift is the 1st's
-   * night shift.
-   */
-  async checkUserAvailability(
-    userId: number,
-    date: string,
-    executor: SqlExecutor = this.pool
-  ): Promise<boolean> {
-    try {
-      const [rows] = await executor.execute<RowDataPacket[]>(
-        `SELECT id FROM user_unavailability
-         WHERE user_id = ?
-           AND ? BETWEEN start_date AND end_date
-         LIMIT 1`,
-        [userId, date]
-      );
-
-      return rows.length === 0;
-    } catch (error) {
-      logger.error('Failed to check user availability:', error);
-      throw error;
-    }
-  }
-
   /** Whether a person may take over a shift: present on its day and holding every skill it requires. */
-  async canTake(userId: number, shiftId: number, executor: SqlExecutor = this.pool): Promise<boolean> {
-    const [rows] = await executor.execute<RowDataPacket[]>(
+  async canTake(userId: number, shiftId: number): Promise<boolean> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 1
          FROM users u
          JOIN shifts s ON s.id = ?
