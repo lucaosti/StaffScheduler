@@ -56,6 +56,7 @@ RUN npm ci --omit=dev --workspace staff-scheduler-backend --include-workspace-ro
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/backend/dist backend/dist
 COPY backend/optimization-scripts backend/optimization-scripts
+COPY backend/openapi backend/openapi
 
 # Create non-root user for security
 RUN groupadd --gid 1001 nodejs && \
