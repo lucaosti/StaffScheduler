@@ -176,6 +176,17 @@ describe('read, update and delete', () => {
     expect(execute.mock.calls[0][1]).toEqual([2, 2]);
   });
 
+  it('keeps the rules whose two people are both in scope', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], []]);
+
+    await new EmployeePairingService(pool).list(undefined, [4]);
+    expect(execute.mock.calls[0][0]).toContain(
+      'WHERE p.user_id IN (SELECT user_id FROM user_org_units WHERE org_unit_id IN (?)) AND p.other_user_id IN ('
+    );
+    expect(execute.mock.calls[0][1]).toEqual([4, 4]);
+  });
+
   it('throws NotFoundError for an unknown id', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], []]);
