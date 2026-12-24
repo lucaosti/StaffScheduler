@@ -117,6 +117,13 @@ class EventBus {
     }
   }
 
+  /** Ends every open stream: the server closes only once no connection is left. */
+  closeAll(): void {
+    for (const responses of this.subscribers.values()) {
+      for (const res of responses) res.end();
+    }
+  }
+
   /** Total open SSE connections across every user (mostly used for tests). */
   size(): number {
     let total = 0;

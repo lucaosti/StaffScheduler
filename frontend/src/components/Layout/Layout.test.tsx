@@ -16,8 +16,10 @@ import ThemeToggle from '../ThemeToggle';
 import ProtectedRoute from '../Auth/ProtectedRoute';
 import { ThemeProvider } from '../../contexts/ThemeContext';
 import * as notificationService from '../../services/notificationService';
+import { useLiveUpdates } from '../../hooks/useLiveUpdates';
 
 jest.mock('../../services/notificationService');
+jest.mock('../../hooks/useLiveUpdates');
 
 let mockModules: string[] = [];
 jest.mock('../../services/moduleService', () => ({
@@ -206,6 +208,11 @@ describe('Header', () => {
       ],
     });
 
+    (notificationService.markAllNotificationsRead as jest.Mock).mockImplementation(async () => {
+      (notificationService.getUnreadCount as jest.Mock).mockResolvedValue({ success: true, data: { count: 0 } });
+      return { success: true, data: { updated: 1 } };
+    });
+
     render(wrap(<Header onToggleSidebar={jest.fn()} sidebarExpanded />));
 
     fireEvent.click(await screen.findByLabelText('Notifications (1 unread)'));
@@ -216,9 +223,9 @@ describe('Header', () => {
     fireEvent.click(markAll);
 
     await waitFor(() =>
-      expect(notificationService.markAllNotificationsRead).toHaveBeenCalled()
+      expect(screen.queryByRole('menuitem', { name: /mark all read/i })).not.toBeInTheDocument()
     );
-    expect(screen.queryByRole('menuitem', { name: /mark all read/i })).not.toBeInTheDocument();
+    expect(notificationService.markAllNotificationsRead).toHaveBeenCalled();
   });
 
   it('degrades silently when the notifications API fails', async () => {
@@ -245,6 +252,7 @@ describe('Layout', () => {
       )
     );
     expect(screen.getByText('OUTLET')).toBeInTheDocument();
+    expect(useLiveUpdates).toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText(/toggle sidebar/i));
     await waitFor(() => expect(notificationService.getUnreadCount).toHaveBeenCalled());
   });

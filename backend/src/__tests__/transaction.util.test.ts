@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { usingConnection, withNamedLock, withTransaction } from '../utils/transaction';
+import { afterCommit, commit, usingConnection, withNamedLock, withTransaction } from '../utils/transaction';
 import { ConflictError } from '../errors';
 import { logger } from '../config/logger';
 
@@ -164,6 +164,63 @@ describe('withTransaction', () => {
     });
     expect(conn.execute).toHaveBeenCalledTimes(2);
     expect(conn.commit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('afterCommit', () => {
+  it('runs the effect after the commit, once', async () => {
+    const { pool, conn } = makePool();
+    const effect = jest.fn(() => expect(conn.commit).toHaveBeenCalledTimes(1));
+    await withTransaction(pool, async (c) => {
+      afterCommit(c, effect);
+      expect(effect).not.toHaveBeenCalled();
+    });
+    await withTransaction(pool, async () => undefined);
+    expect(effect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the work fails', (conn: ReturnType<typeof makePool>['conn']) => { conn.execute.mockRejectedValue(new Error('refused')); }],
+    ['the commit fails', (conn: ReturnType<typeof makePool>['conn']) => { conn.commit.mockRejectedValueOnce(new Error('refused')); }],
+  ])('drops the effect when %s', async (_case, fail) => {
+    const { pool, conn } = makePool();
+    fail(conn);
+    const effect = jest.fn();
+    const work = withTransaction(pool, async (c) => {
+      afterCommit(c, effect);
+      await c.execute('INSERT INTO t VALUES (1)');
+    });
+    await expect(work).rejects.toThrow('refused');
+    await withTransaction(pool, async () => undefined);
+    expect(effect).not.toHaveBeenCalled();
+  });
+
+  it('drops the effect of a caller that rolls back and returns', async () => {
+    const { pool } = makePool();
+    const effect = jest.fn();
+    await usingConnection(pool, async (c) => {
+      afterCommit(c, effect);
+      await c.rollback();
+    });
+    await usingConnection(pool, commit);
+    expect(effect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the result of the work, and runs the other effects, when one fails', async () => {
+    const { pool, conn } = makePool();
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    const next = jest.fn();
+    const result = await withTransaction(pool, async (c) => {
+      afterCommit(c, () => {
+        throw new Error('bus down');
+      });
+      afterCommit(c, next);
+      return 'saved';
+    });
+    expect(result).toBe('saved');
+    expect(next).toHaveBeenCalled();
+    expect(conn.rollback).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 });
 

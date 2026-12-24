@@ -23,7 +23,7 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
@@ -429,7 +429,7 @@ export class ShiftService {
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Shift updated successfully: ${id}`);
 
@@ -479,7 +479,7 @@ export class ShiftService {
           throw new NotFoundError('Shift not found');
         }
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Shift deleted successfully: ${id}`);
         return true;
