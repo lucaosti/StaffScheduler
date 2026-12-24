@@ -9284,6 +9284,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is already archived, or has assignments still pending (`CONFLICT`)."
           }
         }
       }
