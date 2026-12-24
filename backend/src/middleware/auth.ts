@@ -318,10 +318,11 @@ export const requirePermission = (code: string) => {
  * Call this BEFORE `authenticate` on routes where the entire module should
  * be invisible regardless of user context.
  *
- * @param code - Module code to check (e.g. `reporting`, `notifications`)
+ * @param code - Module code to check (e.g. `on_call`, `kiosk`)
  */
 export const requireModule = (code: string) => {
-  return async (_req: Request, res: Response, next: NextFunction) => {
+  // Tagged like requirePermission, for the authorization matrix suite.
+  return Object.assign(async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const enabled = await getModuleService().isEnabled(code);
       if (!enabled) {
@@ -338,7 +339,7 @@ export const requireModule = (code: string) => {
         error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },
       });
     }
-  };
+  }, { requiredModule: code });
 };
 
 /**
@@ -351,10 +352,10 @@ export const requireModule = (code: string) => {
  * Returns 404 when the module is disabled — either globally or by the user's
  * org-specific override — so the route is invisible to the caller.
  *
- * @param code - Module code to check (e.g. `reporting`, `notifications`)
+ * @param code - Module code to check (e.g. `on_call`, `kiosk`)
  */
 export const requireModuleForUser = (code: string) => {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  return Object.assign(async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgName = req.user?.organizationName ?? null;
       const svc = getModuleService();
@@ -376,5 +377,5 @@ export const requireModuleForUser = (code: string) => {
         error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },
       });
     }
-  };
+  }, { requiredModule: code });
 };

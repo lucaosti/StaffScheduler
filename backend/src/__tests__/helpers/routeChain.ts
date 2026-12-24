@@ -2,7 +2,7 @@
  * Reads the Express router tree the way a request travels it.
  *
  * The authorization matrix suite needs the middleware chain of every mounted
- * operation — to read the `requiredPermission` and `accessRule` tags off it —
+ * operation — to read the tags the guards carry —
  * and Express 5 keeps no record of the prefix a router was mounted under. So
  * instead of reconstructing paths, this follows a concrete request path
  * through the layers with each layer's own matcher, exactly as dispatch does,
@@ -20,7 +20,7 @@ interface Layer {
   route?: { path: string; methods: Record<string, boolean>; stack: Layer[] };
 }
 
-export type Handler = Layer['handle'] & { requiredPermission?: string; accessRule?: unknown };
+export type Handler = Layer['handle'] & { requiredPermission?: string; requiredModule?: string; accessRule?: unknown };
 
 export interface ResolvedRoute {
   route: object;

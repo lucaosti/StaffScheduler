@@ -81,6 +81,8 @@ beforeAll(async () => {
   );
   await admin.query(`USE \`${ITEST_DB}\``);
   await admin.query(migrationUpSql());
+  // Modules are off on a new installation, and this suite exercises their routes.
+  await admin.query('UPDATE modules SET is_enabled = TRUE');
 
   // Fixtures: an administrator, a department, a published schedule, one shift.
   const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 4);
@@ -880,7 +882,7 @@ describe('path-parameter mutations run against the real schema', () => {
     // Settings
     { name: 'PUT /settings/:category/:key', method: 'put', setup: async () => ({ path: `/settings/scheduling/max_hours_week`, body: { value: '40' } }) },
     // Modules (org override on a seeded module code)
-    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/scheduling`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/on_call`, body: { isEnabled: true } }) },
     // Employee skills
     { name: 'POST /employees/:id/skills', method: 'post' as const, setup: async () => ({ path: `/employees/${await make.user()}/skills`, body: { skillId: await make.skill(), proficiencyLevel: 3 } }) },
     { name: 'DELETE /employees/:id/skills/:skillId', method: 'delete', setup: async () => {
@@ -896,10 +898,10 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/directory/users/${u}/fields/nickname` };
     } },
     // Module org override
-    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/scheduling/org/itest-org`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/on_call/org/itest-org`, body: { isEnabled: true } }) },
     { name: 'DELETE /modules/:code/org/:org', method: 'delete', setup: async () => {
-      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'scheduling', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
-      return { path: `/modules/scheduling/org/itest-org2` };
+      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'on_call', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
+      return { path: `/modules/on_call/org/itest-org2` };
     } },
     // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
@@ -3650,6 +3652,89 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     const { ValidationError } = require('../../errors');
 
     await expect(attendanceService().clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('a module that is off leaves the core alone (#755)', () => {
+  const ORG = 'itest-modules-off';
+  const pool = () => require('../../config/database').database.getPool();
+  const setModule = (code: string, isEnabled: boolean) =>
+    admin.query(
+      `INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`,
+      [ORG, code, isEnabled]
+    );
+  const count = async (sql: string, id: number): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(sql, [id]);
+    return Number(rows[0].n);
+  };
+  let personId: number;
+
+  beforeAll(async () => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active, organization_name)
+       VALUES ('modules-off@example.com', 'x', 'Modules', 'Off', 1, ?)`,
+      [ORG]
+    );
+    personId = person.insertId;
+  });
+
+  it('does not hold a clock-in to a geofence nobody can manage', async () => {
+    const { AttendanceService } = require('../../services/AttendanceService');
+    const { ValidationError } = require('../../errors');
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, is_active) VALUES ('Modules off', 1)`
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)`, [personId, dept.insertId]);
+    await admin.query(
+      `INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, 'Site', ?, 1)`,
+      [dept.insertId, JSON.stringify([{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }])]
+    );
+    const service = new AttendanceService(pool());
+
+    await setModule('kiosk', true);
+    await expect(service.clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
+    await setModule('kiosk', false);
+    await expect(service.clockIn(personId)).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('queues no webhook delivery', async () => {
+    const { WebhookService } = require('../../services/WebhookService');
+    const service = new WebhookService(pool());
+    const { subscription } = await service.create(ORG, { url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, null);
+    const deliveries = () => count('SELECT COUNT(*) AS n FROM webhook_deliveries WHERE subscription_id = ?', subscription.id);
+
+    await setModule('integrations', false);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(0);
+    await setModule('integrations', true);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(1);
+  });
+
+  it('queues no native push', async () => {
+    const { config } = require('../../config');
+    const { NotificationService } = require('../../services/NotificationService');
+    const service = new NotificationService(pool());
+    const [device] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO device_push_tokens (user_id, platform, token) VALUES (?, 'android', 'modules-off-token')`,
+      [personId]
+    );
+    const pushes = () => count('SELECT COUNT(*) AS n FROM native_push_outbox WHERE device_token_id = ?', device.insertId);
+    const notify = () => service.notify({ userId: personId, type: 'test', title: 'Modules' });
+
+    const fcmServerKey = config.nativePush.fcmServerKey;
+    config.nativePush.fcmServerKey = 'test-key';
+    try {
+      await setModule('integrations', false);
+      await notify();
+      expect(await pushes()).toBe(0);
+      await setModule('integrations', true);
+      await notify();
+      expect(await pushes()).toBe(1);
+    } finally {
+      config.nativePush.fcmServerKey = fcmServerKey;
+    }
   });
 });
 
