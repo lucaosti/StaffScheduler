@@ -138,14 +138,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: `sim.spare.${tag}`, policyValue: 1 });
   if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
-  // Approval routing: matrix re-saved as it is, a custom workflow.
-  const matrix = await c.get<Array<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>>('/policies/approval-matrix');
-  if (ok(matrix, 'approval_matrix.list')) {
-    const row = listOf<{ changeType: string; approverScope: string; autoApproveForOwner?: boolean }>(matrix.body.data).find((r) => r.changeType === 'Membership.Update');
-    if (row) {
-      ok(await c.put(`/policies/approval-matrix/${row.changeType}`, { approverScope: row.approverScope, autoApproveForOwner: row.autoApproveForOwner ?? true }), 'approval_matrix.update');
-    }
-  }
+  // Approval routing: a custom workflow.
   ok(await c.get('/approval-workflows'), 'workflow.list');
   ok(await c.get('/approval-workflows/TimeOff.Request'), 'workflow.get');
   const wf = await c.post<{ id: number }>('/approval-workflows', {
