@@ -25,17 +25,20 @@ import { authenticate, requirePermission } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validation';
 import {
   idParam,
+  idAndUserIdParam,
   userIdParam,
   createEmploymentContractBody,
   updateEmploymentContractBody,
   assignEmploymentContractBody,
 } from '../schemas';
 import { EmploymentContractService } from '../services/EmploymentContractService';
+import { ContractAssignmentService } from '../services/ContractAssignmentService';
 import { accessScope } from '../middleware/accessScope';
 
 export const createEmploymentContractsRouter = (pool: Pool) => {
   const router = Router();
   const service = new EmploymentContractService(pool);
+  const assignments = new ContractAssignmentService(pool);
   // Contracts themselves are an organization-wide catalog; which contract a
   // PERSON is on is that person's, and held to the caller's scope (#813 review).
   const scope = accessScope(pool);
@@ -47,15 +50,24 @@ export const createEmploymentContractsRouter = (pool: Pool) => {
   // Registered before `/:id` so the literal segment is not matched as an id —
   // see shifts.ts, where the same ordering is load-bearing.
   router.get('/users/:userId', authenticate, requirePermission('employee.read'), validateParams(userIdParam), scope.reach('employee.read', 'user', 'params.userId'), async (_req: Request, res: Response) => {
-    res.json({ success: true, data: await service.assignmentsForUser(res.locals.params.userId) });
+    res.json({ success: true, data: await assignments.listForUser(res.locals.params.userId) });
   });
 
-  router.post('/users/:userId', authenticate, requirePermission('preferences.manage'), validateParams(userIdParam), validateBody(assignEmploymentContractBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (_req: Request, res: Response) => {
-    const assigned = await service.assign({
-      userId: res.locals.params.userId,
-      ...res.locals.body,
-    });
+  router.post('/users/:userId', authenticate, requirePermission('preferences.manage'), validateParams(userIdParam), validateBody(assignEmploymentContractBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+    const assigned = await assignments.assign(res.locals.params.userId, res.locals.body, req.user!.id);
     res.status(201).json({ success: true, data: assigned, message: 'Contract assigned' });
+  });
+
+  router.put('/users/:userId/:id', authenticate, requirePermission('preferences.manage'), validateParams(idAndUserIdParam), validateBody(assignEmploymentContractBody), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+    const { userId, id } = res.locals.params;
+    const corrected = await assignments.correct(userId, id, res.locals.body, req.user!.id);
+    res.json({ success: true, data: corrected, message: 'Contract assignment updated' });
+  });
+
+  router.delete('/users/:userId/:id', authenticate, requirePermission('preferences.manage'), validateParams(idAndUserIdParam), scope.reach('preferences.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+    const { userId, id } = res.locals.params;
+    await assignments.remove(userId, id, req.user!.id);
+    res.json({ success: true, data: null, message: 'Contract assignment removed' });
   });
 
   router.get('/:id', authenticate, requirePermission('employee.read'), validateParams(idParam), async (_req: Request, res: Response) => {

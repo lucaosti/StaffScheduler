@@ -121,7 +121,7 @@ export class TimesheetService {
          LEFT JOIN user_employment_contracts uec
            ON uec.user_id = u.id
           AND DATE(ar.clock_in) BETWEEN uec.effective_from AND COALESCE(uec.effective_to, '9999-12-31')
-         LEFT JOIN employment_contracts c ON c.id = uec.contract_id AND c.is_active = 1
+         LEFT JOIN employment_contracts c ON c.id = uec.contract_id
         WHERE uou.org_unit_id = ?
         ORDER BY u.last_name, u.first_name, u.id, ar.clock_in`,
       [startDate, startDate, startDate, endDate, orgUnitId]

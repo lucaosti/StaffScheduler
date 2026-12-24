@@ -1442,7 +1442,7 @@ export const employeePairingListQuery = z.object({
 });
 
 /**
- * Assigning a contract to a person for a period. `effectiveTo` omitted or null
+ * A person's contract for a period, assigned or corrected. `effectiveTo` omitted or null
  * means open-ended — the contract in force until something replaces it.
  */
 export const assignEmploymentContractBody = z.object({

@@ -2700,7 +2700,35 @@ describe('employment contracts run against the real schema', () => {
     expect(clash.status).toBe(400);
   });
 
-  it('treats an open-ended assignment as covering everything after it', async () => {
+  it('keeps a person on a contract made inactive, and puts nobody new on it', async () => {
+    const cookie = await authCookie();
+    const newContract = async (): Promise<number> => {
+      const created = await request(app).post('/api/v1/employment-contracts').set('Cookie', cookie)
+        .send({ name: `Inactive ${tag()}`, maxHoursPerWeek: 30 });
+      return created.body.data.id;
+    };
+    const [current, other] = [await newContract(), await newContract()];
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const period = { effectiveFrom: '2043-01-01', effectiveTo: '2043-12-31' };
+    const assigned = await request(app).post(path).set('Cookie', cookie).send({ contractId: current, ...period });
+    expect(assigned.status).toBe(201);
+    for (const id of [current, other]) {
+      const off = await request(app).put(`/api/v1/employment-contracts/${id}`).set('Cookie', cookie).send({ isActive: false });
+      expect(off.status).toBe(200);
+    }
+
+    const again = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: current, effectiveFrom: '2044-01-01', effectiveTo: '2044-06-30' });
+    expect(again.status).toBe(409);
+    const row = `${path}/${assigned.body.data.id}`;
+    const change = await request(app).put(row).set('Cookie', cookie).send({ contractId: other, ...period });
+    expect(change.status).toBe(409);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId: current, ...period, effectiveTo: '2043-06-30' });
+    expect(ended.status).toBe(200);
+  });
+
+  it('replaces an open contract on a date, then corrects and removes the new one', async () => {
     const cookie = await authCookie();
     const created = await request(app)
       .post('/api/v1/employment-contracts')
@@ -2714,13 +2742,51 @@ describe('employment contracts run against the real schema', () => {
       .send({ contractId, effectiveFrom: '2045-01-01' });
     expect(open.status).toBe(201);
 
-    // `effective_to IS NULL` means still in force, so a later period overlaps
-    // it. Getting this wrong in SQL would silently allow two live contracts.
-    const later = await request(app)
-      .post(`/api/v1/employment-contracts/users/${userId}`)
-      .set('Cookie', cookie)
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const periods = async () => {
+      const { body } = await request(app).get(path).set('Cookie', cookie);
+      return body.data
+        .filter((a: { contractId: number }) => a.contractId === contractId)
+        .map((a: { effectiveFrom: string; effectiveTo: string | null }) => [a.effectiveFrom, a.effectiveTo]);
+    };
+
+    // Nothing is ended when the new contract cannot be saved.
+    const unknown = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: 999999, effectiveFrom: '2046-01-01' });
+    expect(unknown.status).toBe(422);
+    expect(await periods()).toEqual([['2045-01-01', null]]);
+
+    const later = await request(app).post(path).set('Cookie', cookie)
       .send({ contractId, effectiveFrom: '2046-01-01' });
-    expect(later.status).toBe(400);
+    expect(later.status).toBe(201);
+    expect(await periods()).toEqual([['2046-01-01', null], ['2045-01-01', '2045-12-31']]);
+
+    const row = `${path}/${later.body.data.id}`;
+    const clash = await request(app).put(row).set('Cookie', cookie).send({ contractId, effectiveFrom: '2045-12-31' });
+    expect(clash.status).toBe(400);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId, effectiveFrom: '2046-02-01', effectiveTo: '2046-06-30' });
+    expect(ended.status).toBe(200);
+    expect(await periods()).toEqual([['2046-02-01', '2046-06-30'], ['2045-01-01', '2045-12-31']]);
+
+    // Under another person's path the assignment does not exist.
+    const elsewhere = `/api/v1/employment-contracts/users/${delegateeId}/${later.body.data.id}`;
+    expect((await request(app).delete(elsewhere).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app).delete(row).set('Cookie', cookie)).status).toBe(200);
+    expect(await periods()).toEqual([['2045-01-01', '2045-12-31']]);
+
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action FROM audit_logs
+        WHERE entity_type = 'user' AND entity_id = ? AND action LIKE 'contract_assignment.%'
+        ORDER BY id DESC LIMIT 4`,
+      [userId]
+    );
+    expect(audit.map((entry) => entry.action)).toEqual([
+      'contract_assignment.delete',
+      'contract_assignment.update',
+      'contract_assignment.create',
+      'contract_assignment.create',
+    ]);
   });
 });
 
@@ -4067,11 +4133,53 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
   });
 
-  it('refuses it to someone whose contract requires 11 h of rest', async () => {
+  it.each([
+    ['', true],
+    [', also once made inactive (#1230)', false],
+  ])('refuses it to someone whose contract requires 11 h of rest%s', async (_when, isActive) => {
     const { scheduleId, personId } = await loneCandidateSchedule();
     await assignContract(personId, 11);
+    await admin.query(
+      `UPDATE employment_contracts SET is_active = ?
+        WHERE id = (SELECT contract_id FROM user_employment_contracts WHERE user_id = ?)`,
+      [isActive, personId]
+    );
 
     expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+
+    const [[left]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM shifts s WHERE schedule_id = ?
+          AND NOT EXISTS (SELECT 1 FROM shift_assignments sa WHERE sa.shift_id = s.id)`,
+      [scheduleId]
+    );
+    const { AssignmentService } = require('../../services/AssignmentService');
+    const { database } = require('../../config/database');
+    await expect(
+      new AssignmentService(database.getPool()).createAssignment({ shiftId: left.id, userId: personId })
+    ).rejects.toThrow('11h required');
+  });
+
+  it.each([
+    ['after', 90, 2],
+    ['before', 60, 1],
+  ])('uses the limits of the day when a change of contract comes %s the schedule', async (_when, days, created) => {
+    const { scheduleId, personId } = await loneCandidateSchedule();
+    await assignContract(personId, 8);
+    const [stricter] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, min_hours_between_shifts, is_active) VALUES (?, 11, 1)`,
+      [`changed ${tag()}`]
+    );
+    const [[{ day }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL ? DAY, '%Y-%m-%d') AS day`,
+      [days]
+    );
+    const changed = await request(app)
+      .post(`/api/v1/employment-contracts/users/${personId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: stricter.insertId, effectiveFrom: day });
+    expect(changed.status).toBe(201);
+
+    expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
   });
 
   it("refuses it under the organization's 11 h rest policy", async () => {
@@ -4460,6 +4568,13 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(refused.body.error.message).toMatch(/1 pending/);
 
       await post(`${night}/approve`, {}).expect(200);
+      // The contract still sets the overtime once nobody new can be put on it (#1230).
+      for (const isActive of [true, false]) {
+        await admin.query('UPDATE employment_contracts SET is_active = ? WHERE id = ?', [isActive, contract.insertId]);
+        const open = await get(`timesheet?orgUnitId=${orgUnitId}&startDate=${period.startDate}&endDate=${period.endDate}`);
+        const line = open.body.data.lines.find((l: { userId: number }) => l.userId === personId);
+        expect({ isActive, overtime: line.overtimeHours }).toEqual({ isActive, overtime: 4 });
+      }
       const closed = await post('periods', period).expect(201);
       expect(closed.body.data).toMatchObject(period);
       const periodId = closed.body.data.id as number;
