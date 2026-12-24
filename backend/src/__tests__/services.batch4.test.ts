@@ -47,7 +47,7 @@ const makePool = () => {
     release: jest.fn(),
   };
   return {
-    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    pool: { execute, query: jest.fn().mockResolvedValue([[], null]), getConnection: jest.fn().mockResolvedValue(conn) } as never,
     execute,
     conn,
   };
@@ -239,7 +239,7 @@ describe('UserDirectoryService.setFields — empty fields early return', () => {
   it('returns immediately without querying DB when fields array is empty', async () => {
     const { pool, execute } = makePool();
     const svc = new UserDirectoryService(pool);
-    await svc.setFields(1, []);
+    await svc.setFields(1, [], ADMIN_ACTOR);
     expect(execute).not.toHaveBeenCalled();
   });
 });

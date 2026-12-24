@@ -16,6 +16,7 @@ import bcrypt from 'bcrypt';
 import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserService } from '../services/UserService';
 import { invalidateAuthContext } from '../services/cacheStore';
+import { afterCommit } from '../utils/transaction';
 
 jest.mock('bcrypt');
 jest.mock('../services/cacheStore', () => ({ invalidateAuthContext: jest.fn() }));
@@ -24,6 +25,13 @@ const mockCancelFutureAssignments = jest.fn();
 jest.mock('../services/futureShifts', () => ({
   cancelFutureAssignments: (...args: unknown[]) => mockCancelFutureAssignments(...args),
   countFutureShifts: async (_pool: unknown, id: number) => (id === 7 ? 3 : 0),
+}));
+const mockTakeOffCall = jest.fn();
+jest.mock('../services/OnCallService', () => ({
+  OnCallService: class {
+    takeOffForEndedAccount = (...args: unknown[]) => mockTakeOffCall(...args);
+    countDutiesAhead = async (id: number) => (id === 7 ? 2 : 0);
+  },
 }));
 
 type Tuple = [unknown, unknown];
@@ -293,6 +301,11 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       return [{ affectedRows: 1 }, null];
     });
     mockCancelFutureAssignments.mockImplementation(async () => { events.push('free shifts'); return [40]; });
+    mockTakeOffCall.mockImplementation(async (connection) => {
+      events.push('off call');
+      afterCommit(connection, () => events.push('notice'));
+      return [6];
+    });
     conn.commit.mockImplementation(async () => { events.push('commit'); });
     (invalidateAuthContext as jest.Mock).mockImplementation(async () => { events.push('invalidate'); });
     return events;
@@ -313,8 +326,8 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).updateUser(1, { isActive: false });
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
-    // The shifts come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
-    expect(events).toEqual(['free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    // The duties come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
+    expect(events).toEqual(['free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'notice', 'invalidate']);
   });
 
   it.each([
@@ -336,7 +349,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'free shifts', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'notice', 'invalidate']);
   });
 });
 
@@ -472,8 +485,8 @@ describe('UserService.verifyPassword / validatePassword', () => {
 });
 
 describe('UserService getters / stats', () => {
-  it('countFutureShifts counts the shifts ahead of the person asked for', async () => {
-    expect(await new UserService(makePool().pool).countFutureShifts(7)).toBe(3);
+  it('countDutiesAhead counts the shifts and on-call periods ahead of the person asked for', async () => {
+    expect(await new UserService(makePool().pool).countDutiesAhead(7)).toEqual({ futureShifts: 3, futureOnCallPeriods: 2 });
   });
 
   it('getUsersByDepartment + getUsersByRole forward to getAllUsers', async () => {

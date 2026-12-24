@@ -26,7 +26,7 @@ describe('useFieldPoliciesQuery', () => {
     (listFieldPolicies as jest.Mock).mockResolvedValue({ data: undefined });
     const { result } = renderHook(() => useFieldPoliciesQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual({ policies: [], governableCoreFields: [] });
+    expect(result.current.data).toEqual({ policies: [], governableCoreFields: [], permissionCodes: [] });
   });
 });
 
@@ -40,7 +40,6 @@ describe('useSaveFieldPolicy', () => {
     result.current.mutate({
       fieldKey: 'phone',
       isRequired: false,
-      visiblePermission: null,
       editPermission: null,
       minLength: null,
       maxLength: null,

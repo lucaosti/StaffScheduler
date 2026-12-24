@@ -31,6 +31,9 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, error, o
   // Otherwise the new person belongs to their department's unit.
   const asksOrgUnit = !editingEmployee && !departments.find((d) => d.id === departmentId)?.orgUnitId;
 
+  // The server leaves the rate out when the editor may not see it; then it stays as it is.
+  const hidesRate = editingEmployee !== null && editingEmployee.hourlyRate === undefined;
+
   return (
     <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
       <div className="modal-dialog modal-lg">
@@ -75,7 +78,7 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, error, o
                 ...required,
                 phone: phone || null,
                 position: position || null,
-                hourlyRate: hourlyRate ?? null,
+                hourlyRate: hidesRate ? undefined : hourlyRate ?? null,
                 departmentIds: departmentId === primaryDepartmentId
                   ? undefined
                   : Array.from(new Set([...(departmentId ? [departmentId] : []), ...otherDepartmentIds])),
@@ -182,18 +185,20 @@ const EmployeeModal: React.FC<Props> = ({ editingEmployee, departments, error, o
                     placeholder={t('employees.form.positionPlaceholder')}
                   />
                 </div>
-                <div className="col-md-6 mb-3">
-                  <label htmlFor="hourlyRate" className="form-label">{t('employees.form.hourlyRate')}</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className="form-control"
-                    id="hourlyRate"
-                    name="hourlyRate"
-                    defaultValue={editingEmployee?.hourlyRate ?? ''}
-                  />
-                </div>
+                {!hidesRate && (
+                  <div className="col-md-6 mb-3">
+                    <label htmlFor="hourlyRate" className="form-label">{t('employees.form.hourlyRate')}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="form-control"
+                      id="hourlyRate"
+                      name="hourlyRate"
+                      defaultValue={editingEmployee?.hourlyRate ?? ''}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="modal-footer">

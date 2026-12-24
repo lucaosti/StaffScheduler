@@ -200,7 +200,8 @@ export const userSchema = z.object({
   employeeId: z.string().optional(),
   phone: z.string().optional(),
   position: z.string().optional(),
-  hourlyRate: z.number().optional(),
+  /** Null when not set; absent when the caller may not see it, like `lastLogin` and `twoFactorEnabled` (`AccessPolicy.hidePrivate`). */
+  hourlyRate: z.number().nullable().optional(),
   isActive: z.boolean(),
   /**
    * Whether two-factor authentication is enabled on the account.
@@ -211,7 +212,8 @@ export const userSchema = z.object({
    * existing.
    */
   twoFactorEnabled: z.boolean().optional(),
-  lastLogin: timestamp.optional(),
+  /** Null until the first sign-in. */
+  lastLogin: timestamp.nullable().optional(),
   /** Roles assigned to the user, each optionally scoped to an org unit. */
   roles: z.array(userRoleAssignmentSchema).optional(),
   /** Flattened, de-duplicated effective permission codes (e.g. `schedule.manage`). */
@@ -222,6 +224,8 @@ export const userSchema = z.object({
   erasedAt: timestamp.optional(),
   /** Shifts ahead that deactivating the account would leave without the person. Only on `GET /users/{id}`. */
   futureShifts: z.number().int().min(0).optional(),
+  /** The same for on-call periods. */
+  futureOnCallPeriods: z.number().int().min(0).optional(),
 });
 export type User = z.infer<typeof userSchema>;
 

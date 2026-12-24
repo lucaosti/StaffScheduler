@@ -4,7 +4,7 @@
  * WHY IT IS GATED ON `settings.manage` AND NOT `employee.manage`. Editing an
  * employee and deciding what an employee record must contain are different acts:
  * the first is day-to-day work a scheduling manager does, the second changes the
- * rules everyone else then works under — and it can make a field visible.
+ * rules everyone else then works under.
  * `employee.manage` is held by every manager; this must not be.
  *
  * WHY READING IS OPEN TO ANY AUTHENTICATED CALLER. A form has to know which
@@ -36,9 +36,9 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
 
   router.use(authenticate);
 
-  /** The policies in force. */
+  /** The policies in force, and what the form may choose from. */
   router.get('/', async (_req: Request, res: Response) => {
-    const policies = await service.list();
+    const [policies, permissionCodes] = await Promise.all([service.list(), service.permissionCodes()]);
     res.json({
       success: true,
       data: {
@@ -47,6 +47,8 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
         // governable fields rather than hard-coding a copy that goes stale the
         // moment the constant changes.
         governableCoreFields: GOVERNABLE_CORE_FIELDS,
+        // Likewise the permissions a policy may name: `GET /permissions` needs `role.manage`.
+        permissionCodes,
       },
     });
   });
@@ -56,7 +58,6 @@ export const createEmployeeFieldPolicyRouter = (pool: Pool): Router => {
     await service.upsert({
       fieldKey: body.fieldKey,
       isRequired: body.isRequired ?? false,
-      visiblePermission: body.visiblePermission ?? null,
       editPermission: body.editPermission ?? null,
       minLength: body.minLength ?? null,
       maxLength: body.maxLength ?? null,

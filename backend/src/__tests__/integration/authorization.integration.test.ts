@@ -1281,6 +1281,79 @@ describe('org-unit scope (#813)', () => {
   });
 });
 
+/** Every employee holds an organization-wide `employee.read`, so these answers must leave the values out. */
+describe('the hourly rate and the last sign-in of a person (#1282)', () => {
+  type Person = { id: number; hourlyRate?: number | null; lastLogin?: string | null };
+  const send = (cookie: string, method: 'get' | 'put', path: string, body?: object) =>
+    request(app)[method](`${API}${path}`).set('Cookie', cookie).send(body);
+
+  /** Who of the people in the answer comes with a private value; nobody comes with the token version. */
+  const paid = async (cookie: string, path: string): Promise<number[]> => {
+    const res = await send(cookie, 'get', path);
+    expect({ path, status: res.status }).toEqual({ path, status: 200 });
+    const people = ([] as Person[]).concat(res.body.data);
+    expect(people.filter((p) => 'tokenVersion' in p)).toEqual([]);
+    return people
+      .filter((p) => 'hourlyRate' in p || 'lastLogin' in p || 'twoFactorEnabled' in p).map((p) => p.id).sort((a, b) => a - b);
+  };
+
+  it('are an employee\'s own only', async () => {
+    const cookie = cookies.employee!;
+    const own = (await send(cookie, 'get', `/employees/${f.empA}`)).body.data;
+    expect(own).toMatchObject({ hourlyRate: 20, lastLogin: expect.any(String), twoFactorEnabled: false });
+    expect((await send(cookie, 'get', '/auth/verify')).body.data).not.toHaveProperty('tokenVersion');
+    expect(idsOf(await send(cookie, 'get', '/employees'))).toContain(f.empB);
+    for (const path of ['/employees', '/employees?page=1&pageSize=100', `/employees/department/${f.deptA}`, `/users/${f.empA}`]) {
+      expect({ path, paid: await paid(cookie, path) }).toEqual({ path, paid: [f.empA] });
+    }
+    for (const path of [`/employees/${f.empB}`, `/employees/department/${f.deptB}`]) {
+      expect({ path, paid: await paid(cookie, path) }).toEqual({ path, paid: [] });
+    }
+    const [header] = (await send(cookie, 'get', '/employees/export')).text.split('\n');
+    expect(header).toMatch(/email/i);
+    expect(header).not.toMatch(/rate|sign|login/i);
+  });
+
+  it('are shown to a manager for the people of their own units, whoever else they can read', async () => {
+    const email = 'authz-lead@example.com';
+    const lead = await createUser(email, f.unitA, 'Employee');
+    await admin.query(
+      `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, ? FROM roles WHERE name = 'Manager'`,
+      [lead, f.unitA]
+    );
+    const cookie = await login(email);
+    const [members] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT DISTINCT user_id FROM user_org_units WHERE org_unit_id IN (?, ?) ORDER BY user_id', [f.unitA, f.unitA1]
+    );
+
+    expect(idsOf(await send(cookie, 'get', '/employees'))).toContain(f.empB);
+    expect(await paid(cookie, '/employees')).toEqual(members.map((m) => m.user_id));
+    expect(await paid(cookie, `/employees/${f.empA}`)).toEqual([f.empA]);
+    expect(await paid(cookie, `/employees/${f.empB}`)).toEqual([]);
+
+    // An account in no unit may be edited, and its hidden rate survives the edit.
+    const saved = await send(cookie, 'put', `/employees/${f.loose}`, { position: 'Porter' });
+    expect({ status: saved.status, position: saved.body.data.position }).toEqual({ status: 200, position: 'Porter' });
+    expect(saved.body.data).not.toHaveProperty('hourlyRate');
+    expect(saved.body.data).not.toHaveProperty('lastLogin');
+    const [[stored]] = await admin.query<mysql.RowDataPacket[]>('SELECT hourly_rate FROM users WHERE id = ?', [f.loose]);
+    expect(Number(stored.hourly_rate)).toBe(20);
+  });
+
+  it('are not shown by the directory of accounts to someone who may read it but manages nobody', async () => {
+    const email = 'authz-directory@example.com';
+    const reader = await insert(`INSERT INTO roles (name) VALUES ('Authz directory reader')`);
+    await admin.query(
+      `INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN ('user.read', 'user.read_all')`,
+      [reader]
+    );
+    const id = await createUser(email, null, 'Authz directory reader');
+    const cookie = await login(email);
+    expect(await paid(cookie, '/users')).toEqual([id]);
+    expect(await paid(cookie, `/users/${f.empA}`)).toEqual([]);
+  });
+});
+
 describe('an organization-wide department.manage', () => {
   it('manages only the departments its holder heads', async () => {
     const op = 'PUT /departments/{id}';

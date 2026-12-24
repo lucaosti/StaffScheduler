@@ -23,7 +23,7 @@ export function useFieldPoliciesQuery() {
     queryKey: fieldPoliciesKey,
     queryFn: async (): Promise<FieldPolicySet> => {
       const res = await listFieldPolicies();
-      return (res.data as FieldPolicySet) ?? { policies: [], governableCoreFields: [] };
+      return (res.data as FieldPolicySet) ?? { policies: [], governableCoreFields: [], permissionCodes: [] };
     },
   });
 }

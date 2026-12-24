@@ -46,7 +46,7 @@ const EmployeeTable: React.FC<Props> = ({
               <th scope="col">{t('employees.columns.employee')}</th>
               <th scope="col">{t('employees.columns.department')}</th>
               <th scope="col">{t('employees.columns.position')}</th>
-              <th scope="col">{t('employees.columns.hourlyRate')}</th>
+              {canManage && <th scope="col">{t('employees.columns.hourlyRate')}</th>}
               <th scope="col">{t('employees.columns.status')}</th>
               <th scope="col" style={{ width: '160px' }}>{t('employees.columns.actions')}</th>
             </tr>
@@ -71,9 +71,9 @@ const EmployeeTable: React.FC<Props> = ({
                 </td>
                 <td>{employee.department || t('common.emptyValue')}</td>
                 <td>{employee.position || t('common.emptyValue')}</td>
-                <td>
-                  {employee.hourlyRate ? formatCurrency(employee.hourlyRate) : t('common.emptyValue')}
-                </td>
+                {canManage && (
+                  <td>{employee.hourlyRate ? formatCurrency(employee.hourlyRate) : t('common.emptyValue')}</td>
+                )}
                 <td>
                   <span className={`badge ${
                     employee.isActive ? 'bg-success' : 'bg-secondary'

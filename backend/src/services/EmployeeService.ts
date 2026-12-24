@@ -132,12 +132,13 @@ export class EmployeeService {
    * Creates a new employee user
    *
    * @param userData - Employee creation data
+   * @param actor - Who creates them, for the field policies and the audit log
    * @returns Promise resolving to the created employee
    */
-  async createEmployee(userData: CreateUserRequest): Promise<CreatedUser> {
+  async createEmployee(userData: CreateUserRequest, actor?: User): Promise<CreatedUser> {
     try {
       // Roles, if any, are supplied by the caller via `roleIds`.
-      return await this.userService.createUser({ ...userData });
+      return await this.userService.createUser({ ...userData }, actor);
     } catch (error) {
       logger.error('Error creating employee:', error);
       throw error;
@@ -149,15 +150,16 @@ export class EmployeeService {
    *
    * @param id - Employee ID
    * @param userData - Employee update data
+   * @param actor - Who makes the change, for the field policies and the audit log
    * @returns Promise resolving to the updated employee
    */
-  async updateEmployee(id: number, userData: UpdateUserRequest): Promise<User> {
+  async updateEmployee(id: number, userData: UpdateUserRequest, actor?: User): Promise<User> {
     try {
       const employee = await this.getEmployeeById(id);
       if (!employee) {
         throw new NotFoundError('Employee not found');
       }
-      return await this.userService.updateUser(id, userData);
+      return await this.userService.updateUser(id, userData, actor);
     } catch (error) {
       logger.error('Error updating employee:', error);
       throw error;
