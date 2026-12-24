@@ -5,7 +5,8 @@
  * @author Luca Ostinelli
  */
 
-import { findSoftRuleBreaches } from '../services/SoftRuleService';
+import { AutoScheduleInputLoader } from '../services/AutoScheduleInputLoader';
+import { findSoftRuleBreaches, SoftRuleService } from '../services/SoftRuleService';
 import type { ScheduleInputs } from '../services/autoScheduleProblem';
 
 const day = (n: number): string => `2026-05-${String(n).padStart(2, '0')}`;
@@ -123,5 +124,34 @@ describe('findSoftRuleBreaches', () => {
         inputs({ held: held(2, 1), contracts: new Map([[1, [CONTRACT]]]), externalAssignmentsByUser: new Map([[1, elsewhere]]) })
       )
     ).toEqual([]);
+  });
+});
+
+describe('SoftRuleService.listForSchedule', () => {
+  const list = (loaded: ScheduleInputs | null) => {
+    jest.spyOn(AutoScheduleInputLoader.prototype, 'load').mockResolvedValue(loaded);
+    const execute = jest.fn().mockResolvedValue([[{ id: 1, name: 'Ann Lee' }], null]);
+    return { execute, breaches: new SoftRuleService({ execute } as never).listForSchedule(1) };
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('names the people, each read once', async () => {
+    const everyDay = held(1, ...FORTNIGHT.map((s) => s.id));
+    const { execute, breaches } = list(inputs({ held: everyDay, contracts: new Map([[1, [CONTRACT]]]) }));
+    expect((await breaches).map((b) => [b.rule, b.userName])).toEqual([
+      ['consecutiveDaysOff', 'Ann Lee'],
+      ['consecutiveDaysOff', 'Ann Lee'],
+      ['daysOff', 'Ann Lee'],
+    ]);
+    expect(execute.mock.calls).toEqual([[expect.stringContaining('WHERE id IN (1)')]]);
+  });
+
+  it.each<[string, ScheduleInputs | null]>([
+    ['breaks no rule', inputs({})],
+    ['has nothing to load', null],
+  ])('reads nobody when the schedule %s', async (_case, loaded) => {
+    const { execute, breaches } = list(loaded);
+    await expect(breaches).resolves.toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
   });
 });
