@@ -66,12 +66,14 @@ Constraints, objective levels and the fallback rules are in
 ### Requests and approvals
 
 - Time off: request, approve or reject, cancel while pending. The optimizer and
-  manual assignment both respect approved absences.
+  manual assignment both respect approved absences. A manager can record a sick
+  call for someone else, and the shifts an absence leaves open are listed with a
+  link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
   open-shift board lets a shift be offered and claimed.
 - Multi-step approval workflows, with approvers resolved from the org
-  structure, and delegation of decisions. Overdue steps escalate only when the
-  escalation endpoint is called: nothing in the application schedules it.
+  structure, and delegation of decisions. Overdue steps escalate on
+  their own to the next manager above.
 
 ### Workforce
 
@@ -410,6 +412,7 @@ Defaults worth knowing:
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
+| `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |

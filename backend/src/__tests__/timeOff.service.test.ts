@@ -13,6 +13,7 @@
  * the workflow-creation path don't need to mock its extra queries.
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
 
 type Tuple = [unknown, unknown];
@@ -150,29 +151,15 @@ describe('TimeOffService.approve', () => {
     await expect(service.approve(1, 99)).rejects.toThrow(/No pending approval found/);
   });
 
-  /** Queues the pool.execute calls approve()'s upfront `wouldBeFinalStep`
-   *  check makes — getPendingApprovalById, then the next-step lookup (empty
-   *  => final). The request itself (unavailability insert) is now validated
-   *  and applied entirely inside the transaction, before decidePendingApproval
-   *  is ever called. */
-  const queueApprovePreChecks = (execute: jest.Mock) => {
-    execute
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // wouldBeFinalStep: getPendingApprovalById
-      .mockResolvedValueOnce([[], null] as Tuple); // wouldBeFinalStep: next-step lookup -> none (final)
-  };
-
   it('refuses when the caller is not the assignee', async () => {
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
-    queueApprovePreChecks(execute);
     conn.execute
-      .mockResolvedValueOnce([[buildRow()], null] as Tuple) // SELECT ... FOR UPDATE
-      .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
-      .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple); // INSERT user_unavailability
-    // decidePendingApproval's own getPendingApprovalById sees a different assignee.
-    execute.mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple);
+      .mockResolvedValueOnce([[buildPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValueOnce([[], null] as Tuple) // no delegations
+      .mockResolvedValueOnce([[], null] as Tuple); // may not decide
 
     const service = new TimeOffService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Not authorized/);
@@ -183,19 +170,18 @@ describe('TimeOffService.approve', () => {
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
-    queueApprovePreChecks(execute);
+      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
+      .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 555 })], null] as Tuple); // final getById
     conn.execute
-      .mockResolvedValueOnce([[buildRow()], null] as Tuple) // SELECT ... FOR UPDATE
-      .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
-      .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple); // INSERT user_unavailability
-    execute
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // engine.getPendingApprovalById (pre-decision)
+      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
-      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'approved', decided_by_user_id: 99 })], null] as Tuple); // getPendingApprovalById (post-decision)
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // UPDATE time_off_requests
-    execute.mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 555 })], null] as Tuple); // final getById
+      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'approved', decided_by_user_id: 99 })], null] as Tuple) // getPendingApprovalById (post-decision)
+      .mockResolvedValueOnce([[buildRow()], null] as Tuple) // SELECT ... FOR UPDATE
+      .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
+      .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
     const result = await service.approve(1, 99, 'OK');
@@ -217,15 +203,16 @@ describe('TimeOffService.reject', () => {
   });
 
   it('rejects a pending request end to end', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // engine.getPendingApprovalById
+      .mockResolvedValueOnce([[buildRow({ status: 'rejected' })], null] as Tuple); // final getById
+    conn.execute
+      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'rejected', decided_by_user_id: 99 })], null] as Tuple) // post-decision fetch
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
-      .mockResolvedValueOnce([[buildRow({ status: 'rejected' })], null] as Tuple); // final getById
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // UPDATE time_off_requests
 
     const service = new TimeOffService(pool);
     const result = await service.reject(1, 99);
@@ -236,9 +223,8 @@ describe('TimeOffService.reject', () => {
 describe('TimeOffService.cancel', () => {
   it('forbids cancelling a request belonging to a different user', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildRow({ user_id: 7, status: 'pending' })], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[buildRow({ user_id: 7, status: 'pending' })], null] as Tuple);
 
     const service = new TimeOffService(pool);
     await expect(service.cancel(1, 999)).rejects.toThrow(/Forbidden/);
@@ -259,7 +245,6 @@ const engineOf = (service: TimeOffService) =>
     };
     decisions: {
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
-      wouldBeFinalStep: (id: number) => unknown;
       decidePendingApproval: (...a: unknown[]) => unknown;
     };
   };
@@ -364,19 +349,20 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
 
     const service = new TimeOffService(pool);
     const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(false as never);
+    jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
     const decide = jest
       .spyOn(engine.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        await (args[4] as () => Promise<unknown>)();
+        const ctx = await (args[5] as () => Promise<unknown>)();
+        expect(ctx).toEqual({ actorUserId: 7, orgUnitId: 3 }); // the requester's unit decides the next step
         return { isFinalStep: false } as never;
       });
 
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(501, 99, 'approved', 'first sign-off', expect.any(Function), null);
-    expect(conn.beginTransaction).not.toHaveBeenCalled();
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(conn.execute).not.toHaveBeenCalled();
   });
 
   it('non-final approve throws when the refreshed row cannot be re-read', async () => {
@@ -387,25 +373,9 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
       .mockResolvedValueOnce([[], null]); // refreshed getById: gone
 
     const service = new TimeOffService(pool);
-    const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(false as never);
-    jest.spyOn(engine.decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: false } as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: false } as never);
 
-    await expect(service.approve(1, 99)).rejects.toThrow('Failed to retrieve time-off request');
-  });
-
-  it('throws 404 when the locked re-read finds the row gone', async () => {
-    const { pool, execute, conn } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildRow()], null])
-      .mockResolvedValueOnce([[{ id: 501 }], null]);
-    conn.execute.mockResolvedValueOnce([[], null]); // FOR UPDATE -> gone
-
-    const service = new TimeOffService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
-
-    await expect(service.approve(1, 99)).rejects.toThrow('Time-off request not found');
-    expect(conn.rollback).toHaveBeenCalled();
+    await expect(service.approve(1, 99)).rejects.toThrow('Failed to retrieve approved request');
   });
 
   it('throws 409 when the row was decided between the auth check and the lock', async () => {
@@ -416,7 +386,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
     conn.execute.mockResolvedValueOnce([[buildRow({ status: 'approved' })], null]);
 
     const service = new TimeOffService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
 
     await expect(service.approve(1, 99)).rejects.toThrow(/Cannot approve request in status 'approved'/);
   });
@@ -431,7 +401,7 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
       .mockResolvedValueOnce([[{ id: 77 }], null]); // duplicate unavailability
 
     const service = new TimeOffService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
 
     await expect(service.approve(1, 99)).rejects.toThrow(/already has unavailability recorded/);
     expect(conn.rollback).toHaveBeenCalled();
@@ -440,28 +410,23 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
 
 describe('TimeOffService.reject — diagnosis arms', () => {
   const rejectWith = (updateResult: unknown, refetchRows: unknown[]) => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildRow()], null]) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null]) // findPendingApprovalId
-      .mockResolvedValueOnce([updateResult, null]); // guarded UPDATE
+      .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
+    conn.execute.mockResolvedValueOnce([updateResult, null]); // guarded UPDATE
     for (const rows of refetchRows) execute.mockResolvedValueOnce([rows, null]);
     const service = new TimeOffService(pool);
     jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockImplementation(async (...args: unknown[]) => {
-      await (args[4] as () => Promise<unknown>)();
+      await (args[5] as () => Promise<unknown>)();
       return undefined as never;
     });
     return service;
   };
 
-  it('diagnoses a concurrent decision via the current row status', async () => {
-    const service = rejectWith({ affectedRows: 0 }, [[buildRow({ status: 'approved' })]]);
-    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject request in status 'approved'/);
-  });
-
-  it('falls back to the pre-check status when the row vanished', async () => {
-    const service = rejectWith({ affectedRows: 0 }, [[]]);
-    await expect(service.reject(1, 99)).rejects.toThrow(/Cannot reject request in status 'pending'/);
+  it('refuses a request that stopped being pending meanwhile', async () => {
+    const service = rejectWith({ affectedRows: 0 }, []);
+    await expect(service.reject(1, 99)).rejects.toThrow(/no longer pending/);
   });
 
   it('throws an internal error when the rejected row cannot be re-read', async () => {
@@ -480,27 +445,62 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[buildRow()], null]) // FOR UPDATE
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE time_off_requests
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]); // no shifts on those days
     execute
       .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 88 })], null]) // final getById
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
 
     const service = new TimeOffService(pool);
     const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
-    const decide = jest
-      .spyOn(engine.decisions, 'decidePendingApproval')
-      .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[4] as () => Promise<{ actorUserId: number }>)();
-        expect(ctx).toEqual({ actorUserId: 7 });
-        return undefined as never;
-      });
+    const decide = jest.spyOn(engine.decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
 
     const approved = await service.approve(1, 99, 'enjoy');
 
     expect(approved.status).toBe('approved');
-    expect(decide).toHaveBeenCalledWith(501, 99, 'approved', 'enjoy', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'enjoy', expect.any(Function), null);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('record takes the person off the covered shifts and tells the planner', async () => {
+    const { pool, execute, conn } = makePool();
+    const shift = {
+      id: 300, shift_id: 30, date: '2026-05-10', start_time: '08:00:00', end_time: '16:00:00',
+      department_name: 'Ward', first_name: 'Ada', last_name: 'Byron',
+    };
+    conn.execute
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the person exists
+      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT time_off_requests
+      .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
+      .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[shift], null]) // shifts on those days
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE shift_assignments
+      .mockResolvedValueOnce([{ insertId: 5 }, null]); // INSERT notifications
+    execute.mockResolvedValueOnce([[buildRow({ status: 'approved' })], null]); // getById
+
+    const recorded = await new TimeOffService(pool).record({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15' }, 99);
+
+    expect(recorded.uncoveredShifts).toEqual([
+      { shiftId: 30, date: '2026-05-10', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward' },
+    ]);
+    expect(conn.execute.mock.calls[6]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
+    expect(conn.execute.mock.calls[7][1]).toEqual([
+      99,
+      'shift.uncovered',
+      'Shifts to cover',
+      'Ada Byron is absent and no longer works: 2026-05-10 08:00-16:00 Ward.',
+      '/shifts?staff=30',
+    ]);
+  });
+
+  it('record refuses an unknown person', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]);
+    await expect(
+      new TimeOffService(pool).record({ userId: 404, startDate: '2026-05-10', endDate: '2026-05-10' }, 99)
+    ).rejects.toThrow('User not found');
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('reject refuses when no pending approval row exists', async () => {

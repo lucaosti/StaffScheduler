@@ -67,7 +67,7 @@ export const schedulePageKey = ['schedule-page'] as const;
  */
 const SCHEDULE_DEPENDENT_KEYS = new Set(['schedule-page', 'shifts-page', 'shifts-range', 'assignments', 'dashboard', 'reports']);
 
-const invalidateScheduleDependents = (queryClient: QueryClient) =>
+export const invalidateScheduleDependents = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({
     predicate: (query) => SCHEDULE_DEPENDENT_KEYS.has(String(query.queryKey[0])),
   });

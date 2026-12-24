@@ -8,13 +8,15 @@
  *
  * Every mutation invalidates both. A decision changes a row in the queue AND,
  * when a manager decides their own request, in their own list; invalidating
- * only the one the click came from would leave the other stale on screen.
+ * only the one the click came from would leave the other stale on screen. An
+ * approval also opens the shifts the absence covers, hence the schedule views.
  *
  * @author Luca Ostinelli
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TimeOffRequest } from '../types';
+import { invalidateScheduleDependents } from './useSchedulePage';
 import {
   approveTimeOff,
   cancelTimeOff,
@@ -41,16 +43,17 @@ export function useTimeOffQuery(filters: TimeOffFilters = {}, enabled = true) {
 export function useTimeOffMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: timeOffKeys.all });
+  const invalidateWithSchedule = () => Promise.all([invalidate(), invalidateScheduleDependents(queryClient)]);
 
   return {
     request: useMutation({
       mutationFn: (body: Parameters<typeof createTimeOffRequest>[0]) =>
         createTimeOffRequest(body),
-      onSuccess: invalidate,
+      onSuccess: invalidateWithSchedule,
     }),
     approve: useMutation({
       mutationFn: ({ id, notes }: { id: number; notes?: string }) => approveTimeOff(id, notes),
-      onSuccess: invalidate,
+      onSuccess: invalidateWithSchedule,
     }),
     reject: useMutation({
       mutationFn: ({ id, notes }: { id: number; notes?: string }) => rejectTimeOff(id, notes),

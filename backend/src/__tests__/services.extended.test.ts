@@ -9,6 +9,7 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { OrgUnitService } from '../services/OrgUnitService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
@@ -20,7 +21,7 @@ type Tuple = [unknown, unknown];
 const makePool = () => {
   const execute = jest.fn();
   const fakeConn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -382,27 +383,6 @@ describe('PolicyExceptionService extended', () => {
     ).rejects.toThrow('Failed to create exception request');
   });
 
-  it('notifies the resolved approver on a pending create without blocking on it', async () => {
-    // notifyAsync is fire-and-forget (see NotificationService.notifyAsync) —
-    // a failure there logs and never propagates, so create() itself must
-    // succeed regardless of what the notification insert does.
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
-      .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple) // INSERT
-      .mockResolvedValueOnce([[exceptionRow({ id: 9, status: 'pending' })], null] as Tuple) // getById
-      .mockRejectedValueOnce(new Error('notify-fail')) // notification insert fails
-      .mockResolvedValue([[], null] as Tuple); // createPendingApprovalForStep's own SQL
-    const svc = new PolicyExceptionService(pool);
-    const internals = spyPolicyExceptionCreation(svc);
-    jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
-
-    const result = await svc.create({
-      policyId: 1, targetType: 't', targetId: 1, requestedByUserId: 7,
-    });
-    expect(result.status).toBe('pending');
-  });
-
   it('refuses upfront when the first step cannot resolve an approver', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple); // policy
@@ -415,15 +395,13 @@ describe('PolicyExceptionService extended', () => {
     ).rejects.toThrow(/policy has no owner who can decide it/);
   });
 
-  it('create with non-actor approver yields pending, attaches the first step, and notifies', async () => {
+  it('create with non-actor approver yields pending and attaches the first step', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
       .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple) // SELECT created
-      // fanOutNotifications-equivalent notifyAsync insert + createPendingApprovalForStep
-      // fall through to a permissive default.
-      .mockResolvedValue([[], null] as Tuple);
+      .mockResolvedValue([[], null] as Tuple); // audit
     const svc = new PolicyExceptionService(pool);
     const internals = spyPolicyExceptionCreation(svc);
     const createPa = jest
@@ -445,7 +423,7 @@ describe('PolicyExceptionService extended', () => {
     );
   });
 
-  it('approves at once, without notifying, a request made by the policy owner', async () => {
+  it('approves at once a request made by the policy owner', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
@@ -461,7 +439,6 @@ describe('PolicyExceptionService extended', () => {
 
     expect(created.status).toBe('approved');
     expect(approve).toHaveBeenCalledWith(5, 8, expect.stringContaining('auto-approved'));
-    expect(execute.mock.calls.some((c) => String(c[0]).includes('INSERT INTO notifications'))).toBe(false);
   });
 
   it('deletes the stranded request when approver resolution changes mid-flight', async () => {
@@ -487,7 +464,7 @@ describe('PolicyExceptionService extended', () => {
     jest
       .spyOn(policyExceptionInternalsOf(service).decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[4] as () => Promise<{ policyOwnerId: number }>)();
+        const ctx = await (args[5] as () => Promise<{ policyOwnerId: number }>)();
         expect(ctx.policyOwnerId).toBe(8); // decisions are scoped to the policy's owner
         return result as never;
       });
@@ -587,7 +564,7 @@ describe('PolicyExceptionService extended', () => {
     const svc = new PolicyExceptionService(pool);
     spyDecide(svc, { isFinalStep: true });
 
-    await expect(svc.approve(1, 8)).rejects.toThrow(/Cannot approve exception in status 'pending'/);
+    await expect(svc.approve(1, 8)).rejects.toThrow(/Cannot approve an exception that is no longer pending/);
   });
 
   it('approve flow updates and notifies requester', async () => {
@@ -637,7 +614,7 @@ describe('PolicyExceptionService extended', () => {
     const svc = new PolicyExceptionService(pool);
     spyDecide(svc, undefined);
 
-    await expect(svc.reject(1, 8)).rejects.toThrow(/Cannot reject exception in status 'pending'/);
+    await expect(svc.reject(1, 8)).rejects.toThrow(/Cannot reject an exception that is no longer pending/);
   });
 
   it('reject flow updates and notifies', async () => {
@@ -695,9 +672,8 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel succeeds when affectedRows>0', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[exceptionRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[exceptionRow({ id: 1, status: 'cancelled' })], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
     const r = await svc.cancel(1, 7);
     expect(r.status).toBe('cancelled');
@@ -705,18 +681,16 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel raises when not found', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow(/not found/);
   });
 
   it('cancel Forbidden when not requester', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([
+    stubCancel(false);
+    execute.mockResolvedValueOnce([
         [exceptionRow({ id: 1, requested_by_user_id: 8 })],
         null,
       ] as Tuple);
@@ -726,9 +700,8 @@ describe('PolicyExceptionService extended', () => {
 
   it('cancel raises when wrong status', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([
+    stubCancel(false);
+    execute.mockResolvedValueOnce([
         [exceptionRow({ id: 1, requested_by_user_id: 7, status: 'approved' })],
         null,
       ] as Tuple);
@@ -1013,7 +986,8 @@ describe('EmployeeLoanService extended', () => {
     execute
       .mockResolvedValueOnce([[loanRow({ id: 1 })], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple); // getPendingApprovalById
+      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
     const svc = new EmployeeLoanService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Not authorized/);
   });
@@ -1071,7 +1045,8 @@ describe('EmployeeLoanService extended', () => {
     execute
       .mockResolvedValueOnce([[loanRow({ id: 1 })], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple); // getPendingApprovalById
+      .mockResolvedValueOnce([[loanPendingApprovalRow({ assigned_to_user_id: 5 })], null] as Tuple) // locked read
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
     await expect(svc.reject(1, 99)).rejects.toThrow(/Not authorized/);
 
     // Already decided — existing.status !== 'pending' short-circuits before
@@ -1114,9 +1089,8 @@ describe('EmployeeLoanService extended', () => {
 
   it('cancel succeeds', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
     const svc = new EmployeeLoanService(pool);
     const r = await svc.cancel(1, 99);
     expect(r.status).toBe('cancelled');
@@ -1126,18 +1100,17 @@ describe('EmployeeLoanService extended', () => {
     const { pool, execute } = makePool();
     const svc = new EmployeeLoanService(pool);
 
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Loan not found/);
 
+    stubCancel(false);
     execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([[loanRow({ id: 1, requested_by: 5 })], null] as Tuple);
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Forbidden/);
 
+    stubCancel(false);
     execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
       .mockResolvedValueOnce([
         [loanRow({ id: 1, requested_by: 99, status: 'rejected' })],
         null,

@@ -15,6 +15,7 @@ import { AssignmentService } from '../services/AssignmentService';
 jest.mock('../services/ComplianceEngine', () => ({
   __esModule: true,
   evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
+  recordComplianceViolations: jest.fn(),
 }));
 
 jest.mock('../services/PolicyValidator', () => ({

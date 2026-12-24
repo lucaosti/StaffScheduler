@@ -56,6 +56,7 @@ describe('useTimeOffMutations', () => {
 
   it('request/approve/reject/cancel each invalidate the shared time-off cache', async () => {
     const client = makeClient();
+    client.setQueryData(['shifts-page'], []);
     const spy = jest.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useTimeOffMutations(), { wrapper: makeWrapper(client) });
 
@@ -64,6 +65,8 @@ describe('useTimeOffMutations', () => {
 
     result.current.approve.mutate({ id: 1, notes: 'ok' });
     await waitFor(() => expect(result.current.approve.isSuccess).toBe(true));
+    // An approved absence opens shifts.
+    expect(client.getQueryState(['shifts-page'])?.isInvalidated).toBe(true);
 
     result.current.reject.mutate({ id: 1 });
     await waitFor(() => expect(result.current.reject.isSuccess).toBe(true));
@@ -71,8 +74,7 @@ describe('useTimeOffMutations', () => {
     result.current.cancel.mutate(1);
     await waitFor(() => expect(result.current.cancel.isSuccess).toBe(true));
 
-    const invalidatedKeys = spy.mock.calls.map((c) => c[0]?.queryKey);
-    expect(invalidatedKeys.every((k) => JSON.stringify(k) === JSON.stringify(['time-off']))).toBe(true);
-    expect(invalidatedKeys.length).toBe(4);
+    const invalidatedKeys = spy.mock.calls.map((c) => c[0]?.queryKey).filter(Boolean);
+    expect(invalidatedKeys).toEqual([['time-off'], ['time-off'], ['time-off'], ['time-off']]);
   });
 });

@@ -9082,7 +9082,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create time-off request */
+        /**
+         * Create time-off request
+         * @description Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -9093,6 +9096,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        userId?: number;
                         /** Format: date */
                         startDate: string;
                         /** Format: date */
@@ -9104,7 +9108,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Request created with status `pending`. */
+                /** @description Request created with status `pending`, or absence recorded with status `approved`. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -9113,6 +9117,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -13199,6 +13205,13 @@ export interface components {
             reviewedAt: string | null;
             reviewNotes: string | null;
             unavailabilityId: number | null;
+            uncoveredShifts?: {
+                shiftId: number;
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            }[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

@@ -291,11 +291,22 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow('Claimer does not own the offered assignment');
   });
 
+  it('refuses a claim when one of the two cannot take the other shift', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[offerRow()], null] as Tuple)
+      .mockResolvedValueOnce([[{ user_id: 9, shift_id: 20, offered_shift_id: 10 }], null] as Tuple)
+      .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple) // the claimer can
+      .mockResolvedValueOnce([[], null] as Tuple); // the owner cannot
+    await expect(makeOfferService(pool).claimOpenOffer(1, 9, 200)).rejects.toThrow(/cannot take the other shift/);
+  });
+
   it('refuses upfront when no approver can be resolved for the offer owner', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[offerRow()], null] as Tuple)
-      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple);
+      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple)
+      .mockResolvedValue([[{ 1: 1 }], null] as Tuple); // both can take the other shift
     const svc = makeOfferService(pool);
     spyWorkflowResolution(svc, false);
     await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow(/No approver could be resolved/);
@@ -305,7 +316,8 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     const { pool, execute, conn } = makePool();
     execute
       .mockResolvedValueOnce([[offerRow()], null] as Tuple)
-      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple);
+      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple)
+      .mockResolvedValue([[{ 1: 1 }], null] as Tuple); // both can take the other shift
     conn.execute.mockResolvedValueOnce([[{ status: 'claimed' }], null]); // locked re-check
     const svc = makeOfferService(pool);
     spyWorkflowResolution(svc);

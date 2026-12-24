@@ -1,6 +1,7 @@
 import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { updateShiftBody } from '@staff-scheduler/shared';
 
 const mockGetShifts = jest.fn();
@@ -66,6 +67,9 @@ jest.mock('../../services/departmentService', () => ({
 
 const Shifts = require('./Shifts').default;
 
+const renderPage = (path = '/shifts') =>
+  render(<MemoryRouter initialEntries={[path]}><Shifts /></MemoryRouter>);
+
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
 /**
@@ -124,7 +128,7 @@ describe('<Shifts />', () => {
   });
 
   it('supports search/filter, add modal validation, create, edit, and delete', async () => {
-    render(<Shifts />);
+    renderPage();
     expect(await screen.findByRole('heading', { name: /shift management/i })).toBeInTheDocument();
 
     // Search term filters the table. The term must match a field the API
@@ -180,7 +184,7 @@ describe('<Shifts />', () => {
   });
 
   it('does not delete when user cancels the confirm modal', async () => {
-    render(<Shifts />);
+    renderPage();
     await screen.findByText(/Emergency Medicine 2026-04-02/i);
     // Click delete to open the ConfirmModal
     await openShiftMenu();
@@ -192,7 +196,7 @@ describe('<Shifts />', () => {
   });
 
   it('refreshes after an optimization abandoned elsewhere has finished', async () => {
-    render(<Shifts />);
+    renderPage();
     await screen.findByText(/Emergency Medicine 2026-04-02/i);
     expect(mockFinishedOptimizationRefresh).toHaveBeenCalled();
   });
@@ -214,7 +218,7 @@ describe('<Shifts />', () => {
         },
       ])
     );
-    render(<Shifts />);
+    renderPage();
 
     expect(await screen.findByText('07:00 - 15:00')).toBeInTheDocument();
     expect(screen.getByText('8h')).toBeInTheDocument();
@@ -222,7 +226,7 @@ describe('<Shifts />', () => {
   });
 
   it('keeps the shift actions closed until the ⋯ button opens them, and closes after a choice', async () => {
-    render(<Shifts />);
+    renderPage();
     const toggle = (await screen.findAllByRole('button', { name: /shift actions/i }))[0];
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('menuitem', { name: /^edit$/i })).not.toBeInTheDocument();
@@ -240,7 +244,7 @@ describe('<Shifts />', () => {
     mockGetShifts.mockResolvedValue(
       ok([{ ...shift, id: 5 }, { ...shift, id: 6, date: '2026-04-05', startTime: '22:00', endTime: '06:00' }])
     );
-    render(<Shifts />);
+    renderPage();
 
     const expectForm = async (index: number, date: string, start: string, end: string) => {
       await userEvent.click((await screen.findAllByRole('button', { name: /shift actions/i }))[index]);
@@ -257,7 +261,7 @@ describe('<Shifts />', () => {
   });
 
   it('shows schedule and department read-only when editing, and sends only what the update saves', async () => {
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
     expect(screen.getByLabelText(/^schedule \*/i)).toBeDisabled();
@@ -284,7 +288,7 @@ describe('<Shifts />', () => {
     mockGetShift.mockResolvedValue(
       ok({ id: 5, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2, minQualifiedLevel: null, minQualifiedStaff: null }] })
     );
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
 
@@ -306,7 +310,7 @@ describe('<Shifts />', () => {
 
   it('offers no skill editor when the stored skills cannot be read', async () => {
     mockGetShift.mockRejectedValue(new Error('down'));
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('down');
@@ -320,14 +324,14 @@ describe('<Shifts />', () => {
    * an optional prop on the table.
    */
   it('offers the staffing action only with assignment.manage', async () => {
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     expect(screen.getByRole('menuitem', { name: /Staff/ })).toBeInTheDocument();
   });
 
   it('omits the staffing action without assignment.manage', async () => {
     permissions = [];
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     expect(screen.queryByRole('menuitem', { name: /Staff/ })).not.toBeInTheDocument();
     // Editing and deleting are unaffected: they are a different authority and
@@ -337,7 +341,7 @@ describe('<Shifts />', () => {
   });
 
   it('opens the staffing panel for the chosen shift', async () => {
-    render(<Shifts />);
+    renderPage();
     await openShiftMenu();
     await userEvent.click(screen.getByRole('menuitem', { name: /Staff/ }));
 
@@ -345,5 +349,19 @@ describe('<Shifts />', () => {
     // The heading names the shift, so a modal opened from a long list is not
     // ambiguous about which one it is editing.
     expect(within(dialog).getByText(/2026-04-02/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens the staffing panel a notice links to', async () => {
+    renderPage('/shifts?staff=5');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('2026-04-02');
+  });
+
+  it('ignores such a link without assignment.manage', async () => {
+    permissions = [];
+    renderPage('/shifts?staff=5');
+    await openShiftMenu();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
