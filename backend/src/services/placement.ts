@@ -76,6 +76,8 @@ interface Context {
   plan?: { scheduleId: number; replaces: boolean };
   /** What was wrong before the change: only what is new, or worse, is refused. */
   before?: Refusal[];
+  /** The people are choices for one place, not placed together: one who fits takes no seat from the next. */
+  choices?: boolean;
 }
 
 /** ComplianceEngine's lookback and lookahead around a shift, in days. */
@@ -324,7 +326,7 @@ export const findUnplaceable = async (
       refused.push({ userId, shiftId, message, violations });
     } else {
       append(work, userId, shift);
-      accepted.set(shiftId, (accepted.get(shiftId) ?? 0) + 1);
+      if (!context.choices) accepted.set(shiftId, (accepted.get(shiftId) ?? 0) + 1);
     }
   }
   return refused;

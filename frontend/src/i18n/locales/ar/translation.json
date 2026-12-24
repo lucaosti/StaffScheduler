@@ -139,7 +139,7 @@
   "shiftAssignmentPanel.remove": "إزالة",
   "shiftAssignmentPanel.assignSomeone": "تعيين شخص",
   "shiftAssignmentPanel.findingAvailable": "جارٍ البحث عمّن يمكنه العمل في هذه النوبة…",
-  "shiftAssignmentPanel.nobodyAvailable": "لا يوجد أحد متاح لهذه النوبة — الجميع إما غير مؤهل أو ملتزم بالفعل أو غير متاح.",
+  "shiftAssignmentPanel.nobodyAvailable": "لا يوجد شخص آخر للاختيار: جميع أفراد القسم موجودون بالفعل في هذه النوبة.",
   "shiftAssignmentPanel.assign": "تعيين",
   "timeline.title": "الجدول الزمني",
   "timeline.from": "من",

@@ -139,7 +139,7 @@
   "shiftAssignmentPanel.remove": "Remove",
   "shiftAssignmentPanel.assignSomeone": "Assign someone",
   "shiftAssignmentPanel.findingAvailable": "Finding who can work this shift…",
-  "shiftAssignmentPanel.nobodyAvailable": "Nobody is available for this shift — everyone is either unqualified, already committed, or unavailable.",
+  "shiftAssignmentPanel.nobodyAvailable": "Nobody else to choose from: everyone in the department is already on this shift.",
   "shiftAssignmentPanel.assign": "Assign",
   "timeline.title": "Timeline",
   "timeline.from": "From",

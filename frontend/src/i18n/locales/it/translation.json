@@ -139,7 +139,7 @@
   "shiftAssignmentPanel.remove": "Rimuovi",
   "shiftAssignmentPanel.assignSomeone": "Assegna qualcuno",
   "shiftAssignmentPanel.findingAvailable": "Ricerca di chi può lavorare questo turno…",
-  "shiftAssignmentPanel.nobodyAvailable": "Nessuno è disponibile per questo turno — tutti non sono qualificati, sono già impegnati o non disponibili.",
+  "shiftAssignmentPanel.nobodyAvailable": "Non c'è nessun altro da scegliere: tutte le persone del reparto sono già in questo turno.",
   "shiftAssignmentPanel.assign": "Assegna",
   "timeline.title": "Cronologia",
   "timeline.from": "Da",

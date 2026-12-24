@@ -505,12 +505,14 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
 
-/** A person who can still be put on a shift. */
+/** A person of the department, or on loan to it, who is not on the shift. */
 export const availableEmployeeSchema = z.object({
   userId: z.number().int(),
   firstName: z.string(),
   lastName: z.string(),
   email: z.string(),
+  /** Why the shift cannot be given to them; null when it can. */
+  unavailableReason: z.string().nullable(),
 });
 export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
 

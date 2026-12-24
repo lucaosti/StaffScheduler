@@ -563,17 +563,32 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
     await expect(svc.getAvailableEmployeesForShift(1)).rejects.toThrow(/Shift not found/);
   });
 
-  it('returns rows when shift exists', async () => {
+  it('lists the people the assignment check accepts first, then the others with the reason', async () => {
     const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([[shiftRow()], null])
-      .mockResolvedValueOnce([
-        [{ userId: 7, firstName: 'A', lastName: 'B', email: 'a@b' }],
-        null,
-      ]);
-    const svc = new AssignmentService(pool);
-    const r = await svc.getAvailableEmployeesForShift(1);
-    expect(r.length).toBe(1);
+    const people = [7, 8, 9].map((userId) => ({ userId, firstName: 'A', lastName: `B${userId}`, email: 'a@b' }));
+    conn.execute.mockResolvedValueOnce([[shiftRow()], null]).mockResolvedValueOnce([people, null]);
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce([
+      {
+        userId: 7,
+        shiftId: 1,
+        message: 'A B7 cannot take the shift: they are absent that day',
+        violations: [
+          { code: 'ABSENT', message: 'they are absent that day' },
+          { code: 'MAX_WEEKLY_HOURS', message: 'too many hours' },
+        ],
+      },
+    ]);
+
+    await expect(new AssignmentService(pool).getAvailableEmployeesForShift(1)).resolves.toEqual([
+      { ...people[1], unavailableReason: null },
+      { ...people[2], unavailableReason: null },
+      { ...people[0], unavailableReason: 'they are absent that day' },
+    ]);
+    expect(findUnplaceable).toHaveBeenCalledWith(
+      conn,
+      [7, 8, 9].map((userId) => ({ userId, shiftId: 1 })),
+      { choices: true }
+    );
   });
 
   /**
@@ -594,7 +609,7 @@ describe('AssignmentService.getAvailableEmployeesForShift', () => {
     const svc = new AssignmentService(pool);
     const r = await svc.getAvailableEmployeesForShift(1);
 
-    expect(r).toEqual([{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b' }]);
+    expect(r).toEqual([{ userId: 42, firstName: 'Loaned', lastName: 'In', email: 'l@b', unavailableReason: null }]);
     const [loanSql, loanParams] = execute.mock.calls[0];
     expect(loanSql).toMatch(/to_org_unit_id = \?/);
     expect(loanParams[0]).toBe(55);
