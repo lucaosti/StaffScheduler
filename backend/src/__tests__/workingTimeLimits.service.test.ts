@@ -65,6 +65,18 @@ describe('the global policy is a ceiling', () => {
     expect(limits).toMatchObject({ maxHoursPerWeek: 36, minRestHoursBetweenShifts: 11 });
   });
 
+  it('is the strictest of several active policies on one limit, whatever their order', async () => {
+    const policies = [
+      policy('max_hours_week', { hours: 36 }),
+      policy('max_hours_week', { hours: 48 }),
+      policy('min_rest_hours', { hours: 12 }),
+      policy('min_rest_hours', { hours: 9 }),
+    ];
+    const strictest = { maxHoursPerWeek: 36, minRestHoursBetweenShifts: 12 };
+    expect(await resolve({ policies })).toMatchObject(strictest);
+    expect(await resolve({ policies: [...policies].reverse() })).toMatchObject(strictest);
+  });
+
   it('is tightened by a stricter preference or contract', async () => {
     const limits = await resolve({
       preferences: [{ user_id: 7, max_hours_per_week: 20, max_consecutive_days: 3 }],

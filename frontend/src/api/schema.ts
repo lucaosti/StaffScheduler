@@ -5241,8 +5241,11 @@ export interface paths {
                         /** @enum {string} */
                         scopeType: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
-                        policyKey: string;
-                        policyValue: unknown;
+                        /** @enum {string} */
+                        policyKey: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyValue: {
+                            [key: string]: unknown;
+                        };
                         description?: string | null;
                     };
                 };
@@ -5255,15 +5258,9 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
             };
         };
         delete?: never;
@@ -5318,8 +5315,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         policyId: number;
-                        targetType: string;
-                        targetId: number;
+                        shiftId: number;
                         userId: number;
                         reason?: string | null;
                     };
@@ -5336,7 +5332,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description No approver can be found. */
+                /** @description The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5574,8 +5570,11 @@ export interface paths {
                         /** @enum {string} */
                         scopeType?: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
-                        policyKey?: string;
-                        policyValue?: unknown;
+                        /** @enum {string} */
+                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyValue?: {
+                            [key: string]: unknown;
+                        };
                         description?: string | null;
                         isActive?: boolean;
                     };
@@ -5589,15 +5588,9 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
             };
         };
         post?: never;
@@ -6051,6 +6044,45 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/responsibility-rules/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a rule can name
+         * @description Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Object with permissionCodes, departments and roles. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13873,12 +13905,15 @@ export interface components {
         Policy: {
             id: number;
             /** @enum {string} */
-            scopeType: "global" | "org_unit" | "department" | "user";
+            scopeType: "global" | "org_unit" | "schedule" | "shift_template";
             scopeId: number | null;
+            scopeName: string | null;
             policyKey: string;
             policyValue: unknown;
+            skillNames: string | null;
             description: string | null;
             imposedByUserId: number;
+            imposedByName: string;
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;

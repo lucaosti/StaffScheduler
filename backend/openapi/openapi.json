@@ -1055,8 +1055,8 @@
             "enum": [
               "global",
               "org_unit",
-              "department",
-              "user"
+              "schedule",
+              "shift_template"
             ]
           },
           "scopeId": {
@@ -1071,10 +1071,22 @@
               }
             ]
           },
+          "scopeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "policyKey": {
             "type": "string"
           },
           "policyValue": {},
+          "skillNames": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -1085,6 +1097,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "imposedByName": {
+            "type": "string"
           },
           "isActive": {
             "type": "boolean"
@@ -1102,10 +1117,13 @@
           "id",
           "scopeType",
           "scopeId",
+          "scopeName",
           "policyKey",
           "policyValue",
+          "skillNames",
           "description",
           "imposedByUserId",
+          "imposedByName",
           "isActive",
           "createdAt",
           "updatedAt"
@@ -7603,10 +7621,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -7632,14 +7661,14 @@
           "201": {
             "description": "Policy created."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -7723,12 +7752,7 @@
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
                   },
-                  "targetType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "targetId": {
+                  "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
@@ -7752,8 +7776,7 @@
                 },
                 "required": [
                   "policyId",
-                  "targetType",
-                  "targetId",
+                  "shiftId",
                   "userId"
                 ]
               }
@@ -7774,7 +7797,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "No approver can be found."
+            "description": "The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them."
           }
         }
       }
@@ -8021,10 +8044,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -8048,14 +8082,14 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },
@@ -8688,6 +8722,26 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/responsibility-rules/options": {
+      "get": {
+        "tags": [
+          "Responsibility Rules"
+        ],
+        "summary": "List what a rule can name",
+        "description": "Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.",
+        "responses": {
+          "200": {
+            "description": "Object with permissionCodes, departments and roles."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

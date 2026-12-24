@@ -16,7 +16,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MatrixEntry } from '../../services/responsibilityService';
 import { ResponsibilitySubjectType } from '../../services/responsibilityService';
-import { useResponsibilityMatrixQuery } from '../../hooks/useGovernance';
+import { SUBJECT_TYPE_LABEL_KEYS, useResponsibilityMatrixQuery, useRuleSubjects } from '../../hooks/useGovernance';
 import QueryState from '../../components/QueryState';
 
 interface MatrixCol {
@@ -29,11 +29,14 @@ interface MatrixCol {
 const RaciMatrix: React.FC = () => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  const { nameOf } = useRuleSubjects();
+  const unitName = (id: number) => nameOf('org_unit', id);
 
   const subjectLabel = (type: ResponsibilitySubjectType, id: number | null): string => {
-    if (type === 'all') return t('governance.raci.allUsers');
-    if (id == null) return t('governance.raci.subjectAny', { type });
-    return t('governance.raci.subjectWithId', { type, id });
+    const typeLabel = t(SUBJECT_TYPE_LABEL_KEYS[type]);
+    if (type === 'all') return typeLabel;
+    if (id == null) return t('governance.raci.subjectAny', { type: typeLabel });
+    return `${typeLabel} ${nameOf(type, id)}`;
   };
 
   const matrixQuery = useResponsibilityMatrixQuery();
@@ -129,10 +132,10 @@ const RaciMatrix: React.FC = () => {
                     {cols.map((col) => (
                       <th key={col.key} scope="col" className="text-nowrap text-center small" style={{ minWidth: 140 }}>
                         <span className="badge bg-secondary-subtle text-secondary-emphasis">
-                          {col.subjectType}
+                          {t(SUBJECT_TYPE_LABEL_KEYS[col.subjectType])}
                         </span>
                         {col.subjectId != null && (
-                          <span className="d-block text-muted mt-1">#{col.subjectId}</span>
+                          <span className="d-block text-muted mt-1">{nameOf(col.subjectType, col.subjectId)}</span>
                         )}
                       </th>
                     ))}
@@ -154,11 +157,11 @@ const RaciMatrix: React.FC = () => {
                                       className="badge bg-success-subtle text-success-emphasis"
                                       title={r.description ?? ''}
                                     >
-                                      {t('governance.raci.orgUnitBadge', { id: r.responsibleOrgUnitId })}
+                                      {unitName(r.responsibleOrgUnitId)}
                                     </span>
                                     {r.delegatedToRoleId != null && (
                                       <span className="badge bg-info-subtle text-info-emphasis ms-1">
-                                        {t('governance.raci.roleBadge', { id: r.delegatedToRoleId })}
+                                        {t('governance.raci.roleBadge', { name: nameOf('role', r.delegatedToRoleId) })}
                                       </span>
                                     )}
                                     {!r.isActive && (

@@ -1293,16 +1293,16 @@ Managing devices and geofences follows the rule for editing the department itsel
 
 **Why `ComplianceEngine` and `constraintValidator` both have a min-rest/max-consecutive-days/max-weekly-hours check, and this is not the duplication it looks like.** They judge different things at different scopes: `ComplianceEngine` is an asymmetric, backward-looking check — one NEW candidate shift against a user's shifts that already exist, called synchronously outside any solve (a manual assignment, a shift swap); `constraintValidator` is a symmetric, whole-schedule check — every pairing among every shift ANY employee holds in one proposed solution, called only from inside the two scheduling engines and their parity suite. Forcing one shape onto the other would not simplify either: `ComplianceEngine` has no "whole schedule" to iterate, and `constraintValidator` has no "candidate vs. existing" asymmetry to preserve. What WAS genuine, accidental duplication — the overnight-aware shift-bounds/duration arithmetic each had reimplemented privately, the exact defect class `optimization/shiftTime.ts`'s own header warns about — is fixed: `ComplianceEngine` now imports `shiftBoundsMs`/`shiftMinutes`/`exceedsHours` from that module instead of keeping a fourth private copy of overnight-shift math.
 
-`PolicyService.create` and `update` accept only policies something enforces and answer `409` with the reason otherwise: a key that is not in this table, a working-time key outside the `global` scope, or a unit, schedule or template scope without its `scopeId`. The form offers the same combinations (`policyKeysFor` in `packages/shared`). A row saved before this check can be deactivated or deleted, not reactivated.
+A policy that nothing would enforce answers `400`, on creation and on update: an unknown key, a value the policy cannot use, a working-time key outside the `global` scope, or a unit, schedule or template scope without its `scopeId`. The rule is `createPolicyBody` in `packages/shared`, with one value schema per key in `policyValues`; the form validates with it and shows a field for the value of the chosen key, and `WorkingTimeLimitsService` and `PolicyValidator` read the stored value through the same schemas. An update is checked as the whole policy it would leave. A row saved before this check with a key or a value no rule can use was switched off by the migration `20261224030000`; it can be deleted, not reactivated. Two such shapes did have an effect before that upgrade and lose it: a number above the range (a rest of 200 hours) and a skill list mixing numbers and text. An administrator who finds one of those policies switched off creates it again with a valid value. When several active global policies set the same limit, the strictest holds.
 
 | `policyKey` | Enforcement |
 |---|---|
 | `manual_assignment_locked` | **Enforced.** Blocks `POST /api/assignments` outright unless the person has an approved `PolicyExceptionRequest` for that shift. |
-| `min_rest_hours`, `max_hours_week`, `max_consecutive_days` | **Enforced, `global` scope only.** A policy row for one of these keys now participates directly in `ComplianceEngine.evaluateAssignmentCompliance`'s resolution chain — see the rule-set section below. |
-| `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. |
-| `staffing_min` | **Rejected at creation**, not silently accepted. It has no per-assignment meaning — adding one person to a shift can only move it toward a minimum, never away — and the actual minimum-staffing check already exists per-shift as `shifts.min_staff` / `shift_templates.min_staff`, enforced by both scheduling engines' `coverageShortfalls`. `PolicyService.create`/`update` reject this key outright (`ConflictError`) rather than storing a policy that would do nothing; the error message points the caller at `minStaff` on the shift/template instead. |
+| `min_rest_hours`, `max_hours_week`, `max_consecutive_days` | **Enforced, `global` scope only.** `policy_value: { hours: number }` (above 0, at most 168), and `{ days: number }` for the last one (1 to 31). A policy row for one of these keys now participates directly in `ComplianceEngine.evaluateAssignmentCompliance`'s resolution chain — see the rule-set section below. |
+| `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`, at least one skill. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. |
+| `staffing_min` | **Refused**, like any unknown key. It has no per-assignment meaning — adding one person to a shift can only move it toward a minimum, never away — and the actual minimum-staffing check already exists per-shift as `shifts.min_staff` / `shift_templates.min_staff`, enforced by both scheduling engines' `coverageShortfalls`. |
 
-**An exception is for one person.** `POST /api/policies/exceptions` takes the `userId` it is for: the caller, or anyone in a unit where they hold `assignment.manage`. `PolicyExceptionService.hasApproved` matches the policy, the shift and that person, so a colleague on the same shift is still held to the rule. Exceptions approved before the person was stored name nobody and waive nothing.
+**An exception is for one person.** `POST /api/policies/exceptions` takes a `policyId`, the `shiftId` (one the caller can see) and the `userId` it is for: the caller, or anyone in a unit where they hold `assignment.manage`. `PolicyValidator` matches the policy, the shift and that person, so a colleague on the same shift is still held to the rule. A request that would change nothing answers `409`: the working-time limits have no exceptions, the policy must be stopping that person on that shift, and no request for the same three may be waiting for a decision. Exceptions approved before the person was stored name nobody and waive nothing.
 
 **Configurable compliance rule sets, seeded from a jurisdiction preset.** `ComplianceEngine.evaluateAssignmentCompliance`'s policy resolution used to stop at the user's employment contract, `user_preferences`, and the legacy `system_settings` keys — never the `policies` table, even though `PolicyValidator` had documented since its own introduction that "the heavy lifting... is performed by the existing ComplianceEngine." An organization's own rule set genuinely participates now: a GLOBAL, active `policies` row for `min_rest_hours` / `max_hours_week` / `max_consecutive_days` is a ceiling: a personal contract or preference may tighten it but never loosen it (every `user_preferences` row carries 40h / 5 days by default, so letting the preference win had made the policy reach almost nobody), and it beats the old system-wide fallback. **Not a hardcoded jurisdiction implementation**: the rule is an ordinary row created through the existing `POST/PUT/DELETE /api/policies` CRUD, editable or removable individually like any other policy. `CompliancePresetService` (`GET /api/policies/presets`, `POST /api/policies/presets/:code/apply`, both `policy.manage`-gated) is a convenience for loading a **named bundle** of these rows in one call rather than typing three by hand — the only preset is `eu_working_time_directive` (11h daily rest, 48h average week, 6 consecutive working days), upserting by key so re-applying never duplicates a row and a rule under a different key the organization already customized is left untouched. A preset is data, not enforcement code: each is an entry in `COMPLIANCE_PRESETS` over the same three policy keys. There is no FLSA or Fair Workweek preset.
 
@@ -1785,6 +1785,7 @@ The responsibility matrix maps `(subject group × permission code) → responsib
 ```text
 GET    /api/responsibility-rules              list rules (responsibility.read)
 POST   /api/responsibility-rules             create rule (responsibility.manage)
+GET    /api/responsibility-rules/options     permission codes, departments and roles a rule can name (responsibility.read)
 GET    /api/responsibility-rules/resolve     resolve responsible user IDs (responsibility.read)
 GET    /api/responsibility-rules/:id         get one (responsibility.read)
 PUT    /api/responsibility-rules/:id         update (responsibility.manage)
@@ -1796,6 +1797,8 @@ DELETE /api/responsibility-rules/:id         delete (responsibility.manage)
 - `department` — rule applies when the subject belongs to a department
 - `role` — rule applies when the subject holds a role
 - `all` — rule applies globally regardless of group membership (`subjectId` must be null)
+
+A permission code or a subject that does not exist is refused with 400: the rule would be saved and never match. The page offers both from lists.
 
 **Resolution algorithm** (`GET /api/responsibility-rules/resolve?permissionCode=...&orgUnitId=...&departmentIds=1,2&roleIds=5`):
 `ResponsibilityRuleService.resolveResponsibleUsers(ctx)` builds a single query covering all applicable subject conditions (org_unit OR department OR role OR all), joins the matching rules to `user_org_units` of the responsible org unit, and returns de-duplicated user IDs. The optional `delegatedToRoleId` on a rule further filters to members who also hold that role.
@@ -2670,8 +2673,10 @@ reproducing request and its seed, and only then asserts.
 
 Defects found but not yet fixed are listed in `KNOWN_FAILURES` in the test,
 each signature against its open issue. An unlisted signature fails the run;
-in the default configuration a listed one that no longer fires fails it as
-well, so the entry is deleted in the PR that fixes it.
+in the default configuration a listed one fails it as well when the operation
+answered with that status and the failure did not appear, so the entry is
+deleted in the PR that fixes it. If the status never came back, the run says
+nothing about the entry and it stays.
 
 The default run (seed 908, one request per class, operation and actor) is
 sized for CI. A larger campaign, inside `./scripts/verify-in-docker.sh shell`:
@@ -2742,8 +2747,8 @@ NODE_ENV=test npm run sim:campaign   # many simulations, each on a freshly creat
 | Actor | Over its own session |
 |---|---|
 | Administrator | builds the structure (unit-scoped department heads, departments, rosters via `POST /employees/batch`); configures skills, contracts, shift templates, policies and a compliance preset, approval workflows, responsibility rules, roles, settings, modules, field policies, translations, SSO providers, kiosks, geofences; imports accounts by CSV and vCard; reviews cost plans, audit log, escalation |
-| Department head | schedules, shifts (CSV import and by hand), on-call periods, loans; works the approval queue (decide through the entity route or the generic one, keep, delegate, open to the unit); attendance and policy-exception decisions; pairings, preferences, contracts, delegations; reports and exports; generation (queued and polled), publication, and re-planning of a published schedule (one proposal rejected, one applied) |
-| Employee | time off, direct swaps (via swap candidates), open offers and claims, answers to swaps, policy exceptions, assignment confirm/decline, clock-in/out, preferences, notifications, calendar tokens and feeds, dashboard, directory, timeline |
+| Department head | schedules, shifts (CSV import and by hand), on-call periods, loans; works the approval queue (decide through the entity route or the generic one, keep, delegate, open to the unit); attendance and policy-exception decisions; pairings, preferences, contracts, delegations, requests for policy exceptions; reports and exports; generation (queued and polled), publication, and re-planning of a published schedule (one proposal rejected, one applied) |
+| Employee | time off, direct swaps (via swap candidates), open offers and claims, answers to swaps, assignment confirm/decline, clock-in/out, preferences, notifications, calendar tokens and feeds, dashboard, directory, timeline |
 | Delegate | decides what was delegated or opened to their unit |
 | Kiosk | punches people in and out with a device token (and a forged token must be refused) |
 

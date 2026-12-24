@@ -38,6 +38,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { policyValues } from '../schemas';
 import { inClause } from '../utils/sql';
 import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
@@ -86,13 +87,13 @@ export interface ResolvedWorkingTime {
 }
 
 /**
- * A policy value in its documented shape (`{ hours }` / `{ days }`, see
- * PolicyValidator). Malformed or missing reads as absent rather than
- * throwing, as every layer of the chain treats "not set" as fall-through.
+ * The strictest of the active policies on one limit. A value saved before it
+ * was checked reads as absent, and so does a key with no policy.
  */
-const policyNumber = (value: unknown, field: string): number | undefined => {
-  const n = (value as Record<string, unknown> | undefined)?.[field];
-  return typeof n === 'number' && n > 0 ? n : undefined;
+const strictestPolicy = (key: keyof WorkingTimeLimits, values: Array<number | undefined> = []): number | undefined => {
+  const usable = values.filter((value) => value !== undefined);
+  if (usable.length === 0) return undefined;
+  return DIRECTION[key] === 'cap' ? Math.min(...usable) : Math.max(...usable);
 };
 
 export class WorkingTimeLimitsService {
@@ -139,9 +140,18 @@ export class WorkingTimeLimitsService {
 
     // The organization-wide layers, read once: the same for every person.
     const policy = {
-      maxConsecutiveDays: policyNumber(policies.max_consecutive_days, 'days'),
-      minRestHoursBetweenShifts: policyNumber(policies.min_rest_hours, 'hours'),
-      maxHoursPerWeek: policyNumber(policies.max_hours_week, 'hours'),
+      maxConsecutiveDays: strictestPolicy(
+        'maxConsecutiveDays',
+        policies.max_consecutive_days?.map((value) => policyValues.max_consecutive_days.safeParse(value).data?.days)
+      ),
+      minRestHoursBetweenShifts: strictestPolicy(
+        'minRestHoursBetweenShifts',
+        policies.min_rest_hours?.map((value) => policyValues.min_rest_hours.safeParse(value).data?.hours)
+      ),
+      maxHoursPerWeek: strictestPolicy(
+        'maxHoursPerWeek',
+        policies.max_hours_week?.map((value) => policyValues.max_hours_week.safeParse(value).data?.hours)
+      ),
     };
     const fallback: WorkingTimeLimits = {
       maxConsecutiveDays:
