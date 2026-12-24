@@ -352,6 +352,18 @@ describe('responsibility rules GET /resolve', () => {
   });
 });
 
+describe('responsibility rules GET /options', () => {
+  it('returns what a rule can name', async () => {
+    const options = { permissionCodes: ['schedule.manage'], departments: [], roles: [] };
+    (ResponsibilityRuleService.prototype.getOptions as jest.Mock).mockResolvedValue(options);
+
+    const res = await request(mountApp()).get('/api/responsibility-rules/options');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(options);
+  });
+});
+
 describe('responsibility rules GET /matrix and /my-responsibilities', () => {
   it('returns the pivot matrix', async () => {
     (ResponsibilityRuleService.prototype.getMatrix as jest.Mock).mockResolvedValue([{ key: 'x' }]);

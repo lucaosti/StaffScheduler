@@ -28,14 +28,14 @@ interface Services {
   candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
-  validator: import('../../services/PolicyValidator').PolicyValidator;
+  assignments: import('../../services/AssignmentService').AssignmentService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
 let services: Services;
 /** The services over a pool with a single connection. */
 let narrow: Services;
 
-/** Manages both units and owns the policy, so every first step resolves to them. */
+/** Manages both units and owns the policies, so every first step resolves to them. */
 let manager: number;
 let colleague: number;
 let employee: number;
@@ -43,6 +43,7 @@ let employee: number;
 let standIn: number;
 let unit: number;
 let otherUnit: number;
+/** Locks manual assignments everywhere; only the exceptions suite assigns by hand. */
 let policy: number;
 let department: number;
 let schedule: number;
@@ -62,14 +63,15 @@ const makeUser = (name: string): Promise<number> =>
 /** A date no other test uses, far enough from the last one for the rest rules. */
 const nextDate = (): string => new Date(Date.UTC(2031, 0, 1 + 7 * day++)).toISOString().slice(0, 10);
 
-const makeAssignment = async (userId: number, date = nextDate()): Promise<number> => {
-  const shift = await insert(
+const makeShift = (date = nextDate()): Promise<number> =>
+  insert(
     `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
      VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
     [schedule, department, date]
   );
-  return insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, userId]);
-};
+
+const makeAssignment = async (userId: number, date?: string): Promise<number> =>
+  insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [await makeShift(date), userId]);
 
 beforeAll(async () => {
   const connection = {
@@ -96,7 +98,7 @@ beforeAll(async () => {
   await admin.query(`INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`, [manager]);
   policy = await insert(
     `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id, is_active)
-     VALUES ('global', NULL, 'itest', '1', ?, 1)`,
+     VALUES ('global', NULL, 'manual_assignment_locked', '{}', ?, 1)`,
     [manager]
   );
   department = await insert(`INSERT INTO departments (name, org_unit_id, is_active) VALUES ('Dept', ?, 1)`, [unit]);
@@ -116,7 +118,7 @@ beforeAll(async () => {
   const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
-  const { PolicyValidator } = require('../../services/PolicyValidator');
+  const { AssignmentService } = require('../../services/AssignmentService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
@@ -127,7 +129,7 @@ beforeAll(async () => {
     candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
-    validator: new PolicyValidator(pool),
+    assignments: new AssignmentService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
   const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
@@ -177,11 +179,10 @@ const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>
   ],
   [
     'Policy.Exception',
-    () =>
+    async () =>
       services.exceptions.create({
         policyId: policy,
-        targetType: 'user',
-        targetId: colleague,
+        shiftId: await makeShift(),
         userId: colleague,
         requestedByUserId: manager,
       }),
@@ -227,44 +228,68 @@ const openToUnit = () =>
   admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
 
 describe('an approved policy exception', () => {
-  let locked: number;
+  const locked = { code: 'POLICY_MANUAL_ASSIGNMENT_LOCKED' };
   let shiftId: number;
-  const allowed = async (userId: number) => (await services.validator.validateAssignment({ userId, shiftId })).ok;
+  const assign = (userId: number) => services.assignments.createAssignment({ shiftId, userId });
+  const fileException = (overrides = {}) =>
+    services.exceptions.create({ policyId: policy, shiftId, userId: colleague, requestedByUserId: manager, ...overrides });
 
   beforeEach(async () => {
     await setAutoApprove('Policy.Exception', true);
-    locked = await insert(
-      `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'manual_assignment_locked', '{}', ?)`,
-      [manager]
-    );
-    const assignment = await makeAssignment(colleague);
-    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT shift_id FROM shift_assignments WHERE id = ?', [assignment]);
-    shiftId = rows[0].shift_id;
+    shiftId = await makeShift();
   });
 
-  // Global: left in place it would lock every later assignment.
-  afterEach(() => admin.query('DELETE FROM policies WHERE id = ?', [locked]));
+  it('lets the person it names be assigned, and nobody else to the same shift', async () => {
+    await expect(assign(colleague)).rejects.toMatchObject(locked);
+    expect(await fileException()).toMatchObject({ status: 'approved', userId: colleague });
+    await expect(assign(manager)).rejects.toMatchObject(locked);
+    expect(await assign(colleague)).toMatchObject({ shiftId, userId: colleague });
+  });
 
-  it('waives the rule for the person it names, not for a colleague on the same shift', async () => {
-    const exception = await services.exceptions.create({
-      policyId: locked,
-      targetType: 'shift_assignment',
-      targetId: shiftId,
-      userId: colleague,
-      requestedByUserId: manager,
+  it('cannot be asked for twice, nor for a shift that does not exist', async () => {
+    await fileException();
+    await expect(fileException()).rejects.toMatchObject({ status: 409 });
+    await expect(fileException({ shiftId: 2_000_000_000 })).rejects.toMatchObject({ status: 404, message: 'Shift not found' });
+  });
+
+  it('cannot be asked for again while the first request waits, and is listed with its names', async () => {
+    await setAutoApprove('Policy.Exception', false);
+    const { id } = await fileException();
+    await expect(fileException()).rejects.toMatchObject({ status: 409, message: expect.stringContaining('waiting for a decision') });
+    await fileException({ userId: employee });
+    const listed = await services.exceptions.list({ targetId: shiftId });
+    expect(listed.find((e) => e.id === id)).toMatchObject({
+      policyKey: 'manual_assignment_locked',
+      userName: 'colleague Itest',
+      requestedByName: 'manager Itest',
+      shift: { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Dept' },
     });
-    expect(exception).toMatchObject({ status: 'approved', userId: colleague });
-    expect(await allowed(colleague)).toBe(true);
-    expect(await allowed(manager)).toBe(false);
+    await services.exceptions.cancel(id, manager);
+    expect(await fileException()).toMatchObject({ status: 'pending' });
+  });
+
+  it('cannot be asked for when the policy only limits working time, or does not stop the person', async () => {
+    const policyOf = (key: string, value: object) =>
+      insert('INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES (?, ?, ?, ?)', [
+        'global',
+        key,
+        JSON.stringify(value),
+        manager,
+      ]);
+    const skill = await insert(`INSERT INTO skills (name) VALUES ('Itest skill')`);
+    await admin.query('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 3)', [colleague, skill]);
+    const added = [await policyOf('max_hours_week', { hours: 60 }), await policyOf('skill_required', { skillIds: [skill] })];
+    for (const policyId of added) await expect(fileException({ policyId })).rejects.toMatchObject({ status: 409 });
+    await admin.query('DELETE FROM policies WHERE id IN (?)', [added]);
   });
 
   it('waives nothing when it is older than the person column', async () => {
     await insert(
       `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, status, requested_by_user_id)
        VALUES (?, 'shift_assignment', ?, 'approved', ?)`,
-      [locked, shiftId, manager]
+      [policy, shiftId, manager]
     );
-    expect(await allowed(manager)).toBe(false);
+    await expect(assign(manager)).rejects.toMatchObject(locked);
   });
 });
 
