@@ -2278,6 +2278,42 @@ describe('TOTP two-factor authentication against the real schema (#899)', () => 
     expect(raced[0].enabled).toBe(1);
     expect(raced[0].secret_data).toEqual(before[0].secret_data);
   });
+
+  it('adds another method only with a code from an enabled one (#912)', async () => {
+    const email = `itest-second-factor-${Date.now()}@example.com`;
+    await admin.query(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Second', 'Factor', 1)`,
+      [email, await bcrypt.hash(PASSWORD, 4)]
+    );
+    const cookie = await loginCookie(email, PASSWORD);
+    const post = (path: string, body: object) => request(app).post(`/api/v1/auth/2fa/${path}`).set('Cookie', cookie).send(body);
+    const pending = async (): Promise<number> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT COUNT(*) AS n FROM two_factor_methods tf JOIN users u ON u.id = tf.user_id WHERE u.email = ? AND tf.enabled = 0`,
+        [email]
+      );
+      return Number(rows[0].n);
+    };
+
+    // A passkey setup started before there is any factor needs no proof, and
+    // must not survive the first one being enabled.
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(200);
+    const secret = (await post('setup', { methodType: 'totp' })).body.data.secret as string;
+    const now = await freshStep();
+    const enable = await post('enable', { methodType: 'totp', code: totp(secret, { nowSeconds: now - 30 }) });
+    expect(enable.status).toBe(200);
+    expect(await pending()).toBe(0);
+
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(403);
+    expect((await post('setup', { methodType: 'webauthn', currentCode: '000000' })).status).toBe(403);
+    expect(await pending()).toBe(0);
+
+    const current = totp(secret, { nowSeconds: now });
+    expect((await post('setup', { methodType: 'webauthn', currentCode: current })).status).toBe(200);
+    const [recoveryCode] = enable.body.data.recoveryCodes as string[];
+    expect((await post('setup', { methodType: 'webauthn', currentCode: recoveryCode })).status).toBe(200);
+    expect(await pending()).toBe(1);
+  });
 });
 
 describe('internal faults are not disclosed to the client (#895)', () => {

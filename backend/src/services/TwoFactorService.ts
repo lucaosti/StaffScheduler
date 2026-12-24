@@ -18,7 +18,7 @@
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { ConflictError } from '../errors';
+import { ConflictError, ForbiddenError } from '../errors';
 import bcrypt from 'bcrypt';
 import { generateRecoveryCodes } from '../utils/totp';
 import { config } from '../config';
@@ -87,13 +87,34 @@ export class TwoFactorService {
    * that is accepted rather than reordered, because the code is useless —
    * `confirmEnable` refuses an enabled row — and checking before sending is
    * exactly what the first read already does for every non-racing call.
+   *
+   * Once any method is enabled, adding another needs `proven`: a stolen
+   * session could otherwise enrol a factor that outlives a password change
+   * (#912). An unproven setup that raced the first enable is discarded, here
+   * or by `confirmEnable`, whichever of the two runs last.
    */
-  async beginSetup(userId: number, accountLabel: string, methodType: TwoFactorMethodType = 'totp'): Promise<TwoFactorSetupPayload> {
+  async beginSetup(
+    userId: number,
+    accountLabel: string,
+    methodType: TwoFactorMethodType = 'totp',
+    proven = false
+  ): Promise<TwoFactorSetupPayload> {
     const provider = this.resolveProvider(methodType);
     await this.assertNotEnabled(userId, methodType);
+    if (!proven && (await this.hasAnyEnabled(userId))) {
+      throw new ForbiddenError('Adding a method requires a valid code from one you already use, or a recovery code');
+    }
     const payload = await provider.beginSetup(userId, accountLabel);
     await this.assertNotEnabled(userId, methodType);
+    if (!proven && (await this.hasAnyEnabled(userId))) {
+      await this.discardPendingSetups(userId);
+      throw new ConflictError('Another method was enabled in the meantime — start again');
+    }
     return payload;
+  }
+
+  private async discardPendingSetups(userId: number): Promise<void> {
+    await this.pool.execute('DELETE FROM two_factor_methods WHERE user_id = ? AND enabled = 0', [userId]);
   }
 
   private async assertNotEnabled(userId: number, methodType: TwoFactorMethodType): Promise<void> {
@@ -129,6 +150,7 @@ export class TwoFactorService {
       `UPDATE users SET two_factor_recovery_codes = ? WHERE id = ?`,
       [JSON.stringify(hashed), userId]
     );
+    await this.discardPendingSetups(userId);
     logger.info(`2FA method '${methodType}' enabled for user ${userId} (recovery codes issued)`);
     return { recoveryCodes: codes };
   }

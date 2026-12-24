@@ -1211,7 +1211,7 @@ export interface paths {
         put?: never;
         /**
          * Begin 2FA setup for a method
-         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active.
+         * @description `methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active. Once the account has an enabled method, `currentCode` must hold a code for it (`currentMethodType`, `totp` by default) or a recovery code.
          */
         post: {
             parameters: {
@@ -1225,6 +1225,9 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         methodType?: "totp" | "webauthn" | "email";
+                        currentCode?: string;
+                        /** @enum {string} */
+                        currentMethodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1237,6 +1240,13 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description The account already has an enabled method and `currentCode` is missing or invalid (`FORBIDDEN`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description The method is already enabled — disable it with a valid code before setting it up again — or is not available (`CONFLICT`). */
                 409: {
                     headers: {
