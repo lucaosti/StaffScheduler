@@ -4494,9 +4494,52 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect.objectContaining({
         userId,
         justification: 'Forgot to clock out',
-        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, status: 'pending' },
+        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, shiftAssignmentId: null, status: 'pending' },
       }),
     ]);
+  });
+
+  it('links a corrected record to the shift of its day, so a move is not reported as late (#1278)', async () => {
+    const personId = await newPerson();
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, department_id, start_date, end_date, status, created_by)
+       VALUES (?, ?, '2025-09-01', '2025-09-07', 'published', ?)`,
+      [`corrected-${tag()}`, await fencedDepartment(), userId]
+    );
+    const assignmentOn = async (day: string, start: string, end: string): Promise<number> => {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         SELECT id, department_id, ?, ?, ?, 1, 1 FROM schedules WHERE id = ?`,
+        [day, start, end, schedule.insertId]
+      );
+      const [assignment] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+        [shift.insertId, personId]
+      );
+      return assignment.insertId;
+    };
+    const morning = await assignmentOn('2025-09-02', '06:00', '10:00');
+    await assignmentOn('2025-09-02', '18:00', '22:00');
+    const other = await assignmentOn('2025-09-03', '14:00', '18:00');
+    const [record] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out)
+       VALUES (?, ?, '2025-09-02 06:00:00', '2025-09-02 10:00:00')`,
+      [personId, morning]
+    );
+    /** The link after moving the record to these hours, and what the anomaly list says about it. */
+    const move = async (day: string, from: string, to: string) => {
+      const { shiftAssignmentId } = await attendanceService().correct(record.insertId, userId, {
+        clockIn: new Date(`${day}T${from}`),
+        clockOut: new Date(`${day}T${to}`),
+        reason: 'Wrong day',
+      });
+      const anomalies: Array<{ userId: number; type: string }> = await attendanceService().detectAnomalies('2025-09-01', '2025-09-07');
+      return [shiftAssignmentId, anomalies.filter((a) => a.userId === personId).map((a) => a.type)];
+    };
+
+    expect(await move('2025-09-02', '06:05:00', '10:00:00')).toEqual([morning, []]);
+    expect(await move('2025-09-03', '14:00:00', '18:00:00')).toEqual([other, []]);
+    expect(await move('2025-09-04', '14:00:00', '18:00:00')).toEqual([null, ['unmatched_punch']]);
   });
 
   it('lets only one of two overlapping corrections of one person through (#1027)', async () => {

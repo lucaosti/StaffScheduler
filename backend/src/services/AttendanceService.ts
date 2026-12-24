@@ -173,8 +173,15 @@ export class AttendanceService {
     return rows.length === 0 ? null : mapRow(rows[0]);
   }
 
-  /** Best-effort link to the shift assignment of a day (today without one), only when unambiguous. */
-  private async findAssignment(userId: number, day: string | null = null): Promise<number | null> {
+  /**
+   * Best-effort link to the shift assignment of a day (today without one): the
+   * `current` one if it is on that day, otherwise the only one there is.
+   */
+  private async findAssignment(
+    userId: number,
+    day: string | null = null,
+    current: number | null = null
+  ): Promise<number | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT sa.id
          FROM shift_assignments sa
@@ -184,6 +191,7 @@ export class AttendanceService {
           AND ${ACTIVE_ASSIGNMENT}`,
       [userId, day]
     );
+    if (rows.some((row) => row.id === current)) return current;
     return rows.length === 1 ? (rows[0].id as number) : null;
   }
 
@@ -505,23 +513,29 @@ export class AttendanceService {
   }
 
   /**
-   * Replaces the times of a record. It is pending again afterwards, whatever
-   * it was, so corrected hours count only once they are approved.
+   * Replaces the times of a record, and its shift when it moves to another day.
+   * It is pending again afterwards, whatever it was, so corrected hours count
+   * only once they are approved.
    */
   async correct(id: number, reviewerId: number, times: AttendanceCorrection): Promise<AttendanceRecord> {
     const { clockIn, clockOut, reason } = times;
     const target = await this.getById(id);
     if (!target) throw new NotFoundError('Attendance record not found');
     if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
+    const shiftAssignmentId = await this.findAssignment(
+      target.userId,
+      DateUtils.toDateString(clockIn),
+      target.shiftAssignmentId
+    );
 
     await withTransaction(this.pool, async (conn) => {
       const original = (await this.checkTimes(conn, target.userId, times, id))!;
       await conn.execute(
         `UPDATE attendance_records
-            SET clock_in = ?, clock_out = ?, status = 'pending',
+            SET clock_in = ?, clock_out = ?, shift_assignment_id = ?, status = 'pending',
                 reviewer_id = NULL, reviewed_at = NULL, review_notes = NULL
           WHERE id = ?`,
-        [clockIn, clockOut, id]
+        [clockIn, clockOut, shiftAssignmentId, id]
       );
       await this.audit.write(
         {
@@ -531,8 +545,13 @@ export class AttendanceService {
           entityId: id,
           description: 'Attendance record corrected',
           justification: reason,
-          before: { clockIn: original.clockIn, clockOut: original.clockOut, status: original.status },
-          after: { clockIn, clockOut, status: 'pending' },
+          before: {
+            clockIn: original.clockIn,
+            clockOut: original.clockOut,
+            shiftAssignmentId: original.shiftAssignmentId,
+            status: original.status,
+          },
+          after: { clockIn, clockOut, shiftAssignmentId, status: 'pending' },
           throwOnFailure: true,
         },
         conn
