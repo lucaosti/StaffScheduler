@@ -1843,12 +1843,10 @@ the compose project, so the `docker compose down -v` that deletes `mysql_data`
 used to delete the backups in the same command. A host directory survives
 `down -v`; for backups that also survive the machine, point `BACKUP_HOST_DIR` at
 another disk or a mount that is synced off-host. The same incident shaped the
-two scripts that remove things: `scripts/demo.sh` runs as its own compose
-project (`staffscheduler-demo`), so `demo.sh down` can delete only the demo's
-volumes, and `./stop.sh -c` removes containers and networks but keeps volumes —
-only `./stop.sh -p` deletes volumes, and only after `DELETE` is typed.
-`scripts/stack-scripts.test.mjs` runs both scripts against a recording `docker`
-stub to pin this.
+demo: `scripts/demo.sh` runs as its own compose project (`staffscheduler-demo`),
+so `demo.sh down` can delete only the demo's volumes.
+`scripts/stack-scripts.test.mjs` runs it against a recording `docker` stub to pin
+this.
 
 A dump is kept only once it is proven complete. Each run writes to a
 `*.sql.gz.tmp` file under `pipefail`, so a `mysqldump` that dies mid-stream fails
@@ -2181,8 +2179,8 @@ npm start                # starts on http://localhost:3000, proxies /api/* to 30
 Docker alternative:
 
 ```bash
-./start-dev.sh           # spins up MySQL + backend + frontend in dev mode
-./stop.sh                # tear down
+./scripts/verify-in-docker.sh serve   # MySQL, Redis, backend and frontend with hot reload and demo data
+./scripts/verify-in-docker.sh down    # tear down, volumes included
 ```
 
 ### Language and code style
