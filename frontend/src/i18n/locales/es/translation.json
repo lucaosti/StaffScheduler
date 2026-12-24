@@ -12,6 +12,7 @@
   "common.somethingWentWrong": "Algo salió mal. Inténtalo de nuevo.",
   "common.serverError": "Algo salió mal por nuestra parte. Inténtalo de nuevo en unos momentos.",
   "common.serverErrorWithReference": "Algo salió mal por nuestra parte. Inténtalo de nuevo en unos momentos. Referencia: {{requestId}}",
+  "common.serverUnreachable": "No se puede contactar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
   "auth.signIn": "Iniciar sesión",
   "auth.signOut": "Cerrar sesión",
   "auth.email": "Correo electrónico",

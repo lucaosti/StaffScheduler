@@ -463,7 +463,8 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
   Concurrent 401s share that refresh. The auth endpoints themselves are exempt.
   Only a refused refresh (401, or `REFRESH_SUPERSEDED` after the retries) signs
   the SPA out, and once however many requests were waiting; a 5xx or network
-  failure is just the request's error. The native app can read its token, so
+  failure is just the request's error, and at start-up `ProtectedRoute` says why
+  and offers to try again. The native app can read its token, so
   there the proactive refresh is scheduled at 80% of the remaining lifetime
   from `exp`, and runs on resume (`visibilitychange`) when the token is within
   two minutes of expiry.
@@ -2468,7 +2469,9 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
    `@staff-scheduler/shared` or the generated `src/api/schema.ts`. Do not hand-copy
    backend types — the shared package exists precisely so they cannot drift.
 5. Wrap async regions in the shared `QueryState` component so loading/error/empty
-   states are consistent across pages. Page tests must import `render` from
+   states are consistent across pages. A request the server does not answer fails
+   at once, also offline, with the translated `common.serverUnreachable`; no page
+   handles that case itself. Page tests must import `render` from
    `src/test-utils/renderWithClient` (it provides an isolated QueryClient).
 
 ### Database schema changes
@@ -2613,6 +2616,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 
 | Spec | Flow |
 |---|---|
+| `api-outage.spec.ts` | The API stops answering: a page, a reload and a save each say so, nobody is sent to the login page, and each goes on when the API is back |
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |

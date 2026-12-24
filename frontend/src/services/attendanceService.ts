@@ -24,7 +24,7 @@
 import { ApiResponse, AttendancePeriod, AttendanceRecord, AttendanceCostEstimate, Timesheet } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
-import { API_BASE_URL, handleResponse } from './apiUtils';
+import { API_BASE_URL, handleResponse, reportUnreachable } from './apiUtils';
 
 export type AttendanceFilters = NonNullable<paths['/attendance']['get']['parameters']['query']>;
 export type CostEstimateParams = NonNullable<
@@ -113,7 +113,7 @@ export const punchKiosk = (
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Kiosk-Token': kioskToken },
     body: JSON.stringify({ employeeId }),
-  }).then((response) => handleResponse<KioskPunchResult>(response));
+  }).catch(reportUnreachable).then((response) => handleResponse<KioskPunchResult>(response));
 
 export const getCostEstimate = (
   params: CostEstimateParams

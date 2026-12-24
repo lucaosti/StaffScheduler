@@ -14,6 +14,7 @@ import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEnabledModules } from '../../hooks/useModules';
 import { can } from '../../utils/permissions';
+import ErrorAlert from '../ErrorAlert';
 import LoadingSpinner from '../LoadingSpinner';
 import ProtectedRoute from './ProtectedRoute';
 
@@ -44,10 +45,11 @@ const PermissionRoute: React.FC<PermissionRouteProps> = ({
   module,
 }) => {
   const { user } = useAuth();
-  const { isPending, isModuleOn } = useEnabledModules();
+  const { isPending, loadError, refetch, isModuleOn } = useEnabledModules();
   const location = useLocation();
 
   if (module && isPending) return <LoadingSpinner />;
+  if (module && loadError) return <ErrorAlert error={loadError} onRetry={() => void refetch()} />;
   if (!isModuleOn(module)) return <Navigate to="/dashboard" replace />;
 
   return (

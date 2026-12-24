@@ -81,6 +81,16 @@ export const serverErrorMessage = (requestId?: string): string =>
     : i18n.t('common.serverError');
 
 /**
+ * For the `catch` of a fetch that got no answer: the browser's own text
+ * ("Failed to fetch", "Load failed") is neither translated nor useful.
+ * An aborted request keeps its error, which callers recognise.
+ */
+export const reportUnreachable = (error: Error): never => {
+  // By name: jsdom's fetch throws the TypeError of another realm.
+  throw error.name === 'TypeError' ? new ApiError(i18n.t('common.serverUnreachable')) : error;
+};
+
+/**
  * Parses a fetch Response into an ApiResponse<T>.
  * Throws ApiError for non-2xx responses.
  *

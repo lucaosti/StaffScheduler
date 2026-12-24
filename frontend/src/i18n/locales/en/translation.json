@@ -12,6 +12,7 @@
   "common.somethingWentWrong": "Something went wrong. Please try again.",
   "common.serverError": "Something went wrong on our side. Please try again in a moment.",
   "common.serverErrorWithReference": "Something went wrong on our side. Please try again in a moment. Reference: {{requestId}}",
+  "common.serverUnreachable": "The server cannot be reached. Check your connection and try again.",
   "auth.signIn": "Sign In",
   "auth.signOut": "Sign out",
   "auth.email": "Email",

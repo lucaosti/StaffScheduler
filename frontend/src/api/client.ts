@@ -29,7 +29,14 @@
  */
 
 import type { paths } from './schema';
-import { API_BASE_URL, ApiError, getAuthHeaders, handleResponse, isSessionRefusal } from '../services/apiUtils';
+import {
+  API_BASE_URL,
+  ApiError,
+  getAuthHeaders,
+  handleResponse,
+  isSessionRefusal,
+  reportUnreachable,
+} from '../services/apiUtils';
 import type { ApiResponse } from '../types';
 
 type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
@@ -212,7 +219,7 @@ const send = async <T>(
   // bearer token the refresh just cached, not the expired one.
   const init: RequestInit = { method: method.toUpperCase(), ...getAuthHeaders(headers), signal };
   if (body !== undefined) init.body = JSON.stringify(body);
-  return handleResponse<T>(await fetch(url, init));
+  return handleResponse<T>(await fetch(url, init).catch(reportUnreachable));
 };
 
 const request = async <T>(

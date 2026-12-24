@@ -12,6 +12,7 @@
   "common.somethingWentWrong": "Qualcosa è andato storto. Riprova.",
   "common.serverError": "Qualcosa è andato storto da parte nostra. Riprova tra qualche istante.",
   "common.serverErrorWithReference": "Qualcosa è andato storto da parte nostra. Riprova tra qualche istante. Riferimento: {{requestId}}",
+  "common.serverUnreachable": "Il server non è raggiungibile. Controlla la connessione e riprova.",
   "auth.signIn": "Accedi",
   "auth.signOut": "Esci",
   "auth.email": "Email",

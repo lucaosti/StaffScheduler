@@ -121,6 +121,11 @@ describe('punchKiosk', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ employeeId: 'EMP-1' });
   });
 
+  it('says that the server cannot be reached', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(punchKiosk('kiosk-tok', 'EMP-1')).rejects.toThrow('The server cannot be reached.');
+  });
+
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(401, 'INVALID_KIOSK_TOKEN', 'bad token'));
     await expect(punchKiosk('bad', 'EMP-1')).rejects.toBeInstanceOf(ApiError);
