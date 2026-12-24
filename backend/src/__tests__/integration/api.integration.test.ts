@@ -4972,6 +4972,47 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(await complianceViolations(id)).toEqual([]);
   });
 
+  it('keeps the pairing rules made through the API, and is free again without them', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    const b = await person(dept.id);
+    const cookie = await authCookie();
+    const addRule = async (kind: 'apart' | 'requires'): Promise<number> => {
+      const res = await request(app)
+        .post('/api/v1/employee-pairings')
+        .set('Cookie', cookie)
+        .send({ userId: a, otherUserId: b, kind });
+      expect(res.status).toBe(201);
+      return res.body.data.id;
+    };
+    const dropRule = async (id: number) =>
+      expect((await request(app).delete(`/api/v1/employee-pairings/${id}`).set('Cookie', cookie)).status).toBe(200);
+    /** Who a new one-shift schedule with this many places gives them to. */
+    const assigned = async (day: number, places: number): Promise<number[]> => {
+      const id = await draft(dept.id, day, day);
+      const onShift = await shift(id, dept.id, day, '09:00:00', '17:00:00');
+      await admin.query('UPDATE shifts SET min_staff = ?, max_staff = ? WHERE id = ?', [places, places, onShift]);
+      await generate(id);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT user_id FROM shift_assignments WHERE shift_id = ? AND status = 'pending' ORDER BY user_id`,
+        [onShift]
+      );
+      return rows.map((r) => r.user_id as number);
+    };
+
+    expect(await assigned(340, 2)).toEqual([a, b]);
+
+    const apart = await addRule('apart');
+    expect(await assigned(350, 2)).toHaveLength(1);
+    await dropRule(apart);
+
+    const requires = await addRule('requires');
+    expect(await assigned(360, 1)).toEqual([b]);
+    await dropRule(requires);
+
+    expect(await assigned(370, 2)).toEqual([a, b]);
+  });
+
   describe('completed shifts still count (#1062)', () => {
     it('toward the weekly limit of the next one, and for their seat', async () => {
       const dept = await department();
