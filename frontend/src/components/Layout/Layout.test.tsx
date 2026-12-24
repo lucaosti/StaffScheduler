@@ -82,9 +82,9 @@ describe('Sidebar', () => {
     expect(mockedAuth.logout).toHaveBeenCalled();
   });
 
-  it('hides settings when user lacks settings.manage permission', () => {
-    // Provide an explicit permission set that excludes settings.manage
-    mockedAuth.user = { id: 2, role: 'staff', email: 'e@x', permissions: ['schedule.read', 'policy.read'] };
+  // Two-factor, calendar and notification settings belong to every person (#945).
+  it('offers settings to a user without any permission', () => {
+    mockedAuth.user = { id: 2, role: 'staff', email: 'e@x', permissions: [] };
     render(
       wrap(
         <Routes>
@@ -92,7 +92,7 @@ describe('Sidebar', () => {
         </Routes>
       )
     );
-    expect(screen.queryByText('Settings')).not.toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
   });
 
   // The menu offered Shifts on schedule.read while the page needs shift.manage.

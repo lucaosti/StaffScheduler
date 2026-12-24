@@ -98,12 +98,12 @@ export const APP_ROUTES: AppRoute[] = [
     page: lazy(() => import('./pages/Admin/RbacManagement')),
     anyOf: ['role.manage'],
   },
+  // Open to everyone: the tabs about the organization are gated inside.
   {
     path: '/settings',
     icon: 'bi-gear',
     label: 'Settings',
     page: lazy(() => import('./pages/Settings/Settings')),
-    anyOf: ['settings.manage'],
   },
   {
     path: '/attendance',

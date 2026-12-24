@@ -37,6 +37,18 @@ jest.mock('../../services/calendarService', () => ({
   buildFeedUrl: (...args: unknown[]) => mockBuildFeedUrl(...(args as [string])),
 }));
 
+let mockPermissions: string[] = [];
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
+}));
+
+const mockListRoles = jest.fn();
+jest.mock('../../services/rbacService', () => ({
+  __esModule: true,
+  listRoles: () => mockListRoles(),
+  listPermissions: () => Promise.resolve({ success: true, data: [] }),
+}));
+
 const CalendarSection = require('./CalendarSection').default as React.FC;
 
 const token = (over: Record<string, unknown> = {}) => ({
@@ -63,6 +75,20 @@ describe('<CalendarSection />', () => {
     render(<CalendarSection />);
     expect(await screen.findByRole('cell', { name: 'Phone' })).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+
+  it('asks for the roles filter only for someone who may list the roles', async () => {
+    mockPermissions = [];
+    mockListRoles.mockResolvedValue({ success: true, data: [{ id: 2, name: 'Nurse' }] });
+    const { unmount } = render(<CalendarSection />);
+    await screen.findByRole('cell', { name: 'Phone' });
+    expect(mockListRoles).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Roles')).not.toBeInTheDocument();
+    unmount();
+
+    mockPermissions = ['role.manage'];
+    render(<CalendarSection />);
+    expect(await screen.findByLabelText('Roles')).toBeInTheDocument();
   });
 
   it('shows no feed URL for a token it did not just create', async () => {

@@ -61,6 +61,27 @@ export async function employeePage(browser: Browser, options: PageOptions = {}):
   return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
+/** A page signed in as a new employee, for specs that change the account itself. */
+export async function newEmployeePage(browser: Browser): Promise<Page> {
+  const admin = await adminPage(browser);
+  const roles: Array<{ id: number; name: string }> = (await (await admin.request.get('/api/v1/roles')).json()).data;
+  const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
+  const created = await admin.request.post('/api/v1/users', {
+    data: {
+      ...account,
+      firstName: 'New',
+      lastName: 'Employee',
+      roleIds: roles.filter((role) => role.name === 'Employee').map((role) => role.id),
+    },
+  });
+  expect(created.status()).toBe(201);
+  await admin.context().close();
+
+  const page = await (await browser.newContext()).newPage();
+  await login(page, account.email, account.password);
+  return page;
+}
+
 /**
  * Sign in via the real login form and wait for redirect to /dashboard.
  */
