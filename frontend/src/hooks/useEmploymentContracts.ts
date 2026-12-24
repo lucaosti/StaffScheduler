@@ -16,7 +16,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   assignContract,
+  AssignContractInput,
   ContractAssignment,
+  correctUserContract,
   createContract,
   EmploymentContract,
   getContracts,
@@ -24,6 +26,7 @@ import {
   getUserContracts,
   LeaveEntitlement,
   setLeaveEntitlement,
+  removeUserContract,
   updateContract,
 } from '../services/employmentContractService';
 import { timeOffKeys } from './useTimeOff';
@@ -84,11 +87,16 @@ export function useContractMutations() {
       onSuccess: invalidate,
     }),
     assign: useMutation({
-      mutationFn: ({
-        userId,
-        ...body
-      }: { userId: number; contractId: number; effectiveFrom: string; effectiveTo?: string | null }) =>
-        assignContract(userId, body),
+      mutationFn: ({ userId, ...body }: { userId: number } & AssignContractInput) => assignContract(userId, body),
+      onSuccess: invalidate,
+    }),
+    correct: useMutation({
+      mutationFn: ({ userId, id, ...body }: { userId: number; id: number } & AssignContractInput) =>
+        correctUserContract(userId, id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: ({ userId, id }: { userId: number; id: number }) => removeUserContract(userId, id),
       onSuccess: invalidate,
     }),
   };

@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -194,6 +194,7 @@ export class ScheduleService {
         SELECT
           s.id, s.name, s.department_id, s.start_date, s.end_date,
           s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+          s.previous_schedule_id,
           d.name as department_name,
           COUNT(DISTINCT sh.id) as total_shifts,
           COUNT(DISTINCT sa.id) as total_assignments
@@ -219,13 +220,10 @@ export class ScheduleService {
       // `s.id` breaks start-date ties, so a page boundary never repeats or
       // skips a schedule.
       query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'schedules');
 
       return rows.map((row: any) => ({
         id: row.id,
@@ -239,6 +237,7 @@ export class ScheduleService {
         totalShifts: row.total_shifts || 0,
         totalAssignments: row.total_assignments || 0,
         notes: row.notes,
+        previousScheduleId: row.previous_schedule_id ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }));
@@ -280,12 +279,16 @@ export class ScheduleService {
     }
   }
 
-  /** Copies a schedule and its shifts, without assignments, to a new period. */
+  /**
+   * Copies a schedule and its shifts, without assignments, to a new period.
+   * Shifts whose day does not exist in it, as the 31st of a month copied to a
+   * shorter one, are left out and counted.
+   */
   async duplicateSchedule(
     sourceId: number,
     copy: Pick<CreateScheduleRequest, 'name' | 'startDate' | 'endDate'>,
     createdBy: number
-  ): Promise<Schedule> {
+  ): Promise<Schedule & { skippedShifts: number }> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -328,6 +331,7 @@ export class ScheduleService {
           )
             .toISOString()
             .slice(0, 10);
+          if (shiftDate < copy.startDate || shiftDate > copy.endDate) continue;
           const [shiftResult] = await connection.execute<ResultSetHeader>(
             `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
@@ -367,7 +371,7 @@ export class ScheduleService {
 
         const cloned = await this.getScheduleById(newScheduleId);
         if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-        return cloned;
+        return { ...cloned, skippedShifts: shifts.length - oldToNewShiftId.size };
       } catch (error) {
         await connection.rollback();
         logger.error('Failed to clone schedule:', error);
@@ -390,13 +394,16 @@ export class ScheduleService {
         const existing = existingRows[0];
         if (existing.status === 'archived') throw new ConflictError('Cannot modify archived schedule');
 
+        const [startDate, endDate] = [existing.start_date, existing.end_date].map(DateUtils.toDateString);
         const period = {
           departmentId: existing.department_id as number,
-          startDate: scheduleData.startDate ?? DateUtils.toDateString(existing.start_date),
-          endDate: scheduleData.endDate ?? DateUtils.toDateString(existing.end_date),
+          startDate: scheduleData.startDate ?? startDate,
+          endDate: scheduleData.endDate ?? endDate,
         };
-        if (scheduleData.startDate !== undefined || scheduleData.endDate !== undefined) {
+        // The edit form always sends both dates; an old schedule that breaks these rules can still be renamed.
+        if (period.startDate !== startDate || period.endDate !== endDate) {
           await this.assertPeriodFree(connection, period, id);
+          await this.assertHoldsItsShifts(connection, id, period);
         }
 
         const updates: string[] = [];
@@ -442,6 +449,21 @@ export class ScheduleService {
         throw error;
       }
     });
+  }
+
+  /** The other half of `assertFitsSchedule`: a schedule may not move away from its shifts. */
+  private async assertHoldsItsShifts(
+    connection: PoolConnection,
+    id: number,
+    { startDate, endDate }: { startDate: string; endDate: string }
+  ): Promise<void> {
+    const [[{ outside }]] = await connection.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) AS outside FROM shifts WHERE schedule_id = ? AND (date < ? OR date > ?)',
+      [id, startDate, endDate]
+    );
+    if (outside > 0) {
+      throw new ConflictError(`${outside} shift(s) are outside the new period; move or delete them first`);
+    }
   }
 
   async deleteSchedule(id: number): Promise<boolean> {
@@ -690,7 +712,7 @@ export class ScheduleService {
         await connection.beginTransaction();
 
         const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
+          'SELECT status, end_date < CURDATE() AS is_over FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
           [id]
         );
         if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
@@ -699,22 +721,29 @@ export class ScheduleService {
           throw new ConflictError(`Cannot archive schedule in '${previousStatus}' status`);
         }
 
-        // Archiving abandons any shift invite that hasn't been answered yet —
-        // block until those are resolved (confirmed/completed/cancelled) rather
-        // than silently orphaning them.
-        const [pendingRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT COUNT(*) AS pending_count
+        // The schedule comes before its assignments, the order every other writer takes them in.
+        const [openRows] = await connection.execute<RowDataPacket[]>(
+          `SELECT sa.id
              FROM shift_assignments sa
              JOIN shifts sh ON sa.shift_id = sh.id
-            WHERE sh.schedule_id = ? AND sa.status = 'pending'`,
+            WHERE sh.schedule_id = ? AND sa.status IN ('pending', 'confirmed')
+              FOR UPDATE OF sa`,
           [id]
         );
-        const pendingCount = pendingRows[0].pending_count as number;
-        if (pendingCount > 0) {
+        if (openRows.length > 0 && !scheduleRows[0].is_over) {
           throw new ConflictError(
-            `Cannot archive schedule with ${pendingCount} pending shift assignment(s); resolve or cancel them first`
+            `The schedule is not over and ${openRows.length} assignment(s) on it are still open; archive it after its last day`
           );
         }
+        const settled =
+          openRows.length > 0 ? await this.settleAssignments(connection, openRows.map((row) => row.id as number)) : {};
+
+        // A plan nobody decided would otherwise wait for ever.
+        await connection.execute(
+          `UPDATE schedule_replan_proposals SET status = 'superseded', updated_at = CURRENT_TIMESTAMP
+            WHERE schedule_id = ? AND status = 'pending'`,
+          [id]
+        );
 
         const [result] = await connection.execute<ResultSetHeader>(
           `UPDATE schedules
@@ -737,7 +766,7 @@ export class ScheduleService {
           entityId: id,
           description: `Schedule archived: ${archivedSchedule.name}`,
           before: { id, status: previousStatus },
-          after: { id, status: 'archived' },
+          after: { id, status: 'archived', ...settled },
         });
 
         return archivedSchedule;
@@ -747,6 +776,28 @@ export class ScheduleService {
         throw error;
       }
     });
+  }
+
+  /**
+   * Closes the open assignments of a schedule that is over: confirmed work is
+   * completed and unanswered invitations expire. Someone who clocked in did
+   * work, whether or not they ever answered.
+   */
+  private async settleAssignments(
+    connection: PoolConnection,
+    assignmentIds: number[]
+  ): Promise<{ completed: number; expired: number }> {
+    const ids = inClause(assignmentIds);
+    const [completed] = await connection.execute<ResultSetHeader>(
+      `UPDATE shift_assignments sa SET sa.status = 'completed'
+        WHERE sa.id IN (${ids})
+          AND (sa.status = 'confirmed' OR EXISTS (
+            SELECT 1 FROM attendance_records ar WHERE ar.shift_assignment_id = sa.id AND ar.status <> 'rejected'))`
+    );
+    const [expired] = await connection.execute<ResultSetHeader>(
+      `UPDATE shift_assignments SET status = 'cancelled' WHERE id IN (${ids}) AND status = 'pending'`
+    );
+    return { completed: completed.affectedRows, expired: expired.affectedRows };
   }
 
   // ── Thin delegates — real logic lives in ScheduleOptimizationOrchestrator ──

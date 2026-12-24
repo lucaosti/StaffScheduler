@@ -14,18 +14,16 @@ import type {
   ResponsibilitySubjectType,
 } from '../../services/responsibilityService';
 import {
+  SUBJECT_TYPE_LABEL_KEYS,
   useResponsibilityRulesQuery,
   useResponsibilityRuleMutations,
+  useRuleOptionsQuery,
+  useRuleSubjects,
 } from '../../hooks/useGovernance';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import ErrorAlert from '../../components/ErrorAlert';
+import OrgUnitSelect from '../../components/OrgUnitSelect';
 import QueryState from '../../components/QueryState';
-
-const SUBJECT_TYPE_LABEL_KEYS: Record<ResponsibilitySubjectType, string> = {
-  org_unit: 'governance.subjectTypes.orgUnit',
-  department: 'governance.subjectTypes.department',
-  role: 'governance.subjectTypes.role',
-  all: 'governance.subjectTypes.all',
-};
 
 interface Props {
   canManage: boolean;
@@ -45,6 +43,11 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
   // The mutations below invalidate the cached query on success, so the list refreshes itself.
   const rulesQuery = useResponsibilityRulesQuery(true);
   const rules = rulesQuery.data ?? [];
+  const optionsQuery = useRuleOptionsQuery();
+  const { permissionCodes = [], departments = [] } = optionsQuery.data ?? {};
+  const { subjects, nameOf } = useRuleSubjects();
+  // A department no longer in use keeps its name in the table but is not offered.
+  const offered = ruleForm.subjectType === 'department' ? departments.filter((d) => d.isActive) : subjects[ruleForm.subjectType];
   const { create: createRule, update: updateRule, remove: removeRule } = useResponsibilityRuleMutations();
   const busy = createRule.isPending || updateRule.isPending || removeRule.isPending;
 
@@ -77,7 +80,7 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
       )}
 
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h5 className="mb-0">{t('governance.matrix.activeRules')}</h5>
+        <h5 className="mb-0">{t('governance.matrix.rules')}</h5>
         {canManage && (
           <button className="btn btn-primary btn-sm" onClick={() => setShowRuleForm(!showRuleForm)}>
             <i className="bi bi-plus-lg me-1" />
@@ -90,11 +93,13 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
         <div className="card mb-4">
           <div className="card-body">
             <h6 className="card-title">{t('governance.matrix.newRuleTitle')}</h6>
+            {optionsQuery.isError && <ErrorAlert error={optionsQuery.error} onRetry={optionsQuery.refetch} />}
             <form onSubmit={handleCreateRule}>
               <div className="row g-3">
                 <div className="col-md-3">
-                  <label className="form-label">{t('governance.matrix.form.subjectType')}</label>
+                  <label className="form-label" htmlFor="rule-subject-type">{t('governance.matrix.form.subjectType')}</label>
                   <select
+                    id="rule-subject-type"
                     className="form-select"
                     value={ruleForm.subjectType}
                     onChange={e => setRuleForm(f => ({ ...f, subjectType: e.target.value as ResponsibilitySubjectType, subjectId: undefined }))}
@@ -104,38 +109,50 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
                     ))}
                   </select>
                 </div>
-                {ruleForm.subjectType !== 'all' && (
+                {ruleForm.subjectType === 'org_unit' && (
                   <div className="col-md-2">
-                    <label className="form-label">{t('governance.matrix.form.subjectId')}</label>
-                    <input
-                      type="number"
-                      className="form-control"
-                      placeholder={t('governance.matrix.form.subjectIdPlaceholder')}
-                      value={ruleForm.subjectId ?? ''}
-                      onChange={e => setRuleForm(f => ({ ...f, subjectId: e.target.value ? Number(e.target.value) : undefined }))}
+                    <OrgUnitSelect
+                      label={t('governance.matrix.form.subject')}
+                      value={ruleForm.subjectId ?? undefined}
+                      onChange={subjectId => setRuleForm(f => ({ ...f, subjectId }))}
                     />
                   </div>
                 )}
+                {(ruleForm.subjectType === 'department' || ruleForm.subjectType === 'role') && (
+                  <div className="col-md-2">
+                    <label className="form-label" htmlFor="rule-subject">{t('governance.matrix.form.subject')}</label>
+                    <select
+                      id="rule-subject"
+                      className="form-select"
+                      value={ruleForm.subjectId ?? ''}
+                      onChange={e => setRuleForm(f => ({ ...f, subjectId: Number(e.target.value) || undefined }))}
+                      required
+                    >
+                      <option value="">{t('governance.matrix.form.choose')}</option>
+                      {offered.map(subject => (
+                        <option key={subject.id} value={subject.id}>{subject.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="col-md-3">
-                  <label className="form-label">{t('governance.matrix.form.permissionCode')}</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder={t('governance.matrix.form.permissionCodePlaceholder')}
+                  <label className="form-label" htmlFor="rule-permission">{t('governance.matrix.form.permission')}</label>
+                  <select
+                    id="rule-permission"
+                    className="form-select"
                     value={ruleForm.permissionCode}
                     onChange={e => setRuleForm(f => ({ ...f, permissionCode: e.target.value }))}
                     required
-                  />
+                  >
+                    <option value="">{t('governance.matrix.form.choose')}</option>
+                    {permissionCodes.map(code => <option key={code} value={code}>{code}</option>)}
+                  </select>
                 </div>
                 <div className="col-md-2">
-                  <label className="form-label">{t('governance.matrix.form.responsibleOrgUnitId')}</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    placeholder={t('governance.matrix.form.responsibleOrgUnitIdPlaceholder')}
-                    value={ruleForm.responsibleOrgUnitId || ''}
-                    onChange={e => setRuleForm(f => ({ ...f, responsibleOrgUnitId: Number(e.target.value) }))}
-                    required
+                  <OrgUnitSelect
+                    label={t('governance.matrix.form.responsibleOrgUnit')}
+                    value={ruleForm.responsibleOrgUnitId || undefined}
+                    onChange={unitId => setRuleForm(f => ({ ...f, responsibleOrgUnitId: unitId ?? 0 }))}
                   />
                 </div>
                 <div className="col-md-2">
@@ -175,7 +192,7 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
             <thead>
               <tr>
                 <th>{t('governance.matrix.columns.subjectType')}</th>
-                <th>{t('governance.matrix.columns.subjectId')}</th>
+                <th>{t('governance.matrix.columns.subject')}</th>
                 <th>{t('governance.matrix.columns.permission')}</th>
                 <th>{t('governance.matrix.columns.responsibleOrgUnit')}</th>
                 <th>{t('governance.matrix.columns.description')}</th>
@@ -187,9 +204,9 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
               {rules.map(rule => (
                 <tr key={rule.id}>
                   <td><span className="badge bg-secondary">{t(SUBJECT_TYPE_LABEL_KEYS[rule.subjectType])}</span></td>
-                  <td>{rule.subjectId ?? <em className="text-muted">{t('common.emptyValue')}</em>}</td>
+                  <td>{rule.subjectId === null ? <em className="text-muted">{t('common.emptyValue')}</em> : nameOf(rule.subjectType, rule.subjectId)}</td>
                   <td><code>{rule.permissionCode}</code></td>
-                  <td>{rule.responsibleOrgUnitId}</td>
+                  <td>{nameOf('org_unit', rule.responsibleOrgUnitId)}</td>
                   <td>{rule.description ?? <em className="text-muted">{t('common.emptyValue')}</em>}</td>
                   <td>
                     <span className={`badge ${rule.isActive ? 'bg-success' : 'bg-secondary'}`}>

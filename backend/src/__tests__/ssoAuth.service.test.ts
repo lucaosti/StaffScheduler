@@ -364,7 +364,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     const user = await new SsoAuthService(pool).findOrCreateUser(provider, profile);
     expect(user).toMatchObject({ id: 7 });
     expect(execute.mock.calls[1][0]).toMatch(/INSERT INTO sso_identities/);
-    expect(execute.mock.calls[1][1]).toEqual([7, provider.id, profile.sub, JSON.stringify(profile)]);
+    expect(execute.mock.calls[1][1]).toEqual([7, provider.id, profile.sub]);
   });
 
   it('refuses an inactive account found by email', async () => {
@@ -442,9 +442,10 @@ describe('SsoAuthService.findOrCreateUser', () => {
     expect(createUser).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3], orgUnitId: null })
     );
-    // createUser then stores a password nobody knows.
-    expect(createUser.mock.calls[0][0].password).toBeUndefined();
-    expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub, JSON.stringify(profile)]);
+    // The account belongs to its provider.
+    expect(createUser.mock.calls[0][0]).not.toHaveProperty('password');
+    expect(createUser.mock.calls[0][0]).not.toHaveProperty('sendInvitation');
+    expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub]);
   });
 
   it('falls back to splitting fullName when the IdP has no given/family name claims', async () => {

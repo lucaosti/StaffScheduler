@@ -119,6 +119,17 @@ describe('ShiftSwapService.create', () => {
     ).rejects.toThrow(/different user/);
   });
 
+  it.each(['completed', 'cancelled'])('refuses to swap an assignment that is %s', async (status) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[{ id: 100, user_id: 7, status: 'confirmed' }], null])
+      .mockResolvedValueOnce([[{ id: 200, user_id: 8, status }], null]);
+    await expect(
+      new ShiftSwapService(pool).create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
+    ).rejects.toMatchObject({ status: 409, message: `Cannot swap an assignment that is ${status}` });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('inserts the swap as pending_target and returns the persisted row (no workflow configured)', async () => {
     const { pool, execute } = makePool();
     execute

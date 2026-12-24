@@ -218,6 +218,10 @@ export const userSchema = z.object({
   permissions: z.array(z.string()).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
+  /** When the personal data was erased; such an account is anonymous and stays inactive. */
+  erasedAt: timestamp.optional(),
+  /** Shifts ahead that deactivating the account would leave without the person. Only on `GET /users/{id}`. */
+  futureShifts: z.number().int().min(0).optional(),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -280,13 +284,17 @@ export type KioskDevice = z.infer<typeof kioskDeviceSchema>;
  */
 export const policySchema = z.object({
   id: z.number().int(),
-  scopeType: z.enum(['global', 'org_unit', 'department', 'user']),
+  scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: z.number().int().nullable(),
+  scopeName: z.string().nullable(),
   policyKey: z.string(),
-  /** Shape depends on policyKey; validated by the policy engine, not here. */
+  /** Shape depends on policyKey; see `policyValues` in schemas.ts. */
   policyValue: z.unknown(),
+  /** The skills of a `skill_required` policy. */
+  skillNames: z.string().nullable(),
   description: z.string().nullable(),
   imposedByUserId: z.number().int(),
+  imposedByName: z.string(),
   isActive: z.boolean(),
   createdAt: timestamp,
   updatedAt: timestamp,

@@ -65,6 +65,16 @@ describe('EventBus', () => {
     expect(b.res.write).toHaveBeenCalled();
   });
 
+  it('closeAll ends every open stream', () => {
+    const responses = [7, 7, 8].map((userId) => {
+      const res = { end: jest.fn() } as unknown as Response;
+      eventBus.subscribe(userId, res);
+      return res;
+    });
+    eventBus.closeAll();
+    for (const res of responses) expect(res.end).toHaveBeenCalledTimes(1);
+  });
+
   it('publish to a user with no subscribers is a no-op', () => {
     expect(() => eventBus.publish(99, { type: 't' })).not.toThrow();
   });

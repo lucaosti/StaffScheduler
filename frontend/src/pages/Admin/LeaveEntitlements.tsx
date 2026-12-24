@@ -60,7 +60,7 @@ const LeaveEntitlements: React.FC<{ userId: number }> = ({ userId }) => {
         </div>
         <div className="col-auto">
           <button type="submit" className="btn btn-primary" disabled={save.isPending}>
-            {t('common.save')}
+            {t('admin.employmentContracts.leave.save')}
           </button>
         </div>
       </form>

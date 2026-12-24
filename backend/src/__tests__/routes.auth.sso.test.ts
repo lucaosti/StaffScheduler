@@ -38,6 +38,7 @@ jest.mock('jwks-rsa', () => jest.fn());
 import { SsoProviderService } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
 import { RefreshTokenService } from '../services/RefreshTokenService';
+import { UserService } from '../services/UserService';
 
 /** Where a failed attempt sends the browser. */
 const failedWith = (code: string): string => `${config.cors.origin}/login?ssoError=${code}`;
@@ -236,6 +237,7 @@ describe('GET /sso/:id/callback', () => {
     expect(SsoAuthService.prototype.exchangeCodeForIdToken).toHaveBeenCalledWith(activeProvider, 'auth-code');
     expect(SsoAuthService.prototype.verifyIdToken).toHaveBeenCalledWith(activeProvider, 'id-token-xyz', 'n1');
 
+    expect(UserService.prototype.recordLogin).toHaveBeenCalledWith(42);
     // The same session cookie a password login issues.
     const cookies = cookiesFrom(res);
     expect(cookies.some((c) => c.name === 'token')).toBe(true);

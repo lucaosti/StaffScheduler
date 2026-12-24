@@ -87,6 +87,16 @@ for expected in '"assignmentsCreated":1' '"engine":"or-tools"' '"degraded":false
   [[ $job == *"$expected"* ]] || { echo "the result does not contain $expected" >&2; exit 1; }
 done
 
+step "the calendar feed gives an employee's hours in the zone of the installation"
+request "$api/schedules/$schedule/publish" -X PATCH -d '{}'
+mv "$work/cookies" "$work/admin-cookies"
+request "$api/auth/login" -d '{"email":"nurse@yourhospital.com","password":"change_me_immediately"}'
+token="$(request "$api/calendar/tokens" -d '{"label":"Phone"}' | sed -E 's/.*"token":"([^"]*)".*/\1/')"
+mv "$work/admin-cookies" "$work/cookies"
+feed="$(curl -fsS "$api/calendar/feed.ics?token=$token")"
+echo "$feed"
+[[ $feed == *DTSTART:20300107T080000Z*DTEND:20300107T160000Z* ]]
+
 step "API documentation"
 curl -fsS http://localhost:3000/api/docs-assets/swagger-ui-bundle.js > "$work/swagger.js"
 [[ $(curl -fsS http://localhost:3000/api/openapi.json) == *'"/auth/login"'* ]]

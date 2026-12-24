@@ -26,9 +26,9 @@
  * @author Luca Ostinelli
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buildExportUrl, AuditLogFilters } from '../../services/auditLogService';
+import { buildExportUrl } from '../../services/auditLogService';
 import { useAuditLogsQuery } from '../../hooks/useAuditLogs';
 import ErrorAlert from '../../components/ErrorAlert';
 import Pagination from '../../components/Pagination';
@@ -80,20 +80,19 @@ const AuditLogs: React.FC = () => {
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const toApiFilters = useCallback((f: Filters, p: number): AuditLogFilters => ({
-    action: f.action.trim() || undefined,
-    entityType: f.entityType.trim() || undefined,
-    userId: f.userId.trim() ? Number(f.userId.trim()) : undefined,
-    fromDate: f.fromDate || undefined,
-    toDate: f.toDate || undefined,
-    requestId: f.requestId.trim() || undefined,
-    page: p,
-    pageSize: PAGE_SIZE,
-  }), []);
+  // The export takes the same filters as the list, so the file matches the screen.
+  const apiFilters = {
+    action: applied.action.trim() || undefined,
+    entityType: applied.entityType.trim() || undefined,
+    userId: applied.userId.trim() ? Number(applied.userId.trim()) : undefined,
+    fromDate: applied.fromDate || undefined,
+    toDate: applied.toDate || undefined,
+    requestId: applied.requestId.trim() || undefined,
+  };
 
   // Server state via TanStack Query, keyed by the applied filters + page so
   // each combination is cached and changing either refetches.
-  const logsQuery = useAuditLogsQuery(toApiFilters(applied, page));
+  const logsQuery = useAuditLogsQuery({ ...apiFilters, page, pageSize: PAGE_SIZE });
   const entries = logsQuery.data?.entries ?? [];
   const total = logsQuery.data?.total ?? 0;
   const loading = logsQuery.isLoading || logsQuery.isFetching;
@@ -113,18 +112,6 @@ const AuditLogs: React.FC = () => {
   };
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  const exportUrl = (format: 'csv' | 'json') =>
-    buildExportUrl(
-      {
-        action: applied.action || undefined,
-        entityType: applied.entityType || undefined,
-        userId: applied.userId ? Number(applied.userId) : undefined,
-        fromDate: applied.fromDate || undefined,
-        toDate: applied.toDate || undefined,
-      },
-      format
-    );
 
   const handleFilterChange = (key: keyof Filters, value: string) =>
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -149,14 +136,14 @@ const AuditLogs: React.FC = () => {
           </div>
           <div className="d-flex gap-2">
             <a
-              href={exportUrl('csv')}
+              href={buildExportUrl(apiFilters, 'csv')}
               className="btn btn-sm btn-outline-secondary"
               download="audit_log.csv"
             >
               <i className="bi bi-filetype-csv me-1" aria-hidden="true"></i>{t('admin.auditLogs.export.csv')}
             </a>
             <a
-              href={exportUrl('json')}
+              href={buildExportUrl(apiFilters, 'json')}
               className="btn btn-sm btn-outline-secondary"
               download="audit_log.json"
             >
@@ -229,6 +216,17 @@ const AuditLogs: React.FC = () => {
                 className="form-control form-control-sm"
                 value={filters.toDate}
                 onChange={(e) => handleFilterChange('toDate', e.target.value)}
+              />
+            </div>
+            <div className="col-md-3">
+              <label htmlFor="filterRequestId" className="form-label small">{t('admin.auditLogs.detail.requestId')}</label>
+              <input
+                id="filterRequestId"
+                type="text"
+                className="form-control form-control-sm"
+                value={filters.requestId}
+                onChange={(e) => handleFilterChange('requestId', e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') applyFilters(); }}
               />
             </div>
             <div className="col-12 d-flex gap-2 pt-1">

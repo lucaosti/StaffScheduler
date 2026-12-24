@@ -7,8 +7,9 @@
  */
 
 import { PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
+import { lockOpenSchedule } from './archivedSchedules';
 
 /** Checks the given fields only: an edit may leave the day alone, and never changes the department. */
 export const assertFitsSchedule = async (
@@ -16,13 +17,8 @@ export const assertFitsSchedule = async (
   scheduleId: number,
   { departmentId, date }: { departmentId?: number; date?: string }
 ): Promise<void> => {
-  // Shared lock: the schedule is not archived or moved before the shift is written.
-  const [[schedule]] = await conn.execute<RowDataPacket[]>(
-    'SELECT department_id, status, start_date, end_date FROM schedules WHERE id = ? FOR SHARE',
-    [scheduleId]
-  );
-  if (!schedule) throw new NotFoundError('Schedule not found');
-  if (schedule.status === 'archived') throw new ConflictError('The shifts of an archived schedule cannot be changed');
+  // Locked, so the schedule is not archived or moved before the shift is written.
+  const schedule = await lockOpenSchedule(conn, scheduleId);
   if (departmentId !== undefined && departmentId !== schedule.department_id) {
     throw new ValidationError("The shift must belong to the schedule's department");
   }

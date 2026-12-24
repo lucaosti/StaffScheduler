@@ -88,6 +88,12 @@ jest.mock('../services/EscalationWorker', () => ({
   startEscalationWorker: (...args: unknown[]) => mockStartEscalationWorker(...args),
   stopEscalationWorker: (...args: unknown[]) => mockStopEscalationWorker(...args),
 }));
+const mockStartRetentionWorker = jest.fn();
+const mockStopRetentionWorker = jest.fn();
+jest.mock('../services/RetentionWorker', () => ({
+  startRetentionWorker: (...args: unknown[]) => mockStartRetentionWorker(...args),
+  stopRetentionWorker: (...args: unknown[]) => mockStopRetentionWorker(...args),
+}));
 
 // Left unmocked, the happy path would call the REAL startNativePushWorker(pool)
 // against mockPool, which has no getConnection(), arming a real 60-second
@@ -125,6 +131,8 @@ describe('startServer()', () => {
     mockStopNativePushWorker.mockReset();
     mockStartEscalationWorker.mockReset();
     mockStopEscalationWorker.mockReset();
+    mockStartRetentionWorker.mockReset();
+    mockStopRetentionWorker.mockReset();
 
     // Prevent process.exit from terminating the test runner.
     exitSpy = jest
@@ -211,6 +219,7 @@ describe('startServer()', () => {
       expect(mockStartWebhookWorker).not.toHaveBeenCalled();
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
       expect(mockStartEscalationWorker).not.toHaveBeenCalled();
+      expect(mockStartRetentionWorker).not.toHaveBeenCalled();
       expect(mockListen).not.toHaveBeenCalled();
     });
   });
@@ -237,6 +246,7 @@ describe('startServer()', () => {
       expect(mockStartWebhookWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartNativePushWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
+      expect(mockStartRetentionWorker).toHaveBeenCalledWith(mockPool);
     });
   });
 });

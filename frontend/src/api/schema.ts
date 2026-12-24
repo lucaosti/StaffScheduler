@@ -548,7 +548,10 @@ export interface paths {
         /** List a user's assignments */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    startDate?: string;
+                    endDate?: string;
+                };
                 header?: never;
                 path: {
                     userId: number;
@@ -564,7 +567,10 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -638,6 +644,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -669,7 +682,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -769,7 +782,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Assignment is neither confirmed nor completed. */
+                /** @description Assignment is neither confirmed nor completed, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -818,7 +831,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending status. */
+                /** @description Not in pending status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -866,7 +879,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending or confirmed status. */
+                /** @description Not in pending or confirmed status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1476,6 +1489,72 @@ export interface paths {
                     content?: never;
                 };
                 /** @description Throttled — shares the login rate limiter. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change your own password
+         * @description Takes the current password. Ends every session of the account and drops an outstanding password link; the caller goes on with the new cookies set here. With `X-Client-Type: mobile`, `data` also carries `accessToken` and `refreshToken`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        currentPassword: string;
+                        newPassword: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password changed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid body, or the current password is not correct (`VALIDATION_ERROR`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description The account belongs to an identity provider and has no password (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Throttled per client address. */
                 429: {
                     headers: {
                         [name: string]: unknown;
@@ -2159,7 +2238,7 @@ export interface paths {
         };
         /**
          * Aggregated dashboard statistics
-         * @description Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`.
+         * @description Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`. `monthlyCostByDepartment` lists the cost of each department and its target, the share of its cost plans that falls in the month (null without a plan); it is null in the same case as `monthlyCost`. `coverageRate` is the share of the shifts of the month, cancelled ones aside, that have at least their minimum staff.
          */
         get: {
             parameters: {
@@ -2852,7 +2931,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -2978,7 +3057,7 @@ export interface paths {
         get?: never;
         /**
          * Bulk upsert custom fields
-         * @description Replaces all custom fields for a user. Manager only.
+         * @description Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.
          */
         put: {
             parameters: {
@@ -2995,6 +3074,7 @@ export interface paths {
                         fields: {
                             key: string;
                             value: string;
+                            isPublic: boolean;
                         }[];
                     };
                 };
@@ -3007,8 +3087,10 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         post?: never;
@@ -3068,7 +3150,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Single-user vCard 4.0 */
+        /**
+         * Single-user vCard 4.0
+         * @description One's own card, or with `user.read` that of a person in scope.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -3091,6 +3176,7 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -3315,7 +3401,6 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email?: string;
-                        password?: string;
                         firstName?: string;
                         lastName?: string;
                         roleIds?: number[];
@@ -5221,8 +5306,11 @@ export interface paths {
                         /** @enum {string} */
                         scopeType: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
-                        policyKey: string;
-                        policyValue: unknown;
+                        /** @enum {string} */
+                        policyKey: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyValue: {
+                            [key: string]: unknown;
+                        };
                         description?: string | null;
                     };
                 };
@@ -5235,15 +5323,9 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
             };
         };
         delete?: never;
@@ -5298,8 +5380,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         policyId: number;
-                        targetType: string;
-                        targetId: number;
+                        shiftId: number;
                         userId: number;
                         reason?: string | null;
                     };
@@ -5316,7 +5397,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description No approver can be found. */
+                /** @description The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5554,8 +5635,11 @@ export interface paths {
                         /** @enum {string} */
                         scopeType?: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
-                        policyKey?: string;
-                        policyValue?: unknown;
+                        /** @enum {string} */
+                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyValue?: {
+                            [key: string]: unknown;
+                        };
                         description?: string | null;
                         isActive?: boolean;
                     };
@@ -5569,15 +5653,9 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
             };
         };
         post?: never;
@@ -5671,6 +5749,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/preferences/me/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the working-time limits that apply to the caller today
+         * @description Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/preferences/{userId}": {
         parameters: {
             query?: never;
@@ -5678,7 +5794,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a user's preferences */
+        /**
+         * Get a user's preferences
+         * @description `preferences` is what is stored for the person, or null. `limits` is what applies to them today: `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, each with its `value` and its `source` (`policy`, `contract`, `person` or `default`). Requires `preferences.manage`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -5690,7 +5809,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK. */
+                /** @description The stored preferences and the limits that apply today. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5767,7 +5886,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Cost breakdown. */
+                /** @description Cost breakdown. `withoutRate` counts the people whose hours add no cost, because their account has no hourly rate. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5918,7 +6037,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hours worked report */
+        /**
+         * Scheduled hours per person
+         * @description Confirmed and completed shifts in the range, future ones included. Punches are in `GET /attendance/timesheet`.
+         */
         get: {
             parameters: {
                 query: {
@@ -6025,6 +6147,45 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/responsibility-rules/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a rule can name
+         * @description Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Object with permissionCodes, departments and roles. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6714,7 +6875,6 @@ export interface paths {
                         startDate?: string;
                         /** Format: date */
                         endDate?: string;
-                        departmentId?: number;
                         notes?: string;
                         previousScheduleId?: number | null;
                     };
@@ -6732,7 +6892,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`). */
+                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6796,7 +6956,7 @@ export interface paths {
         head?: never;
         /**
          * Archive schedule
-         * @description Transitions status to `archived`. Requires `schedule.manage`.
+         * @description Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.
          */
         patch: {
             parameters: {
@@ -6819,7 +6979,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Not a draft or published schedule, or some of its assignments are still pending. */
+                /** @description Not a draft or published schedule, or its last day has not passed and some of its assignments are still open. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6864,7 +7024,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Cloned schedule. */
+                /** @description Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -6945,7 +7105,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
+                /** @description CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7096,7 +7256,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, or the plan refers to shifts or people that have since changed. */
+                /** @description Already decided, the schedule is archived, or the plan refers to shifts or people that have since changed. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7345,7 +7505,7 @@ export interface paths {
         };
         /**
          * Get all system settings
-         * @description Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency and /settings/time-period instead.
+         * @description Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency instead.
          */
         get: {
             parameters: {
@@ -7450,78 +7610,12 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @enum {string} */
-                        currency: "EUR" | "USD";
+                        currency: string;
                     };
                 };
             };
             responses: {
                 /** @description Updated. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/settings/time-period": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the time-period display setting */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: components["responses"]["Unauthorized"];
-            };
-        };
-        /**
-         * Update the time-period display setting
-         * @description Requires `settings.manage`.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        timePeriod: "daily" | "weekly" | "monthly" | "yearly";
-                    };
-                };
-            };
-            responses: {
-                /** @description Setting updated. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7669,6 +7763,8 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    startDate?: string;
+                    endDate?: string;
                 };
                 header?: never;
                 path?: never;
@@ -7715,6 +7811,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8036,6 +8139,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The swap is not pending, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8604,7 +8714,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9463,6 +9573,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -9485,7 +9596,50 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /**
+         * Add the attendance record of a person who forgot to punch
+         * @description Requires `attendance.approve`. The record is pending until it is approved; the reason is kept in the audit log.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        userId: number;
+                        /** Format: date-time */
+                        clockIn: string;
+                        /** Format: date-time */
+                        clockOut: string;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Added. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The times overlap another record of the same person, or the day is in a closed period. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9700,6 +9854,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Attendance records of the period were deleted by a retention period. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         options?: never;
@@ -10135,7 +10296,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description User object. */
+                /** @description User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -10148,7 +10309,7 @@ export interface paths {
         };
         /**
          * Update user
-         * @description Update email, name, role, or active status. Admins can update any user; regular users can update themselves (limited fields).
+         * @description Update email, name, role, or active status. A `password` is refused: only its owner sets it. Admins can update any user; regular users can update their own `firstName`, `lastName` and `phone`.
          */
         put: {
             parameters: {
@@ -10164,7 +10325,6 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email?: string;
-                        password?: string;
                         firstName?: string;
                         lastName?: string;
                         roleIds?: number[];
@@ -10193,7 +10353,7 @@ export interface paths {
         post?: never;
         /**
          * Delete user
-         * @description Permanently deletes a user. Admin only.
+         * @description Deactivates the account and cancels its assignments on shifts that have not started. The row stays.
          */
         delete: {
             parameters: {
@@ -10223,7 +10383,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/users/{id}/invitation": {
+    "/users/{id}/password-link": {
         parameters: {
             query?: never;
             header?: never;
@@ -10233,8 +10393,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Invite a user to choose a password
-         * @description Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.
+         * Send a user a link to set a password
+         * @description Sends an active account a one-time link, as an invitation until its owner has signed in and as a reset afterwards; any earlier link stops working. `data.passwordLink` is `null` when it was emailed, otherwise the link to hand over. Requires `user.manage`; refused for the caller's own account.
          */
         post: {
             parameters: {
@@ -10247,7 +10407,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Invitation sent, or link returned. */
+                /** @description Link sent, or returned. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -10258,7 +10418,106 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The account is deactivated or has already signed in (`CONFLICT`). */
+                /** @description The account is deactivated, or belongs to an identity provider and has no password (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a person's data
+         * @description Downloads, as a JSON file, what is stored about a person: account, roles, contracts, assignments, attendance, time off, requests, notifications and the actions they took. Secrets are left out, and so is what names other people. Each export is audited. Requires `privacy.manage`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The data. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase a person's data
+         * @description Erases the personal data of someone else, for good. The account becomes anonymous and inactive, its sessions, roles, sign-in methods, notifications and free texts are removed, and its assignments, attendance and approvals stay. `name` must be the full name of the person. The audit trail is not changed. Requires `privacy.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Erased. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The data was already erased, or this is the last administrator (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -11200,7 +11459,7 @@ export interface paths {
         put?: never;
         /**
          * Assign a contract to a user for a period
-         * @description Overlapping periods are rejected: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.
+         * @description A contract with no end that starts before the new one is ended on the day before it. Any other overlap is refused: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.
          */
         post: {
             parameters: {
@@ -11232,10 +11491,106 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description The contract is not active. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employment-contracts/users/{userId}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * End or correct a user's contract assignment
+         * @description Replaces the contract and the period of one assignment; an `effectiveTo` ends it. A period that overlaps another assignment is refused. Audited. Requires `preferences.manage`.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        contractId: number;
+                        /** Format: date */
+                        effectiveFrom: string;
+                        effectiveTo?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Contract assignment updated. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The contract is not active. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: components["responses"]["ReferenceNotFound"];
+            };
+        };
+        post?: never;
+        /**
+         * Remove a user's contract assignment
+         * @description For an assignment that was a mistake: one that is over is ended with an `effectiveTo`, so that the past keeps its limits. Audited. Requires `preferences.manage`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Contract assignment removed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -11714,7 +12069,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the hours-worked report as CSV
+         * Export the scheduled hours per person as CSV
          * @description Requires `report.read`. Same range and department filters as `GET /reports/hours-worked`, and the same underlying query — the file and the screen cannot disagree. Unpaginated. The export is recorded in the audit log with the filters that produced it.
          */
         get: {
@@ -12068,6 +12423,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -13784,6 +14140,9 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+            /** Format: date-time */
+            erasedAt?: string;
+            futureShifts?: number;
         };
         Department: {
             id: number;
@@ -13976,12 +14335,15 @@ export interface components {
         Policy: {
             id: number;
             /** @enum {string} */
-            scopeType: "global" | "org_unit" | "department" | "user";
+            scopeType: "global" | "org_unit" | "schedule" | "shift_template";
             scopeId: number | null;
+            scopeName: string | null;
             policyKey: string;
             policyValue: unknown;
+            skillNames: string | null;
             description: string | null;
             imposedByUserId: number;
+            imposedByName: string;
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;

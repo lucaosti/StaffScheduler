@@ -147,6 +147,23 @@ export async function newAccountPage(
   return { page, account };
 }
 
+/** Adds "E2E <lastName>" on the Employees page, which then lists only them, with a password to sign in with. */
+export async function addEmployee(admin: Page, lastName: string, department: string): Promise<Account> {
+  const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
+  await admin.goto('/employees');
+  await admin.getByRole('button', { name: 'Add Employee' }).click();
+  await admin.getByLabel('Employee ID *').fill(account.email);
+  await admin.getByLabel('Email *').fill(account.email);
+  await admin.getByLabel('Set an initial password').check();
+  await admin.getByLabel('Initial password', { exact: true }).fill(account.password);
+  await admin.getByLabel('First Name *').fill('E2E');
+  await admin.getByLabel('Last Name *').fill(lastName);
+  await admin.getByLabel('Department', { exact: true }).selectOption({ label: department });
+  await admin.getByRole('button', { name: 'Create Employee' }).click();
+  await expect(admin.getByRole('row', { name: account.email })).toBeVisible();
+  return account;
+}
+
 /**
  * Sign in via the real login form and wait for redirect to /dashboard.
  */

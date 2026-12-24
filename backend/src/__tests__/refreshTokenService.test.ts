@@ -185,10 +185,14 @@ describe('RefreshTokenService revocation helpers', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('pruneExpired deletes expired and long-revoked rows and returns the count', async () => {
+  it('pruneExpired deletes only expired rows, in batches until none is left', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValue([{ affectedRows: 5 }, null]);
-    await expect(new RefreshTokenService(pool).pruneExpired()).resolves.toBe(5);
-    expect(execute.mock.calls[0][0]).toMatch(/DELETE FROM refresh_tokens/);
+    execute.mockResolvedValueOnce([{ affectedRows: 5000 }, null]).mockResolvedValueOnce([{ affectedRows: 5 }, null]);
+    await expect(new RefreshTokenService(pool).pruneExpired()).resolves.toBe(5005);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[0]).toEqual([
+      'DELETE FROM refresh_tokens WHERE expires_at < ? LIMIT 5000',
+      [expect.any(Date)],
+    ]);
   });
 });

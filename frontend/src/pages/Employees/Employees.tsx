@@ -7,7 +7,8 @@
  *
  * The row list (with per-row actions and the empty state) lives in
  * EmployeeTable; the create/edit form lives in EmployeeModal; the skills of a
- * person are edited in EmployeeSkillsModal. This file owns
+ * person are edited in EmployeeSkillsModal, and the working-time limits in
+ * EmployeeLimitsModal. This file owns
  * the filters, the query wiring, and the delete-confirm flow.
  *
  * @author Luca Ostinelli
@@ -22,6 +23,7 @@ import type { CreateEmployeeData, UpdateEmployeeData } from '../../services/empl
 import ConfirmModal from '../../components/ConfirmModal';
 import CsvImportNotice from '../../components/CsvImportNotice';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { useFreedShiftsText } from '../../hooks/useUserAccounts';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -31,6 +33,7 @@ import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
 import EmployeeSkillsModal from './EmployeeSkillsModal';
 import ImportEmployeesModal from './ImportEmployeesModal';
+import EmployeeLimitsModal from './EmployeeLimitsModal';
 import {
   useEmployeesPage,
   useDepartmentsQuery,
@@ -57,12 +60,14 @@ const Employees: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canManage = can(user, 'employee.manage');
+  const canEditLimits = can(user, 'preferences.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [skillsEmployee, setSkillsEmployee] = useState<Employee | null>(null);
+  const [limitsEmployee, setLimitsEmployee] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; employeeId: number | string | null }>({ open: false, employeeId: null });
   // One-off error from a mutation (save/delete), separate from the query's own
   // load error which comes straight from the hook.
@@ -84,6 +89,7 @@ const Employees: React.FC = () => {
   const departmentsQuery = useDepartmentsQuery();
   const deleteEmployee = useDeleteEmployee();
   const saveEmployee = useSaveEmployee();
+  const freedShifts = useFreedShiftsText(confirmDelete.employeeId === null ? undefined : Number(confirmDelete.employeeId));
 
   const { employees, total } = employeesQuery.data ?? { employees: [], total: 0 };
   const departments = departmentsQuery.data ?? [];
@@ -235,6 +241,7 @@ const Employees: React.FC = () => {
               canManage={canManage}
               onEdit={setEditingEmployee}
               onEditSkills={setSkillsEmployee}
+              onEditLimits={canEditLimits ? setLimitsEmployee : undefined}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}
             />
@@ -246,7 +253,7 @@ const Employees: React.FC = () => {
       <ConfirmModal
         show={confirmDelete.open}
         title={t('employees.deleteModal.title')}
-        message={t('employees.deleteModal.message')}
+        message={`${t('employees.deleteModal.message')} ${freedShifts}`}
         confirmLabel={t('common.delete')}
         onConfirm={executeDelete}
         onCancel={() => setConfirmDelete({ open: false, employeeId: null })}
@@ -277,6 +284,10 @@ const Employees: React.FC = () => {
           canManage={canManage}
           onClose={() => setSkillsEmployee(null)}
         />
+      )}
+
+      {limitsEmployee && (
+        <EmployeeLimitsModal employee={limitsEmployee} onClose={() => setLimitsEmployee(null)} />
       )}
     </div>
   );

@@ -20,6 +20,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
@@ -219,9 +220,10 @@ export class EmployeeLoanService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC LIMIT 500`,
+      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'loans');
     return rows.map(mapRow);
   }
 

@@ -160,8 +160,8 @@ describe('policyService', () => {
     fetchMock().mockClear();
     await policyService.createPolicy({
       scopeType: 'global',
-      policyKey: 'k',
-      policyValue: { x: 1 },
+      policyKey: 'min_rest_hours',
+      policyValue: { hours: 11 },
     });
     expect(lastInit().method).toBe('POST');
 
@@ -196,7 +196,7 @@ describe('policyService', () => {
   });
 
   it('exception lifecycle', async () => {
-    await policyService.createException({ policyId: 1, targetType: 'a', targetId: 2, userId: 3 });
+    await policyService.createException({ policyId: 1, shiftId: 2, userId: 3 });
     expect(lastInit().method).toBe('POST');
 
     fetchMock().mockClear();

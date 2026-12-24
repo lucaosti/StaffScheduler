@@ -72,6 +72,9 @@ type SqlExecutor = Pick<Pool, 'execute'>;
  */
 export const CONCURRENT_REFRESH_GRACE_SECONDS = 10;
 
+/** Rows deleted by one statement, so that the first run does not lock the table for long. */
+const PRUNE_BATCH = 5000;
+
 /** The raw token the client holds plus the row id, returned when issuing/rotating. */
 export interface IssuedRefreshToken {
   token: string;
@@ -231,16 +234,22 @@ export class RefreshTokenService {
   }
 
   /**
-   * Deletes expired and long-revoked rows so the table does not grow without
-   * bound. Kept simple (a single DELETE) and safe to run on a schedule; expired
-   * tokens are already unusable, so removing them changes no behaviour.
+   * Deletes the tokens past their expiry, in batches. A spent token stays until
+   * then, because replaying it is what reveals a stolen copy. The clock is this
+   * process's, which wrote `expires_at`.
    */
   async pruneExpired(): Promise<number> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `DELETE FROM refresh_tokens
-        WHERE expires_at < CURRENT_TIMESTAMP
-           OR (revoked_at IS NOT NULL AND revoked_at < (CURRENT_TIMESTAMP - INTERVAL 7 DAY))`
-    );
-    return res.affectedRows;
+    const now = new Date();
+    let total = 0;
+    let deleted: number;
+    do {
+      const [res] = await this.pool.execute<ResultSetHeader>(
+        `DELETE FROM refresh_tokens WHERE expires_at < ? LIMIT ${PRUNE_BATCH}`,
+        [now]
+      );
+      deleted = res.affectedRows;
+      total += deleted;
+    } while (deleted === PRUNE_BATCH);
+    return total;
   }
 }

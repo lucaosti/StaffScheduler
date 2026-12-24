@@ -53,7 +53,7 @@ type CreateBody = NonNullable<
 type UpdateBody = NonNullable<
   paths['/employment-contracts/{id}']['put']['requestBody']
 >['content']['application/json'];
-type AssignBody = NonNullable<
+export type AssignContractInput = NonNullable<
   paths['/employment-contracts/users/{userId}']['post']['requestBody']
 >['content']['application/json'];
 
@@ -99,10 +99,27 @@ export const setLeaveEntitlement = (
 
 export const assignContract = (
   userId: number,
-  body: AssignBody
+  body: AssignContractInput
 ): Promise<ApiResponse<ContractAssignment>> =>
   apiClient.post<ContractAssignment, '/employment-contracts/users/{userId}'>(
     '/employment-contracts/users/{userId}',
     body,
     { params: { userId } }
+  );
+
+export const correctUserContract = (
+  userId: number,
+  id: number,
+  body: AssignContractInput
+): Promise<ApiResponse<ContractAssignment>> =>
+  apiClient.put<ContractAssignment, '/employment-contracts/users/{userId}/{id}'>(
+    '/employment-contracts/users/{userId}/{id}',
+    body,
+    { params: { userId, id } }
+  );
+
+export const removeUserContract = (userId: number, id: number): Promise<ApiResponse<null>> =>
+  apiClient.delete<null, '/employment-contracts/users/{userId}/{id}'>(
+    '/employment-contracts/users/{userId}/{id}',
+    { params: { userId, id } }
   );

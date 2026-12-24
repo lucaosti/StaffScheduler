@@ -61,14 +61,15 @@ const dateOnly = (value: string | Date | undefined | null): string => {
 export const hoursWorkedColumns: readonly CsvColumn<HoursWorkedRow>[] = [
   { header: 'Employee ID', value: (r) => r.userId },
   { header: 'Employee', value: (r) => r.fullName },
-  { header: 'Hours', value: (r) => r.hours },
+  { header: 'Scheduled hours', value: (r) => r.hours },
 ];
 
 export const costByDepartmentColumns: readonly CsvColumn<CostByDepartmentRow>[] = [
   { header: 'Department ID', value: (r) => r.departmentId },
   { header: 'Department', value: (r) => r.departmentName },
-  { header: 'Hours', value: (r) => r.hours },
+  { header: 'Scheduled hours', value: (r) => r.hours },
   { header: 'Cost', value: (r) => r.cost },
+  { header: 'People without an hourly rate', value: (r) => r.withoutRate },
 ];
 
 export const employeeColumns: readonly CsvColumn<User>[] = [
