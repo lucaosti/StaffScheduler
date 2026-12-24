@@ -425,7 +425,7 @@ export class ShiftSwapService {
 
     // Compliance: requester would be working the target shift, target the requester's.
     const swappedRequester = await evaluateAssignmentCompliance(
-      this.pool,
+      conn,
       swap.requesterUserId,
       {
         date: typeof tgtRow.date === 'string' ? tgtRow.date : DateUtils.fromMySQLDate(tgtRow.date as Date),
@@ -438,7 +438,7 @@ export class ShiftSwapService {
       return { party: 'Requester', userId: swap.requesterUserId, violations: swappedRequester.violations };
     }
     const swappedTarget = await evaluateAssignmentCompliance(
-      this.pool,
+      conn,
       swap.targetUserId,
       {
         date: typeof reqRow.date === 'string' ? reqRow.date : DateUtils.fromMySQLDate(reqRow.date as Date),

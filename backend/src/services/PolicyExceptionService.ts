@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
@@ -200,8 +200,13 @@ export class PolicyExceptionService {
   }
 
   /** True when an approved exception covers the given target. */
-  async hasApproved(policyId: number, targetType: string, targetId: number): Promise<boolean> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async hasApproved(
+    policyId: number,
+    targetType: string,
+    targetId: number,
+    db: Pool | PoolConnection = this.pool
+  ): Promise<boolean> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT COUNT(*) AS c FROM policy_exception_requests
         WHERE policy_id = ? AND target_type = ? AND target_id = ? AND status = 'approved'`,
       [policyId, targetType, targetId]

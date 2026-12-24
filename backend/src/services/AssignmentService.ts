@@ -164,8 +164,10 @@ export class AssignmentService {
         // the capacity COUNT run before the person lock, a request that waited
         // on that lock would still check conflicts against the snapshot from
         // before the other booking committed. Once the lock is granted, every
-        // read — the ones on this connection and the compliance and policy
-        // reads on the pool — sees everything the previous holder committed.
+        // read sees everything the previous holder committed.
+        //
+        // Every read runs on this connection: a second one from the pool may
+        // never come, when the bookings waiting on these locks hold them all.
         //
         // Rejected: a unique constraint (it can express "not twice on one
         // shift", which exists, but not "no two overlapping shifts", a
@@ -243,7 +245,7 @@ export class AssignmentService {
         }
 
         // Block the assignment if it would exceed configured compliance limits.
-        const compliance = await evaluateAssignmentCompliance(this.pool, assignmentData.userId, {
+        const compliance = await evaluateAssignmentCompliance(connection, assignmentData.userId, {
           date:
             typeof shift.date === 'string' ? shift.date : DateUtils.fromMySQLDate(shift.date),
           startTime: shift.start_time,
@@ -260,10 +262,10 @@ export class AssignmentService {
           );
         }
 
-        const policyValidation = await this.policyValidator.validateAssignment({
-          userId: assignmentData.userId,
-          shiftId: assignmentData.shiftId,
-        });
+        const policyValidation = await this.policyValidator.validateAssignment(
+          { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
+          connection
+        );
         if (!policyValidation.ok) {
           const blocking = policyValidation.violations.filter((v) => !v.hasApprovedException);
           const head = blocking[0];

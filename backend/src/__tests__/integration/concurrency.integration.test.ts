@@ -198,8 +198,8 @@ describe('POST /assignments under concurrency (#829)', () => {
     return ids;
   };
 
-  const assign = (shiftId: number, userId: number) =>
-    request(server).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId });
+  const assign = (shiftId: number, userId: number, target = server) =>
+    request(target).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId });
 
   const statusesOf = (responses: request.Response[]) =>
     responses.map((r) => `${r.status}${r.status === 201 ? '' : `:${r.body?.error?.code}`}`).sort();
@@ -217,6 +217,26 @@ describe('POST /assignments under concurrency (#829)', () => {
     );
     expect(Number(rows[0].n)).toBe(1);
   }, 60_000);
+
+  it('does not stall when bookings for one person outnumber the pool: no check waits for a second connection', async () => {
+    const { buildApp } = require('../../app');
+    const smallPool = mysql.createPool({ ...DB, database: CTEST_DB, connectionLimit: 2 });
+    const smallServer: http.Server = buildApp(smallPool, { silent: true }).listen(0);
+    try {
+      const [person] = await createUsers('small-pool-person', 1);
+      const shifts = await createShifts(K, 3);
+
+      const started = Date.now();
+      const responses = await Promise.all(shifts.map((shiftId) => assign(shiftId, person, smallServer)));
+
+      expect(statusesOf(responses)).toEqual(['201', ...Array(K - 1).fill('409:CONFLICT')].sort());
+      // Far below the 50 s lock wait timeout that ends a stall.
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      await new Promise<void>((resolve) => smallServer.close(() => resolve()));
+      await smallPool.end();
+    }
+  }, 120_000);
 
   it('assigns K people at once to a shift with one seat: exactly one succeeds (the capacity control)', async () => {
     const people = await createUsers('capacity-person', K);

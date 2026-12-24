@@ -414,4 +414,11 @@ describe('recordComplianceViolations', () => {
     expect(sql.match(/\(\?, \?, \?\)/g)).toHaveLength(2);
     expect(params).toEqual([42, 'MAX_WEEKLY_HOURS', 'too many', 42, 'MIN_REST_HOURS', 'too soon']);
   });
+
+  it('does not fail when the insert does: the caller still has its refusal to report', async () => {
+    const pool = { execute: jest.fn().mockRejectedValue(new Error('down')) } as unknown as import('mysql2/promise').Pool;
+    await expect(
+      recordComplianceViolations(pool, 42, [{ code: 'MIN_REST_HOURS', message: 'too soon', details: {} }])
+    ).resolves.toBeUndefined();
+  });
 });

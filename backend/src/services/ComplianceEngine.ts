@@ -20,8 +20,9 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { logger } from '../config/logger';
 import {
   DEFAULT_WORKING_TIME_LIMITS,
   WorkingTimeLimitsService,
@@ -281,12 +282,12 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
  * assignment and a generated one are judged against the same limits (#883).
  */
 export const evaluateAssignmentCompliance = async (
-  pool: Pool,
+  db: Pool | PoolConnection,
   userId: number,
   candidate: CandidateShift,
   options: { excludeAssignmentId?: number } = {}
 ): Promise<ComplianceResult> => {
-  const { limits } = await new WorkingTimeLimitsService(pool).resolve(
+  const { limits } = await new WorkingTimeLimitsService(db).resolve(
     [userId],
     candidate.date,
     candidate.date
@@ -296,7 +297,7 @@ export const evaluateAssignmentCompliance = async (
   // Load existing assignments within ±7 days of the candidate so the
   // consecutive-days walker has enough context.
   const candidateDate = candidate.date;
-  const [assignmentRows] = await pool.execute<RowDataPacket[]>(
+  const [assignmentRows] = await db.execute<RowDataPacket[]>(
     `SELECT sa.id, s.date, s.start_time, s.end_time
        FROM shift_assignments sa
        JOIN shifts s ON sa.shift_id = s.id
@@ -322,16 +323,21 @@ export const evaluateAssignmentCompliance = async (
  * Records a refusal for the violations trend. Call it once the refused
  * transaction has rolled back: the foreign key makes this insert lock the
  * person's `users` row, so run any earlier it would wait for its own caller.
+ * A failure is only logged: the caller is about to report the refusal itself.
  */
 export const recordComplianceViolations = async (
   pool: Pool,
   userId: number,
   violations: ComplianceViolation[]
 ): Promise<void> => {
-  await pool.execute(
-    `INSERT INTO compliance_violations (user_id, code, message) VALUES ${violations
-      .map(() => '(?, ?, ?)')
-      .join(', ')}`,
-    violations.flatMap((v) => [userId, v.code, v.message])
-  );
+  try {
+    await pool.execute(
+      `INSERT INTO compliance_violations (user_id, code, message) VALUES ${violations
+        .map(() => '(?, ?, ?)')
+        .join(', ')}`,
+      violations.flatMap((v) => [userId, v.code, v.message])
+    );
+  } catch (error) {
+    logger.error('Failed to record compliance violations:', error);
+  }
 };
