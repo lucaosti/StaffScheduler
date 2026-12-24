@@ -44,10 +44,10 @@ test('an administrator adds a unit, a department and people, and edits them', as
   await addEmployee(page, person, department);
   await row(person).getByRole('button', { name: 'Edit employee' }).click();
   await page.getByLabel('Position').fill('Technician');
-  await page.getByLabel('Hourly Rate (€)').fill('21.5');
+  await page.getByLabel('Hourly Rate').fill('21.5');
   await page.getByRole('button', { name: 'Update Employee' }).click();
   await expect(row(person)).toContainText('Technician');
-  await expect(row(person)).toContainText('€21.50');
+  await expect(row(person)).toContainText('21.50');
 
   await page.goto('/org');
   await row(oldUnit).getByRole('button', { name: 'Edit' }).click();

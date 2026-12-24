@@ -44,7 +44,7 @@ test('a new role opens the reports to its holder until it is revoked', async ({ 
 
   await admin.getByRole('button', { name: `Revoke role ${role}` }).click();
   await dialog.getByRole('button', { name: 'Revoke', exact: true }).click();
-  await expect(admin.getByText('No roles assigned.')).toBeVisible();
+  await expect(admin.getByRole('row').filter({ hasText: role })).toHaveCount(0);
   await page.goto('/reports');
   await expect(page.getByText('You do not have permission to view that page.')).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Reports' })).toHaveCount(0);
