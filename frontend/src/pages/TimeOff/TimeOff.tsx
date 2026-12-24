@@ -22,6 +22,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import { usePeopleQuery } from '../../hooks/useEmployees';
@@ -47,8 +48,8 @@ const TimeOff: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const canApprove = (user?.permissions ?? []).includes('timeoff.approve');
-  const canRecord = canApprove && (user?.permissions ?? []).includes('employee.read');
+  const canApprove = can(user, 'timeoff.approve');
+  const canRecord = canApprove && can(user, 'employee.read');
 
   const [personId, setPersonId] = useState('');
   const [startDate, setStartDate] = useState(todayIso());

@@ -15,7 +15,6 @@ import type { Pool } from 'mysql2/promise';
 jest.mock('../middleware/auth', () => ({
   authenticate: (_req: never, _res: never, next: () => void) => next(),
   requirePermission: () => (_req: never, _res: never, next: () => void) => next(),
-  requireModuleForUser: () => (_req: never, _res: never, next: () => void) => next(),
 }));
 
 import { createAuditLogsRouter } from '../routes/auditLogs';

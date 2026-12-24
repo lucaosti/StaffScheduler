@@ -34,6 +34,7 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
@@ -45,9 +46,8 @@ const Directory: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canReadOthers = permissions.includes('user.read');
-  const canManage = permissions.includes('user.manage');
+  const canReadOthers = can(user, 'user.read');
+  const canManage = can(user, 'user.manage');
 
   const [selectedId, setSelectedId] = useState('');
   const [fieldKey, setFieldKey] = useState('');
