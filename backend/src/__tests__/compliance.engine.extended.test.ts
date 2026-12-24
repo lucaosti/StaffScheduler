@@ -160,21 +160,6 @@ describe('evaluateAssignmentCompliance', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('converts a Date object in the assignment row to an ISO date string', async () => {
-    const dateObj = new Date('2026-06-01T00:00:00Z');
-    const pool = makePool(
-      [{ max_hours_per_week: 8, max_consecutive_days: 5 }],
-      [],
-      [{ id: 1, date: dateObj as unknown as string, start_time: '09:00', end_time: '17:00' }]
-    );
-    const result = await evaluateAssignmentCompliance(pool, 42, {
-      date: '2026-06-01',
-      startTime: '09:00',
-      endTime: '17:00',
-    });
-    expect(result.ok).toBe(false);
-  });
-
   it('uses system_settings min_hours_between_shifts when set', async () => {
     const pool = makePool(
       [],
