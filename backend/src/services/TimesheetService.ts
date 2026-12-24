@@ -194,10 +194,12 @@ export class TimesheetService {
       const [unit] = await conn.execute<RowDataPacket[]>(`SELECT id FROM org_units WHERE id = ? FOR UPDATE`, [orgUnitId]);
       if (unit.length === 0) throw new NotFoundError('Org unit not found');
       // See the header. Every record, because a correction can move one into the period.
+      // The memberships are locked too: reading them unlocked would take the snapshot
+      // before the wait, and hide a correction committed during it.
       await conn.execute(
         `SELECT ar.id FROM user_org_units uou
            JOIN attendance_records ar ON ar.user_id = uou.user_id
-          WHERE uou.org_unit_id = ? FOR UPDATE OF ar`,
+          WHERE uou.org_unit_id = ? FOR UPDATE`,
         [orgUnitId]
       );
 

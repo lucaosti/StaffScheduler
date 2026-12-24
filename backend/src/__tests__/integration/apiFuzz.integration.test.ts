@@ -1098,7 +1098,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/units/{id}/members | 5xx | 500': 935,
   'PUT /preferences/{userId} | 5xx | 500': 935,
   // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
-  'POST /integrations/payroll/export | 5xx | 500': 936,
   'POST /time-off | 5xx | 500': 936,
   // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
   'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
