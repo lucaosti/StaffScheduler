@@ -12,10 +12,9 @@
  * stateless-JWT app to gain a library wrapper around "redirect here, verify
  * that" would be more surface area than the wrapper saves. The actual
  * protocol work below — building the authorization URL, exchanging a code,
- * verifying a JWT against a JWKS endpoint — is exactly what `WebhookWorker`/
- * `GustoProvider` already do for their own outbound HTTP calls in this
- * codebase, so this follows the same fetch+AbortController shape rather than
- * introducing a different one.
+ * verifying a JWT against a JWKS endpoint — is exactly what `WebhookWorker`
+ * already does for its own outbound HTTP calls in this codebase, so this follows
+ * the same fetch+AbortController shape rather than introducing a different one.
  *
  * WHY MANUAL ENDPOINT CONFIGURATION, NOT `.well-known/openid-configuration`
  * DISCOVERY. Discovery is one more runtime network call and one more trust

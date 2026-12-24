@@ -72,7 +72,6 @@ const CONFIG = 'organization-wide configuration; no unit owns it';
 const APPROVAL_CONFIG = 'approval workflows and routing are configured for the whole organization';
 const RBAC = 'role administration assigns any role to anyone, organization-wide by design';
 const AUDIT = 'the audit trail spans the organization';
-const PAYROLL = 'payroll export covers the organization';
 const RESPONSIBILITY = 'responsibility rules are organization-wide routing configuration';
 const POLICY = 'policies are organization-wide configuration';
 const PUBLIC = 'outside authenticate: answers before any session exists';
@@ -238,9 +237,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /import/employees': unit('employee.manage'),
   'POST /import/shifts': unit('shift.manage'),
 
-  'GET /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
-  'POST /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
-  'GET /integrations/payroll/export/{id}': mod('integrations', org(PAYROLL, 'payroll.manage')),
 
   'GET /modules': org(CONFIG, 'settings.manage'),
   'GET /modules/enabled': self('the modules of the caller\'s own organization'),
