@@ -8,6 +8,7 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useEnabledModules } from '../../hooks/useModules';
@@ -29,6 +30,7 @@ import TranslationOverridesSection from '../Settings/TranslationOverridesSection
 import SsoProvidersSection from '../Settings/SsoProvidersSection';
 
 const Settings: React.FC = () => {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const { isModuleOn } = useEnabledModules();
   const isAdmin = can(user, 'settings.manage');
@@ -126,7 +128,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'geofences' ? 'active' : ''}`}
                   onClick={() => setActiveTab('geofences')}
                 >
-                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>Geofences
+                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>{t('settings.kiosk.geofences')}
                 </button>
               </li>
             )}
@@ -136,7 +138,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'kiosks' ? 'active' : ''}`}
                   onClick={() => setActiveTab('kiosks')}
                 >
-                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>Kiosk Devices
+                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>{t('settings.kiosk.devices')}
                 </button>
               </li>
             )}

@@ -26,6 +26,7 @@ import { Outlet, useLocation } from 'react-router';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
+import { useLiveUpdates } from '../../hooks/useLiveUpdates';
 
 /** Must match the `max-width` of the responsive block in index.css. */
 const DRAWER_BREAKPOINT_PX = 768;
@@ -35,6 +36,7 @@ const DRAWER_BREAKPOINT_PX = 768;
  * @returns JSX element containing the complete layout with sidebar, header, and content area
  */
 const Layout: React.FC = () => {
+  useLiveUpdates();
   const isNarrow = useIsNarrowViewport(DRAWER_BREAKPOINT_PX);
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [drawerOpen, setDrawerOpen] = React.useState(false);

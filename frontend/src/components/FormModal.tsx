@@ -16,12 +16,22 @@ interface Props {
   submitLabel?: string;
   error: unknown;
   isSaving: boolean;
+  canSubmit?: boolean;
   onSubmit: React.FormEventHandler;
   onClose: () => void;
   children: React.ReactNode;
 }
 
-const FormModal: React.FC<Props> = ({ title, submitLabel, error, isSaving, onSubmit, onClose, children }) => {
+const FormModal: React.FC<Props> = ({
+  title,
+  error,
+  isSaving,
+  submitLabel,
+  canSubmit = true,
+  onSubmit,
+  onClose,
+  children,
+}) => {
   const { t } = useTranslation();
   const titleId = useId();
   return (
@@ -52,7 +62,7 @@ const FormModal: React.FC<Props> = ({ title, submitLabel, error, isSaving, onSub
             <button type="button" className="btn btn-secondary" disabled={isSaving} onClick={onClose}>
               {t('common.cancel')}
             </button>
-            <button type="submit" className="btn btn-primary" disabled={isSaving}>
+            <button type="submit" className="btn btn-primary" disabled={isSaving || !canSubmit}>
               {isSaving && <ButtonSpinner />}
               {submitLabel ?? t('common.save')}
             </button>

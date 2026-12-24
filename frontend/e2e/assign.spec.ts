@@ -40,6 +40,8 @@ test('a planner assigns a person to a shift from the panel', async ({ page }) =>
   );
 
   await page.reload();
+  await page.getByLabel('To', { exact: true }).fill(date);
+  await page.getByLabel('From', { exact: true }).fill(date);
   await page.locator('.card', { hasText: notes }).getByRole('button', { name: 'Shift actions' }).click();
   await page.getByRole('menuitem', { name: 'Staff' }).click();
 

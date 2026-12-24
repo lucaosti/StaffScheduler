@@ -22,9 +22,12 @@ import { apiClient } from '../api/client';
 export interface Delegation {
   id: number;
   delegatorId: number;
+  delegatorName: string;
   delegateeId: number;
+  delegateeName: string;
   permissionCodes: string[];
   scopeOrgUnitId: number | null;
+  scopeOrgUnitName: string | null;
   startsAt: string;
   expiresAt: string;
   isActive: boolean;

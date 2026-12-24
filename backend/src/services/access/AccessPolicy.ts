@@ -31,6 +31,10 @@
  * how records would be moved into, or created inside, a unit the caller does
  * not govern, and it must look exactly like referencing a missing one.
  *
+ * A LOAN LENDS A PERSON FOR SHIFTS ONLY. An approved loan lets the borrowing
+ * unit put the person on its shifts on the days of the loan
+ * (`placementChecker`), and opens nothing else of theirs (#1196).
+ *
  * WHY UNSCOPED CALLERS COST NOTHING. When the caller's scope for a permission
  * is unrestricted the check returns before any query, so the common case — an
  * Administrator or an organization-wide manager — runs exactly the SQL it ran
@@ -294,7 +298,7 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
   attendancePeriod: { label: 'Attendance period', sql: (ids) => `SELECT id, org_unit_id AS unit, NULL AS owner, NULL AS party FROM attendance_periods WHERE id IN (${ids})` },
   // A loan is decided by the unit receiving the person — the same unit the
   // approval workflow resolves its approvers from (EmployeeLoanService).
-  loan: { label: 'Loan', sql: (ids) => `SELECT id, to_org_unit_id AS unit, NULL AS owner, NULL AS party FROM employee_loans WHERE id IN (${ids})` },
+  loan: { label: 'Loan', sql: (ids) => `SELECT id, to_org_unit_id AS unit, requested_by AS owner, NULL AS party FROM employee_loans WHERE id IN (${ids})` },
   orgUnit: { label: 'Org unit', sql: (ids) => `SELECT id, id AS unit, NULL AS owner, NULL AS party FROM org_units WHERE id IN (${ids})` },
   shiftSwap: {
     label: 'Shift swap request',
@@ -371,6 +375,12 @@ const mayHideDrafts = (kind: ScopedKind, user: User): boolean =>
 const isHiddenDraft = (kind: ScopedKind, user: User, row: ResolvedRow): boolean =>
   row.draft && !rowInScope(kind, draftUnits(user) ?? null, row);
 
+/** A person put on a shift. */
+interface Placement {
+  shiftId: number;
+  userId: number;
+}
+
 export class AccessPolicy {
   constructor(private readonly pool: Pool) {}
 
@@ -426,6 +436,29 @@ export class AccessPolicy {
     const list = Array.isArray(ids) ? ids : [ids];
     const check = await this.reachChecker(user, permissions, kind, list);
     list.forEach(check);
+  }
+
+  /**
+   * `reachChecker` for people being put on shifts: a person on loan to the
+   * shift's unit on its day passes too. The shift itself needs its own check.
+   */
+  async placementChecker(user: User, permission: string, placements: Placement[]): Promise<(placement: Placement) => void> {
+    const inScope = await this.reachChecker(user, permission, 'user', placements.map((p) => p.userId));
+    if (scopeFor(user, permission) === null) return ({ userId }) => inScope(userId);
+    // `query`, not `execute`: a bulk list may exceed the placeholders of a prepared statement.
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT s.id AS shiftId, l.user_id AS userId
+         FROM shifts s
+         JOIN departments d ON d.id = s.department_id
+         JOIN employee_loans l ON l.to_org_unit_id = d.org_unit_id AND l.status = 'approved'
+                              AND s.date BETWEEN l.start_date AND l.end_date
+        WHERE (s.id, l.user_id) IN (?)`,
+      [placements.map((p) => [p.shiftId, p.userId])]
+    );
+    const onLoan = new Set(rows.map((r) => `${r.shiftId}:${r.userId}`));
+    return ({ shiftId, userId }) => {
+      if (!onLoan.has(`${shiftId}:${userId}`)) inScope(userId);
+    };
   }
 
   /** The rows among `ids` that lie inside `scope`. */

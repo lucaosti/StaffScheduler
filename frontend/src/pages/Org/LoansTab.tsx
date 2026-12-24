@@ -1,6 +1,6 @@
 /**
- * LoansTab — create a cross-department loan request, view the list, and act
- * on pending ones. Auto-approval is decided server-side by the
+ * LoansTab — create a cross-department loan request, view the list, decide
+ * pending ones and end approved ones. Auto-approval is decided server-side by the
  * `Loan.Request` workflow; this just shows whatever `status` the backend returns.
  * See OrgManagement.tsx.
  *
@@ -13,6 +13,7 @@ import { Employee, OrgUnit } from '../../types';
 import * as orgService from '../../services/orgService';
 import type { EmployeeLoan } from '../../services/orgService';
 import { useAuth } from '../../contexts/AuthContext';
+import { todayIso } from '../../utils/format';
 import { can } from '../../utils/permissions';
 import { personName } from '../../utils/personName';
 import EmptyState from '../../components/EmptyState';
@@ -242,13 +243,22 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                         </button>
                       </>
                     )}
-                    {l.status === 'pending' && user !== null && l.requestedBy === Number(user.id) && (
+                    {l.status === 'pending' && l.requestedBy === Number(user?.id) && (
                       <button
                         className="btn btn-sm btn-outline-secondary"
                         onClick={() => handleCancelLoan(l.id)}
                         disabled={busy}
                       >
                         {t('orgManagement.loans.cancel')}
+                      </button>
+                    )}
+                    {l.status === 'approved' && l.endDate >= todayIso() && (canDecide || l.requestedBy === Number(user?.id)) && (
+                      <button
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => handleCancelLoan(l.id)}
+                        disabled={busy}
+                      >
+                        {t('orgManagement.loans.end')}
                       </button>
                     )}
                   </td>

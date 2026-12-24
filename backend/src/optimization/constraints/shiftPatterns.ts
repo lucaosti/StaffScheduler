@@ -1,7 +1,6 @@
 /**
- * Per-employee shift-timing patterns: how much an employee's own start
- * times bounce around, and whether a night shift is followed too soon by
- * another one.
+ * Per-employee shift-timing patterns: whether a night shift is followed too
+ * soon by another one.
  *
  * Split out of the former single `constraintValidator.ts` — see that
  * file's header for why a validator exists at all.
@@ -10,74 +9,9 @@
  */
 
 import type { OptimizationProblem } from '../types';
-import { shiftBoundsMs, timeToMinutes } from '../shiftTime';
+import { shiftBoundsMs } from '../shiftTime';
 import { isNightShift } from './equity';
 import type { IdentifiedShift, ValidatedAssignment } from './hardConstraints';
-
-/** How much an individual employee's own shift start times vary across the period. */
-export interface StartTimeSpread {
-  employeeId: string;
-  /** Distinct start times (minutes past midnight) the employee was assigned. */
-  distinctStartTimes: number;
-  /** Max − min start time actually worked, in minutes. */
-  spreadMinutes: number;
-}
-
-/**
- * How much an employee's shift start times bounce around within the period.
- *
- * WHY THIS IS NOT THE SAME SHAPE AS WEEKEND/NIGHT EQUITY. Those measure the
- * gap BETWEEN employees for a shared category of shift — who loses more
- * weekends than whom. This measures variation WITHIN one employee's own
- * shifts: someone whose start time bounces between 06:00, 14:00 and 22:00
- * across one period has their daily rhythm reshuffled week to week even
- * though every individual shift is otherwise perfectly legal and nobody else
- * is affected. There is no meaningful "spread across the team" version of
- * this question, so it is reported per employee rather than as one team-wide
- * number.
- *
- * WHY MAX − MIN AND NOT A BUCKETED OR STATISTICAL MEASURE. The same choice
- * `weekendSpread`/`nightSpread` already make elsewhere in this family:
- * exactly expressible with no invented boundaries. A bucket scheme (morning/
- * afternoon/night) would need someone to decide where the boundaries sit,
- * which is arbitrary and sector-specific; a standard deviation is harder to
- * read at a glance than "your earliest and latest starts are 16 hours apart."
- *
- * WHY EVERY EMPLOYEE WITH AT LEAST ONE ASSIGNMENT IS REPORTED, WITH NO PASS/
- * FAIL THRESHOLD. There is no working-time-regulation precedent here the way
- * there was for a weekly rest block, so inventing a cutoff would assert a
- * judgment call as if it were policy. Reporting the raw number and leaving the
- * threshold to whoever reads it keeps this a measurement, not an opinion.
- */
-export function startTimeSpreads(
-  problem: OptimizationProblem,
-  assignments: ValidatedAssignment[]
-): StartTimeSpread[] {
-  const shiftsById = new Map(problem.shifts.map((s) => [s.id, s]));
-  const startTimesByEmployee = new Map<string, Set<number>>();
-
-  for (const a of assignments) {
-    const shift = shiftsById.get(a.shiftId);
-    if (!shift) continue;
-    const minutes = timeToMinutes(shift.start_time);
-    const times = startTimesByEmployee.get(a.employeeId) ?? new Set<number>();
-    times.add(minutes);
-    startTimesByEmployee.set(a.employeeId, times);
-  }
-
-  const results: StartTimeSpread[] = [];
-  for (const emp of problem.employees) {
-    const times = startTimesByEmployee.get(emp.id);
-    if (!times || times.size === 0) continue;
-    const values = [...times];
-    results.push({
-      employeeId: emp.id,
-      distinctStartTimes: values.length,
-      spreadMinutes: Math.max(...values) - Math.min(...values),
-    });
-  }
-  return results;
-}
 
 /** How long an employee actually rested between a night shift and the one immediately after it. */
 export interface IllegalTurnaround {
@@ -86,6 +20,8 @@ export interface IllegalTurnaround {
   nightShiftId: string;
   /** The shift worked immediately after it. */
   nextShiftId: string;
+  /** Day of that next shift, "YYYY-MM-DD". */
+  nextShiftDate: string;
   /** Rest actually taken between the two, in hours. */
   restHours: number;
   /** Minimum turnaround required after a night shift, in hours. */
@@ -166,6 +102,7 @@ export function illegalTurnarounds(
           employeeId: emp.id,
           nightShiftId: worked[i].id,
           nextShiftId: worked[i + 1].id,
+          nextShiftDate: worked[i + 1].date,
           restHours: Math.round(restHours * 10) / 10,
           requiredHours,
         });

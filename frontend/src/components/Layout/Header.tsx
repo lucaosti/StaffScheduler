@@ -15,13 +15,13 @@
  * @author Luca Ostinelli
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import ThemeToggle from '../ThemeToggle';
 import LocaleSwitcher from '../LocaleSwitcher';
 import Dropdown from '../Dropdown';
-import * as notificationService from '../../services/notificationService';
+import { useNotificationMutations, useNotificationsQuery } from '../../hooks/useNotifications';
 import type { AppNotification } from '../../services/notificationService';
 import { isInternalPath } from '../../utils/internalPath';
 
@@ -35,12 +35,6 @@ interface HeaderProps {
   sidebarExpanded: boolean;
 }
 
-// Notifications are best-effort chrome, not a live feed: a plain interval
-// keeps this simple and avoids depending on the SSE stream (F18) from a
-// component that must never block or error the rest of the layout.
-const POLL_INTERVAL_MS = 30_000;
-const RECENT_LIMIT = 5;
-
 /**
  * Header component providing top navigation and controls
  * @param onToggleSidebar - Function to toggle sidebar collapsed state
@@ -49,62 +43,14 @@ const RECENT_LIMIT = 5;
 const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [recent, setRecent] = useState<AppNotification[]>([]);
-  const mountedRef = useRef(true);
+  // Without an answer, as when the request fails, the bell shows its empty state.
+  const { unreadCount, recent } = useNotificationsQuery().data ?? { unreadCount: 0, recent: [] };
+  const { markRead, markAllRead } = useNotificationMutations();
 
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      const [countRes, listRes] = await Promise.all([
-        notificationService.getUnreadCount(),
-        notificationService.listNotifications({ limit: RECENT_LIMIT }),
-      ]);
-      if (!mountedRef.current) return;
-      if (countRes.success && countRes.data) setUnreadCount(countRes.data.count);
-      if (listRes.success && listRes.data) setRecent(listRes.data);
-    } catch {
-      // Swallow: the notifications module may be disabled, or the request
-      // may simply fail — the bell degrades to its empty state either way.
-    }
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    refresh();
-    const interval = setInterval(refresh, POLL_INTERVAL_MS);
-    return () => {
-      mountedRef.current = false;
-      clearInterval(interval);
-    };
-  }, [refresh]);
-
-  const handleSelect = async (notification: AppNotification): Promise<void> => {
-    if (!notification.isRead) {
-      try {
-        await notificationService.markNotificationRead(notification.id);
-        setUnreadCount((c) => Math.max(0, c - 1));
-        setRecent((list) =>
-          list.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n))
-        );
-      } catch {
-        // Swallow: the read-state update is best-effort UI feedback.
-      }
-    }
-    // A notification's link is stored data. No producer sets one today and no
-    // endpoint lets a client create a notification, so this is currently
-    // unreachable — but it is one new producer away from being live, and the
-    // guard costs nothing.
+  const handleSelect = (notification: AppNotification): void => {
+    if (!notification.isRead) markRead.mutate(notification.id);
+    // The link is stored data, so only a page of this app is followed.
     if (isInternalPath(notification.link)) navigate(notification.link);
-  };
-
-  const handleMarkAllRead = async (): Promise<void> => {
-    try {
-      await notificationService.markAllNotificationsRead();
-      setUnreadCount(0);
-      setRecent((list) => list.map((n) => ({ ...n, isRead: true })));
-    } catch {
-      // Swallow: best-effort UI feedback, matches handleSelect above.
-    }
   };
 
   return (
@@ -144,7 +90,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
             </>
           }
           alignEnd
-          menuStyle={{ minWidth: '20rem' }}
+          menuStyle={{ width: '20rem' }}
         >
           {/* A role="menu" holds menuitems: every <li> is role="none", and
               "Mark all read" is an item of its own like the notifications —
@@ -159,7 +105,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
                 className="dropdown-item small text-primary"
                 type="button"
                 role="menuitem"
-                onClick={handleMarkAllRead}
+                onClick={() => markAllRead.mutate()}
               >
                 Mark all read
               </button>
@@ -171,13 +117,13 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarExpanded }) => 
           {recent.map((n) => (
             <li key={n.id} role="none">
               <button
-                className="dropdown-item"
+                className="dropdown-item text-wrap"
                 role="menuitem"
                 type="button"
                 onClick={() => handleSelect(n)}
               >
                 <div className={n.isRead ? 'text-muted' : 'fw-semibold'}>{n.title}</div>
-                {n.body && <div className="small text-muted text-truncate">{n.body}</div>}
+                {n.body && <div className="small text-muted">{n.body}</div>}
               </button>
             </li>
           ))}

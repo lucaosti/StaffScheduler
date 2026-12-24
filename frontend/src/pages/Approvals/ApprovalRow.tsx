@@ -1,6 +1,6 @@
 /**
  * ApprovalRow — one pending-approval table row plus its expandable panel:
- * the proposed payload, the chain-of-command trace, and (for a structure
+ * the justification, the chain-of-command trace, and (for a structure
  * head whose decision still sits at its default assignee) the keep/
  * delegate/open-to-structure controls. See PendingApprovals.tsx.
  *
@@ -20,8 +20,7 @@ import {
 } from '../../services/pendingApprovalService';
 import { listMembersDetailed, OrgUnitMemberDetail } from '../../services/orgService';
 import { type UseMutationResult } from '@tanstack/react-query';
-
-type DecisionMode = 'approve' | 'reject';
+import DecisionButtons from '../../components/DecisionButtons';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -54,7 +53,6 @@ interface Props {
   currentUserId: number | null;
   isExpanded: boolean;
   onToggleExpand: () => void;
-  onOpenDecision: (item: PendingApprovalItem, mode: DecisionMode) => void;
   keepMutation: UseMutationResult<unknown, Error, number>;
   delegateMutation: UseMutationResult<unknown, Error, { id: number; targetUserId: number }>;
   openToStructureMutation: UseMutationResult<unknown, Error, number>;
@@ -65,7 +63,6 @@ const ApprovalRow: React.FC<Props> = ({
   currentUserId,
   isExpanded,
   onToggleExpand,
-  onOpenDecision,
   keepMutation,
   delegateMutation,
   openToStructureMutation,
@@ -153,27 +150,20 @@ const ApprovalRow: React.FC<Props> = ({
   return (
     <React.Fragment>
       <tr>
-        <td className="text-muted small">{item.id}</td>
         <td>
           <button
             className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-start"
             onClick={onToggleExpand}
-            aria-label={isExpanded
-              ? t('approvals.collapseAriaLabel', { id: item.id })
-              : t('approvals.expandAriaLabel', { id: item.id })}
+            aria-expanded={isExpanded}
           >
-            {item.changeType}
+            {item.description}
             {item.assignedToOrgUnitId !== null && (
               <span className="badge bg-info-subtle text-info-emphasis ms-2">{t('approvals.structureBadge')}</span>
             )}
             <i className={`bi ms-1 ${isExpanded ? 'bi-chevron-up' : 'bi-chevron-down'}`} aria-hidden="true"></i>
           </button>
         </td>
-        <td className="small text-muted">
-          {item.targetEntityType}
-          {item.targetEntityId != null && ` #${item.targetEntityId}`}
-        </td>
-        <td className="small text-muted">{item.proposerUserId}</td>
+        <td className="small text-muted">{t(`changeTypes.${item.changeType}`)}</td>
         <td className="small">{item.stepOrder}</td>
         <td>
           <span className={`badge ${STATUS_BADGE[item.status] ?? 'bg-secondary'}`}>
@@ -183,41 +173,20 @@ const ApprovalRow: React.FC<Props> = ({
         <td className="small text-muted text-nowrap">{formatDate(item.createdAt)}</td>
         <td className="text-end">
           {item.status === 'pending' && (
-            <>
-              <button
-                className="btn btn-sm btn-success me-1"
-                onClick={() => onOpenDecision(item, 'approve')}
-                aria-label={t('approvals.approveAriaLabel', { id: item.id })}
-              >
-                <i className="bi bi-check" aria-hidden="true"></i>
-              </button>
-              <button
-                className="btn btn-sm btn-danger"
-                onClick={() => onOpenDecision(item, 'reject')}
-                aria-label={t('approvals.rejectAriaLabel', { id: item.id })}
-              >
-                <i className="bi bi-x" aria-hidden="true"></i>
-              </button>
-            </>
+            <DecisionButtons pendingApprovalId={item.id} subject={item.description} />
           )}
         </td>
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={8} className="bg-light border-top-0">
+          <td colSpan={6} className="bg-light border-top-0">
             <div className="p-3">
               {item.justification && (
-                <div className="mb-2">
+                <div className="mb-3">
                   <span className="fw-semibold small text-muted text-uppercase me-2">{t('approvals.justification')}</span>
                   <span className="small">{item.justification}</span>
                 </div>
               )}
-              <div className="mb-3">
-                <span className="fw-semibold small text-muted text-uppercase me-2">{t('approvals.proposedPayload')}</span>
-                <pre className="bg-white border rounded p-2 small mb-0" style={{ maxHeight: 200, overflow: 'auto', fontSize: '0.75rem' }}>
-                  {JSON.stringify(item.proposedPayload, null, 2)}
-                </pre>
-              </div>
 
               <div className="border-top pt-3">
                 <span className="fw-semibold small text-muted text-uppercase d-block mb-2">{t('approvals.chainOfCommand')}</span>

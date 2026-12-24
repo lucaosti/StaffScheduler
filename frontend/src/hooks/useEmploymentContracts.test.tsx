@@ -2,11 +2,15 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from './useEmploymentContracts';
-import { assignContract, createContract, getContracts, getUserContracts, updateContract } from '../services/employmentContractService';
+import {
+  assignContract, correctUserContract, createContract, getContracts, getUserContracts, removeUserContract, updateContract,
+} from '../services/employmentContractService';
 
 jest.mock('../services/employmentContractService', () => ({
   __esModule: true,
   assignContract: jest.fn(),
+  correctUserContract: jest.fn(),
+  removeUserContract: jest.fn(),
   createContract: jest.fn(),
   getContracts: jest.fn(),
   getUserContracts: jest.fn(),
@@ -51,9 +55,11 @@ describe('useContractMutations', () => {
     (createContract as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
     (updateContract as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
     (assignContract as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
+    (correctUserContract as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
+    (removeUserContract as jest.Mock).mockResolvedValue({ success: true, data: null });
   });
 
-  it('create/update/assign all invalidate the whole employment-contracts cache', async () => {
+  it('every mutation invalidates the whole employment-contracts cache', async () => {
     const client = makeClient();
     const spy = jest.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useContractMutations(), { wrapper: makeWrapper(client) });
@@ -69,7 +75,15 @@ describe('useContractMutations', () => {
     await waitFor(() => expect(result.current.assign.isSuccess).toBe(true));
     expect(assignContract).toHaveBeenCalledWith(9, { contractId: 1, effectiveFrom: '2026-01-01' });
 
+    result.current.correct.mutate({ userId: 9, id: 4, contractId: 1, effectiveFrom: '2026-01-02' });
+    await waitFor(() => expect(result.current.correct.isSuccess).toBe(true));
+    expect(correctUserContract).toHaveBeenCalledWith(9, 4, { contractId: 1, effectiveFrom: '2026-01-02' });
+
+    result.current.remove.mutate({ userId: 9, id: 4 });
+    await waitFor(() => expect(result.current.remove.isSuccess).toBe(true));
+    expect(removeUserContract).toHaveBeenCalledWith(9, 4);
+
     expect(spy.mock.calls.every((c) => JSON.stringify(c[0]?.queryKey) === JSON.stringify(['employment-contracts']))).toBe(true);
-    expect(spy.mock.calls.length).toBe(3);
+    expect(spy.mock.calls.length).toBe(5);
   });
 });

@@ -37,6 +37,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { policyValues } from '../schemas';
 import { inClause } from '../utils/sql';
 import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
@@ -50,7 +51,12 @@ export interface WorkingTimeLimits {
   minRestHoursBetweenShifts: number;
   /** Hard upper bound on hours worked in a rolling 7-day window. */
   maxHoursPerWeek: number;
+  /** Hard upper bound on hours in one day. Only a contract states it; absent means no bound. */
+  maxHoursPerDay?: number;
 }
+
+/** The limits every layer can state. */
+type LayeredLimit = Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay'>;
 
 /**
  * Used when nothing more specific is configured. Conservative numbers — the
@@ -63,24 +69,36 @@ export const DEFAULT_WORKING_TIME_LIMITS: WorkingTimeLimits = {
   maxHoursPerWeek: Number(SETTINGS['scheduling.max_hours_per_week'].default),
 };
 
+/** Which layer a limit comes from; `default` is the system setting or the built-in value. */
+type LimitSource = 'policy' | 'contract' | 'person' | 'default';
+
+interface ResolvedLimit {
+  value: number;
+  source: LimitSource;
+}
+
+export type ExplainedLimits = Record<LayeredLimit, ResolvedLimit>;
+
 export interface ResolvedWorkingTime {
   /** Resolved limits for every requested user. */
   limits: Map<number, WorkingTimeLimits>;
+  /** The same limits, each with the layer it comes from. */
+  explained: Map<number, ExplainedLimits>;
   /**
    * The contracts read on the way, returned so a caller needing a contract's
-   * OTHER limits (daily cap, days off) does not read them a second time.
+   * OTHER limits (their dates, days off) does not read them a second time.
    */
   contracts: Map<number, DatedLimits[]>;
 }
 
 /**
- * A policy value in its documented shape (`{ hours }` / `{ days }`, see
- * PolicyValidator). Malformed or missing reads as absent rather than
- * throwing, as every layer of the chain treats "not set" as fall-through.
+ * The strictest of the active policies on one limit. A value saved before it
+ * was checked reads as absent, and so does a key with no policy.
  */
-const policyNumber = (value: unknown, field: string): number | undefined => {
-  const n = (value as Record<string, unknown> | undefined)?.[field];
-  return typeof n === 'number' && n > 0 ? n : undefined;
+const strictestPolicy = (key: LayeredLimit, values: Array<number | undefined> = []): number | undefined => {
+  const usable = values.filter((value) => value !== undefined);
+  if (usable.length === 0) return undefined;
+  return DIRECTION[key] === 'cap' ? Math.min(...usable) : Math.max(...usable);
 };
 
 export class WorkingTimeLimitsService {
@@ -92,7 +110,7 @@ export class WorkingTimeLimitsService {
    */
   async resolve(userIds: number[], startDate: string, endDate: string): Promise<ResolvedWorkingTime> {
     const ids = userIds.map((id) => Number(id)).filter(Number.isInteger);
-    if (ids.length === 0) return { limits: new Map(), contracts: new Map() };
+    if (ids.length === 0) return { limits: new Map(), explained: new Map(), contracts: new Map() };
 
     // Ids are inlined only after being coerced to integers; an IN list cannot
     // be one bound parameter.
@@ -120,9 +138,18 @@ export class WorkingTimeLimitsService {
 
     // The organization-wide layers, read once: the same for every person.
     const policy = {
-      maxConsecutiveDays: policyNumber(policies.max_consecutive_days, 'days'),
-      minRestHoursBetweenShifts: policyNumber(policies.min_rest_hours, 'hours'),
-      maxHoursPerWeek: policyNumber(policies.max_hours_week, 'hours'),
+      maxConsecutiveDays: strictestPolicy(
+        'maxConsecutiveDays',
+        policies.max_consecutive_days?.map((value) => policyValues.max_consecutive_days.safeParse(value).data?.days)
+      ),
+      minRestHoursBetweenShifts: strictestPolicy(
+        'minRestHoursBetweenShifts',
+        policies.min_rest_hours?.map((value) => policyValues.min_rest_hours.safeParse(value).data?.hours)
+      ),
+      maxHoursPerWeek: strictestPolicy(
+        'maxHoursPerWeek',
+        policies.max_hours_week?.map((value) => policyValues.max_hours_week.safeParse(value).data?.hours)
+      ),
     };
     const fallback: WorkingTimeLimits = {
       maxConsecutiveDays: settings['scheduling.max_consecutive_days'],
@@ -131,11 +158,12 @@ export class WorkingTimeLimitsService {
     };
 
     const limits = new Map<number, WorkingTimeLimits>();
+    const explained = new Map<number, ExplainedLimits>();
     for (const id of ids) {
       const contract = contractLimits.get(id);
       const pref = prefs.get(id);
       const covered = fullyCovered.has(id);
-      const field = (key: keyof WorkingTimeLimits, contractValue: Personal, prefValue: Personal) =>
+      const field = (key: LayeredLimit, contractValue: Personal, prefValue: Personal) =>
         resolveField(DIRECTION[key], {
           contract: contractValue,
           preference: prefValue,
@@ -143,30 +171,37 @@ export class WorkingTimeLimitsService {
           fallback: fallback[key],
           contractCoversPeriod: covered,
         });
-      limits.set(id, {
+      const dailyCaps = (contracts.get(id) ?? []).flatMap((c) => c.maxHoursPerDay ?? []);
+      const own: ExplainedLimits = {
         maxConsecutiveDays: field('maxConsecutiveDays', contract?.maxConsecutiveDays, pref?.max_consecutive_days),
         // user_preferences has no rest column.
         minRestHoursBetweenShifts: field('minRestHoursBetweenShifts', contract?.minHoursBetweenShifts, null),
         maxHoursPerWeek: field('maxHoursPerWeek', contract?.maxHoursPerWeek, pref?.max_hours_per_week),
+      };
+      explained.set(id, own);
+      limits.set(id, {
+        maxConsecutiveDays: own.maxConsecutiveDays.value,
+        minRestHoursBetweenShifts: own.minRestHoursBetweenShifts.value,
+        maxHoursPerWeek: own.maxHoursPerWeek.value,
+        maxHoursPerDay: dailyCaps.length > 0 ? Math.min(...dailyCaps) : undefined,
       });
     }
-    return { limits, contracts };
+    return { limits, explained, contracts };
   }
 }
 
 type Personal = number | null | undefined;
 
 /** Which way each limit tightens: a cap by going down, a minimum rest by going up. */
-const DIRECTION: Record<keyof WorkingTimeLimits, 'cap' | 'floor'> = {
+const DIRECTION: Record<LayeredLimit, 'cap' | 'floor'> = {
   maxConsecutiveDays: 'cap',
   maxHoursPerWeek: 'cap',
   minRestHoursBetweenShifts: 'floor',
 };
 
-const tightest = (direction: 'cap' | 'floor', values: Personal[]): number => {
-  const present = values.filter((v): v is number => typeof v === 'number');
-  return direction === 'cap' ? Math.min(...present) : Math.max(...present);
-};
+/** The stricter of the two; the first one on a tie. */
+const tightest = (direction: 'cap' | 'floor', a: ResolvedLimit, b: ResolvedLimit): ResolvedLimit =>
+  (direction === 'cap' ? b.value < a.value : b.value > a.value) ? b : a;
 
 /**
  * One limit for one person.
@@ -212,20 +247,23 @@ const resolveField = (
     fallback: number;
     contractCoversPeriod: boolean;
   }
-): number => {
+): ResolvedLimit => {
   // The contract and the preference are ONE personal layer, contract first:
   // the preference speaks only where no contract states the limit. Taking the
   // tightest of all three instead made the 40 h / 5 days every preferences
   // row carries binding over a contract that said otherwise — under the EU
   // preset, a 48 h contract resolved to 40 h, so applying a LOOSER policy
   // silently tightened everyone.
-  const resolve = (contract: Personal): number => {
-    const personal = contract ?? layers.preference;
-    return layers.policy !== undefined
-      ? tightest(direction, [layers.policy, personal])
-      : (personal ?? layers.fallback);
+  const resolve = (contract: Personal): ResolvedLimit => {
+    let personal: ResolvedLimit | undefined;
+    if (contract != null) personal = { value: contract, source: 'contract' };
+    else if (layers.preference != null) personal = { value: layers.preference, source: 'person' };
+
+    if (layers.policy === undefined) return personal ?? { value: layers.fallback, source: 'default' };
+    const policy: ResolvedLimit = { value: layers.policy, source: 'policy' };
+    return personal ? tightest(direction, policy, personal) : policy;
   };
   const withContract = resolve(layers.contract);
   if (layers.contract == null || layers.contractCoversPeriod) return withContract;
-  return tightest(direction, [withContract, resolve(null)]);
+  return tightest(direction, withContract, resolve(null));
 };

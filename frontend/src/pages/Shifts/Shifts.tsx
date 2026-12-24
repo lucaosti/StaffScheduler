@@ -21,12 +21,14 @@ import ShiftModal from '../Shifts/ShiftModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
-import { useShiftsPageData, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
+import { useShift, useShiftsPageData, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
 import { useFinishedOptimizationRefresh } from '../../hooks/useSchedulePage';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import ShiftAssignmentPanel from '../Assignments/ShiftAssignmentPanel';
+import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import ExportCsvLink from '../../components/ExportCsvLink';
+import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
+import { todayIso } from '../../utils/format';
 
 interface ConfirmState {
   show: boolean;
@@ -71,12 +73,16 @@ const Shifts: React.FC = () => {
 
   // Server state via TanStack Query; mutations invalidate the page data so the
   // table refreshes itself after create/update/delete.
-  const shiftsQuery = useShiftsPageData();
+  // The next four weeks, until the person asks for other dates.
+  const [range, setRange] = useState<DateRange>({ startDate: todayIso(), endDate: todayIso(27) });
+  const shiftsQuery = useShiftsPageData(range);
   const deleteShift = useDeleteShift();
   const saveShift = useSaveShift();
 
   const shifts = useMemo(() => shiftsQuery.data?.shifts ?? [], [shiftsQuery.data]);
-  const staffingShift = canAssign && shifts.find((shift) => String(shift.id) === searchParams.get('staff'));
+  // Read on its own: a link may name a shift outside the dates on the page.
+  const staffingQuery = useShift((canAssign && searchParams.get('staff')) || undefined);
+  const staffingShift = staffingQuery.data;
   const schedules = shiftsQuery.data?.schedules ?? [];
   const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
   const archivedIds = new Set(schedules.filter((schedule) => schedule.status === 'archived').map((schedule) => schedule.id));
@@ -196,7 +202,7 @@ const Shifts: React.FC = () => {
             <div className="d-flex gap-2">
             <ExportCsvLink
               path="/shifts/export"
-              params={{ departmentId: selectedDepartment }}
+              params={{ ...range, departmentId: selectedDepartment }}
               disabled={filteredShifts.length === 0}
               className="btn btn-outline-secondary"
             />
@@ -218,6 +224,9 @@ const Shifts: React.FC = () => {
         </div>
       </div>
 
+      <div className="mb-3">
+        <DateRangeFields value={range} onChange={setRange} />
+      </div>
       <div className="row mb-4">
         <div className="col-md-6">
           <div className="input-group">
@@ -258,6 +267,7 @@ const Shifts: React.FC = () => {
       </div>
 
       {error && <ErrorAlert message={error} />}
+      {staffingQuery.isError && <ErrorAlert error={staffingQuery.error} onRetry={staffingQuery.refetch} />}
       {info && (
         <div className="alert alert-success" role="alert">
           <i className="bi bi-check-circle me-2" aria-hidden="true"></i>
@@ -309,38 +319,11 @@ const Shifts: React.FC = () => {
       )}
 
       {staffingShift && (
-        <div
-          className="modal d-block"
-          role="dialog"
-          tabIndex={-1}
-          style={{ backgroundColor: 'rgba(0,0,0,.5)' }}
-        >
-          <div className="modal-dialog modal-lg" role="document">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title h5">
-                  {t('shifts.staffModalTitle', {
-                    date: String(staffingShift.date).slice(0, 10),
-                    startTime: staffingShift.startTime,
-                    endTime: staffingShift.endTime,
-                  })}
-                </h2>
-                <button
-                  type="button"
-                  className="btn-close"
-                  aria-label={t('common.close')}
-                  onClick={() => setSearchParams({})}
-                />
-              </div>
-              <div className="modal-body">
-                <ShiftAssignmentPanel
-                  shiftId={Number(staffingShift.id)}
-                  canManage={canAssign && !archivedIds.has(Number(staffingShift.scheduleId))}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        <ShiftStaffingModal
+          shift={staffingShift}
+          canManage={!archivedIds.has(Number(staffingShift.scheduleId))}
+          onClose={() => setSearchParams({})}
+        />
       )}
 
       <ConfirmModal

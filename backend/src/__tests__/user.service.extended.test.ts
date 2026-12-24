@@ -5,7 +5,6 @@
  *   - getAllUsers filters
  *   - updateUser (each branch incl. duplicate email)
  *   - deleteUser
- *   - updateUserSkills (transactional rollback)
  *   - verifyPassword + validatePassword paths (incl. inactive, mismatch, error)
  *   - getUsersByDepartment / getUsersByRole forwarding
  *   - getUserStatistics
@@ -17,6 +16,7 @@ import bcrypt from 'bcrypt';
 import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserService } from '../services/UserService';
 import { invalidateAuthContext } from '../services/cacheStore';
+import { afterCommit } from '../utils/transaction';
 
 jest.mock('bcrypt');
 jest.mock('../services/cacheStore', () => ({ invalidateAuthContext: jest.fn() }));
@@ -91,6 +91,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null]) // existing email
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT user
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept
       .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
@@ -300,7 +301,11 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       return [{ affectedRows: 1 }, null];
     });
     mockCancelFutureAssignments.mockImplementation(async () => { events.push('free shifts'); return [40]; });
-    mockTakeOffCall.mockImplementation(async () => { events.push('off call'); return [6]; });
+    mockTakeOffCall.mockImplementation(async (connection) => {
+      events.push('off call');
+      afterCommit(connection, () => events.push('notice'));
+      return [6];
+    });
     conn.commit.mockImplementation(async () => { events.push('commit'); });
     (invalidateAuthContext as jest.Mock).mockImplementation(async () => { events.push('invalidate'); });
     return events;
@@ -322,7 +327,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
     // The duties come first, in the order an assignment locks them; the two statements after the sessions end the calendar feeds and the delegations.
-    expect(events).toEqual(['free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    expect(events).toEqual(['free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'notice', 'invalidate']);
   });
 
   it.each([
@@ -344,7 +349,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'free shifts', 'off call', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'notice', 'invalidate']);
   });
 });
 
@@ -403,21 +408,6 @@ describe('UserService password links', () => {
     answerUser(execute, null);
     await expect(new UserService(pool).sendPasswordLink(1, 9)).rejects.toThrow('User not found');
     expect(sendLink).not.toHaveBeenCalled();
-  });
-});
-
-describe('UserService.updateUserSkills', () => {
-  it('replaces skills transactionally and rolls back on error', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    const svc = new UserService(pool);
-    expect(await svc.updateUserSkills(1, [2])).toBe(true);
-
-    conn.execute.mockRejectedValueOnce(new Error('boom'));
-    await expect(svc.updateUserSkills(1, [2])).rejects.toThrow(/boom/);
-    expect(conn.rollback).toHaveBeenCalled();
   });
 });
 

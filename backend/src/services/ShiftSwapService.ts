@@ -27,32 +27,33 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
-import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ConflictError, ForbiddenError, NotFoundError, PlacementRefusedError } from '../errors';
 import { logger } from '../config/logger';
-import {
-  evaluateAssignmentCompliance,
-  recordComplianceViolations,
-  type ComplianceViolation,
-} from './ComplianceEngine';
+import { recordComplianceViolations, type ComplianceViolation } from './ComplianceEngine';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
-import { AssignmentValidator } from './AssignmentValidator';
-import { DateUtils } from '../utils';
+import { assertPlaceable, lockPersons } from './placement';
+import { lockOpenShifts } from './archivedSchedules';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { DecisionAuthority } from './access/DecisionAuthority';
+import { SWAP_COLUMNS, SWAP_FROM, SwapParties, describeSwap, mapSwapParties, withNote } from './requestDescriptions';
 
 export type SwapStatus = 'pending_target' | 'pending' | 'approved' | 'declined' | 'cancelled';
 type DeclinedBy = 'target' | 'manager';
 
-export interface ShiftSwapRequest {
+export interface ShiftSwapRequest extends SwapParties {
   id: number;
   requesterUserId: number;
   requesterAssignmentId: number;
   targetUserId: number;
   targetAssignmentId: number;
   status: SwapStatus;
+  /** Only on lists: the step the caller may decide, null when it is not theirs. */
+  pendingApprovalId?: number | null;
   declinedBy: DeclinedBy | null;
   notes: string | null;
   reviewerId: number | null;
@@ -69,21 +70,15 @@ interface CreateSwapInput {
   notes?: string;
 }
 
-/** The party the swap would put past a working-time rule, and the rules broken. */
-interface SwapRefusal {
-  party: 'Requester' | 'Target';
-  userId: number;
-  violations: ComplianceViolation[];
-}
-
-/** Exported so `ShiftSwapOfferService` reads the same row shape when it claims an offer into a real request. */
-export const mapShiftSwapRequestRow = (row: RowDataPacket): ShiftSwapRequest => ({
+const mapShiftSwapRequestRow = (row: RowDataPacket): ShiftSwapRequest => ({
+  ...mapSwapParties(row),
   id: row.id as number,
   requesterUserId: row.requester_user_id as number,
   requesterAssignmentId: row.requester_assignment_id as number,
   targetUserId: row.target_user_id as number,
   targetAssignmentId: row.target_assignment_id as number,
   status: row.status as SwapStatus,
+  pendingApprovalId: row.pending_approval_id as number | null | undefined,
   declinedBy: (row.declined_by as DeclinedBy | null) ?? null,
   notes: (row.notes as string) ?? null,
   reviewerId: (row.reviewer_id as number | null) ?? null,
@@ -106,7 +101,7 @@ export class ShiftSwapService {
   private workflows: ApprovalWorkflowService;
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
-  private validator: AssignmentValidator;
+  private authority: DecisionAuthority;
 
   constructor(private pool: Pool, notifications?: NotificationService) {
     this.notifications = notifications ?? new NotificationService(pool);
@@ -114,7 +109,7 @@ export class ShiftSwapService {
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
-    this.validator = new AssignmentValidator(pool);
+    this.authority = new DecisionAuthority(pool);
   }
 
   /**
@@ -191,7 +186,7 @@ export class ShiftSwapService {
       userId: created.targetUserId,
       type: 'shiftswap.requested',
       title: 'Shift swap requested',
-      body: `Someone wants to swap shifts with you (request #${created.id}). Review it to accept or decline.`,
+      body: `${describeSwap(created)}. Review it to accept or decline.`,
     });
 
     return created;
@@ -243,7 +238,7 @@ export class ShiftSwapService {
         userId: declined.requesterUserId,
         type: 'shiftswap.declined',
         title: 'Shift swap declined',
-        body: `Your shift swap request #${declined.id} was declined.`,
+        body: withNote(`${declined.targetName} declined: ${describeSwap(declined)}.`, notes),
       });
       return declined;
     }
@@ -305,7 +300,7 @@ export class ShiftSwapService {
       userId: accepted_.requesterUserId,
       type: 'shiftswap.accepted_by_target',
       title: 'Shift swap accepted',
-      body: `Your shift swap request #${accepted_.id} was accepted and is now awaiting manager approval.`,
+      body: `${accepted_.targetName} accepted, and a manager decides next: ${describeSwap(accepted_)}.`,
     });
     return this.decisions.approveOwnStep(autoApprove, accepted_, (note) =>
       this.approve(id, existing.requesterUserId, note)
@@ -322,7 +317,7 @@ export class ShiftSwapService {
 
   async getById(id: number): Promise<ShiftSwapRequest | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM shift_swap_requests WHERE id = ? LIMIT 1`,
+      `SELECT ${SWAP_COLUMNS} ${SWAP_FROM} WHERE r.id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapShiftSwapRequestRow(rows[0]);
@@ -332,48 +327,58 @@ export class ShiftSwapService {
     filters: {
       userId?: number;
       status?: SwapStatus;
-      /** The caller's own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
+      /** Requests with one of their two shifts from `startDate` to `endDate`. */
+      startDate?: string;
+      endDate?: string;
+      /** `userId` is the caller. Their own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
       visibleTo?: { userId: number; orgUnitIds?: number[] };
     } = {}
   ): Promise<ShiftSwapRequest[]> {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
     if (filters.userId !== undefined) {
-      conditions.push('(requester_user_id = ? OR target_user_id = ?)');
+      conditions.push('(r.requester_user_id = ? OR r.target_user_id = ?)');
       params.push(filters.userId, filters.userId);
     }
     if (filters.status) {
-      conditions.push('status = ?');
+      conditions.push('r.status = ?');
       params.push(filters.status);
+    }
+    if (filters.startDate || filters.endDate) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM shift_assignments sa
+          JOIN shifts s ON s.id = sa.shift_id
+         WHERE sa.id IN (r.requester_assignment_id, r.target_assignment_id)
+           AND s.date BETWEEN ? AND ?)`);
+      params.push(filters.startDate ?? '1000-01-01', filters.endDate ?? '9999-12-31');
     }
     const units = unitCondition('d.org_unit_id', filters.visibleTo?.orgUnitIds);
     if (filters.visibleTo && units) {
       // IS NOT TRUE also excludes a shift whose department belongs to no unit.
-      conditions.push(`(? IN (requester_user_id, target_user_id) OR NOT EXISTS (
+      conditions.push(`(? IN (r.requester_user_id, r.target_user_id) OR NOT EXISTS (
         SELECT 1 FROM shift_assignments sa
           JOIN shifts s ON s.id = sa.shift_id
           LEFT JOIN departments d ON d.id = s.department_id
-         WHERE sa.id IN (requester_assignment_id, target_assignment_id)
+         WHERE sa.id IN (r.requester_assignment_id, r.target_assignment_id)
            AND (${units.sql}) IS NOT TRUE))`);
       params.push(filters.visibleTo.userId, ...units.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const step = filters.visibleTo && (await this.authority.openStep('shift_swap_request_id', filters.visibleTo.userId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM shift_swap_requests${where} ORDER BY created_at DESC LIMIT 500`,
-      params
+      `SELECT ${SWAP_COLUMNS}, ${step?.sql ?? 'NULL'} AS pending_approval_id
+         ${SWAP_FROM}${where} ORDER BY r.created_at DESC, r.id DESC ${UNPAGINATED_LIMIT}`,
+      [...(step?.params ?? []), ...params]
     );
+    assertNotCut(rows, 'swap requests');
     return rows.map(mapShiftSwapRequestRow);
   }
 
-  /**
-   * Verifies both parties would still be compliant after the swap, inside the
-   * transaction that applies it. Returns the first party that would not be.
-   */
-  private async checkSwapCompliance(swap: ShiftSwapRequest, conn: PoolConnection): Promise<SwapRefusal | null> {
+  /** Refuses a swap whose assignments have changed hands, or that gives either person a shift that does not fit them. */
+  private async assertStillFits(swap: ShiftSwapRequest, conn: PoolConnection): Promise<void> {
     const [pairRows] = await conn.execute<RowDataPacket[]>(
-      `SELECT sa.id AS assignment_id, sa.user_id, sa.status, sa.shift_id, s.date, s.start_time, s.end_time
+      `SELECT sa.id AS assignment_id, sa.user_id, sa.status, sa.shift_id
          FROM shift_assignments sa
-         JOIN shifts s ON sa.shift_id = s.id
         WHERE sa.id IN (?, ?)`,
       [swap.requesterAssignmentId, swap.targetAssignmentId]
     );
@@ -401,64 +406,19 @@ export class ShiftSwapService {
       );
     }
 
-    // shift_assignments has a UNIQUE (shift_id, user_id) constraint. If
-    // either party already holds a *different* assignment on the shift
-    // they'd be swapped onto, completing the swap would collide with it.
-    const [dupRows] = await conn.execute<RowDataPacket[]>(
-      `SELECT id, user_id, shift_id FROM shift_assignments
-        WHERE (shift_id = ? AND user_id = ? AND id != ?)
-           OR (shift_id = ? AND user_id = ? AND id != ?)`,
-      [tgtRow.shift_id, swap.requesterUserId, reqRow.assignment_id, reqRow.shift_id, swap.targetUserId, tgtRow.assignment_id]
-    );
-    if (dupRows.length > 0) {
-      const dup = dupRows[0];
-      const who = dup.user_id === swap.requesterUserId ? 'Requester' : 'Target';
-      throw new ConflictError(`${who} is already assigned to the other party's shift (assignment #${dup.id})`);
-    }
-
-    for (const [who, userId, shiftId] of [
-      ['Requester', swap.requesterUserId, tgtRow.shift_id],
-      ['Target', swap.targetUserId, reqRow.shift_id],
-    ] as const) {
-      if (!(await this.validator.canTake(userId, shiftId, conn))) {
-        throw new ConflictError(`${who} cannot take the other shift: absent on its day, or without a skill it requires`);
-      }
-    }
-
-    // Compliance: requester would be working the target shift, target the requester's.
-    const swappedRequester = await evaluateAssignmentCompliance(
+    await assertPlaceable(
       conn,
-      swap.requesterUserId,
-      {
-        date: typeof tgtRow.date === 'string' ? tgtRow.date : DateUtils.fromMySQLDate(tgtRow.date as Date),
-        startTime: tgtRow.start_time as string,
-        endTime: tgtRow.end_time as string,
-      },
-      { excludeAssignmentId: swap.requesterAssignmentId }
+      [
+        { userId: swap.requesterUserId, shiftId: tgtRow.shift_id as number },
+        { userId: swap.targetUserId, shiftId: reqRow.shift_id as number },
+      ],
+      { moving: [swap.requesterAssignmentId, swap.targetAssignmentId] }
     );
-    if (!swappedRequester.ok) {
-      return { party: 'Requester', userId: swap.requesterUserId, violations: swappedRequester.violations };
-    }
-    const swappedTarget = await evaluateAssignmentCompliance(
-      conn,
-      swap.targetUserId,
-      {
-        date: typeof reqRow.date === 'string' ? reqRow.date : DateUtils.fromMySQLDate(reqRow.date as Date),
-        startTime: reqRow.start_time as string,
-        endTime: reqRow.end_time as string,
-      },
-      { excludeAssignmentId: swap.targetAssignmentId }
-    );
-    if (!swappedTarget.ok) {
-      return { party: 'Target', userId: swap.targetUserId, violations: swappedTarget.violations };
-    }
-    return null;
   }
 
   /**
    * Approves a swap. Atomically rewrites the `user_id` on both assignments,
-   * runs compliance checks against the swapped state, and rolls back if
-   * either user would violate working-time rules under the new shift.
+   * and rolls back if either person cannot take the other shift.
    */
   async approve(
     id: number,
@@ -473,15 +433,14 @@ export class ShiftSwapService {
     const pendingApprovalId = await this.findPendingApprovalId(id);
     if (pendingApprovalId === null) throw new ConflictError('No pending approval found for this shift swap');
 
-    let refusal: SwapRefusal | null = null;
+    // Read ahead of the transaction: a plain read inside it would fix its view before the locks are held.
+    const [held] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT shift_id FROM shift_assignments WHERE id IN (?, ?)`,
+      [existingForAuth.requesterAssignmentId, existingForAuth.targetAssignmentId]
+    );
     const decision = await withTransaction(this.pool, async (conn) => {
-      // Of two approvals that move the same person, the second must wait for the
-      // first and then see its result, or together they could exceed a weekly
-      // limit. First, because the snapshot is taken by the first plain read.
-      await conn.execute<RowDataPacket[]>(
-        `SELECT id FROM shift_assignments WHERE user_id IN (?, ?) FOR UPDATE`,
-        [existingForAuth.requesterUserId, existingForAuth.targetUserId]
-      );
+      await lockOpenShifts(conn, held.map((row) => row.shift_id as number));
+      await lockPersons(conn, [existingForAuth.requesterUserId, existingForAuth.targetUserId]);
       const result = await this.decisions.decidePendingApproval(
         conn,
         pendingApprovalId,
@@ -496,18 +455,15 @@ export class ShiftSwapService {
       if (!result.isFinalStep) return result;
 
       const [rows] = await conn.execute<RowDataPacket[]>(
-        `SELECT * FROM shift_swap_requests WHERE id = ? FOR UPDATE`,
+        `SELECT status FROM shift_swap_requests WHERE id = ? FOR UPDATE`,
         [id]
       );
-      const swap = mapShiftSwapRequestRow(rows[0]);
-      if (swap.status !== 'pending') {
-        throw new ConflictError(`Cannot approve swap in status '${swap.status}'`);
+      if (rows[0].status !== 'pending') {
+        throw new ConflictError(`Cannot approve swap in status '${rows[0].status}'`);
       }
+      const swap = existingForAuth;
 
-      refusal = await this.checkSwapCompliance(swap, conn);
-      if (refusal) {
-        throw new ConflictError(`${refusal.party} would violate compliance: ${refusal.violations[0].code}`);
-      }
+      await this.assertStillFits(swap, conn);
 
       // Swap the user_id on both assignments.
       await conn.execute(
@@ -527,7 +483,10 @@ export class ShiftSwapService {
       );
       return result;
     }).catch(async (error) => {
-      if (refusal) await recordComplianceViolations(this.pool, refusal.userId, refusal.violations);
+      if (error instanceof PlacementRefusedError) {
+        const broken = error.violations.filter((v): v is ComplianceViolation => 'details' in v);
+        if (broken.length > 0) await recordComplianceViolations(this.pool, error.userId, broken);
+      }
       throw error;
     });
     const refreshed = await this.getById(id);
@@ -548,18 +507,14 @@ export class ShiftSwapService {
       after: { status: 'approved', reviewerId },
     });
 
-    this.notifications.notifyAsync({
-      userId: refreshed.requesterUserId,
-      type: 'shiftswap.approved',
-      title: 'Shift swap approved',
-      body: `Your shift swap request #${refreshed.id} has been approved.`,
-    });
-    this.notifications.notifyAsync({
-      userId: refreshed.targetUserId,
-      type: 'shiftswap.approved',
-      title: 'Shift swap approved',
-      body: `A shift swap request involving your assignment (#${refreshed.id}) has been approved.`,
-    });
+    for (const userId of [refreshed.requesterUserId, refreshed.targetUserId]) {
+      this.notifications.notifyAsync({
+        userId,
+        type: 'shiftswap.approved',
+        title: 'Shift swap approved',
+        body: withNote(`${describeSwap(refreshed)}.`, notes),
+      });
+    }
 
     return refreshed;
   }
@@ -611,7 +566,7 @@ export class ShiftSwapService {
       userId: refreshed.requesterUserId,
       type: 'shiftswap.declined',
       title: 'Shift swap declined',
-      body: `Your shift swap request #${refreshed.id} has been declined.`,
+      body: withNote(`${describeSwap(refreshed)}.`, notes),
     });
 
     return refreshed;

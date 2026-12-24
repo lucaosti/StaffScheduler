@@ -62,6 +62,7 @@ describe('PolicyService', () => {
         [
           { policy_key: 'max_hours_week', policy_value: '{"hours":48}' },
           { policy_key: 'min_rest_hours', policy_value: '{"hours":11}' },
+          { policy_key: 'min_rest_hours', policy_value: '{"hours":12}' },
         ],
         null,
       ] as Tuple);
@@ -72,8 +73,8 @@ describe('PolicyService', () => {
       ]);
 
       expect(values).toEqual({
-        max_hours_week: { hours: 48 },
-        min_rest_hours: { hours: 11 },
+        max_hours_week: [{ hours: 48 }],
+        min_rest_hours: [{ hours: 11 }, { hours: 12 }],
       });
       const [sql, params] = execute.mock.calls[0];
       expect(sql).toContain("scope_type = 'global'");
@@ -90,16 +91,6 @@ describe('PolicyService', () => {
 });
 
 describe('PolicyExceptionService', () => {
-  it('hasApproved matches the person as well as the target', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 1 }], null] as Tuple);
-    const service = new PolicyExceptionService(pool);
-    const ok = await service.hasApproved(1, 'shift_assignment', 100, 7);
-    expect(ok).toBe(true);
-    expect(execute.mock.calls[0][0]).toContain('user_id = ?');
-    expect(execute.mock.calls[0][1]).toEqual([1, 'shift_assignment', 100, 7]);
-  });
-
   it('bounds the list by the unit of the shift, or by the units of the requester', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);

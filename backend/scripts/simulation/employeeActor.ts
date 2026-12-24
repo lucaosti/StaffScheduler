@@ -36,8 +36,6 @@ export interface RoundContext {
   requestsMin: number;
   requestsMax: number;
   ledger: Ledger;
-  /** A global policy employees may ask an exception to (created by the admin). */
-  exceptionPolicyId: number | null;
 }
 
 interface AssignmentRow {
@@ -237,28 +235,6 @@ async function routine(world: World, me: Actor, rng: Rng, ctx: RoundContext, tho
           ledger.calendarTokens.set(token.body.data.id, false);
           const dead = await anonymous.get('/calendar/feed.ics', { token: token.body.data.token });
           if (dead.status === 200) world.dbFinding(`calendar token #${token.body.data.id}`, 'a revoked token still serves the feed');
-        }
-      }
-    }
-  }
-
-  // A policy exception for myself, sometimes withdrawn before a decision
-  // (thorough: two, the second withdrawn).
-  const exceptions = ctx.exceptionPolicyId === null ? 0 : thorough ? 2 : rng.chance(0.08) ? 1 : 0;
-  for (let i = 0; i < exceptions; i++) {
-    const ex = await c.post<{ id: number }>('/policies/exceptions', {
-      policyId: ctx.exceptionPolicyId,
-      targetType: 'user',
-      targetId: me.userId,
-      userId: me.userId,
-      reason: `[SIM] exception ${i + 1}`,
-    });
-    if (world.outcome(me, ex, 'policy_exception.create')) {
-      const id = ex.body.data!.id;
-      ctx.ledger.policyExceptions.set(id, 'pending');
-      if (i === 1 || rng.chance(0.25)) {
-        if (world.outcome(me, await c.post(`/policies/exceptions/${id}/cancel`), 'policy_exception.cancel')) {
-          ctx.ledger.policyExceptions.set(id, 'cancelled');
         }
       }
     }

@@ -3,7 +3,7 @@
  *
  * The Attendance page reads three things — the current user's records, the
  * approval queue (only for approvers), and a cost estimate (only for cost
- * readers) — and mutates them via clock-in/out, approve/reject and correct. Previously
+ * readers) — and mutates them via clock-in/out, approve/reject and add/correct. Previously
  * each was a hand-written load with its own flags and every action re-invoked
  * `load()`/`loadCost()` by hand. These hooks turn that into queries gated by
  * permission (`enabled`) plus mutations that invalidate the attendance keys, so
@@ -23,6 +23,7 @@ import {
   getAttendanceRecords,
   approveAttendance,
   rejectAttendance,
+  addAttendance,
   correctAttendance,
   getCostEstimate,
   getTimesheet,
@@ -30,35 +31,36 @@ import {
   closePeriod,
   reopenPeriod,
   type AttendanceCorrection,
+  type AttendanceFilters,
   type PeriodInput,
 } from '../services/attendanceService';
 
 const attendanceKeys = {
   all: ['attendance'] as const,
-  records: (userId?: number) => ['attendance', 'records', userId ?? null] as const,
-  review: (status: AttendanceRecord['status']) => ['attendance', 'review', status] as const,
+  records: (filters: AttendanceFilters) => ['attendance', 'records', filters] as const,
+  review: (filters: AttendanceFilters) => ['attendance', 'review', filters] as const,
   cost: (startDate: string, endDate: string) => ['attendance', 'cost', startDate, endDate] as const,
   timesheet: (period: PeriodInput) => ['attendance', 'timesheet', period] as const,
   periods: ['attendance', 'periods'] as const,
 };
 
-/** The current user's attendance records. */
-export function useMyAttendanceQuery(userId?: number) {
+/** The attendance records of one user, the current one. */
+export function useMyAttendanceQuery(filters: AttendanceFilters) {
   return useQuery({
-    queryKey: attendanceKeys.records(userId),
+    queryKey: attendanceKeys.records(filters),
     queryFn: async (): Promise<AttendanceRecord[]> => {
-      const res = await getAttendanceRecords({ userId });
+      const res = await getAttendanceRecords(filters);
       return res.data ?? [];
     },
   });
 }
 
-/** The records of one status a reviewer can act on; only fetched for approvers. */
-export function useAttendanceReviewQuery(enabled: boolean, status: AttendanceRecord['status']) {
+/** The records a reviewer can act on; only fetched for approvers. */
+export function useAttendanceReviewQuery(enabled: boolean, filters: AttendanceFilters) {
   return useQuery({
-    queryKey: attendanceKeys.review(status),
+    queryKey: attendanceKeys.review(filters),
     queryFn: async (): Promise<AttendanceRecord[]> => {
-      const res = await getAttendanceRecords({ status });
+      const res = await getAttendanceRecords(filters);
       return res.data ?? [];
     },
     enabled,
@@ -93,7 +95,7 @@ export function useClosedPeriodsQuery() {
   });
 }
 
-/** Clock-in / clock-out / approve / reject / correct — each invalidates attendance data. */
+/** Clock-in / clock-out / approve / reject / add / correct — each invalidates attendance data. */
 export function useAttendanceMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
@@ -111,13 +113,14 @@ export function useAttendanceMutations() {
       decision === 'approve' ? approveAttendance(id) : rejectAttendance(id),
     onSuccess: invalidate,
   });
-  const correctMutation = useMutation({
-    mutationFn: ({ id, correction }: { id: number | string; correction: AttendanceCorrection }) =>
-      correctAttendance(id, correction),
+  /** Corrects the record with this id; without one, adds a record for the person. */
+  const saveMutation = useMutation({
+    mutationFn: ({ id, userId, times }: { id?: number | string; userId: number; times: AttendanceCorrection }) =>
+      id === undefined ? addAttendance({ userId, ...times }) : correctAttendance(id, times),
     onSuccess: invalidate,
   });
 
-  return { clockInMutation, clockOutMutation, decisionMutation, correctMutation };
+  return { clockInMutation, clockOutMutation, decisionMutation, saveMutation };
 }
 
 /** Closing and reopening a period, which also changes what can be corrected. */

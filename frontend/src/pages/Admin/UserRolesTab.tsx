@@ -55,6 +55,16 @@ const UserRolesTab: React.FC<Props> = ({ selectedUser, onSelectUser, onClearUser
   }>({ roleId: '', scopeOrgUnitId: '', expiresAt: '', justification: '' });
   const granting = grantRole.isPending;
 
+  // Permissions add up, so a role held everywhere undoes the limit of one given for a unit.
+  const permissionsOf = (roleId: number) => roles.find((r) => r.id === roleId)?.permissions ?? [];
+  const limitedToUnit = [
+    ...userRoles.filter((ur) => ur.scopeOrgUnitId).map((ur) => ur.roleId),
+    ...(grantForm.roleId !== '' && grantForm.scopeOrgUnitId !== '' ? [grantForm.roleId] : []),
+  ].flatMap(permissionsOf);
+  const undoingLimit = userRoles.filter(
+    (ur) => !ur.scopeOrgUnitId && permissionsOf(ur.roleId).some((code) => limitedToUnit.includes(code))
+  );
+
   const [revokeTarget, setRevokeTarget] = useState<UserRoleAssignment | null>(null);
   const [revokeJustification, setRevokeJustification] = useState('');
   const revoking = revokeRole.isPending;
@@ -229,6 +239,12 @@ const UserRolesTab: React.FC<Props> = ({ selectedUser, onSelectUser, onClearUser
                 </QueryState>
               </div>
             </div>
+
+            {undoingLimit.length > 0 && (
+              <div className="alert alert-warning" role="alert">
+                {t('admin.rbac.userRoles.notLimited', { roles: undoingLimit.map((ur) => ur.roleName).join(', ') })}
+              </div>
+            )}
 
             {/* Grant new role */}
             <div className="card">

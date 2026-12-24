@@ -38,7 +38,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { NotFoundError, ValidationError } from '../errors';
+import { NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import type { SqlParam } from '../types';
@@ -75,15 +75,6 @@ export interface EmploymentContract extends ContractLimits {
   name: string;
   description: string | null;
   isActive: boolean;
-}
-
-export interface ContractAssignment {
-  id: number;
-  userId: number;
-  contractId: number;
-  contractName: string;
-  effectiveFrom: string;
-  effectiveTo: string | null;
 }
 
 const mapContract = (row: RowDataPacket): EmploymentContract => ({
@@ -187,79 +178,6 @@ export class EmploymentContractService {
     return this.getById(id);
   }
 
-  /** Contract assignments for a user, newest first. */
-  async assignmentsForUser(userId: number): Promise<ContractAssignment[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT uec.id, uec.user_id, uec.contract_id, c.name AS contract_name,
-              uec.effective_from, uec.effective_to
-         FROM user_employment_contracts uec
-         JOIN employment_contracts c ON c.id = uec.contract_id
-        WHERE uec.user_id = ?
-        ORDER BY uec.effective_from DESC`,
-      [userId]
-    );
-    return rows.map((r) => ({
-      id: r.id as number,
-      userId: r.user_id as number,
-      contractId: r.contract_id as number,
-      contractName: r.contract_name as string,
-      // mysql2 materializes a DATE column as a `Date`, so `String(...)` gives
-      // "Sat Jan 01 2033 ..." and slicing it yields "Sat Jan 01". The same trap
-      // that produced `Invalid time value` in conflict detection; DateUtils
-      // exists for exactly this, and reads LOCAL components rather than
-      // `toISOString()`, which rolls back a day in any positive UTC offset.
-      effectiveFrom: DateUtils.toDateString(r.effective_from),
-      effectiveTo: r.effective_to === null ? null : DateUtils.toDateString(r.effective_to),
-    }));
-  }
-
-  /**
-   * Assigns a contract to a user for a period.
-   *
-   * Overlap is rejected rather than silently allowed: two contracts in force
-   * at once has no defined meaning, and the resolver below would quietly pick
-   * the intersection of both — an answer nobody asked for. MySQL has no
-   * exclusion constraint, so the check is here.
-   */
-  async assign(input: {
-    userId: number;
-    contractId: number;
-    effectiveFrom: string;
-    effectiveTo?: string | null;
-  }): Promise<ContractAssignment> {
-    const effectiveTo = input.effectiveTo ?? null;
-    if (effectiveTo !== null && effectiveTo < input.effectiveFrom) {
-      throw new ValidationError('effectiveTo must not be before effectiveFrom');
-    }
-
-    // Half-open comparison against an open-ended end: `effective_to IS NULL`
-    // means "still in force", so it overlaps anything starting after it.
-    const [clash] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id FROM user_employment_contracts
-        WHERE user_id = ?
-          AND effective_from <= COALESCE(?, '9999-12-31')
-          AND COALESCE(effective_to, '9999-12-31') >= ?
-        LIMIT 1`,
-      [input.userId, effectiveTo, input.effectiveFrom]
-    );
-    if (clash.length > 0) {
-      throw new ValidationError(
-        'This period overlaps an existing contract assignment for the user'
-      );
-    }
-
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from, effective_to)
-       VALUES (?, ?, ?, ?)`,
-      [input.userId, input.contractId, input.effectiveFrom, effectiveTo]
-    );
-    logger.info(`Contract ${input.contractId} assigned to user ${input.userId}`);
-    const all = await this.assignmentsForUser(input.userId);
-    const created = all.find((a) => a.id === res.insertId);
-    if (!created) throw new Error('Failed to retrieve contract assignment after insert');
-    return created;
-  }
-
   /**
    * The limits to enforce for each user over a scheduling period, which users'
    * contracts cover the WHOLE period, and the contracts themselves with their
@@ -267,7 +185,8 @@ export class EmploymentContractService {
    *
    * `limits` holds the tightest bound in force at any point in
    * `[startDate, endDate]` — see the module note for why conservative rather
-   * than per-shift. Users with no contract are absent from it; callers apply
+   * than per-shift. A contract made inactive still limits the people on it: it
+   * only takes nobody new. Users with no contract are absent from it; callers apply
    * their own defaults, which keeps this answer honest (no contract is not the
    * same as a contract with no limits).
    *
@@ -304,7 +223,6 @@ export class EmploymentContractService {
          FROM user_employment_contracts uec
          JOIN employment_contracts c ON c.id = uec.contract_id
         WHERE uec.user_id IN (${inClause(ids)})
-          AND c.is_active = 1
           AND uec.effective_from <= ?
           AND COALESCE(uec.effective_to, '9999-12-31') >= ?`,
       params

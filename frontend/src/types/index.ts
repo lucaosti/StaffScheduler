@@ -31,6 +31,7 @@ import type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -38,6 +39,7 @@ import type {
   ScheduleWithShifts,
   GenerationResult,
   AvailableEmployee,
+  SoftRuleBreach,
   Geofence,
   GeoPoint,
   KioskDevice,
@@ -54,6 +56,7 @@ export type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -61,6 +64,7 @@ export type {
   ScheduleWithShifts,
   GenerationResult,
   AvailableEmployee,
+  SoftRuleBreach,
   Geofence,
   GeoPoint,
   KioskDevice,
@@ -136,8 +140,8 @@ export interface AttendanceRecord {
   clockOut?: string | Date | null;
   /** The geofence that contained the punch; null when none was checked. */
   geofenceId?: ID | null;
-  /** Where the record was opened: the employee's own device or a shared kiosk. */
-  source?: 'self' | 'kiosk';
+  /** Where the record was opened: the employee's own device, a shared kiosk, or added by a reviewer. */
+  source?: 'self' | 'kiosk' | 'manual';
   kioskDeviceId?: ID | null;
   status: 'pending' | 'approved' | 'rejected';
   reviewerId?: ID | null;
@@ -215,6 +219,13 @@ export type InitialCredential = { password: string } | { sendInvitation: true };
 /** An answer that may carry an invitation: `null` when it was emailed, otherwise the one-time link to hand over. */
 export interface Invited {
   invitationLink?: string | null;
+}
+
+/** What a CSV import created. */
+export interface CsvImportResult {
+  inserted: number;
+  /** One-time links to hand over; empty when the invitations were emailed. */
+  invitationLinks?: Array<{ email: string; link: string }>;
 }
 
 // Authentication types

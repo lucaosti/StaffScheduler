@@ -13,16 +13,16 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
+import { todayIso } from '../../utils/format';
 import ShiftSwaps from './ShiftSwaps';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
-let permissions: string[] = [];
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 5, permissions } }),
+  useAuth: () => ({ user: { id: 5, permissions: [] } }),
 }));
 
 const getMyAssignments = jest.fn();
@@ -42,8 +42,6 @@ const getSwapRequests = jest.fn();
 const getSwapCandidates = jest.fn();
 const createSwapRequest = jest.fn();
 const respondToSwap = jest.fn();
-const approveSwap = jest.fn();
-const declineSwap = jest.fn();
 const cancelSwap = jest.fn();
 const getOpenOffers = jest.fn();
 const createOpenOffer = jest.fn();
@@ -56,13 +54,19 @@ jest.mock('../../services/shiftSwapService', () => ({
   getSwapCandidates: (...a: unknown[]) => getSwapCandidates(...a),
   createSwapRequest: (...a: unknown[]) => createSwapRequest(...a),
   respondToSwap: (...a: unknown[]) => respondToSwap(...a),
-  approveSwap: (...a: unknown[]) => approveSwap(...a),
-  declineSwap: (...a: unknown[]) => declineSwap(...a),
   cancelSwap: (...a: unknown[]) => cancelSwap(...a),
   getOpenOffers: (...a: unknown[]) => getOpenOffers(...a),
   createOpenOffer: (...a: unknown[]) => createOpenOffer(...a),
   claimOpenOffer: (...a: unknown[]) => claimOpenOffer(...a),
   cancelOpenOffer: (...a: unknown[]) => cancelOpenOffer(...a),
+}));
+
+const approvePendingItem = jest.fn();
+const rejectPendingItem = jest.fn();
+jest.mock('../../services/pendingApprovalService', () => ({
+  __esModule: true,
+  approvePendingItem: (...a: unknown[]) => approvePendingItem(...a),
+  rejectPendingItem: (...a: unknown[]) => rejectPendingItem(...a),
 }));
 
 const myShift = {
@@ -105,9 +109,13 @@ const offer = (over: Record<string, unknown> = {}) => ({
 const swapRequest = (over: Record<string, unknown> = {}) => ({
   id: 3,
   requesterUserId: 5,
+  requesterName: 'Olive Own',
   requesterAssignmentId: 1,
+  requesterShift: { date: '2033-04-01', startTime: '09:00:00', endTime: '17:00:00', departmentName: 'Ward A' },
   targetUserId: 9,
+  targetName: 'Grace Hopper',
   targetAssignmentId: 2,
+  targetShift: { date: '2033-04-02', startTime: '13:00:00', endTime: '21:00:00', departmentName: 'Ward B' },
   // A freshly created swap sits here — awaiting the target's response — not
   // in front of a manager (#522).
   status: 'pending_target',
@@ -122,7 +130,6 @@ const swapRequest = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  permissions = [];
   getMyAssignments.mockReset().mockImplementation(() => okResponse([myShift]));
   getSwapRequests.mockReset().mockImplementation(() => okResponse([swapRequest()]));
   getSwapCandidates
@@ -130,8 +137,8 @@ beforeEach(() => {
     .mockImplementation(() => okResponse({ candidates: [candidate], truncated: false }));
   createSwapRequest.mockReset().mockImplementation(() => okResponse(swapRequest()));
   respondToSwap.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'pending' })));
-  approveSwap.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'approved' })));
-  declineSwap
+  approvePendingItem.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'approved' })));
+  rejectPendingItem
     .mockReset()
     .mockImplementation(() => okResponse(swapRequest({ status: 'declined', declinedBy: 'manager' })));
   cancelSwap.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'cancelled' })));
@@ -141,6 +148,16 @@ beforeEach(() => {
   createOpenOffer.mockReset().mockImplementation(() => okResponse(offer()));
   claimOpenOffer.mockReset().mockImplementation(() => okResponse(swapRequest({ status: 'pending' })));
   cancelOpenOffer.mockReset().mockImplementation(() => okResponse(offer({ status: 'cancelled' })));
+});
+
+it('lists the requests for shifts from today, and for the dates the person asks for (#1215)', async () => {
+  render(<ShiftSwaps />);
+  await waitFor(() => expect(getSwapRequests).toHaveBeenLastCalledWith({ startDate: todayIso() }));
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-01-31' } });
+  await waitFor(() =>
+    expect(getSwapRequests).toHaveBeenLastCalledWith({ startDate: '2026-01-01', endDate: '2026-01-31' })
+  );
 });
 
 describe('proposing', () => {
@@ -288,29 +305,53 @@ describe('deciding (the manager step, after the target has accepted)', () => {
     await waitFor(() => expect(cancelSwap).toHaveBeenCalledWith(3));
   });
 
-  it('offers no decision to someone without shiftswap.approve', async () => {
-    getSwapRequests.mockImplementation(() => okResponse([swapRequest({ status: 'pending' })]));
+  it('names the people and the shift each of them gives', async () => {
+    getSwapRequests.mockImplementation(() => okResponse([swapRequest({ requesterUserId: 8 })]));
     render(<ShiftSwaps />);
-    await screen.findByRole('button', { name: 'Withdraw' });
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: /^Olive Own/ })).toHaveTextContent(
+      'Gives 2033-04-01 09:00–17:00 — Ward A'
+    );
+    expect(screen.getByRole('cell', { name: /^Grace Hopper/ })).toHaveTextContent(
+      'Gives 2033-04-02 13:00–21:00 — Ward B'
+    );
   });
 
-  it('approves and declines with the permission', async () => {
-    getSwapRequests.mockImplementation(() => okResponse([swapRequest({ status: 'pending' })]));
-    permissions = ['shiftswap.approve'];
+  it('offers no decision where the server does not give it to the caller', async () => {
+    getSwapRequests.mockImplementation(() =>
+      okResponse([swapRequest({ requesterUserId: 8, status: 'pending', pendingApprovalId: null })])
+    );
     render(<ShiftSwaps />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(approveSwap).toHaveBeenCalledWith(3, undefined));
+    await screen.findByText('Awaiting approval');
+    expect(screen.queryByRole('button', { name: /^(Approve|Reject)/ })).not.toBeInTheDocument();
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
-    await waitFor(() => expect(declineSwap).toHaveBeenCalledWith(3, undefined));
+  it('approves and rejects, each with its note', async () => {
+    getSwapRequests.mockImplementation(() =>
+      okResponse([swapRequest({ requesterUserId: 8, status: 'pending', pendingApprovalId: 31 })])
+    );
+    render(<ShiftSwaps />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve — Olive Own ↔ Grace Hopper' }));
+    await userEvent.type(screen.getByLabelText(/note/i), 'Fine');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm approve' }));
+    await waitFor(() => expect(approvePendingItem).toHaveBeenCalledWith(31, 'Fine'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /^Reject/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm reject' }));
+    await waitFor(() => expect(rejectPendingItem).toHaveBeenCalledWith(31, undefined));
+  });
+
+  it('shows the note of the person who decided', async () => {
+    getSwapRequests.mockImplementation(() =>
+      okResponse([swapRequest({ status: 'declined', declinedBy: 'manager', reviewNotes: 'Ward B is short' })])
+    );
+    render(<ShiftSwaps />);
+    expect(await screen.findByText('Ward B is short')).toBeInTheDocument();
   });
 
   /**
    * Once the target has already accepted, the remaining decision belongs to
-   * a manager: `approve`/`decline` are gated on `shiftswap.approve`. The
-   * target — who already had their own say at the pending_target step — is
+   * a manager. The target — who already had their own say at the pending_target step — is
    * told plainly that a manager decides this, rather than being shown
    * buttons that would 403 or an empty cell that reads as a broken page.
    */
@@ -321,7 +362,7 @@ describe('deciding (the manager step, after the target has accepted)', () => {
     render(<ShiftSwaps />);
 
     expect(await screen.findByText('A manager decides this')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Approve/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument();
   });
 

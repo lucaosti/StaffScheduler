@@ -116,8 +116,9 @@ describe('EmployeeService', () => {
 
   it('addEmployeeSkill upserts via INSERT ... ON DUPLICATE', async () => {
     pool.execute = jest.fn().mockResolvedValue([{ affectedRows: 1 }, null]);
-    await service.addEmployeeSkill(7, 3, 5);
-    const sql = (pool.execute as jest.Mock).mock.calls[0][0] as string;
+    await service.addEmployeeSkill(7, { skillId: 3, proficiencyLevel: 5, validUntil: '2027-01-31' });
+    const [sql, params] = (pool.execute as jest.Mock).mock.calls[0];
+    expect(params).toEqual([7, 3, 5, null, '2027-01-31']);
     expect(sql).toMatch(/INSERT INTO user_skills/);
     expect(sql).toMatch(/ON DUPLICATE KEY UPDATE/);
   });

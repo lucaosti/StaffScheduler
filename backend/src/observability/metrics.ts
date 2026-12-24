@@ -18,8 +18,10 @@
  *     pool exhaustion (the classic cause of latency cliffs here) is visible;
  *   - optimization_queue_depth — how many optimization jobs are waiting, the
  *     signal that the single-concurrency worker is falling behind;
+ *   - redis_connected / redis_reconnect_attempts_total — the shared Redis
+ *     connection's state and its attempts to come back after an outage;
  *   - optimization_withheld_assignments_total — generated assignments the
- *     post-solve compliance check refused, by rule (#963);
+ *     check before persisting refused, by rule (#963);
  *   - approval_escalations_total and approval_escalation_last_run_timestamp_seconds
  *     — steps handed over for being overdue, and proof that the check still runs.
  *
@@ -93,17 +95,59 @@ const optimizationQueueDepth = new client.Gauge({
 });
 
 /**
- * Generated assignments the post-solve compliance check withheld (#963), by
- * the ComplianceEngine rule they would have broken.
+ * Whether the shared Redis connection is up (1) or not (0), and how many
+ * times it has tried to come back (#969). Together they distinguish "Redis is
+ * down and we are retrying" from "Redis is down and we have stopped" — the
+ * second used to be the silent default after ~11 s of outage.
+ */
+const redisConnected = new client.Gauge({
+  name: 'redis_connected',
+  help: 'Whether the shared Redis connection is ready (1) or not (0)',
+  registers: [registry],
+});
+const redisReconnectAttempts = new client.Counter({
+  name: 'redis_reconnect_attempts_total',
+  help: 'Reconnection attempts made by the shared Redis connection',
+  registers: [registry],
+});
+
+/**
+ * Request-path operations served from the in-process fallback instead of
+ * Redis (#970), by why: `unavailable` (connection down), `bypassed` (inside
+ * the window after a failed command), `error` (the command itself failed or
+ * timed out). A small fixed label set, never the key or the command.
+ */
+const redisFallbacks = new client.Counter({
+  name: 'redis_fallback_total',
+  help: 'Request-path cache operations served in-process instead of by Redis',
+  labelNames: ['reason'] as const,
+  registers: [registry],
+});
+
+export function countRedisFallback(reason: 'unavailable' | 'bypassed' | 'error'): void {
+  redisFallbacks.inc({ reason });
+}
+
+export function setRedisConnected(connected: boolean): void {
+  redisConnected.set(connected ? 1 : 0);
+}
+
+export function countRedisReconnectAttempt(): void {
+  redisReconnectAttempts.inc();
+}
+
+/**
+ * Generated assignments the check before persisting withheld (#963), by the
+ * rule they would have broken (see services/placement.ts).
  *
  * Labelled by rule only — never by schedule, shift or person, which are
- * unbounded. A non-zero rate means an engine or the problem builder disagrees
- * with ComplianceEngine about someone's work, which is a defect to chase, not
- * a normal condition: the counter is how that becomes visible across runs.
+ * unbounded. One now and then is someone booked while the solver ran. A steady
+ * rate means an engine or the problem builder disagrees with the check about
+ * someone's work, which is a defect to chase: the counter makes it visible.
  */
 const withheldAssignments = new client.Counter({
   name: 'optimization_withheld_assignments_total',
-  help: 'Generated assignments withheld by the post-solve compliance check, by rule',
+  help: 'Generated assignments withheld by the check before persisting, by rule',
   labelNames: ['rule'] as const,
   registers: [registry],
 });

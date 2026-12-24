@@ -63,6 +63,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null]) // dup check
       .mockResolvedValueOnce([{ insertId: 7 }, null]) // insert user
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept link
       .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
@@ -95,6 +96,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null])
       .mockResolvedValueOnce([{ insertId: 7 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[{ org_unit_id: 4 }, { org_unit_id: 5 }, { org_unit_id: 4 }], null]);
     execute

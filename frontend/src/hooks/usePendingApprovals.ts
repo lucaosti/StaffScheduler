@@ -4,8 +4,7 @@
  * Covers the page's main queue, keyed by the pending/all filter so switching it
  * refetches. The per-row chain-of-command panel stays imperative in the page —
  * it is genuinely on-demand detail loaded on expand, not the mount-load-refetch
- * boilerplate this migration targets. Decision mutations invalidate this key so
- * the queue refreshes from one place.
+ * boilerplate this migration targets.
  *
  * @author Luca Ostinelli
  */
@@ -20,6 +19,9 @@ import {
   rejectPendingItem,
   type PendingApprovalItem,
 } from '../services/pendingApprovalService';
+import { invalidateScheduleDependents } from './useSchedulePage';
+import { swapKeys } from './useShiftSwaps';
+import { timeOffKeys } from './useTimeOff';
 
 export const pendingApprovalsKey = ['pending-approvals'] as const;
 
@@ -37,13 +39,18 @@ export function usePendingApprovalsQuery(filter: 'pending' | 'all') {
 
 /**
  * Approve / reject / keep / delegate / open-to-structure a queue item. Each
- * invalidates the whole `pending-approvals` family (both the pending-only
- * and all filter variants), since a decision on one filtered view is exactly
- * what every other filtered view needs to know about.
+ * refreshes the inbox and the request pages, which show who may decide and
+ * what was decided, and the schedule views: an approval moves shifts.
  */
 export function usePendingApprovalMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: pendingApprovalsKey });
+  const invalidate = () =>
+    Promise.all([
+      ...[pendingApprovalsKey, timeOffKeys.all, swapKeys.all].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey })
+      ),
+      invalidateScheduleDependents(queryClient),
+    ]);
 
   return {
     approve: useMutation({

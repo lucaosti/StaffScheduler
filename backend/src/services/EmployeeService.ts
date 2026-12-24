@@ -13,7 +13,7 @@
 import { Pool } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { UserService } from './UserService';
-import type { EmployeeSkill } from '@staff-scheduler/shared';
+import type { EmployeeSkill, EmployeeSkillInput } from '@staff-scheduler/shared';
 import { User, CreatedUser, CreateUserRequest, UpdateUserRequest } from '../types';
 import { logger } from '../config/logger';
 
@@ -198,7 +198,9 @@ export class EmployeeService {
           s.id,
           s.name,
           s.description,
-          us.proficiency_level AS proficiencyLevel
+          us.proficiency_level AS proficiencyLevel,
+          DATE_FORMAT(us.valid_from, '%Y-%m-%d') AS validFrom,
+          DATE_FORMAT(us.valid_until, '%Y-%m-%d') AS validUntil
         FROM user_skills us
         INNER JOIN skills s ON us.skill_id = s.id
         WHERE us.user_id = ?
@@ -212,21 +214,18 @@ export class EmployeeService {
     }
   }
 
-  /**
-   * Adds a skill to an employee
-   * 
-   * @param employeeId - Employee ID
-   * @param skillId - Skill ID
-   * @param proficiencyLevel - Proficiency level (1-5)
-   * @returns Promise resolving when complete
-   */
-  async addEmployeeSkill(employeeId: number, skillId: number, proficiencyLevel?: number): Promise<void> {
+  /** Gives a skill to an employee, or replaces the level and the validity of one already held. */
+  async addEmployeeSkill(
+    employeeId: number,
+    { skillId, proficiencyLevel, validFrom, validUntil }: EmployeeSkillInput
+  ): Promise<void> {
     try {
       await this.pool.execute(
-        `INSERT INTO user_skills (user_id, skill_id, proficiency_level)
-        VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE proficiency_level = VALUES(proficiency_level)`,
-        [employeeId, skillId, proficiencyLevel || 1]
+        `INSERT INTO user_skills (user_id, skill_id, proficiency_level, valid_from, valid_until)
+        VALUES (?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE proficiency_level = VALUES(proficiency_level),
+          valid_from = VALUES(valid_from), valid_until = VALUES(valid_until)`,
+        [employeeId, skillId, proficiencyLevel, validFrom ?? null, validUntil ?? null]
       );
       logger.info(`Skill ${skillId} added to employee ${employeeId}`);
     } catch (error) {

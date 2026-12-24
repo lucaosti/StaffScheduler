@@ -13,7 +13,8 @@ const setup = ({ shifts = [] as object[], assignments = [] as object[], schedule
   const execute = jest.fn(async (sql: string, params?: unknown[]) => {
     statements.push([sql.replace(/\s+/g, ' ').trim(), params]);
     if (sql.includes('COUNT(*)')) return [[{ total: '3' }], null];
-    if (sql.includes('STRAIGHT_JOIN')) return [[{ status: schedule }], null];
+    if (sql.startsWith('SELECT schedule_id')) return [[{ schedule_id: 1 }], null];
+    if (sql.includes('FROM schedules')) return [[{ status: schedule }], null];
     if (sql.startsWith('SELECT s.id')) return [shifts, null];
     if (sql.includes('FROM shift_assignments')) return [assignments, null];
     return [{ affectedRows: 1 }, null];
@@ -33,8 +34,8 @@ it('cancels the open assignments, read again once their shifts are locked', asyn
     assignments: [{ id: 40, status: 'pending' }, { id: 50, status: 'confirmed' }],
   });
   expect(await cancelFutureAssignments(db, 7)).toEqual([40, 50]);
-  expect(statements[1][0]).toMatch(/WHERE s.id IN \(4,5\).* FOR UPDATE OF s/);
-  expect(statements[2][0]).toMatch(/shift_id IN \(4,5\).* FOR UPDATE$/);
+  expect(statements[1][0]).toMatch(/FROM shifts WHERE id IN \(4,5\).* FOR UPDATE$/);
+  expect(statements[3][0]).toMatch(/shift_id IN \(4,5\).* FOR UPDATE$/);
   expect(updates(statements)).toEqual([['cancelled', 40, 'pending'], ['cancelled', 50, 'confirmed']]);
 });
 

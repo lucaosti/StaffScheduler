@@ -21,6 +21,15 @@ import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { ValidationUtils } from '../utils';
 
+const SELECT_DELEGATIONS = `
+  SELECT dg.*, u.name AS scope_org_unit_name,
+         CONCAT(giver.first_name, ' ', giver.last_name) AS delegator_name,
+         CONCAT(receiver.first_name, ' ', receiver.last_name) AS delegatee_name
+    FROM delegations dg
+    JOIN users giver ON giver.id = dg.delegator_id
+    JOIN users receiver ON receiver.id = dg.delegatee_id
+    LEFT JOIN org_units u ON u.id = dg.scope_org_unit_id`;
+
 export class DelegationService {
   private audit: AuditLogService;
   constructor(private pool: Pool) {
@@ -159,11 +168,9 @@ export class DelegationService {
   /** Lists delegations where the user is either delegator or delegatee. */
   async listForUser(userId: number): Promise<Delegation[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, delegator_id, delegatee_id, permission_codes, scope_org_unit_id,
-              starts_at, expires_at, is_active, created_at, updated_at
-         FROM delegations
-        WHERE (delegator_id = ? OR delegatee_id = ?)
-        ORDER BY created_at DESC`,
+      `${SELECT_DELEGATIONS}
+        WHERE (dg.delegator_id = ? OR dg.delegatee_id = ?)
+        ORDER BY dg.created_at DESC, dg.id DESC`,
       [userId, userId]
     );
     return rows.map((r: any) => this.mapRow(r));
@@ -171,9 +178,7 @@ export class DelegationService {
 
   async getDelegationById(id: number): Promise<Delegation | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, delegator_id, delegatee_id, permission_codes, scope_org_unit_id,
-              starts_at, expires_at, is_active, created_at, updated_at
-         FROM delegations WHERE id = ? LIMIT 1`,
+      `${SELECT_DELEGATIONS} WHERE dg.id = ? LIMIT 1`,
       [id]
     );
     return rows.length ? this.mapRow(rows[0] as any) : null;
@@ -187,9 +192,12 @@ export class DelegationService {
     return {
       id: r.id,
       delegatorId: r.delegator_id,
+      delegatorName: r.delegator_name,
       delegateeId: r.delegatee_id,
+      delegateeName: r.delegatee_name,
       permissionCodes: ValidationUtils.parseStringArray(r.permission_codes),
       scopeOrgUnitId: r.scope_org_unit_id ?? null,
+      scopeOrgUnitName: r.scope_org_unit_name ?? null,
       startsAt: r.starts_at,
       expiresAt: r.expires_at,
       isActive: Boolean(r.is_active),

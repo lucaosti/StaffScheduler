@@ -25,16 +25,16 @@ describe('<Kiosk />', () => {
   it('prompts to configure the device when no token is stored', () => {
     render(<Kiosk />);
     expect(screen.getByText(/configure this kiosk/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/device token/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/device token/i)).toBeInTheDocument();
   });
 
   it('saves the device token and shows the punch form', async () => {
     render(<Kiosk />);
 
-    await userEvent.type(screen.getByPlaceholderText(/device token/i), 'raw-token-value');
+    await userEvent.type(screen.getByLabelText(/device token/i), 'raw-token-value');
     await userEvent.click(screen.getByRole('button', { name: /save device/i }));
 
-    expect(screen.getByPlaceholderText(/employee id/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/employee id/i)).toBeInTheDocument();
     expect(localStorage.getItem('kioskDeviceToken')).toBe('raw-token-value');
   });
 
@@ -46,7 +46,7 @@ describe('<Kiosk />', () => {
     });
 
     render(<Kiosk />);
-    await userEvent.type(screen.getByPlaceholderText(/employee id/i), 'E-042');
+    await userEvent.type(screen.getByLabelText(/employee id/i), 'E-042');
     await userEvent.click(screen.getByRole('button', { name: /^punch$/i }));
 
     await waitFor(() => expect(punchKiosk).toHaveBeenCalledWith('raw-token-value', 'E-042'));
@@ -58,7 +58,7 @@ describe('<Kiosk />', () => {
     punchKiosk.mockRejectedValue(new ApiError('Invalid or revoked kiosk token', 401, 'INVALID_KIOSK_TOKEN'));
 
     render(<Kiosk />);
-    await userEvent.type(screen.getByPlaceholderText(/employee id/i), 'E-042');
+    await userEvent.type(screen.getByLabelText(/employee id/i), 'E-042');
     await userEvent.click(screen.getByRole('button', { name: /^punch$/i }));
 
     expect(await screen.findByText(/not registered or its token was revoked/i)).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe('<Kiosk />', () => {
     punchKiosk.mockRejectedValue(new Error('Network error'));
 
     render(<Kiosk />);
-    await userEvent.type(screen.getByPlaceholderText(/employee id/i), 'E-042');
+    await userEvent.type(screen.getByLabelText(/employee id/i), 'E-042');
     await userEvent.click(screen.getByRole('button', { name: /^punch$/i }));
 
     expect(await screen.findByText('Network error')).toBeInTheDocument();

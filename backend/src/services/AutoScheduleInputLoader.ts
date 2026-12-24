@@ -22,10 +22,11 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
+import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
 import {
   carriedLoads,
   type CategoryLoad,
@@ -286,12 +287,8 @@ export class AutoScheduleInputLoader {
     const deptOrgUnitId = deptRows.length > 0 ? (deptRows[0].org_unit_id as number | null) : null;
     const startDate = DateUtils.toDateString(schedule.start_date);
     const endDate = DateUtils.toDateString(schedule.end_date);
-    const loanedInUserIds = deptOrgUnitId
-      ? await new EmployeeLoanService(this.pool).listLoanedInUserIds(
-          deptOrgUnitId,
-          startDate,
-          endDate
-        )
+    const loans = deptOrgUnitId
+      ? await new EmployeeLoanService(this.pool).listLoansInto(deptOrgUnitId, startDate, endDate)
       : [];
 
     // LEFT JOIN (rather than an INNER JOIN) so a loaned-in user with no
@@ -299,8 +296,8 @@ export class AutoScheduleInputLoader {
     // is what actually admits them. `inClause` throws on an empty list, so it
     // is only reached when there is something to include.
     const loanedInCondition =
-      loanedInUserIds.length > 0
-        ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loanedInUserIds)}))`
+      loans.length > 0
+        ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loans.map((loan) => loan.userId))}))`
         : `ud.department_id IS NOT NULL`;
     const empRows = await this.rows(
       `SELECT u.id,
@@ -310,7 +307,8 @@ export class AutoScheduleInputLoader {
                 ORDER BY sk.name
               ) AS skill_levels,
               COALESCE(up.min_hours_per_week, 0)  AS min_hours_per_week,
-              u.hourly_rate
+              u.hourly_rate,
+              MAX(ud.department_id) AS member_of
          FROM users u
          LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
          LEFT JOIN user_skills us ON u.id = us.user_id
@@ -344,7 +342,7 @@ export class AutoScheduleInputLoader {
       `SELECT sa.user_id, sa.shift_id, sa.is_pinned, sa.status = 'completed' AS completed,
               (SELECT GROUP_CONCAT(CONCAT(sk.name, ':', COALESCE(us.proficiency_level, '')) ORDER BY sk.name)
                  FROM user_skills us JOIN skills sk ON sk.id = us.skill_id
-                WHERE us.user_id = sa.user_id) AS skill_levels
+                WHERE us.user_id = sa.user_id AND ${SKILL_VALID_SQL}) AS skill_levels
          -- assignments already held on this schedule
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
@@ -373,6 +371,16 @@ export class AutoScheduleInputLoader {
                 SELECT user_id FROM user_departments WHERE department_id = ?
               )`,
       [schedule.department_id, schedule.department_id]
+    );
+
+    const barredRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT u.id AS user_id, s.id AS shift_id
+         -- shifts a skill policy or a lapsed skill bars each candidate from
+         FROM users u
+         JOIN shifts s ON s.schedule_id = ?
+        WHERE u.id IN (${ids}) AND (${LACKS_POLICY_SKILL_SQL} OR ${REQUIRED_SKILL_LAPSED_SQL})`,
+      [scheduleId]
     );
 
     // Equity history: category days worked in the window BEFORE this period,
@@ -421,13 +429,27 @@ export class AutoScheduleInputLoader {
     // member's.
     const unavailRows = await this.rowsForCandidates(
       employeeIds,
-      (ids) => `SELECT user_id, start_date, end_date FROM user_unavailability
-            WHERE user_id IN (${ids})`
+      // An absence of some hours comes once for each shift it touches; one of whole days has no shift.
+      (ids) => `SELECT un.user_id, un.start_date, un.end_date, s.id AS shift_id
+             FROM user_unavailability un
+             LEFT JOIN shifts s ON un.start_time IS NOT NULL AND s.schedule_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL}
+            WHERE un.user_id IN (${ids}) AND (un.start_time IS NULL OR s.id IS NOT NULL)`,
+      [scheduleId]
     );
+    const unavailableByUser = expandUnavailability(unavailRows.filter((r) => !r.shift_id));
+    // A borrowed person belongs to the pool only on the days of their loans
+    // (#1196): the other days are unavailable, which both engines respect.
+    const shiftDays = shifts.map((s) => DateUtils.toDateString(s.date));
+    for (const { id, member_of } of empRows) {
+      const lent = loans.filter((loan) => loan.userId === id);
+      if (member_of || lent.length === 0) continue;
+      const outside = shiftDays.filter((day) => !lent.some((l) => l.startDate <= day && day <= l.endDate));
+      unavailableByUser.set(id, [...(unavailableByUser.get(id) ?? []), ...outside]);
+    }
 
     // Assignments this employee already holds elsewhere, within reach of this
     // schedule's rolling-window checks (±14 days, matching
-    // ComplianceEngine.evaluateAssignmentCompliance's own lookback/lookahead).
+    // the placement check's own lookback/lookahead).
     // Without this, back-to-back schedule periods are optimized in total
     // isolation from each other — each can look individually compliant while
     // an employee assigned late in period N and early in period N+1 quietly
@@ -502,7 +524,9 @@ export class AutoScheduleInputLoader {
       })),
       contracts,
       workingTimeLimits,
-      unavailableByUser: expandUnavailability(unavailRows),
+      unavailableByUser,
+      unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
+      barredShiftsByUser: shiftsByUser(barredRows),
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({
@@ -529,6 +553,15 @@ const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
     }
     const userId = row.user_id as number;
     byUser.set(userId, [...(byUser.get(userId) ?? []), ...dates]);
+  }
+  return byUser;
+};
+
+/** The shifts named by rows of `user_id` and `shift_id`, by user. */
+const shiftsByUser = (rows: RowDataPacket[]): Map<number, string[]> => {
+  const byUser = new Map<number, string[]>();
+  for (const { user_id: userId, shift_id: shiftId } of rows) {
+    byUser.set(userId, [...(byUser.get(userId) ?? []), String(shiftId)]);
   }
   return byUser;
 };

@@ -68,14 +68,18 @@ export interface UpdateRoleRequest {
   name?: string;
   description?: string;
   permissionCodes?: string[];
+  isDefault?: true;
 }
 
 export interface Delegation {
   id: number;
   delegatorId: number;
+  delegatorName: string;
   delegateeId: number;
+  delegateeName: string;
   permissionCodes: string[];
-  scopeOrgUnitId?: number | null;
+  scopeOrgUnitId: number | null;
+  scopeOrgUnitName: string | null;
   startsAt: Date;
   expiresAt: Date;
   isActive: boolean;
@@ -406,13 +410,21 @@ export interface PendingApproval {
   updatedAt: string;
 }
 
+/** Exactly one of these must be set: the request a pending_approvals row decides on. */
+export interface PendingApprovalEntityRef {
+  timeOffRequestId?: number;
+  employeeLoanId?: number;
+  shiftSwapRequestId?: number;
+  policyExceptionId?: number;
+}
+
 export interface PendingApprovalWithContext extends PendingApproval {
   changeType: string;
   targetEntityType: PendingApprovalEntityType;
   targetEntityId: number | null;
-  proposedPayload: Record<string, unknown>;
+  /** The request in a sentence: who asks for what, and when. */
+  description: string;
   justification: string | null;
-  proposerUserId: number;
 }
 
 export type DecisionReassignmentAction = 'kept' | 'delegated_to_person' | 'opened_to_structure';

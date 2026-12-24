@@ -29,9 +29,7 @@ import {
   coverageShortfalls,
   findOverCommitments,
   restShortfalls,
-  timeOffAdjacencies,
   daysOffShortfalls,
-  startTimeSpreads,
   illegalTurnarounds,
   DEFAULT_NIGHT_TURNAROUND_HOURS,
   weekendLoads,
@@ -47,6 +45,8 @@ import { exceedsHours, formatHours, shiftBoundsMs, shiftHours, shiftMinutes } fr
 import type { ContractTerms, OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { allFixtures, fairnessBystanderFixture, feasibleFixtures } from './fixtures/optimizerFixtures';
 import { buildOptimizationProblem } from '../services/autoScheduleProblem';
+import { checkCompliance } from '../services/ComplianceEngine';
+import { DEFAULT_WORKING_TIME_LIMITS } from '../services/WorkingTimeLimitsService';
 
 const toValidated = (
   assignments: Array<{ employeeId: string; shiftId: string }>
@@ -81,6 +81,15 @@ describe('constraintValidator catches deliberate violations', () => {
     const unavailProblem = feasibleFixtures[2].problem; // e1 unavailable 2026-03-02
     const v = findConstraintViolations(unavailProblem, [{ employeeId: 'e1', shiftId: 's1' }]);
     expect(v.some((x) => x.rule === 'unavailability')).toBe(true);
+  });
+
+  it('flags an assignment that an absence of some hours overlaps', () => {
+    const { problem: partial } = feasibleFixtures.find((f) => f.name.includes('some hours'))!;
+    const v = findConstraintViolations(partial, [
+      { employeeId: 'e1', shiftId: 's1' },
+      { employeeId: 'e2', shiftId: 's1' },
+    ]);
+    expect(v.filter((x) => x.rule === 'unavailability').map((x) => x.employeeId)).toEqual(['e1']);
   });
 
   it('flags a double-booking on overlapping shifts', () => {
@@ -168,45 +177,6 @@ describe('coverageShortfalls', () => {
   });
 });
 
-describe('timeOffAdjacencies', () => {
-  const problem = {
-    shifts: [
-      { id: 's1', date: '2026-06-01', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-      { id: 's2', date: '2026-06-03', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-      { id: 's3', date: '2026-06-10', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-    ],
-    employees: [
-      { id: 'e1', max_hours_per_week: 40, skills: [], unavailable_dates: ['2026-06-02'] },
-      { id: 'e2', max_hours_per_week: 40, skills: [], unavailable_dates: [] },
-    ],
-    constraints: {},
-  };
-
-  it('flags a shift the day before the absence, worked as the eve of it', () => {
-    // e1's day off is 06-02; s1 (06-01) is the eve of it.
-    const findings = timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's1' }]);
-    expect(findings).toEqual([
-      { employeeId: 'e1', shiftId: 's1', shiftDate: '2026-06-01', timeOffDate: '2026-06-02', timeOffSide: 'after' },
-    ]);
-  });
-
-  it('flags a shift the day after the absence, worked as the return day', () => {
-    // e1's day off is 06-02; s2 (06-03) is the day they come back.
-    const findings = timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's2' }]);
-    expect(findings).toEqual([
-      { employeeId: 'e1', shiftId: 's2', shiftDate: '2026-06-03', timeOffDate: '2026-06-02', timeOffSide: 'before' },
-    ]);
-  });
-
-  it('stays silent on a shift with no nearby absence', () => {
-    expect(timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's3' }])).toEqual([]);
-  });
-
-  it('stays silent for an employee with no approved time off', () => {
-    expect(timeOffAdjacencies(problem, [{ employeeId: 'e2', shiftId: 's1' }])).toEqual([]);
-  });
-});
-
 describe('daysOffShortfalls', () => {
   const week = Array.from({ length: 7 }, (_, i) => ({
     id: `s${i}`,
@@ -281,80 +251,6 @@ describe('daysOffShortfalls', () => {
   });
 });
 
-describe('startTimeSpreads', () => {
-  const shift = (id: string, date: string, startTime: string) => ({
-    id,
-    date,
-    start_time: startTime,
-    end_time: '17:00',
-    min_staff: 1,
-    max_staff: 1,
-  });
-
-  const problem = {
-    shifts: [
-      shift('s1', '2026-06-01', '06:00'),
-      shift('s2', '2026-06-02', '14:00'),
-      shift('s3', '2026-06-03', '22:00'),
-      shift('s4', '2026-06-04', '06:00'),
-    ],
-    employees: [
-      { id: 'e1', max_hours_per_week: 60, skills: [], unavailable_dates: [] },
-      { id: 'e2', max_hours_per_week: 60, skills: [], unavailable_dates: [] },
-    ],
-    constraints: {},
-  };
-
-  it('reports the gap between the earliest and latest start time worked', () => {
-    // e1 works 06:00, 14:00 and 22:00 — a 16-hour (960-minute) spread.
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's2' },
-      { employeeId: 'e1', shiftId: 's3' },
-    ];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 3, spreadMinutes: 960 },
-    ]);
-  });
-
-  it('is zero for a steady start time, even across several shifts', () => {
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's4' },
-    ];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 1, spreadMinutes: 0 },
-    ]);
-  });
-
-  it('omits an employee with no assignments rather than reporting a false zero', () => {
-    const worked = [{ employeeId: 'e1', shiftId: 's1' }];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 1, spreadMinutes: 0 },
-    ]);
-    expect(startTimeSpreads(problem, worked).find((r) => r.employeeId === 'e2')).toBeUndefined();
-  });
-
-  it('measures each employee independently', () => {
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's3' },
-      { employeeId: 'e2', shiftId: 's2' },
-    ];
-    const results = startTimeSpreads(problem, worked);
-    expect(results.find((r) => r.employeeId === 'e1')).toEqual({
-      employeeId: 'e1',
-      distinctStartTimes: 2,
-      spreadMinutes: 960,
-    });
-    expect(results.find((r) => r.employeeId === 'e2')).toEqual({
-      employeeId: 'e2',
-      distinctStartTimes: 1,
-      spreadMinutes: 0,
-    });
-  });
-});
-
 describe('illegalTurnarounds', () => {
   const shift = (id: string, date: string, startTime: string, endTime: string) => ({
     id,
@@ -392,6 +288,7 @@ describe('illegalTurnarounds', () => {
         employeeId: 'e1',
         nightShiftId: 's1',
         nextShiftId: 's2',
+        nextShiftDate: '2026-06-02',
         restHours: 2,
         requiredHours: DEFAULT_NIGHT_TURNAROUND_HOURS,
       },
@@ -487,6 +384,7 @@ describe('illegalTurnarounds', () => {
         employeeId: 'e1',
         nightShiftId: 'ext:e1:0',
         nextShiftId: 's2',
+        nextShiftDate: '2026-06-02',
         restHours: 2,
         requiredHours: DEFAULT_NIGHT_TURNAROUND_HOURS,
       },
@@ -2385,6 +2283,8 @@ describe('per-employee rest reaches both engines', () => {
         [7, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: restHours }],
       ]),
       unavailableByUser: new Map(),
+      barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2418,6 +2318,49 @@ describe('per-employee rest reaches both engines', () => {
       expect(at8).toHaveLength(2);
       expect(at11).toHaveLength(1);
       expect(findConstraintViolations(restProblem(11), at11)).toEqual([]);
+    });
+  });
+});
+
+/**
+ * A policy can keep one person off one shift, whatever skills the shift itself
+ * asks for (#1204). The first person listed is the barred one, so an engine
+ * that ignores the bar picks them. A required skill not valid on the shift's day
+ * reaches the engines the same way (#1057).
+ */
+describe('a policy or a lapsed skill keeps a person off a shift in both engines', () => {
+  const day = { date: '2026-03-02', min_staff: 1, max_staff: 1, required_skills: ['RN'] };
+  const person = { max_hours_per_week: 40, skills: ['RN'], unavailable_dates: [] };
+  const problem: OptimizationProblem = {
+    shifts: [
+      { ...day, id: 's1', start_time: '08:00', end_time: '12:00' },
+      { ...day, id: 's2', date: '2026-03-03', start_time: '08:00', end_time: '12:00' },
+    ],
+    employees: [
+      { ...person, id: 'e1', barred_shift_ids: ['s1'] },
+      { ...person, id: 'e2', unavailable_dates: ['2026-03-03'] },
+    ],
+  };
+  const legal = [
+    { employeeId: 'e2', shiftId: 's1' },
+    { employeeId: 'e1', shiftId: 's2' },
+  ];
+  const byShift = (found: ValidatedAssignment[]) => [...found].sort((a, b) => a.shiftId.localeCompare(b.shiftId));
+
+  it('the validator reports the barred pair only', () => {
+    const violations = findConstraintViolations(problem, [{ employeeId: 'e1', shiftId: 's1' }]);
+    expect(violations.map((v) => [v.rule, v.shiftIds])).toEqual([['barred', ['s1']]]);
+    expect(findConstraintViolations(problem, legal)).toEqual([]);
+  });
+
+  it('the greedy engine gives the shift to someone else', async () => {
+    const found = toValidated(await new ScheduleOptimizer().generateGreedySchedule(problem));
+    expect(byShift(found)).toEqual(legal);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('gives the shift to someone else', () => {
+      expect(byShift(toValidated(runPython(problem)))).toEqual(legal);
     });
   });
 });
@@ -2468,6 +2411,18 @@ describe('a contract binds only while it is in force', () => {
     expect(assignments.map((a) => a.shiftId).sort()).toEqual(DAYS.slice(2, 4));
   });
 
+  it('the check of a manual assignment refuses the days the engines leave empty (#1202)', () => {
+    const allowed = capped.shifts.filter(
+      ({ date }) =>
+        checkCompliance({
+          candidate: { date, startTime: '09:00', endTime: '17:00' },
+          existing: [],
+          policy: { ...DEFAULT_WORKING_TIME_LIMITS, maxHoursPerDay: date <= DAYS[1] ? 6 : undefined },
+        }).ok
+    );
+    expect(allowed.map((s) => s.id)).toEqual(DAYS.slice(2, 4));
+  });
+
   it('work held elsewhere is over the cap only while it is in force', () => {
     const holding = (date: string) => ({
       ...capped,
@@ -2515,6 +2470,79 @@ describe('a contract binds only while it is in force', () => {
 });
 
 /**
+ * Days off are measured over the schedule's dates, not from its first shift to
+ * its last (#1266).
+ */
+describe('a ward closed at the weekend', () => {
+  /** Monday to Sunday, with shifts on some weekdays only. */
+  const week = (staff: Record<string, number>, people: number, terms: ContractTerms, worksOn?: string) => ({
+    period: { start: '2026-03-02', end: '2026-03-08' },
+    shifts: Object.entries(staff).map(([date, count]) => ({
+      id: date,
+      date,
+      start_time: '09:00',
+      end_time: '17:00',
+      min_staff: count,
+      max_staff: count,
+    })),
+    employees: Array.from({ length: people }, (_, i) => ({
+      id: `e${i}`,
+      max_hours_per_week: 40,
+      max_consecutive_days: 6,
+      contract_terms: [terms],
+      skills: [],
+      unavailable_dates: [],
+      existing_assignments: worksOn ? [{ date: worksOn, start_time: '09:00', end_time: '17:00' }] : [],
+    })),
+    skills: {},
+    preferences: {},
+    constraints: {},
+  });
+  const weekdays = { '2026-03-02': 1, '2026-03-03': 1, '2026-03-04': 1, '2026-03-05': 1, '2026-03-06': 1 };
+  const twoDaysOff = { min_days_off_per_period: 2, min_consecutive_days_off: 2 };
+  const everyShift = Object.keys(weekdays).map((shiftId) => ({ employeeId: 'e0', shiftId }));
+
+  it('gives its people the weekend off', () => {
+    const problem = week(weekdays, 1, twoDaysOff);
+    expect(daysOffShortfalls(problem, everyShift)).toEqual([]);
+    expect(restShortfalls(problem, everyShift)).toEqual([]);
+  });
+
+  it('gives no day off to someone who works elsewhere on it', () => {
+    const problem = week(weekdays, 1, twoDaysOff, '2026-03-07');
+    expect(daysOffShortfalls(problem, everyShift)).toEqual([
+      { employeeId: 'e0', periodDays: 7, required: 2, actual: 1 },
+    ]);
+    expect(restShortfalls(problem, everyShift)).toEqual([
+      { employeeId: 'e0', windowStart: '2026-03-02', required: 2, longestRest: 1 },
+    ]);
+  });
+
+  it('is staffed whole by the greedy engine, with nothing to report', async () => {
+    const problem = week(weekdays, 1, twoDaysOff);
+    const assignments = toValidated(await new ScheduleOptimizer().generateGreedySchedule(problem));
+    expect(assignments).toHaveLength(5);
+    expect(daysOffShortfalls(problem, assignments)).toEqual([]);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('plans the rest block of a week whose shifts span fewer than seven days', () => {
+      // Everyone works Saturday elsewhere, so three days off in a row must come
+      // from the weekdays: two shifts each, on Mon-Tue, Thu-Fri or Mon-Fri.
+      const problem = week(
+        { '2026-03-02': 6, '2026-03-03': 4, '2026-03-05': 4, '2026-03-06': 6 },
+        10,
+        { min_consecutive_days_off: 3 },
+        '2026-03-07'
+      );
+      const assignments = runPython(problem);
+      expect(coverageShortfalls(problem, assignments)).toEqual([]);
+      expect(restShortfalls(problem, assignments)).toEqual([]);
+    });
+  });
+});
+
+/**
  * Work already held on a draft reaches both engines as fixed work (#963).
  *
  * The builder used to leave a draft's live assignments out of the problem
@@ -2544,6 +2572,8 @@ describe("a draft's held work reaches both engines", () => {
         [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
       ),
       unavailableByUser: new Map([[8, ['2026-03-02']]]),
+      barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2593,6 +2623,8 @@ describe('a held qualified person reaches both engines', () => {
       contracts: new Map(),
       workingTimeLimits: new Map([[8, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }]]),
       unavailableByUser: new Map(),
+      barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2646,6 +2678,8 @@ describe.each([
       [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
     ),
     unavailableByUser: new Map(),
+    barredShiftsByUser: new Map(),
+    unavailableShiftsByUser: new Map(),
     externalAssignmentsByUser: new Map(),
     carried: new Map(),
     rotationHistory: new Map(),
@@ -2665,6 +2699,56 @@ describe.each([
   describeOrtools('CP-SAT', () => {
     it('agrees', () => {
       expect(runPython(problem).map((a) => a.employeeId)).toEqual(expected);
+    });
+  });
+});
+
+/**
+ * Someone already on a shift they are now barred from, because a skill lapsed
+ * or a policy came later (#1204, #1057). Held or worked, they keep the seat and
+ * the run fills the other one. A published commitment that can no longer be
+ * kept is left out, to be reported as broken: it never makes the run fail.
+ */
+describe.each([
+  { holder: 'held on a draft', status: 'draft', pinned: true, completed: false, seat: 'kept' },
+  { holder: 'who worked it, on a published schedule', status: 'published', pinned: false, completed: true, seat: 'kept' },
+  { holder: 'committed to it on a published schedule', status: 'published', pinned: true, completed: false, seat: 'open' },
+])('a barred person $holder', ({ status, pinned, completed, seat }) => {
+  const problem = buildOptimizationProblem({
+    schedule: { id: 1, department_id: 1, start_date: '2026-03-02', end_date: '2026-03-02', status },
+    shifts: [{ id: 1, date: '2026-03-02', start_time: '07:00', end_time: '15:00', min_staff: 2, max_staff: 2 }],
+    employees: [
+      { id: 7, min_hours_per_week: 0 },
+      { id: 8, min_hours_per_week: 0 },
+    ],
+    pinned: pinned ? [{ employee_id: '7', shift_id: '1' }] : [],
+    held: [{ employee_id: '7', shift_id: '1', completed }],
+    pairings: [],
+    contracts: new Map(),
+    workingTimeLimits: new Map(
+      [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
+    ),
+    unavailableByUser: new Map(),
+    unavailableShiftsByUser: new Map(),
+    barredShiftsByUser: new Map([[7, ['1']]]),
+    externalAssignmentsByUser: new Map(),
+    carried: new Map(),
+    rotationHistory: new Map(),
+  });
+
+  it('has their seat ' + seat + ', and the validator accepts the run', () => {
+    expect(problem.shifts[0].min_staff).toBe(seat === 'kept' ? 1 : 2);
+    expect(findConstraintViolations(problem, [{ employeeId: '8', shiftId: '1' }])).toEqual([]);
+  });
+
+  it('the greedy engine assigns the other person only', async () => {
+    const out = await new ScheduleOptimizer().generateGreedySchedule(problem);
+    expect(out.map((a) => a.employeeId)).toEqual(['8']);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('assigns the other person only', () => {
+      expect(runPython(problem).map((a) => a.employeeId)).toEqual(['8']);
     });
   });
 });

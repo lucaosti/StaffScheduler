@@ -5,7 +5,7 @@
  *   GET   /api/directory/users/:id          another user's profile (manager)
  *   PUT   /api/directory/users/:id/fields   bulk upsert custom fields (manager)
  *   DELETE /api/directory/users/:id/fields/:key  remove a custom field
- *   GET   /api/directory/users/:id/vcard    vCard for a single user
+ *   GET   /api/directory/users/:id/vcard    vCard of one user (themselves or a manager)
  *   GET   /api/directory/vcard.vcf?ids=…    vCard archive for a list of users
  *   POST  /api/directory/import-vcard/preview  dry run: what import-vcard would do (user.manage)
  *   POST  /api/directory/import-vcard       vCard JSON import (user.manage)
@@ -79,7 +79,7 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     }
   );
 
-  router.get('/users/:id/vcard', requirePermission('user.read'), validateParams(idParam), scope.reach('user.read', 'user', 'params.id'), async (_req: Request, res: Response) => {
+  router.get('/users/:id/vcard', validateParams(idParam), scope.ownerOr('user.read', 'user', 'params.id'), async (_req: Request, res: Response) => {
     const profile = await service.getProfile(res.locals.params.id);
     if (!profile) return error(res, 404, 'NOT_FOUND', 'Profile not found');
     const vcf = await service.exportVcf([profile.id]);

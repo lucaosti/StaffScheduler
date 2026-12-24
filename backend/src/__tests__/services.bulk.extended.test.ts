@@ -9,6 +9,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { EmployeeService } from '../services/EmployeeService';
 import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -28,12 +29,11 @@ jest.mock('../services/UserService', () => {
   return { ...actual };
 });
 
-jest.mock('../services/ComplianceEngine', () => ({
-  evaluateAssignmentCompliance: jest.fn(),
-  recordComplianceViolations: jest.fn(),
-}));
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
 
-const { evaluateAssignmentCompliance } = jest.requireMock('../services/ComplianceEngine');
+// What fits a person is placement.test.ts's subject; here the check is told what to answer.
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 type Tuple = [unknown, unknown];
 
@@ -173,9 +173,9 @@ describe('EmployeeService', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockRejectedValueOnce(new Error('boom2'));
     const svc = new EmployeeService(pool);
-    await svc.addEmployeeSkill(1, 2, 3);
+    await svc.addEmployeeSkill(1, { skillId: 2, proficiencyLevel: 3 });
     await svc.removeEmployeeSkill(1, 2);
-    await expect(svc.addEmployeeSkill(1, 2)).rejects.toThrow(/boom/);
+    await expect(svc.addEmployeeSkill(1, { skillId: 2, proficiencyLevel: 3 })).rejects.toThrow(/boom/);
     await expect(svc.removeEmployeeSkill(1, 2)).rejects.toThrow(/boom2/);
   });
 });
@@ -286,6 +286,7 @@ describe('OnCallService', () => {
 
 describe('ShiftSwapService', () => {
   const swap = {
+    ...swapParties,
     id: 1,
     requester_user_id: 1,
     requester_assignment_id: 10,
@@ -299,10 +300,6 @@ describe('ShiftSwapService', () => {
     created_at: 't',
     updated_at: 't',
   };
-
-  beforeEach(() => {
-    (evaluateAssignmentCompliance as jest.Mock).mockReset();
-  });
 
   const pendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
     id: 501,
@@ -325,41 +322,25 @@ describe('ShiftSwapService', () => {
     ...overrides,
   });
 
-  /** Queues what `approve()` runs up to the final decision: the two reads
-   *  before the transaction, then the assignments lock and
-   *  decidePendingApproval on its connection. */
+  /** Queues what `approve()` runs up to the final decision: the three reads
+   *  before the transaction, then decidePendingApproval on its connection. */
   const queueDecideApproved = (conn: { execute: jest.Mock }, execute: jest.Mock) => {
     execute
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
+      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
+      .mockResolvedValueOnce([[{ shift_id: 71 }, { shift_id: 72 }], null] as Tuple); // the shifts to lock
     conn.execute
-      .mockResolvedValueOnce([[], null] as Tuple) // lock both users' current assignments
       .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
       .mockResolvedValueOnce([[pendingApprovalRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
   };
 
-  /** Queues the conn.execute calls the transaction makes for the swap-row
-   *  lock and checkSwapCompliance's pair read — for
-   *  tests where a bad pair (gone/reassigned) throws right after, so the
-   *  duplicate-assignment check and beyond are never reached. Pass
-   *  `includeDupCheck: true` when the pair itself is fine and the test
-   *  expects to fail later, at the evaluateAssignmentCompliance mock. */
-  const queueTransactionChecksOnly = (
-    conn: { execute: jest.Mock },
-    pairRows: unknown[],
-    includeDupCheck = false
-  ) => {
+  /** Queues the swap-row lock and the read of the two assignments. */
+  const queuePairRead = (conn: { execute: jest.Mock }, pairRows: unknown[]) => {
     conn.execute
       .mockResolvedValueOnce([[swap], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([pairRows, null]); // checkSwapCompliance: pair read
-    if (includeDupCheck) {
-      conn.execute
-        .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
-        .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
-        .mockResolvedValueOnce([[{ 1: 1 }], null]); // the target can too
-    }
+      .mockResolvedValueOnce([pairRows, null]); // assignment pair read
   };
 
   it('create rejects when requester assignment missing', async () => {
@@ -453,49 +434,12 @@ describe('ShiftSwapService', () => {
   it('approve fails when assignments are gone', async () => {
     const { pool, conn, execute } = makePool();
     queueDecideApproved(conn, execute);
-    // A single row in checkSwapCompliance's pair read means "gone".
-    queueTransactionChecksOnly(conn, [
+    // A single row in the pair read means "gone".
+    queuePairRead(conn, [
       { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
     ]);
     const svc = new ShiftSwapService(pool, noopNotifications);
     await expect(svc.approve(1, 9)).rejects.toThrow(/One or both assignments are gone/);
-  });
-
-  it('approve rejects when compliance fails for either side', async () => {
-    const { pool, conn, execute } = makePool();
-    const pair = [
-      { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
-      { assignment_id: 20, user_id: 2, date: '2026-05-11', start_time: '08', end_time: '16' },
-    ];
-    queueDecideApproved(conn, execute);
-    queueTransactionChecksOnly(conn, pair, true);
-    (evaluateAssignmentCompliance as jest.Mock).mockResolvedValueOnce({
-      ok: false,
-      violations: [{ code: 'OVER_HOURS' }],
-    });
-    const svc = new ShiftSwapService(pool, noopNotifications);
-    await expect(svc.approve(1, 9)).rejects.toThrow(/Requester would violate/);
-
-    queueDecideApproved(conn, execute);
-    queueTransactionChecksOnly(conn, pair, true);
-    (evaluateAssignmentCompliance as jest.Mock)
-      .mockResolvedValueOnce({ ok: true, violations: [] })
-      .mockResolvedValueOnce({ ok: false, violations: [{ code: 'REST_BREAK' }] });
-    await expect(svc.approve(1, 9)).rejects.toThrow(/Target would violate/);
-  });
-
-  it('approve rejects when a person cannot take the other shift', async () => {
-    const { pool, conn, execute } = makePool();
-    queueDecideApproved(conn, execute);
-    queueTransactionChecksOnly(conn, [
-      { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
-      { assignment_id: 20, user_id: 2, date: '2026-05-11', start_time: '08', end_time: '16' },
-    ]);
-    conn.execute
-      .mockResolvedValueOnce([[], null]) // duplicate-assignment check -> none
-      .mockResolvedValueOnce([[], null]); // the requester cannot take the other shift
-    const svc = new ShiftSwapService(pool, noopNotifications);
-    await expect(svc.approve(1, 9)).rejects.toThrow(/Requester cannot take the other shift/);
   });
 
   it('approve happy path swaps user_ids and refetches', async () => {
@@ -517,14 +461,11 @@ describe('ShiftSwapService', () => {
       },
     ];
     queueDecideApproved(conn, execute);
-    queueTransactionChecksOnly(conn, pair, true);
+    queuePairRead(conn, pair);
     conn.execute
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment (requester)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment (target)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
-    (evaluateAssignmentCompliance as jest.Mock)
-      .mockResolvedValueOnce({ ok: true, violations: [] }) // requester
-      .mockResolvedValueOnce({ ok: true, violations: [] }); // target
     execute.mockResolvedValueOnce([[{ ...swap, status: 'approved' }], null] as Tuple);
     const svc = new ShiftSwapService(pool, noopNotifications);
     const out = await svc.approve(1, 9, 'OK');

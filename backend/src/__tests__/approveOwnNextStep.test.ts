@@ -20,9 +20,11 @@ const row = {
   user_id: REQUESTER,
   requested_by: REQUESTER,
   requester_user_id: REQUESTER,
+  target_user_id: 8,
   requested_by_user_id: REQUESTER,
   start_date: '2026-05-10',
   end_date: '2026-05-15',
+  shift_id: 30,
   policy_value: '{}',
 };
 
@@ -38,7 +40,7 @@ describe('approve() on a step followed by the requester\'s own', () => {
     jest
       .spyOn(ApprovalDecisionService.prototype, 'decidePendingApproval')
       .mockResolvedValue({ isFinalStep: false, autoApproveNext: true } as never);
-    const conn = { execute: jest.fn(), beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
+    const conn = { execute: jest.fn().mockResolvedValue([[], null]), beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
     const pool = {
       execute: jest.fn().mockResolvedValue([[row], null]),
       getConnection: jest.fn().mockResolvedValue(conn),

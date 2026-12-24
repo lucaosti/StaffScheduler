@@ -16,10 +16,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ShiftSwapRequest } from '../types';
 import {
-  approveSwap,
   cancelSwap,
   createSwapRequest,
-  declineSwap,
   getSwapCandidates,
   getSwapRequests,
   respondToSwap,
@@ -32,7 +30,7 @@ import {
   SwapFilters,
 } from '../services/shiftSwapService';
 
-const swapKeys = {
+export const swapKeys = {
   all: ['shift-swap'] as const,
   list: (filters: SwapFilters) => ['shift-swap', filters] as const,
   candidates: (assignmentId: number) => ['shift-swap', 'candidates', assignmentId] as const,
@@ -74,14 +72,6 @@ export function useSwapMutations() {
     respond: useMutation({
       mutationFn: ({ id, accepted, notes }: { id: number; accepted: boolean; notes?: string }) =>
         respondToSwap(id, accepted, notes),
-      onSuccess: invalidate,
-    }),
-    approve: useMutation({
-      mutationFn: ({ id, notes }: { id: number; notes?: string }) => approveSwap(id, notes),
-      onSuccess: invalidate,
-    }),
-    decline: useMutation({
-      mutationFn: ({ id, notes }: { id: number; notes?: string }) => declineSwap(id, notes),
       onSuccess: invalidate,
     }),
     cancel: useMutation({ mutationFn: (id: number) => cancelSwap(id), onSuccess: invalidate }),

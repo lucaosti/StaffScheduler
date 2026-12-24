@@ -334,6 +334,7 @@ describe('domain components match the shared schemas', () => {
     ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
     GenerationResult: sharedSchemas.generationResultSchema,
     AvailableEmployee: sharedSchemas.availableEmployeeSchema,
+    SoftRuleBreach: sharedSchemas.softRuleBreachSchema,
   } as const;
 
   const componentProps = (name: string): string[] =>

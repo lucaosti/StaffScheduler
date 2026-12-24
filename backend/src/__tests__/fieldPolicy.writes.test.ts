@@ -148,10 +148,9 @@ describe('importing people', () => {
       { email: 'b@x.com', name: 'Bruno Demo', outcome: 'skip', reason },
     ]);
 
-    conn.execute.mockResolvedValueOnce([[], null]);
     const out = await directory.importVcf(card, { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR });
     expect(out).toMatchObject({ inserted: 0, skipped: [{ email: 'b@x.com', reason }] });
-    expect(conn.execute).toHaveBeenCalledTimes(1);
+    expect(conn.execute).not.toHaveBeenCalled();
   });
 });
 
@@ -164,24 +163,34 @@ describe('writing a custom field', () => {
     return { service: new UserDirectoryService(pool), execute, getConnection, conn };
   };
   const badge = { field_key: 'badge', field_value: 'B1', is_public: 1 };
+  const sent = { key: 'badge', value: 'B1', isPublic: true };
 
   it('follows the rule of its key, whatever the case', async () => {
     inForce(policy({ fieldKey: 'custom:badge', pattern: '^B' }));
     const { service, getConnection } = directory();
-    await expect(service.setFields(9, [{ key: 'Badge', value: 'A1' }], actor)).rejects.toEqual(refusal(/badge/));
+    await expect(service.setFields(9, [{ key: 'Badge', value: 'A1', isPublic: true }], actor)).rejects.toEqual(refusal(/badge/));
     expect(getConnection).not.toHaveBeenCalled();
   });
 
   it('asks for the edit permission when the value or its visibility changes', async () => {
     inForce(policy({ fieldKey: 'custom:badge', editPermission: 'settings.manage' }));
     const same = directory(badge);
-    await same.service.setFields(9, [{ key: 'badge', value: 'B1' }, { key: 'locker', value: '4' }], actor);
+    await same.service.setFields(9, [sent, { key: 'locker', value: '4', isPublic: false }], actor);
     expect(same.conn.commit).toHaveBeenCalled();
 
-    await expect(directory(badge).service.setFields(9, [{ key: 'badge', value: 'B2' }], actor)).rejects.toEqual(refusal(/not allowed/));
+    await expect(directory(badge).service.setFields(9, [{ ...sent, value: 'B2' }], actor)).rejects.toEqual(refusal(/not allowed/));
     await expect(
-      directory(badge).service.setFields(9, [{ key: 'badge', value: 'B1', isPublic: false }], actor)
+      directory(badge).service.setFields(9, [{ ...sent, isPublic: false }], actor)
     ).rejects.toEqual(refusal(/not allowed/));
+  });
+
+  it('takes a private field sent back as it is for no change, and one made public for a change', async () => {
+    inForce(policy({ fieldKey: 'custom:badge', editPermission: 'settings.manage' }));
+    const hidden = { ...badge, is_public: 0 };
+    const same = directory(hidden);
+    await same.service.setFields(9, [{ ...sent, isPublic: false }], actor);
+    expect(same.conn.commit).toHaveBeenCalled();
+    await expect(directory(hidden).service.setFields(9, [sent], actor)).rejects.toEqual(refusal(/not allowed/));
   });
 
   it('cannot be removed when it is required', async () => {
