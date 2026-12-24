@@ -5,7 +5,6 @@
  */
 
 import { RbacService } from '../services/RbacService';
-import { UserRoleAssignment } from '../types';
 
 // ---------------------------------------------------------------------------
 // Pool / connection mock factory
