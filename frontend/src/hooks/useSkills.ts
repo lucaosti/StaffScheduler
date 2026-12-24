@@ -70,7 +70,11 @@ export function useEmployeeSkillsQuery(employeeId: number) {
 
 export function useEmployeeSkillMutations(employeeId: number) {
   const queryClient = useQueryClient();
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: skillKeys.all });
+  // A skill given, renewed or removed also decides who lacks one on a shift.
+  const onSuccess = () => {
+    queryClient.invalidateQueries({ queryKey: ['assignments'] });
+    return queryClient.invalidateQueries({ queryKey: skillKeys.all });
+  };
 
   return {
     save: useMutation({

@@ -20,15 +20,14 @@ export const SKILL_VALID_SQL = `(
 )`;
 
 /**
- * True when the person aliased `u` lacks a skill the shift (one parameter) asks
+ * True when the person aliased `u` lacks a skill the shift aliased `s` asks
  * for on its day, or holds it below the level everyone needs. A level never
  * recorded passes, as in the optimizer: unknown is not low.
  */
 export const LACKS_REQUIRED_SKILL_SQL = `EXISTS (
   SELECT 1 FROM shift_skills ss
-    JOIN shifts s ON s.id = ss.shift_id
     LEFT JOIN user_skills us ON us.skill_id = ss.skill_id AND us.user_id = u.id AND ${SKILL_VALID_SQL}
-   WHERE ss.shift_id = ? AND (us.user_id IS NULL OR us.proficiency_level < ss.min_proficiency)
+   WHERE ss.shift_id = s.id AND (us.user_id IS NULL OR us.proficiency_level < ss.min_proficiency)
 )`;
 
 /**

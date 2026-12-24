@@ -39,6 +39,7 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { AssignmentRuleViolationError, ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
@@ -67,6 +68,8 @@ export interface AssignmentFilters {
   status?: string;
   startDate?: string;
   endDate?: string;
+  /** Only people who could not be given the shift now, for want of a skill; worked shifts stay out. */
+  lacksSkill?: 'true';
 }
 
 /**
@@ -89,6 +92,9 @@ const buildAssignmentFilters = (
   if (filters?.status) { conditions.push('sa.status = ?'); params.push(filters.status); }
   if (filters?.startDate) { conditions.push('s.date >= ?'); params.push(filters.startDate); }
   if (filters?.endDate) { conditions.push('s.date <= ?'); params.push(filters.endDate); }
+  if (filters?.lacksSkill) {
+    conditions.push(`sa.status IN ('pending', 'confirmed') AND (${LACKS_REQUIRED_SKILL_SQL} OR ${LACKS_POLICY_SKILL_SQL})`);
+  }
   // Org-unit scope through the shift's department; a subquery because the
   // count query does not join `departments`. An empty scope matches nothing.
   const scope = unitCondition('org_unit_id', filters?.orgUnitIds);
@@ -335,6 +341,7 @@ export class AssignmentService {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
         `SELECT COUNT(*) AS total
          FROM shift_assignments sa
+         JOIN users u ON sa.user_id = u.id
          JOIN shifts s ON sa.shift_id = s.id${where}`,
         params
       );

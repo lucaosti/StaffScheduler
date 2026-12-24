@@ -76,6 +76,10 @@ interface Context {
   plan?: { scheduleId: number; replaces: boolean };
   /** What was wrong before the change: only what is new, or worse, is refused. */
   before?: Refusal[];
+  /** The placements are choices, not made together: one that fits takes no seat or time from the next. */
+  choices?: boolean;
+  /** Assignments of the people placed, by id, of which each gives one back: it fits when giving one of them makes it fit. */
+  givesBack?: number[];
 }
 
 /** ComplianceEngine's lookback and lookahead around a shift, in days. */
@@ -88,6 +92,9 @@ const timesOf = (row: RowDataPacket): ShiftTimes => ({
   start_time: row.start_time,
   end_time: row.end_time,
 });
+
+/** Work a person holds; `id` is its assignment, absent for a placement accepted in this check. */
+type Held = ShiftTimes & { id?: number };
 
 const append = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   map.set(key, [...(map.get(key) ?? []), value]);
@@ -127,7 +134,7 @@ const readPeople = async (
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.is_active = 1 AND u.id IN (${inClause(userIds)})`,
-      [shiftId, shiftId]
+      [shiftId]
     );
     for (const row of rows) people.set(keyOf({ shiftId, userId: Number(row.id) }), row);
   }
@@ -161,10 +168,10 @@ const readWork = async (
   userIds: number[],
   shifts: ShiftTimes[],
   { moving = [], plan }: Context
-): Promise<Map<number, ShiftTimes[]>> => {
+): Promise<Map<number, Held[]>> => {
   const dates = shifts.map((s) => s.date).sort();
   const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT sa.user_id, s.date, s.start_time, s.end_time
+    `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
        -- placement: the work people hold
        FROM shift_assignments sa
        JOIN shifts s ON s.id = sa.shift_id
@@ -182,8 +189,8 @@ const readWork = async (
                  AND ${UNPUBLISHED_SQL})`,
     [plan?.scheduleId ?? 0, dates[0], dates[dates.length - 1], plan?.replaces ? plan.scheduleId : 0]
   );
-  const work = new Map<number, ShiftTimes[]>();
-  for (const row of rows) append(work, Number(row.user_id), timesOf(row));
+  const work = new Map<number, Held[]>();
+  for (const row of rows) append(work, Number(row.user_id), { ...timesOf(row), id: Number(row.id) });
   return work;
 };
 
@@ -264,7 +271,7 @@ export const findUnplaceable = async (
   const accepted = new Map<number, number>();
   const before = new Map(context.before?.map((refusal) => [keyOf(refusal), refusal.violations]));
 
-  const violationsOf = ({ userId, shiftId, shift }: (typeof candidates)[number]): Violation[] => {
+  const violationsOf = ({ userId, shiftId, shift }: (typeof candidates)[number], held: Held[]): Violation[] => {
     const person = people.get(keyOf({ userId, shiftId }));
     if (!person) return [{ code: 'NOT_ACTIVE', message: 'the account is not active' }];
     const taken = seats.get(shiftId) ?? [];
@@ -278,7 +285,6 @@ export const findUnplaceable = async (
     if (person.unskilled) {
       violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill that day, or hold it at too low a level' });
     }
-    const held = work.get(userId) ?? [];
     for (const clash of held.filter((other) => overlap(shift, other))) {
       violations.push({ code: 'OVERLAP', message: `it overlaps their shift on ${describeShift(clash)}` });
     }
@@ -301,12 +307,19 @@ export const findUnplaceable = async (
     // Worked since the plan was made: it stays as it is, and is already counted.
     if (context.plan?.replaces && seats.get(shiftId)?.some((row) => row.user_id === userId)) continue;
     const known = before.get(keyOf(candidate)) ?? [];
-    const violations = violationsOf(candidate).filter((violation) => !wasThere(violation, known));
-    if (violations.length > 0) {
+    const held = work.get(userId) ?? [];
+    const violations = violationsOf(candidate, held).filter((violation) => !wasThere(violation, known));
+    const fitsGivingOneBack = () =>
+      held.some(
+        (given) =>
+          context.givesBack?.includes(given.id!) &&
+          violationsOf(candidate, held.filter((other) => other !== given)).length === 0
+      );
+    if (violations.length > 0 && !fitsGivingOneBack()) {
       const who = people.get(keyOf(candidate))?.name ?? `User ${userId}`;
       const message = `${who} cannot take the shift on ${describeShift(shift)}: ${violations[0].message}`;
       refused.push({ userId, shiftId, message, violations });
-    } else {
+    } else if (!context.choices) {
       append(work, userId, shift);
       accepted.set(shiftId, (accepted.get(shiftId) ?? 0) + 1);
     }
