@@ -170,6 +170,20 @@ describe('<PendingApprovals />', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('starts the next decision with an empty note', async () => {
+    mockList.mockResolvedValue(makeResponse([ITEM_1, { ...ITEM_2, status: 'pending' }]));
+    render(<PendingApprovals />);
+    await screen.findByText('TimeOff.Request');
+
+    await userEvent.click(screen.getByRole('button', { name: /approve item 1/i }));
+    await userEvent.type(screen.getByLabelText(/note/i), 'Only for the first');
+    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /reject item 2/i }));
+    expect(screen.getByLabelText(/note/i)).toHaveValue('');
+  });
+
   it('opens reject modal when Reject is clicked', async () => {
     render(<PendingApprovals />);
     await screen.findByText('TimeOff.Request');

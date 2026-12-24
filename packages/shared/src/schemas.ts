@@ -277,9 +277,10 @@ export const updateUserBody = z.object({
   lastName: z.string().min(1).optional(),
   roleIds: z.array(z.number().int().positive()).optional(),
   employeeId: z.string().optional(),
-  phone: z.string().optional(),
-  position: z.string().optional(),
-  hourlyRate: z.number().nonnegative().optional(),
+  phone: z.string().nullable().optional(),
+  position: z.string().nullable().optional(),
+  hourlyRate: z.number().nonnegative().nullable().optional(),
+  departmentIds: z.array(z.number().int().positive()).optional(),
   isActive: z.boolean().optional(),
   organizationName: z.string().max(120).nullable().optional(),
 });
