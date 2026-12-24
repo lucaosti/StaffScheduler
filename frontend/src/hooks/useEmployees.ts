@@ -23,6 +23,7 @@
 
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as employeeService from '../services/employeeService';
+import type { CreateEmployeeData, EmployeeFilters, UpdateEmployeeData } from '../services/employeeService';
 import type { ApiResponse, Employee, Invited } from '../types';
 import { getDepartments } from '../services/departmentService';
 
