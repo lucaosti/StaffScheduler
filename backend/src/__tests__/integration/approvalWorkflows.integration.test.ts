@@ -310,6 +310,32 @@ describe('a decision', () => {
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
   });
 
+  it('leaves a webhook delivery only when it is committed', async () => {
+    await admin.query(`UPDATE modules SET is_enabled = TRUE WHERE code = 'integrations'`);
+    const subscription = await insert(
+      `INSERT INTO webhook_subscriptions (url, secret, event_types, created_by)
+       VALUES ('https://example.com/hook', 'secret', 'approval.decided', ?)`,
+      [manager]
+    );
+    const deliveries = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT event_type FROM webhook_deliveries WHERE subscription_id = ?',
+        [subscription]
+      );
+      return rows;
+    };
+
+    await setApprovers(colleague, null);
+    const refused = await fileTimeOff();
+    await expect(services.timeOff.approve(refused.id, colleague)).rejects.toThrow(/next step/);
+    expect(await deliveries()).toEqual([]);
+
+    await setApprovers(colleague);
+    const request = await fileTimeOff();
+    await services.timeOff.approve(request.id, colleague);
+    expect(await deliveries()).toEqual([{ event_type: 'approval.decided' }]);
+  });
+
   it('reaches the requester\'s unit manager in a later step', async () => {
     await setApprovers(colleague, null);
     await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
