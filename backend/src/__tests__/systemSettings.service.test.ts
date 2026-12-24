@@ -109,10 +109,17 @@ describe('SystemSettingsService.updateSetting', () => {
 });
 
 describe('SystemSettingsService.resetSetting', () => {
+  it('refuses to reset a setting nobody may edit', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[{ defaultValue: 'production', isEditable: 0 }], null]);
+    await expect(new SystemSettingsService(pool).resetSetting('runtime', 'mode')).rejects.toThrow(/not editable/);
+    expect(conn.execute).toHaveBeenCalledTimes(1);
+  });
+
   it('writes the default value back into value', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ defaultValue: 'EUR' }], null])
+      .mockResolvedValueOnce([[{ defaultValue: 'EUR', isEditable: 1 }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[buildSetting()], null]);
     const service = new SystemSettingsService(pool);

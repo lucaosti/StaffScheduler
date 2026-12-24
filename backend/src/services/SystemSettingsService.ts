@@ -209,12 +209,16 @@ export class SystemSettingsService {
         await connection.beginTransaction();
 
         const [rows] = await connection.execute<RowDataPacket[]>(
-          'SELECT default_value AS defaultValue FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
+          'SELECT default_value AS defaultValue, is_editable AS isEditable FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
           [category, key]
         );
 
         if (rows.length === 0) {
           throw new NotFoundError(`Setting not found: ${category}.${key}`);
+        }
+
+        if (!rows[0].isEditable) {
+          throw new ForbiddenError(`Setting ${category}.${key} is not editable`);
         }
 
         const defaultValue = rows[0].defaultValue;

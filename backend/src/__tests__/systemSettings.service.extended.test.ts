@@ -76,7 +76,7 @@ describe('SystemSettingsService.resetSetting paths', () => {
     await expect(svc.resetSetting('a', 'b')).rejects.toThrow(/not found/);
 
     conn.execute
-      .mockResolvedValueOnce([[{ defaultValue: 'EUR' }], null])
+      .mockResolvedValueOnce([[{ defaultValue: 'EUR', isEditable: 1 }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[{ id: 1, value: 'EUR' }], null]);
     expect((await svc.resetSetting('a', 'b')).value).toBe('EUR');
