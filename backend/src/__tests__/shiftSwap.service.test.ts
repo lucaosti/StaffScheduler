@@ -704,3 +704,15 @@ describe('ShiftSwapService — residual failure arms', () => {
     );
   });
 });
+
+describe('ShiftSwapService.list', () => {
+  it('reads the swaps from a day on that lie in the units of the caller', async () => {
+    const { pool, execute } = makePool();
+    await new ShiftSwapService(pool).list({ startDate: '2026-05-01', visibleTo: { userId: 5, orgUnitIds: [3, 4] } });
+
+    const [sql, params] = execute.mock.calls.at(-1)!;
+    expect(sql).toContain('s.date BETWEEN ? AND ?');
+    expect(sql).toContain('d.org_unit_id IN (?, ?)');
+    expect(params.slice(-5)).toEqual(['2026-05-01', '9999-12-31', 5, 3, 4]);
+  });
+});

@@ -910,6 +910,18 @@ describe('AttendanceService.correct', () => {
   });
 
   describe('AttendanceService.add', () => {
+    it('writes the record with the only shift of its day and audits it', async () => {
+      assignments = [{ id: 20 }];
+      const { service, conn } = poolWith(buildRow({ status: 'rejected' }));
+      await service.add(7, 99, correction);
+
+      const [insert, audit] = conn.execute.mock.calls.slice(-2);
+      expect(insert[0]).toContain('INSERT INTO attendance_records');
+      expect(insert[1]).toEqual([7, 20, clockIn, clockOut]);
+      expect(audit[1]).toEqual(expect.arrayContaining([99, 'attendance.add', 'Forgot to clock out']));
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
     it.each([
       ['in the future', { clockOut: new Date(Date.now() + 60_000) }, /in the future/],
       ['over another record', {}, /overlap another attendance record/],

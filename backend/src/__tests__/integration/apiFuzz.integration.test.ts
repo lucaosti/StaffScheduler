@@ -1050,7 +1050,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /roles/{id} | success-envelope | 200': 903,
   'DELETE /roles/users/{userId}/{roleId} | success-envelope | 200': 903,
   'DELETE /schedules/{id} | success-envelope | 200': 903,
-  'DELETE /schedules/{id}/optimization | success-envelope | 200': 903,
   'DELETE /shifts/{id} | success-envelope | 200': 903,
   'DELETE /shifts/templates/{id} | success-envelope | 200': 903,
   'DELETE /skills/{id} | success-envelope | 200': 903,
