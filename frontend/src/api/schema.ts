@@ -12522,7 +12522,7 @@ export interface paths {
         put?: never;
         /**
          * Punch a clock-in or clock-out from a shared kiosk device
-         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out.
+         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out. A punch less than 10 seconds after the previous one, in either direction, is a double tap: nothing is recorded and the earlier punch is returned. Kiosk punches are exempt from department geofences and record `source: kiosk` and the device id.
          */
         post: {
             parameters: {
@@ -12555,6 +12555,13 @@ export interface paths {
                 };
                 /** @description No active employee with that id in this device's department. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A simultaneous punch for this employee was recorded first. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
