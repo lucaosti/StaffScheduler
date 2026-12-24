@@ -110,6 +110,22 @@ describe('the global policy is a ceiling', () => {
     });
     expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 9 });
   });
+
+  it('applies as it is when nothing personal is set', async () => {
+    const limits = await resolve({
+      policies: [
+        policy('max_hours_week', { hours: 48 }),
+        policy('max_consecutive_days', { days: 6 }),
+        policy('min_rest_hours', { hours: 11 }),
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 48, maxConsecutiveDays: 6, minRestHoursBetweenShifts: 11 });
+  });
+
+  it('leaves the rest between shifts to the setting when neither a policy nor a contract states it', async () => {
+    const limits = await resolve({ settings: [{ key: 'min_hours_between_shifts', value: '12' }] });
+    expect(limits.minRestHoursBetweenShifts).toBe(12);
+  });
 });
 
 describe('a policy value in the wrong shape', () => {
