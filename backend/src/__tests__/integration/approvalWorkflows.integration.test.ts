@@ -302,6 +302,37 @@ describe('auto_approve_for_owner', () => {
   });
 });
 
+describe('a deactivated account', () => {
+  let former: number;
+  let member: number;
+  let closed: number;
+
+  beforeAll(async () => {
+    former = await makeUser('retired');
+    member = await makeUser('member');
+    await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [former]);
+    closed = await insert(`INSERT INTO org_units (name, manager_user_id, parent_id, is_active) VALUES ('Closed', ?, ?, 1)`, [
+      former,
+      unit,
+    ]);
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [member, closed]);
+  });
+
+  it.each(['unit_manager', 'unit_structure', 'company_user'])('is not asked by a %s step: the request is refused', async (scope) => {
+    await setApprovers(former);
+    await admin.query('UPDATE approval_steps SET approver_scope = ? WHERE approver_user_id = ?', [scope, former]);
+    await expect(fileTimeOff(nextDate(), member)).rejects.toMatchObject({ status: 409 });
+    expect(await services.timeOff.list({ userId: member })).toEqual([]);
+  });
+
+  it('is passed over by a unit_manager_chain step, to the manager above', async () => {
+    await setApprovers(former);
+    await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager_chain' WHERE approver_user_id = ?`, [former]);
+    const request = await fileTimeOff(nextDate(), member);
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
+  });
+});
+
 describe('a decision', () => {
   it('is refused when nobody can decide the next step, and leaves the step open', async () => {
     await setApprovers(colleague, null);

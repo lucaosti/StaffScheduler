@@ -1758,11 +1758,13 @@ Change types: `TimeOff.Request`, `Loan.Request`, `ShiftSwap.Request` and `Policy
 Valid `approverScope` values for `approval_steps`:
 - `policy_owner` — the user who owns the policy being acted on
 - `unit_manager` — manager of the org unit in context
-- `unit_manager_chain` — walks up the org tree and returns the first unit with a manager
+- `unit_manager_chain` — walks up the org tree to the first unit with an active manager
 - `unit_structure` — assigns the decision to the org unit as a whole rather than a single person; the unit's head then chooses to keep, delegate, or open it — see [9b](#9b-structure-vs-person-decision-delegation)
 - `company_role` — any active user holding `approverRoleId`
 - `company_user` — a specific user identified by `approverUserId`
 - `responsibility_rule` — resolves approvers dynamically via the responsibility matrix; requires `approverPermissionCode` on the step; `ApproverResolutionService.resolveAllApproversForStep(step, ctx)` returns the full set for fan-out notifications
+
+No scope ever returns a deactivated account. A step that would reach only one is refused like a unit without a manager.
 
 Every `pending_approvals` row belongs to exactly one entity — `time_off_request_id`, `employee_loan_id`, `shift_swap_request_id`, or `policy_exception_id` (a `CHECK` constraint enforces exactly one is set). Time-off, employee-loan, shift-swap, and policy-exception approve/reject route through the same `ApprovalDecisionService.decidePendingApproval` instead of each having its own bespoke authorization check.
 

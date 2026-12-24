@@ -107,7 +107,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
     ['the unit has no head', { actorUserId: 7, orgUnitId: 3 }],
   ])('opens nothing for a unit_structure step when %s', async (_case, ctx) => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValue([[{ manager_user_id: null }], null]);
+    execute.mockResolvedValue([[], null]);
     await expect(
       new ApprovalDecisionService(pool).createPendingApprovalForStep(10, structureStep, { shiftSwapRequestId: 1 }, ctx)
     ).resolves.toBeNull();
@@ -117,7 +117,8 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
   it('assigns directly to the resolved person for a non-structure step, with no org unit', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([{ insertId: 502 }, null] as Tuple) // INSERT (company_user needs no resolve query)
+      .mockResolvedValueOnce([[{ id: 42 }], null] as Tuple) // the named person is active
+      .mockResolvedValueOnce([{ insertId: 502 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[buildPaRow({ id: 502, assigned_to_user_id: 42 })], null] as Tuple);
 
     const engine = new ApprovalDecisionService(pool);
@@ -152,6 +153,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
   ])('reports autoApprove with the setting %s', async (_case, autoApproveForOwner, actorUserId, expected) => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce([[{ id: 42 }], null] as Tuple)
       .mockResolvedValueOnce([{ insertId: 502 }, null] as Tuple)
       .mockResolvedValueOnce([[buildPaRow({ id: 502, assigned_to_user_id: 42 })], null] as Tuple);
 

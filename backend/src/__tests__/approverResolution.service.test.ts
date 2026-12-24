@@ -157,7 +157,8 @@ describe('ApproverResolutionService.resolveAllApproversForStep', () => {
   });
 
   it('returns single-element array for company_user scope', async () => {
-    const { pool } = makePool();
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ id: 42 }], null]);
     const svc = new ApproverResolutionService(pool);
     const step = {
       id: 2, workflowId: 10, stepOrder: 1,
@@ -273,6 +274,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
       approver_scope: 'policy_owner', approver_role_id: null,
       approver_user_id: null, auto_approve_for_owner: 0, escalate_after_hours: null,
     }], null]);
+    execute.mockResolvedValueOnce([[{ id: 42 }], null]);
 
     const svc = new ApproverResolutionService(pool);
     const result = await svc.resolveFirstStep('TimeOff.Request', {
@@ -282,7 +284,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
     expect(result.approverUserId).toBe(42);
   });
 
-  it('returns approverUserId directly for company_user scope', async () => {
+  it('returns the named person for company_user scope', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[additionalScopesWfRow], null]);
     execute.mockResolvedValueOnce([[{
@@ -290,6 +292,7 @@ describe('ApproverResolutionService.resolveFirstStep — additional scopes', () 
       approver_scope: 'company_user', approver_role_id: null,
       approver_user_id: 55, auto_approve_for_owner: 0, escalate_after_hours: null,
     }], null]);
+    execute.mockResolvedValueOnce([[{ id: 55 }], null]);
 
     const svc = new ApproverResolutionService(pool);
     const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
