@@ -12,6 +12,7 @@ import request from 'supertest';
 const authState = { mode: 'pass' as 'pass' | 'reject401' | 'reject403' };
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, res: any, next: any) => {
     if (authState.mode === 'reject401') {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No token' } });

@@ -14,6 +14,10 @@ import request from 'supertest';
 import { createSsoAuthRouter } from '../routes/authSso';
 import { config } from '../config';
 
+jest.mock('../middleware/auth', () => ({
+  ...jest.requireActual('../middleware/auth'),
+  requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 jest.mock('../services/UserService');
 jest.mock('../services/RbacService');
 jest.mock('../services/RefreshTokenService');

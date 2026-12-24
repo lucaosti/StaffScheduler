@@ -13,7 +13,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
+import { authenticate, requirePermission } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
 import { scheduleIdParam, reportRangeQuery, fairnessExportQuery } from '../schemas';
 import { ReportsService } from '../services/ReportsService';
@@ -36,7 +36,7 @@ export const createReportsRouter = (pool: Pool, readPool: Pool = pool): Router =
   const inScopeDepartment = scope.reach('report.read', 'department', 'query.departmentId');
   const inScopeSchedule = scope.reach('report.read', 'schedule', 'params.scheduleId');
 
-  router.use(authenticate, requireModuleForUser('reporting'), requirePermission('report.read'));
+  router.use(authenticate, requirePermission('report.read'));
 
   router.get('/hours-worked', validateQuery(reportRangeQuery), inScopeDepartment, async (req: Request, res: Response) => {
     const { startDate, endDate, departmentId } = res.locals.query;

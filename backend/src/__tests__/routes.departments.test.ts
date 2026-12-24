@@ -17,6 +17,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 };
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = {
       ...currentUser,

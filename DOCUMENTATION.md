@@ -138,7 +138,7 @@ renders, and a re-render silently undoes them (#840).
 | `approval_workflows` | Ordered multi-step approval chains per change type |
 | `approval_steps` | Individual step in a workflow with approver scope and escalation timeout |
 | `responsibility_rules` | Multi-dimensional matrix: (subject group × permission code) → responsible org unit |
-| `modules` | Runtime feature flags; `requireModule(code)` returns 404 for disabled modules |
+| `modules` | Switches of the optional modules; a disabled module's routes answer 404 (§7) |
 | `audit_logs` | Immutable record of every sensitive mutation |
 | `policies` | Configurable business rules (with exception requests) |
 
@@ -345,7 +345,7 @@ or request a page.
 | Prefix | Description | Permission guard |
 |---|---|---|
 | `/api/users` | User CRUD, role assignment | `user.manage` / `user.read` |
-| `/api/employees` | Staff roster (scoped by org unit) | `employee.read` / `employee.manage` |
+| `/api/employees` | Staff roster (scoped by org unit) and the skills each person holds, with a level from 1 to 5 | `employee.read` / `employee.manage` |
 | `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive) | `schedule.manage` |
 | `/api/shifts` | Shift CRUD, templates | `shift.manage` |
@@ -357,19 +357,19 @@ or request a page.
 | `/api/modules` | Module enable / disable | `settings.manage` |
 | `/api/time-off` | Time-off requests | authenticated / `timeoff.approve` |
 | `/api/shift-swap` | Shift swap requests | authenticated / `shiftswap.approve` |
-| `/api/on-call` | On-call roster | `oncall.manage` |
-| `/api/org` | Org units, memberships, loans | `org_unit.manage` |
-| `/api/policies` | Business policies and exceptions | `policy.manage` |
-| `/api/reports` | Reports and analytics (module: `reporting`) | `report.read` |
+| `/api/on-call` | On-call roster (module: `on_call`) | `oncall.manage` |
+| `/api/org` | Org units, memberships, loans (module: `loans`) | `org_unit.manage` |
+| `/api/policies` | Business policies and exceptions (module: `policy_exceptions`) | `policy.manage` |
+| `/api/reports` | Reports and analytics | `report.read` |
 | `/api/skill-gap` | Skill gap analysis (`?departmentId=&start=&end=`, dates YYYY-MM-DD) | `report.read` |
-| `/api/audit-logs` | Audit trail viewer (module: `audit`) | `audit.read` |
-| `/api/notifications` | In-app notifications (module: `notifications`) | authenticated |
+| `/api/audit-logs` | Audit trail viewer | `audit.read` |
+| `/api/notifications` | In-app notifications | authenticated |
 | `/api/import` | Bulk CSV import | `employee.manage` |
 | `/api/calendar` | Calendar subscription tokens and iCal feeds (§7h) | authenticated for tokens; feeds authenticate by token |
 | `/api/events` | Server-sent events stream | authenticated |
 | `/api/directory` | User directory + vCard export/import | `user.read` |
 | `/api/dashboard` | Dashboard statistics | authenticated |
-| `/api/cost-plans` | Cost plan CRUD (admin-set labor-cost targets) | `report.read` (read) / `report.manage` (write) |
+| `/api/cost-plans` | Cost plan CRUD (admin-set labor-cost targets; module: `budgets`) | `report.read` (read) / `report.manage` (write) |
 | `/api/settings` | System settings | `settings.manage` |
 | `/api/health` | Health check (unauthenticated) | — |
 
@@ -579,7 +579,8 @@ The authorization model is **permission-based**. Application code checks permiss
 permissions  — fixed catalog of capability codes (cannot be added at runtime)
 roles        — configurable named bundles (Administrator, Manager, Employee + any custom)
 role_permissions — M:N, which permissions a role grants
-user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound
+user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound;
+               one per user, role and scope, so granting again replaces the expiry
 ```
 
 `RbacService` owns all queries against these tables and is the only place where permission resolution logic lives.
@@ -1058,7 +1059,7 @@ as lexicographic stages.
 - **Labour cost (soft, CP-SAT only) — a tie-breaker, never a reason to short coverage or unbalance the team.** `users.hourly_rate` exists and feeds the dashboard's monthly-cost figure, but the optimizer never saw it, so two schedules with identical coverage and fairness but very different total cost were indistinguishable to the solver. It doesn't fit the `constraintValidator.ts` checker shape: every other item there measures a *finished* solution, while cost is a preference the search should be steered by *while* solving — for CP-SAT that means a term in the objective function; the greedy engine has no objective to add a term to, so it is not steered by cost at all, the same asymmetry that already exists for workload fairness. It sits at the LOWEST lexicographic level, strictly below SOFT: always assigning the cheapest eligible person would defeat the equity goals SOFT already protects, so cost may only choose BETWEEN solutions already tied on coverage, commitments and fairness. Getting the scaling right needed care beyond the usual "bound the level above": every level ABOVE cost must exceed **both** the rescaled level below it **and** cost's own bound, since cost is summed into the objective independently rather than folded into another level's terms — missing the `+ cost_bound` term reintroduced the exact failure this mechanism exists to prevent, a real fixture leaving a shift unstaffed because covering it cost more than the solver's safety margin allowed. `hourly_rate` never reaches a log line, the solver's stdout, or any API response — it exists only inside the objective function.
 - **Pairing: who may share a shift (hard).** `apart` — two people must not be on the same shift (conflict separation, or a control requirement). `requires` — one may only work a shift the other also works, for a trainee who must not work unsupervised. **`requires` is directional on purpose**: "they must work together" reads as symmetric and almost never is, since the supervisor works perfectly well alone, and a symmetric rule would forbid them from taking any shift the trainee is not on. Symmetric pairing is two rows. **Both can be hard only because coverage became a shortfall** — before that, "the trainee may only work with their supervisor" could make a period infeasible; now an unsatisfiable pairing leaves that person unassigned and the shift short, which is reported. Unlike skills and availability these cannot be folded into eligibility, because whether a pairing is legal depends on who *else* is assigned. The greedy enforces them but places a dependent only if the person they depend on is **already** on the shift: with no lookahead it may leave the shift short where CP-SAT would pair them — conservative, never illegal, and the same class of limitation as its inability to balance workload. Rules are managed through `/api/employee-pairings` (list, create, edit the reason, delete) behind `employee.manage` — see the decisions table for why that permission and not `employee.read`.
 - **"At least N people at level L" per shift (medium).** The rule regulated settings actually run on — one senior per night shift, one first-aider per site. **Not the same as the proficiency filter**: that says *everyone* assigned must be at least this good, while this is a **count** over the shift, and it cannot be expressed by narrowing eligibility since requiring everyone to be senior would make most rotas unstaffable. They are independent requirements over the same shift, hence separate columns. Modelled as a minimised **shortfall at MEDIUM**, beside coverage — made hard, a period with no available senior would produce no schedule at all, which is exactly the failure that made `min_staff` a target. A shift can be fully staffed and still have nobody qualified: a different problem with a different fix, so it is reported separately. An **unrecorded** proficiency does not count toward the requirement — the reverse of the eligibility filter, where unknown means "no reason to exclude"; here it would assert a competence nobody recorded, on the one rule that exists to guarantee it.
-- **Skill proficiency is enforced, not just stored (hard).** `user_skills.proficiency_level` (1–5) has existed since the initial schema and is settable through the API, but the optimizer received skills as bare names — so someone at level 1 and someone at level 5 were interchangeable to it, and the data was captured, displayed, then discarded at exactly the point it would matter. `shift_skills.min_proficiency` now says what a shift needs, and both engines compare. **Absent means unconstrained** on the shift and **unknown** on the employee, so a problem carrying no levels behaves exactly as before — without those defaults, adding the field would have silently re-qualified everyone. Note this expresses "*everyone* assigned must be at least this good", a predicate over each assignment; "*at least one* senior on this shift" is a counting constraint over the shift and a different mechanism, tracked separately.
+- **Skill proficiency is enforced, not just stored (hard).** `user_skills.proficiency_level` (1–5) has existed since the initial schema and is set per person on the Employees page, but the optimizer received skills as bare names — so someone at level 1 and someone at level 5 were interchangeable to it, and the data was captured, displayed, then discarded at exactly the point it would matter. `shift_skills.min_proficiency` now says what a shift needs, and both engines compare. **Absent means unconstrained** on the shift and **unknown** on the employee, so a problem carrying no levels behaves exactly as before — without those defaults, adding the field would have silently re-qualified everyone. Note this expresses "*everyone* assigned must be at least this good", a predicate over each assignment; "*at least one* senior on this shift" is a counting constraint over the shift and a different mechanism, tracked separately.
 - **Unsocial-hours equity (soft), one mechanism for two categories.** The hours fairness balances *how many* hours; these balance *which* hours. Weekend equity and night equity ask the same question of different shifts — who loses which days — so they are one contributor parameterised by a shift predicate rather than two copies. The unit is **days**, not hours: a four-hour Sunday shift costs the day either way, two matching shifts on one date cost one day, and work held on other schedules counts because the day is gone regardless of which schedule took it. Both definitions are configurable (`constraints.weekend_days`, `constraints.night_window`), since what counts as unsocial is sector-specific. Night is decided by **overlap** with the window, not by start time: 22:00–06:00 and 02:00–10:00 are both night work but only the first starts late — and the occurrence that catches the second is the window that began the *previous* day.
 - **Minimum consecutive days off (soft).** `max_consecutive_days` caps how long someone works without a break and says nothing about the break: five-on, one-off, five-on, one-off satisfies it completely while the person never gets two days together — the difference between "not overworked" and "rested". A contract may ask for a run of N free days **at least once per rolling 7-day window**. That quantifier is deliberate: requiring *every* rest run to reach N would forbid a single day off outright, and requiring one per schedule *period* is meaningless over a month; one per rolling week is the formulation working-time regulations use. Soft rather than hard, because a hard rule makes an understaffed period unsolvable — the same reasoning that made coverage a target. The greedy engine does not optimise it (no global view, as with fairness), so `restShortfalls` in `constraintValidator.ts` measures both engines and neither is required to reach zero.
 - **Adjacency to an approved absence (soft, reported).** Working the day immediately before or after an employee's own approved time off erodes the point of the absence, even though neither shift falls on the covered date itself — a different question from `unavailability`, which only rejects a shift ON the covered date. Soft for the same reason coverage and rest blocks are: forbidding it outright can make an already-tight period infeasible. `timeOffAdjacencies` in `constraintValidator.ts` reads the same `unavailable_dates` the hard check already loads, so it needs no new input; it is a pure checker over a finished solution, not an objective term, and neither engine is required to drive it to zero.
@@ -1080,25 +1081,24 @@ as lexicographic stages.
 
 ## 7. Module system
 
-Runtime feature flags persisted in the `modules` table. All 11 default modules are enabled on a fresh install.
+The core has no switches. Each optional feature is a row in the `modules` table, off on a new installation and turned on in Settings → Modules, for everyone or for one organization. The demo seed turns every module on.
 
 | Module code | What it guards |
 |---|---|
-| `scheduling` | Shift scheduling, optimizer, calendar |
-| `approvals` | Approval workflows |
-| `notifications` | In-app notifications, SSE stream |
-| `reporting` | Reports and analytics |
-| `analytics` | Advanced workforce analytics |
-| `forecasting` | Demand forecasting |
-| `integrations` | Third-party integrations — gates `/api/integrations`, currently payroll export |
-| `audit` | Audit log viewer |
-| `compliance` | Policies and exception tracking |
-| `attendance` | Clock-in/clock-out punches and approval — see [7a](#7a-attendance-tracking) |
-| `payroll` | Planned-vs-actual labor cost estimation, gates `GET /api/attendance/cost-estimate` on top of `attendance` |
+| `on_call` | `/api/on-call` |
+| `loans` | `/api/org/loans` |
+| `policy_exceptions` | `/api/policies/exceptions` |
+| `kiosk` | `/api/departments/:id/kiosks`, `/api/departments/:id/geofences`, `/api/attendance/kiosk/punch` |
+| `budgets` | `/api/cost-plans`, `/api/attendance/cost-estimate`, `/api/shifts/staffing-suggestion` |
+| `governance` | `/api/responsibility-rules`, `/api/org/authority`, `/api/org/history`, `/api/roles/:id/timeline`, `/api/roles/users/:userId/timeline` |
+| `sso` | `/api/sso/providers`, `/api/auth/sso` |
+| `integrations` | `/api/integrations` (payroll export), `/api/webhooks`, `/api/notifications/push/device-token` |
 
-A disabled module's routes return **404** (not 401) so consumers cannot infer the route's existence. Two guards exist: `requireModuleForUser(code)` runs after `authenticate` and resolves the module for the caller's organization, including per-organization overrides — every gated router uses it; `requireModule(code)` runs before `authenticate` and is used only by the kiosk punch route, which has no authenticated user.
+A disabled module's routes return **404** (not 401) so consumers cannot infer the route's existence. `requireModuleForUser(code)` runs after `authenticate` and resolves the module for the caller's organization, including per-organization overrides; every signed-in route of a module uses it. `requireModule(code)` reads only the global switch and guards the routes that have no user: the kiosk punch and the SSO login. An override for one organization therefore does not open or close those two.
 
-Six modules are enforced by a guard: `attendance`, `payroll`, `notifications`, `audit`, `reporting`, `integrations`. The other five seeded modules (`scheduling`, `approvals`, `analytics`, `forecasting`, `compliance`) can be toggled but gate no route.
+Core requests skip the data of a module that is off (`moduleEnabledSql`): a clock-in ignores geofences, and no webhook delivery or native push is queued. Jobs already in a queue are still delivered.
+
+`authorizationMatrix.ts` names the module of each operation. Its suite fails when a route's guard differs from the table, when a seeded module guards nothing, or when an operation answers anything but 404 while its module is off.
 
 Admin API: `GET /api/modules`, `PUT /api/modules/:code` (requires `settings.manage`).
 
@@ -1117,7 +1117,7 @@ GET  /api/attendance                     list (own for employees, all for holder
 GET  /api/attendance/:id                 read one (own or approver)
 POST /api/attendance/:id/approve         requires attendance.approve
 POST /api/attendance/:id/reject          requires attendance.approve
-GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the payroll module and attendance.read
+GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the budgets module and attendance.read
 ```
 
 **Lifecycle**: `clock-in` creates a record with `clock_out = NULL, status = 'pending'`. `clock-out` fills `clock_out`. Only a clocked-out record (`clock_out IS NOT NULL`) can be approved; a still-open record can only be rejected outright.
@@ -1128,7 +1128,7 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 **Separation of duties**: a reviewer holding `attendance.approve` still cannot approve or reject their own record — `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
 
-**Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `payroll` module in addition to `attendance`, and by `attendance.read`.
+**Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `budgets` module and by `attendance.read`.
 
 Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
@@ -1843,12 +1843,10 @@ the compose project, so the `docker compose down -v` that deletes `mysql_data`
 used to delete the backups in the same command. A host directory survives
 `down -v`; for backups that also survive the machine, point `BACKUP_HOST_DIR` at
 another disk or a mount that is synced off-host. The same incident shaped the
-two scripts that remove things: `scripts/demo.sh` runs as its own compose
-project (`staffscheduler-demo`), so `demo.sh down` can delete only the demo's
-volumes, and `./stop.sh -c` removes containers and networks but keeps volumes —
-only `./stop.sh -p` deletes volumes, and only after `DELETE` is typed.
-`scripts/stack-scripts.test.mjs` runs both scripts against a recording `docker`
-stub to pin this.
+demo: `scripts/demo.sh` runs as its own compose project (`staffscheduler-demo`),
+so `demo.sh down` can delete only the demo's volumes.
+`scripts/stack-scripts.test.mjs` runs it against a recording `docker` stub to pin
+this.
 
 A dump is kept only once it is proven complete. Each run writes to a
 `*.sql.gz.tmp` file under `pipefail`, so a `mysqldump` that dies mid-stream fails
@@ -2127,7 +2125,7 @@ simply defaults to it, unused.
 
 1. Create `backend/src/routes/myFeature.ts` with `export const createMyFeatureRouter = (pool: Pool): Router => { ... }`.
 2. Register in `backend/src/app.ts`, inside `mountRoutes`, under the versioned prefix (`${prefix}/my-feature`), and add the router to `ROUTE_MOUNTS` in `backend/scripts/generate-openapi.ts` so its operations are checked against the spec.
-3. Add `requireModule('my-module')` and `requirePermission('my.perm')` guards as needed.
+3. Add `requirePermission('my.perm')`, and `requireModuleForUser('my_module')` when the route belongs to an optional module, after `authenticate`.
 
 ### Adding a new permission
 
@@ -2137,8 +2135,9 @@ simply defaults to it, unused.
 
 ### Adding a new module
 
-1. Add an `INSERT IGNORE INTO modules` row in a new migration.
-2. Apply `requireModule('my-module')` to the relevant router.
+1. Add a row to `modules` in a new migration, with `is_enabled = FALSE`.
+2. Apply `requireModuleForUser('my_module')` after `authenticate` on every route of the module.
+3. Name the module on those operations in `authorizationMatrix.ts`.
 
 ---
 
@@ -2181,8 +2180,8 @@ npm start                # starts on http://localhost:3000, proxies /api/* to 30
 Docker alternative:
 
 ```bash
-./start-dev.sh           # spins up MySQL + backend + frontend in dev mode
-./stop.sh                # tear down
+./scripts/verify-in-docker.sh serve   # MySQL, Redis, backend and frontend with hot reload and demo data
+./scripts/verify-in-docker.sh down    # tear down, volumes included
 ```
 
 ### Language and code style
@@ -2215,7 +2214,7 @@ npx jest src/__tests__/schedule.service.test.ts
 
 ### Adding a test
 
-Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, and `requireModule` all set to pass-through. Service tests inject a `jest.fn()` pool. Do not mock the database at the driver level — mock `pool.execute`/`pool.getConnection` on the Pool object.
+Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, and `requireModuleForUser` all set to pass-through. Service tests inject a `jest.fn()` pool. Do not mock the database at the driver level — mock `pool.execute`/`pool.getConnection` on the Pool object.
 
 ### Adding a new API endpoint
 

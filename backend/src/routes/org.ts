@@ -33,7 +33,7 @@
 
 import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
-import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, idAndUserIdParam, optionalUserIdParam, createOrgUnitBody, updateOrgUnitBody, addOrgMemberBody, createLoanBody, optionalNotesBody, employeeLoanListQuery, personHistoryQuery } from '../schemas';
 import { OrgUnitService } from '../services/OrgUnitService';
@@ -60,6 +60,8 @@ export const createOrgRouter = (pool: Pool): Router => {
   const memberAuthority = new UserAuthorityService(pool, 'employee.manage');
 
   router.use(authenticate);
+  router.use('/loans', requireModuleForUser('loans'));
+  router.use(['/authority', '/history'], requireModuleForUser('governance'));
 
   // ------------- Org units -------------
 
