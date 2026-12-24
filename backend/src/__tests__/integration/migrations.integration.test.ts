@@ -39,7 +39,7 @@ afterAll(async () => {
 describe('employment contracts imported from user_preferences', () => {
   const files = migrationFiles();
   const backfill = files.indexOf('20260727200512_create_employment_contracts.sql');
-  const repair = files.indexOf('20261223130000_repair_imported_contract_limits.sql');
+  const repair = files.indexOf('20261223140000_repair_imported_contract_limits.sql');
 
   /** Adds a person with these preferences and returns their id. */
   const addPerson = async (
