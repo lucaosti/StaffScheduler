@@ -49,7 +49,6 @@ describe('saveFieldPolicy', () => {
     const input = {
       fieldKey: 'phone',
       isRequired: false,
-      visiblePermission: null,
       editPermission: null,
       minLength: null,
       maxLength: null,

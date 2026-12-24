@@ -9,7 +9,8 @@
  * `deleteUser` is a soft delete (`is_active = 0`): users are referenced by
  * assignments, audit entries and approval history, so a real DELETE would
  * either cascade through data that must stay for the record or leave
- * orphaned foreign keys. A deactivation cancels the assignments still ahead.
+ * orphaned foreign keys. A deactivation cancels the assignments still
+ * ahead and takes the person off call.
  *
  * Every mutation writes an `AuditLogService` entry — this service owns user
  * accounts, so create/update/delete here always change something worth being
@@ -22,7 +23,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
@@ -31,6 +32,8 @@ import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
 import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
+import { EmployeeFieldPolicyService, accountViolations, assertPolicies } from './EmployeeFieldPolicyService';
+import { OnCallService } from './OnCallService';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { grantRoles } from './RbacService';
@@ -41,17 +44,25 @@ import { invalidateAuthContext } from './cacheStore';
 const MANAGED_BY = `u.id IN (SELECT mud.user_id FROM user_departments mud
   JOIN departments md ON md.id = mud.department_id WHERE md.manager_id = ?)`;
 
+type Actor = Pick<User, 'id' | 'permissions'>;
+
 export class UserService {
   private audit: AuditLogService;
   private refreshTokens: RefreshTokenService;
   private passwordTokens: PasswordTokenService;
+  private onCall: OnCallService;
+  private fieldPolicies: EmployeeFieldPolicyService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.refreshTokens = new RefreshTokenService(pool);
     this.passwordTokens = new PasswordTokenService(pool);
+    this.onCall = new OnCallService(pool);
+    this.fieldPolicies = new EmployeeFieldPolicyService(pool);
   }
 
-  async createUser(userData: CreateUserRequest, actorId?: number | null): Promise<CreatedUser> {
+  /** `actor` is missing when SSO creates the account; the field policies then ask nobody. */
+  async createUser(userData: CreateUserRequest, actor?: Actor): Promise<CreatedUser> {
+    if (actor) assertPolicies(accountViolations(userData, await this.fieldPolicies.list(), actor));
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -96,12 +107,12 @@ export class UserService {
         const invitationLink = userData.sendInvitation
           ? await this.passwordTokens.sendLink(userId, 'invitation', connection)
           : undefined;
-        await connection.commit();
+        await commit(connection);
         logger.info('User created: ' + userId);
         const newUser = await this.getUserById(userId);
         if (!newUser) throw new Error('Failed to retrieve created user');
         await this.audit.write({
-          actorId: actorId ?? null,
+          actorId: actor?.id ?? null,
           action: 'user.create',
           entityType: 'user',
           entityId: userId,
@@ -120,6 +131,17 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** The stored values a field policy may govern, locked so that they stay the ones compared. */
+  private async governedFields(connection: PoolConnection, id: number): Promise<Record<string, unknown>> {
+    const [[row]] = await connection.execute<RowDataPacket[]>(
+      `SELECT email, first_name AS firstName, last_name AS lastName, employee_id AS employeeId,
+              position, phone, hourly_rate AS hourlyRate
+         FROM users WHERE id = ? FOR UPDATE`,
+      [id]
+    );
+    return row ? { ...row, hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) } : {};
   }
 
   /** The org units a new account belongs to, the primary one first: the chosen one, then its departments'. */
@@ -162,7 +184,7 @@ export class UserService {
         employeeId: row.employee_id,
         phone: row.phone,
         position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : undefined,
+        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
         isActive: Boolean(row.is_active),
         // Whether the account has two-factor enabled — NOT the secret, which
         // never leaves the server. Without this the enrolment UI cannot say
@@ -269,7 +291,7 @@ export class UserService {
         employeeId: row.employee_id,
         phone: row.phone,
         position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : undefined,
+        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
         isActive: Boolean(row.is_active),
         lastLogin: row.last_login,
         department: row.department_name ?? undefined,
@@ -339,12 +361,15 @@ export class UserService {
     }
   }
 
-  async updateUser(id: number, userData: UpdateUserRequest, actorId?: number | null): Promise<User> {
+  async updateUser(id: number, userData: UpdateUserRequest, actor?: Actor): Promise<User> {
+    const policies = actor ? await this.fieldPolicies.list() : [];
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
-        const cancelledAssignments =
-          userData.isActive === false ? await cancelFutureAssignments(connection, id) : undefined;
+        const freed = userData.isActive === false ? await this.freeDutiesAhead(connection, id, actor?.id ?? null) : undefined;
+        if (actor && policies.length > 0) {
+          assertPolicies(accountViolations(userData, policies, actor, await this.governedFields(connection, id)));
+        }
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -442,7 +467,7 @@ export class UserService {
         }
         // A link sent to the old address must not work.
         if (emailChanges) await this.passwordTokens.revoke(id, connection);
-        await connection.commit();
+        await commit(connection);
         // Every edit, since the cached context holds the account itself. After the
         // commit: a concurrent request could re-cache the old one before it.
         await invalidateAuthContext(id);
@@ -450,12 +475,12 @@ export class UserService {
         const updatedUser = await this.getUserById(id);
         if (!updatedUser) throw new NotFoundError('User not found after update');
         await this.audit.write({
-          actorId: actorId ?? null,
+          actorId: actor?.id ?? null,
           action: 'user.update',
           entityType: 'user',
           entityId: id,
           description: `User updated: ${updatedUser.email}`,
-          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, cancelledAssignments },
+          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, ...freed },
         });
         return updatedUser;
       } catch (error) {
@@ -495,12 +520,12 @@ export class UserService {
         await connection.beginTransaction();
         const [exists] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ? LIMIT 1', [id]);
         if ((exists as RowDataPacket[]).length === 0) throw new NotFoundError('User not found');
-        const cancelledAssignments = await cancelFutureAssignments(connection, id);
+        const freed = await this.freeDutiesAhead(connection, id, actorId ?? null);
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
         await this.revokeFeedsAndDelegations(id, connection);
-        await connection.commit();
+        await commit(connection);
         await invalidateAuthContext(id);
         logger.info('User deleted: ' + id);
         await this.audit.write({
@@ -509,7 +534,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User deactivated: ${id}`,
-          after: { cancelledAssignments },
+          after: freed,
         });
         return true;
       } catch (error) {
@@ -520,9 +545,20 @@ export class UserService {
     });
   }
 
-  /** How many shifts deactivating or erasing the person would leave without them. */
-  countFutureShifts(id: number): Promise<number> {
-    return countFutureShifts(this.pool, id);
+  /** The shifts and on-call periods that deactivating or erasing the person would leave without them. */
+  async countDutiesAhead(id: number): Promise<Pick<User, 'futureShifts' | 'futureOnCallPeriods'>> {
+    return {
+      futureShifts: await countFutureShifts(this.pool, id),
+      futureOnCallPeriods: await this.onCall.countDutiesAhead(id),
+    };
+  }
+
+  /** Frees them, and returns what the audit entry records. */
+  private async freeDutiesAhead(connection: PoolConnection, id: number, actorId: number | null) {
+    return {
+      cancelledAssignments: await cancelFutureAssignments(connection, id),
+      freedOnCallPeriods: await this.onCall.takeOffForEndedAccount(connection, id, actorId),
+    };
   }
 
   /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */

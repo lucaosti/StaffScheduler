@@ -22,6 +22,7 @@ import bcrypt from 'bcrypt';
 import { z, ZodSafeParseResult } from 'zod';
 import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
+import { EmployeeFieldPolicyService, FIELD_POLICY_VIOLATION, accountViolations, describeViolations } from './EmployeeFieldPolicyService';
 import { grantRoles } from './RbacService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
@@ -39,6 +40,8 @@ interface ImportRowError {
 export interface ImportResult {
   inserted: number;
   errors: ImportRowError[];
+  /** Set when the field policies refused the rows. */
+  code?: typeof FIELD_POLICY_VIOLATION;
   /** Links to hand over; empty unless invitations were asked for without email. */
   invitationLinks?: InvitationLink[];
 }
@@ -221,6 +224,13 @@ export class BulkImportService {
     const authority = new UserAuthorityService(this.pool, 'employee.manage');
     await authority.assertCanAssignRoleNames(actor, rows.flatMap((r) => r.role ?? []));
     if (rows.some((r) => r.role === undefined)) await authority.assertCanAssignRoles(actor, undefined);
+
+    const policies = await new EmployeeFieldPolicyService(this.pool).list();
+    const refused = rows.flatMap((r) => {
+      const violations = accountViolations(r, policies, actor);
+      return violations.length > 0 ? [{ row: r.row, message: describeViolations(violations) }] : [];
+    });
+    if (refused.length > 0) return { inserted: 0, errors: refused, code: FIELD_POLICY_VIOLATION };
 
     const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
     const invitations = new PasswordTokenService(this.pool);

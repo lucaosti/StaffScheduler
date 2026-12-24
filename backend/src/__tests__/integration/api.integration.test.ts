@@ -3735,6 +3735,51 @@ describe('user-management authority (#809, #810)', () => {
     expect(await userByEmail(vcfEmail)).toBeNull();
   });
 
+  it('applies the field policies to every way of writing a person (#1291)', async () => {
+    const adminCookie = await authCookie();
+    const manager = await makeUser('Manager');
+    const employee = await makeUser('Employee');
+    const managerCookie = await loginCookie(manager.email, PASSWORD);
+    const newPerson = () => ({ email: `policy-${tag()}@example.com`, password: 'Password1!', firstName: 'P', lastName: 'Q', orgUnitId });
+    await admin.query('UPDATE users SET hourly_rate = 20 WHERE id = ?', [employee.id]);
+    await admin.query(
+      `INSERT INTO employee_field_policies (field_key, pattern, edit_permission)
+       VALUES ('phone', '^[+]', NULL), ('hourlyRate', NULL, 'settings.manage'), ('custom:badge', '^B', NULL)`
+    );
+    try {
+      const csvEmail = newPerson().email;
+      const refusals = [
+        await request(app).post('/api/v1/employees').set('Cookie', adminCookie).send({ ...newPerson(), phone: '02' }),
+        await request(app).post('/api/v1/users').set('Cookie', adminCookie).send({ ...newPerson(), phone: '02' }),
+        await request(app).put(`/api/v1/employees/${employee.id}`).set('Cookie', adminCookie).send({ phone: '02' }),
+        await request(app).put(`/api/v1/users/${employee.id}`).set('Cookie', adminCookie).send({ phone: '02' }),
+        await request(app).put(`/api/v1/users/${employee.id}`).set('Cookie', managerCookie).send({ position: 'Nurse', hourlyRate: 21 }),
+        await request(app).put(`/api/v1/directory/users/${employee.id}/fields`).set('Cookie', adminCookie).send({ fields: [{ key: 'badge', value: 'A1', isPublic: true }] }),
+        await request(app).post('/api/v1/import/employees').set('Cookie', adminCookie).send({
+          csv: `email,firstName,lastName,role,phone\n${csvEmail},C,S,Employee,02`, orgUnitId, defaultPassword: 'Password1!',
+        }),
+      ];
+      expect(refusals.map((r) => [r.status, r.body.error?.code])).toEqual(refusals.map(() => [400, 'FIELD_POLICY_VIOLATION']));
+      expect(await userByEmail(csvEmail)).toBeNull();
+
+      const vcfEmail = newPerson().email;
+      const vcf = await request(app).post('/api/v1/directory/import-vcard').set('Cookie', adminCookie).send({
+        vcf: `BEGIN:VCARD\nVERSION:4.0\nFN:V C\nEMAIL:${vcfEmail}\nTEL:02\nEND:VCARD`, orgUnitId, defaultPassword: 'Password1!',
+      });
+      expect(vcf.body.data).toMatchObject({ inserted: 0, skipped: [{ email: vcfEmail, reason: expect.stringContaining('phone') }] });
+
+      const edit = await request(app)
+        .put(`/api/v1/employees/${employee.id}`)
+        .set('Cookie', managerCookie)
+        .send({ position: 'Nurse', phone: '+39 02', hourlyRate: 20 });
+      expect(edit.status).toBe(200);
+      const [[stored]] = await admin.query<mysql.RowDataPacket[]>('SELECT position, phone, hourly_rate FROM users WHERE id = ?', [employee.id]);
+      expect(stored).toEqual({ position: 'Nurse', phone: '+39 02', hourly_rate: '20.00' });
+    } finally {
+      await admin.query(`DELETE FROM employee_field_policies WHERE field_key IN ('phone', 'hourlyRate', 'custom:badge')`);
+    }
+  });
+
   it('refuses a manager changing an Administrator account', async () => {
     const manager = await makeUser('Manager');
     const target = await makeUser('Administrator');
@@ -7144,7 +7189,7 @@ describe('a role is granted once per person and scope (#821)', () => {
   });
 });
 
-describe('the shifts of a person whose account ends (#1227)', () => {
+describe('the duties of a person whose account ends (#1227, #1236)', () => {
   let cookie: string;
   const statuses = async (person: number): Promise<string[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
@@ -7153,7 +7198,18 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     );
     return rows.map((row) => row.status as string);
   };
-  /** A person on a shift of yesterday, two ahead, and one ahead in an archived schedule. */
+  const onCallDays = async (person: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATEDIFF(p.date, CURDATE()) AS days FROM on_call_assignments a JOIN on_call_periods p ON p.id = a.period_id
+        WHERE a.user_id = ? ORDER BY p.date`,
+      [person]
+    );
+    return rows.map((row) => Number(row.days));
+  };
+  /**
+   * A person on a shift of yesterday, two ahead, and one ahead in an archived
+   * schedule; and on call yesterday and in three days.
+   */
   const addPersonWithShifts = async (): Promise<number> => {
     const [person] = await admin.query<mysql.ResultSetHeader>(
       "INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Grace', 'Hopper', 1)",
@@ -7177,6 +7233,13 @@ describe('the shifts of a person whose account ends (#1227)', () => {
       );
       await admin.query('INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, ?)', [shift.insertId, person.insertId, status]);
     }
+    for (const days of [-1, 3]) {
+      const [period] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO on_call_periods (department_id, date, start_time, end_time) VALUES (?, CURDATE() + INTERVAL ? DAY, '20:00:00', '23:00:00')`,
+        [departmentId, days]
+      );
+      await admin.query('INSERT INTO on_call_assignments (period_id, user_id) VALUES (?, ?)', [period.insertId, person.insertId]);
+    }
     return person.insertId;
   };
   const FREED = ['confirmed', 'cancelled', 'cancelled', 'confirmed'];
@@ -7190,14 +7253,14 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     ['DELETE /users/:id', (id: number) => request(app).delete(`/api/v1/users/${id}`)],
     ['DELETE /employees/:id', (id: number) => request(app).delete(`/api/v1/employees/${id}`)],
     ['POST /users/:id/erase', (id: number) => request(app).post(`/api/v1/users/${id}/erase`).send({ name: 'Grace Hopper' })],
-  ])('%s frees the shifts ahead, as many as the account said', async (_route, end) => {
+  ])('%s frees the duties ahead, as many as the account said', async (_route, end) => {
     const person = await addPersonWithShifts();
-    const futureShifts = async () =>
-      (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data.futureShifts;
-    expect(await futureShifts()).toBe(2);
+    const ahead = async () => (await request(app).get(`/api/v1/users/${person}`).set('Cookie', cookie)).body.data;
+    expect(await ahead()).toMatchObject({ futureShifts: 2, futureOnCallPeriods: 1 });
     expect((await end(person).set('Cookie', cookie)).status).toBe(200);
     expect(await statuses(person)).toEqual(FREED);
-    expect(await futureShifts()).toBe(0);
+    expect(await onCallDays(person)).toEqual([-1]);
+    expect(await ahead()).toMatchObject({ futureShifts: 0, futureOnCallPeriods: 0 });
   });
 
   it('frees nothing when the change is refused or keeps the account', async () => {
@@ -7208,6 +7271,7 @@ describe('the shifts of a person whose account ends (#1227)', () => {
     const edit = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ lastName: 'Murray' });
     expect(edit.status).toBe(200);
     expect(await statuses(person)).toEqual(before);
+    expect(await onCallDays(person)).toEqual([-1, 3]);
   });
 });
 

@@ -37,7 +37,7 @@ jest.mock('../../services/employeeService', () => ({
 
 jest.mock('../../services/userAccountService', () => ({
   __esModule: true,
-  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2 } }),
+  getUserAccount: async (id: number) => ({ success: true, data: { id, futureShifts: 2, futureOnCallPeriods: 0 } }),
 }));
 
 jest.mock('../../services/skillService', () => ({
@@ -140,6 +140,7 @@ describe('<Employees />', () => {
     render(<Employees />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add|import|edit|delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Hourly Rate' })).not.toBeInTheDocument();
 
     // The skills stay readable, without the controls that change them.
     await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
@@ -223,7 +224,7 @@ describe('<Employees />', () => {
     await userEvent.click(delBtn);
     // ConfirmModal should now be visible
     const confirmModal = await screen.findByRole('dialog');
-    expect(await within(confirmModal).findByText(/Future shifts left without this person: 2\./)).toBeInTheDocument();
+    expect(await within(confirmModal).findByText(/Left without this person: future shifts 2, on-call periods 0\./)).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
   });
@@ -283,6 +284,14 @@ describe('<Employees />', () => {
         hourlyRate: null,
         departmentIds: [2, 3],
       });
+    });
+
+    it('leaves out an hourly rate the server did not show, so that saving keeps it', async () => {
+      servePages([{ id: 1, employeeId: 'E-001', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', isActive: true }]);
+      const sent = await editAda(async () => {
+        expect(screen.queryByLabelText(/^hourly rate/i)).not.toBeInTheDocument();
+      });
+      expect(sent).not.toHaveProperty('hourlyRate');
     });
 
     it('leaves the departments out when they were not changed', async () => {

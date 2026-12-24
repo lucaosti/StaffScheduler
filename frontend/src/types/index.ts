@@ -117,7 +117,8 @@ export interface Employee {
   department?: string;
   /** Every department, the primary one first, from the employee list. */
   departmentIds?: number[];
-  hourlyRate?: number;
+  /** Null when not set, absent when the caller may not see it. */
+  hourlyRate?: number | null;
   maxHoursPerWeek?: number;
   skills?: string[];
   /** Override for the default rest-hours rule. */

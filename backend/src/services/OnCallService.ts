@@ -17,6 +17,7 @@ import { withTransaction } from '../utils/transaction';
 import { ABSENT_SQL, assertNotCut, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
+import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 import { AssignmentValidator } from './AssignmentValidator';
@@ -136,6 +137,9 @@ const mapAssignment = (row: RowDataPacket): OnCallAssignment => ({
   assignedBy: (row.assigned_by as number | null) ?? null,
   notes: (row.notes as string | null) ?? null,
 });
+
+/** The duties of one person that have not started. */
+const DUTIES_AHEAD_SQL = `a.user_id = ? AND TIMESTAMP(s.date, s.start_time) > NOW()`;
 
 /** Periods with their department and head count. The caller adds its conditions and `GROUP BY p.id`. */
 const PERIOD_SELECT_SQL = `
@@ -419,26 +423,77 @@ export class OnCallService {
     unavailabilityId: number,
     approverId: number
   ): Promise<void> {
+    const rows = await this.lockDuties(
+      conn,
+      `a.user_id = ? AND s.date >= CURDATE()
+       AND EXISTS (SELECT 1 FROM user_unavailability un WHERE un.id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL})`,
+      [userId, unavailabilityId]
+    );
+    if (rows.length === 0) return;
+    await this.takeOff(conn, userId, rows, approverId, `${rows[0].user_name} is absent and no longer on call`);
+
+    const lost = rows.filter((r) => r.schedule_status !== 'draft').map((r) => describePeriod(timesOf(r)));
+    if (lost.length === 0 || userId === approverId) return;
+    await this.notifications.notifyWithin(conn, {
+      userId,
+      ...changeNotice(`No longer assigned to you: ${lost.join(', ')}.`),
+      link: '/on-call',
+    });
+  }
+
+  /** How many periods `takeOffForEndedAccount` would free. */
+  async countDutiesAhead(userId: number): Promise<number> {
+    const [[row]] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM on_call_assignments a JOIN on_call_periods s ON s.id = a.period_id
+        WHERE ${DUTIES_AHEAD_SQL}`,
+      [userId]
+    );
+    return Number(row.total);
+  }
+
+  /**
+   * Takes someone whose account ends off the periods that have not started, and
+   * returns the ids of those periods. The notice does not name the person: an
+   * erasure must not write the name again. Call it before any write to the
+   * account, because `assign` locks the assignments first, then the person.
+   */
+  async takeOffForEndedAccount(conn: PoolConnection, userId: number, actorId: number | null): Promise<number[]> {
+    const rows = await this.lockDuties(conn, DUTIES_AHEAD_SQL, [userId]);
+    if (rows.length > 0) await this.takeOff(conn, userId, rows, actorId, 'The account of someone on call has ended');
+    return rows.map((row) => row.period_id as number);
+  }
+
+  private async lockDuties(conn: PoolConnection, condition: string, params: SqlParam[]): Promise<RowDataPacket[]> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, s.date, s.start_time, s.end_time, d.name AS department_name, d.manager_id,
+      `SELECT a.id, a.period_id, s.date, s.start_time, s.end_time, d.name AS department_name, d.manager_id,
               CONCAT(u.first_name, ' ', u.last_name) AS user_name, sc.status AS schedule_status
          FROM on_call_assignments a
          JOIN on_call_periods s ON s.id = a.period_id
          JOIN departments d ON d.id = s.department_id
          JOIN users u ON u.id = a.user_id
-         JOIN user_unavailability un ON un.id = ? AND un.user_id = a.user_id
          LEFT JOIN schedules sc ON sc.id = s.schedule_id
-        WHERE a.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL} AND s.date >= CURDATE()
+        WHERE ${condition}
         ORDER BY s.date, s.start_time
           FOR UPDATE OF a`,
-      [unavailabilityId, userId]
+      params
     );
-    if (rows.length === 0) return;
-    await conn.execute(`DELETE FROM on_call_assignments WHERE id IN (${inClause(rows.map((r) => r.id as number))})`);
+    return rows;
+  }
+
+  /** Removes `duties` and tells the manager of each department what to cover, or `actorId` without another manager. */
+  private async takeOff(
+    conn: PoolConnection,
+    userId: number,
+    duties: RowDataPacket[],
+    actorId: number | null,
+    reason: string
+  ): Promise<void> {
+    await conn.execute(`DELETE FROM on_call_assignments WHERE id IN (${inClause(duties.map((r) => r.id as number))})`);
 
     const toCover = new Map<number, string[]>();
-    for (const row of rows) {
-      const manager = row.manager_id && row.manager_id !== userId ? row.manager_id : approverId;
+    for (const row of duties) {
+      const manager = row.manager_id && row.manager_id !== userId ? row.manager_id : actorId;
+      if (manager === null) continue;
       const times = timesOf(row);
       const line = `${times.date} ${hoursOf(times)} ${row.department_name}`;
       toCover.set(manager, [...(toCover.get(manager) ?? []), line]);
@@ -448,18 +503,10 @@ export class OnCallService {
         userId: manager,
         type: 'on_call.uncovered',
         title: 'On-call periods to cover',
-        body: `${rows[0].user_name} is absent and no longer on call: ${periods.join('; ')}.`,
+        body: `${reason}: ${periods.join('; ')}.`,
         link: '/on-call',
       });
     }
-
-    const lost = rows.filter((r) => r.schedule_status !== 'draft').map((r) => describePeriod(timesOf(r)));
-    if (lost.length === 0 || userId === approverId) return;
-    await this.notifications.notifyWithin(conn, {
-      userId,
-      ...changeNotice(`No longer assigned to you: ${lost.join(', ')}.`),
-      link: '/on-call',
-    });
   }
 
   async listAssignments(periodId: number): Promise<OnCallAssignment[]> {

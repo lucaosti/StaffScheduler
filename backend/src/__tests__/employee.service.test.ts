@@ -8,6 +8,7 @@
 
 import { EmployeeService } from '../services/EmployeeService';
 import { UserService } from '../services/UserService';
+import { ADMIN_ACTOR } from './helpers/permissions';
 
 jest.mock('../services/UserService');
 
@@ -77,9 +78,10 @@ describe('EmployeeService', () => {
 
   it('createEmployee forwards the supplied data (roles via roleIds)', async () => {
     mockUserService.createUser = jest.fn().mockResolvedValue(buildUser());
-    await service.createEmployee({ email: 'a@x.com', password: 'pass', firstName: 'A', lastName: 'B', roleIds: [3] });
+    await service.createEmployee({ email: 'a@x.com', password: 'pass', firstName: 'A', lastName: 'B', roleIds: [3] }, ADMIN_ACTOR);
     expect(mockUserService.createUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'a@x.com', roleIds: [3] })
+      expect.objectContaining({ email: 'a@x.com', roleIds: [3] }),
+      ADMIN_ACTOR
     );
   });
 
@@ -91,8 +93,9 @@ describe('EmployeeService', () => {
   it('updateEmployee delegates when target is an employee', async () => {
     mockUserService.getUserById = jest.fn().mockResolvedValue(buildUser());
     mockUserService.updateUser = jest.fn().mockResolvedValue(buildUser({ firstName: 'X' }));
-    const result = await service.updateEmployee(7, { firstName: 'X' });
+    const result = await service.updateEmployee(7, { firstName: 'X' }, ADMIN_ACTOR);
     expect(result.firstName).toBe('X');
+    expect(mockUserService.updateUser).toHaveBeenCalledWith(7, { firstName: 'X' }, ADMIN_ACTOR);
   });
 
   it('deleteEmployee soft-deletes via UserService', async () => {

@@ -316,16 +316,18 @@ describe('what the people on a period are told', () => {
   });
 });
 
+const MANAGER = 50;
+const covered = (overrides: Record<string, unknown> = {}) => ({
+  ...lockedPeriod(),
+  id: 5,
+  period_id: 1,
+  manager_id: MANAGER,
+  user_name: 'Ada Lovelace',
+  schedule_status: null,
+  ...overrides,
+});
+
 describe('OnCallService.takeOffForAbsence', () => {
-  const MANAGER = 50;
-  const covered = (overrides: Record<string, unknown> = {}) => ({
-    ...lockedPeriod(),
-    id: 5,
-    manager_id: MANAGER,
-    user_name: 'Ada Lovelace',
-    schedule_status: null,
-    ...overrides,
-  });
   /** Approves an absence that covers `rows`; returns the notices. */
   const absent = async (rows: unknown[], approver = ACTOR) => {
     const { service, conn, statement, told } = transactionOn({});
@@ -364,5 +366,43 @@ describe('OnCallService.takeOffForAbsence', () => {
     const { statement, told } = await absent([]);
     expect(statement('DELETE')).toBeUndefined();
     expect(told).toEqual([]);
+  });
+});
+
+describe('OnCallService when an account ends', () => {
+  const ended = async (rows: unknown[], actor: number | null = ACTOR) => {
+    const { service, conn, statement, told } = transactionOn({});
+    conn.execute.mockResolvedValueOnce([rows]);
+    return { freed: await service.takeOffForEndedAccount(conn as never, 7, actor), statement, told: told() };
+  };
+
+  it('takes the person off and tells the managers alone, without the name', async () => {
+    const { freed, statement, told } = await ended([
+      covered(),
+      covered({ id: 6, period_id: 2, department_name: 'Ward', manager_id: null }),
+    ]);
+    expect(freed).toEqual([1, 2]);
+    expect(statement('DELETE FROM on_call_assignments')![0]).toContain('IN (5,6)');
+    expect(told).toEqual([
+      [MANAGER, 'The account of someone on call has ended: 2026-05-01 20:00–08:00 Emergency.'],
+      [ACTOR, 'The account of someone on call has ended: 2026-05-01 20:00–08:00 Ward.'],
+    ]);
+  });
+
+  it('still takes the person off when there is nobody to tell', async () => {
+    const { freed, told } = await ended([covered({ manager_id: null })], null);
+    expect({ freed, told }).toEqual({ freed: [1], told: [] });
+  });
+
+  it('changes nothing for someone with no period ahead', async () => {
+    const { freed, statement } = await ended([]);
+    expect(freed).toEqual([]);
+    expect(statement('DELETE')).toBeUndefined();
+  });
+
+  it('counts the periods it would free', async () => {
+    const { service, execute } = transactionOn({});
+    execute.mockResolvedValueOnce([[{ total: '2' }]]);
+    expect(await service.countDutiesAhead(7)).toBe(2);
   });
 });
