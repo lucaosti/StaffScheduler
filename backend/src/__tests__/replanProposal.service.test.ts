@@ -166,6 +166,7 @@ describe('apply', () => {
       .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], []]) // shifts still there
       .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }], []]) // users still active
       .mockResolvedValueOnce([existing, []]) // current assignments
+      .mockResolvedValueOnce([{ affectedRows: 0 }, []]) // cancel those with records
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // delete
       .mockResolvedValueOnce([{ affectedRows: 2 }, []]); // insert
     execute.mockResolvedValueOnce([[proposalRow({ status: 'applied' })], []]); // getById after
@@ -185,7 +186,7 @@ describe('apply', () => {
     // The deletion is the whole point: without it `brokenCommitments` names
     // people who are still assigned, and a schedule solved twice is the union
     // of both solves.
-    expect(conn.execute.mock.calls[4][0]).toContain('DELETE FROM shift_assignments WHERE id IN (100)');
+    expect(conn.execute.mock.calls[5][0]).toContain('DELETE FROM shift_assignments WHERE id IN (100)');
     expect(conn.commit).toHaveBeenCalled();
   });
 
@@ -273,6 +274,7 @@ describe('apply', () => {
     conn.execute
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]) // claim
       .mockResolvedValueOnce([[{ id: 100, shift_id: 10, user_id: 3 }], []]) // current
+      .mockResolvedValueOnce([{ affectedRows: 0 }, []]) // cancel those with records
       .mockResolvedValueOnce([{ affectedRows: 1 }, []]); // delete
     execute.mockResolvedValueOnce([[proposalRow({ status: 'applied' })], []]);
 

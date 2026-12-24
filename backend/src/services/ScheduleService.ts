@@ -32,6 +32,7 @@ import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { assertNoRecords } from './assignmentRecords';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
@@ -367,6 +368,7 @@ export class ScheduleService {
         if (status !== 'draft') {
           throw new ConflictError('Only draft schedules can be deleted. Archive published schedules instead.');
         }
+        await assertNoRecords(connection, 's.schedule_id', id);
 
         await connection.execute(
           `DELETE sa FROM shift_assignments sa

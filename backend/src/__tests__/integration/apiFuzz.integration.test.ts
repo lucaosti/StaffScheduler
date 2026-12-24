@@ -869,7 +869,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /policies/{id} | undocumented-status | 404': 903,
   'DELETE /responsibility-rules/{id} | undocumented-status | 400': 903,
   'DELETE /roles/users/{userId}/{roleId} | undocumented-status | 400': 903,
-  'DELETE /schedules/{id} | undocumented-status | 409': 903,
+  'DELETE /schedules/{id} | undocumented-status | 400': 903,
   'DELETE /shifts/{id} | undocumented-status | 400': 903,
   'DELETE /shifts/templates/{id} | undocumented-status | 400': 903,
   'DELETE /skills/{id} | undocumented-status | 400': 903,

@@ -1192,10 +1192,11 @@ describe('OrgUnitService extended', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[orgUnitRow()], null] as Tuple)
+      .mockResolvedValueOnce([[{ in_use: 0 }], null] as Tuple)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
     const svc = new OrgUnitService(pool);
     await svc.remove(1);
-    expect(execute.mock.calls[1][0]).toMatch(/DELETE FROM org_units/);
+    expect(execute.mock.calls[2][0]).toMatch(/DELETE FROM org_units/);
   });
 
   it('listMembers, listForUser, getPrimary', async () => {

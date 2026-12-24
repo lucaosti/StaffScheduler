@@ -30,6 +30,7 @@ import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
+import { assertNoRecords } from './assignmentRecords';
 import {
   Shift,
   CreateShiftRequest,
@@ -454,6 +455,7 @@ export class ShiftService {
     
       try {
         await connection.beginTransaction();
+        await assertNoRecords(connection, 's.id', id);
 
         // Both tables' shift_id are already ON DELETE CASCADE against shifts(id)
         // (see the initial-schema migration), so these two deletes are redundant

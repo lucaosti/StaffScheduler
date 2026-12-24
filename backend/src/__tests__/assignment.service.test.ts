@@ -123,7 +123,9 @@ describe('AssignmentService.deleteAssignment', () => {
     const { pool, conn, execute } = makePool();
     // deleteAssignment first fetches the snapshot via pool.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
     const service = new AssignmentService(pool);
     await expect(service.deleteAssignment(99)).rejects.toThrow(/not found/);
   });
@@ -132,7 +134,9 @@ describe('AssignmentService.deleteAssignment', () => {
     const { pool, conn, execute } = makePool();
     // snapshot (pool.execute), then the DELETE uses conn.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const service = new AssignmentService(pool);
     expect(await service.deleteAssignment(1)).toBe(true);
   });

@@ -365,8 +365,10 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute, conn } = makeConnPool();
     // getAssignmentById (snapshot)
     execute.mockResolvedValueOnce([[assignmentRow()], null] as Tuple);
-    // DELETE inside transaction
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
+    // Records check, then DELETE inside transaction
+    conn.execute
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
     const service = new AssignmentService(pool);
     await service.deleteAssignment(1, 5, 'Wrong shift');
