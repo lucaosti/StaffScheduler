@@ -556,7 +556,7 @@ describe('mutations run against the real schema', () => {
       name: 'POST /policies',
       method: 'post',
       path: '/policies',
-      body: () => ({ scopeType: 'global', policyKey: unique('policy_key'), policyValue: 1 }),
+      body: () => ({ scopeType: 'global', policyKey: 'skill_required', policyValue: { skillIds: [] } }),
     },
     {
       name: 'POST /responsibility-rules',
