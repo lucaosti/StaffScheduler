@@ -2731,6 +2731,55 @@ describe.each([
 });
 
 /**
+ * Someone already on a shift they are now barred from, because a skill lapsed
+ * or a policy came later (#1204, #1057). Held or worked, they keep the seat and
+ * the run fills the other one. A published commitment that can no longer be
+ * kept is left out, to be reported as broken: it never makes the run fail.
+ */
+describe.each([
+  { holder: 'held on a draft', status: 'draft', pinned: true, completed: false, seat: 'kept' },
+  { holder: 'who worked it, on a published schedule', status: 'published', pinned: false, completed: true, seat: 'kept' },
+  { holder: 'committed to it on a published schedule', status: 'published', pinned: true, completed: false, seat: 'open' },
+])('a barred person $holder', ({ status, pinned, completed, seat }) => {
+  const problem = buildOptimizationProblem({
+    schedule: { id: 1, department_id: 1, start_date: '2026-03-02', end_date: '2026-03-02', status },
+    shifts: [{ id: 1, date: '2026-03-02', start_time: '07:00', end_time: '15:00', min_staff: 2, max_staff: 2 }],
+    employees: [
+      { id: 7, min_hours_per_week: 0 },
+      { id: 8, min_hours_per_week: 0 },
+    ],
+    pinned: pinned ? [{ employee_id: '7', shift_id: '1' }] : [],
+    held: [{ employee_id: '7', shift_id: '1', completed }],
+    pairings: [],
+    contracts: new Map(),
+    workingTimeLimits: new Map(
+      [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
+    ),
+    unavailableByUser: new Map(),
+    barredShiftsByUser: new Map([[7, ['1']]]),
+    externalAssignmentsByUser: new Map(),
+    carried: new Map(),
+    rotationHistory: new Map(),
+  });
+
+  it('has their seat ' + seat + ', and the validator accepts the run', () => {
+    expect(problem.shifts[0].min_staff).toBe(seat === 'kept' ? 1 : 2);
+    expect(findConstraintViolations(problem, [{ employeeId: '8', shiftId: '1' }])).toEqual([]);
+  });
+
+  it('the greedy engine assigns the other person only', async () => {
+    const out = await new ScheduleOptimizer().generateGreedySchedule(problem);
+    expect(out.map((a) => a.employeeId)).toEqual(['8']);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('assigns the other person only', () => {
+      expect(runPython(problem).map((a) => a.employeeId)).toEqual(['8']);
+    });
+  });
+});
+
+/**
  * CP-SAT's conflict cliques against the pairwise rule they replace (#837).
  *
  * The model states no-double-booking and minimum rest as one AddAtMostOne per
