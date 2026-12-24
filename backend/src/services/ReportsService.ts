@@ -2,7 +2,7 @@
  * Reports module (F08).
  *
  * Three primitives that the UI builds dashboards on top of:
- *   - hoursWorkedByUser: pending+confirmed hours per user in a window,
+ *   - hoursWorkedByUser: confirmed+completed hours per user in a window,
  *     optionally scoped to a department.
  *   - costByDepartment: hours × hourly_rate aggregated per department.
  *   - fairnessForSchedule: distribution metrics (min, max, mean, stddev)
@@ -16,7 +16,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
@@ -68,7 +68,7 @@ export class ReportsService {
     orgUnitIds?: number[]
   ): Promise<HoursWorkedRow[]> {
     const conditions: string[] = [
-      'sa.status IN (\'pending\', \'confirmed\', \'completed\')',
+      WORKED_ASSIGNMENT,
       's.date BETWEEN ? AND ?',
     ];
     const params: Array<string | number> = [rangeStart, rangeEnd];
@@ -113,7 +113,7 @@ export class ReportsService {
          FROM departments d
          LEFT JOIN shifts s ON s.department_id = d.id AND s.date BETWEEN ? AND ?
          LEFT JOIN shift_assignments sa ON sa.shift_id = s.id
-              AND sa.status IN ('pending', 'confirmed', 'completed')
+              AND ${WORKED_ASSIGNMENT}
          LEFT JOIN users u ON sa.user_id = u.id${scope ? `
         WHERE ${scope.sql}` : ''}
         GROUP BY d.id, d.name
@@ -137,7 +137,7 @@ export class ReportsService {
          JOIN shift_assignments sa ON sa.user_id = u.id
          JOIN shifts s ON sa.shift_id = s.id
         WHERE s.schedule_id = ?
-          AND sa.status IN ('pending', 'confirmed', 'completed')
+          AND ${ACTIVE_ASSIGNMENT}
         GROUP BY u.id, full_name
         ORDER BY hours DESC`,
       [scheduleId]

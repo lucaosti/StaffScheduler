@@ -68,6 +68,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   // Resolved for every id the tests use; the loader resolves the whole pool.
   workingTimeLimits: new Map([1, 2, 7].map((id) => [id, DEFAULT_LIMITS])),
   unavailableByUser: new Map(),
+  barredShiftsByUser: new Map(),
   externalAssignmentsByUser: new Map(),
   carried: new Map(),
   rotationHistory: new Map(),
@@ -525,6 +526,21 @@ describe('held work on the schedule', () => {
     expect(problem.shifts[1]).toMatchObject({ min_staff: 2, max_staff: 2, held_employee_ids: [] });
     expect(problem.employees[0].existing_assignments).toEqual([]);
     expect(problem.pinned_assignments).toEqual(pinned);
+  });
+
+  it('keeps a completed shift of a published schedule as fixed work (#1062)', () => {
+    const problem = buildOptimizationProblem(
+      inputs({
+        schedule: { ...SCHEDULE, status: 'published' },
+        shifts: [SHIFT, morning],
+        held: [{ ...held[0], completed: true }, { employee_id: '1', shift_id: '10', completed: false }],
+      })
+    );
+    expect(problem.shifts.map((s) => s.held_employee_ids)).toEqual([[], ['1']]);
+    expect(problem.shifts[1]).toMatchObject({ min_staff: 1, max_staff: 1 });
+    expect(problem.employees[0].existing_assignments).toEqual([
+      { date: '2026-05-02', start_time: '08:00', end_time: '16:00' },
+    ]);
   });
 });
 

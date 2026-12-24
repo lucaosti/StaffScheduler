@@ -41,7 +41,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
-import { limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
@@ -157,8 +157,8 @@ export class AssignmentService {
 
         const [countRows] = await connection.execute<RowDataPacket[]>(
           `SELECT COUNT(*) AS current_assignments
-             FROM shift_assignments
-            WHERE shift_id = ? AND status IN ('pending', 'confirmed')`,
+             FROM shift_assignments sa
+            WHERE sa.shift_id = ? AND ${ACTIVE_ASSIGNMENT}`,
           [assignmentData.shiftId]
         );
         const currentAssignments = Number((countRows[0] as any).current_assignments);
@@ -197,7 +197,7 @@ export class AssignmentService {
           [assignmentData.userId, assignmentData.shiftId]
         );
         if (lacking.length > 0) {
-          throw new ConflictError('User does not have all required skills for this shift at the required level');
+          throw new ConflictError('User does not have all required skills for this shift, valid on its date and at the required level');
         }
 
         // Block the assignment if it would exceed configured compliance limits.

@@ -22,10 +22,11 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
+import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
 import {
   carriedLoads,
   type CategoryLoad,
@@ -175,7 +176,7 @@ export class AutoScheduleInputLoader {
            FROM shift_assignments sa
            JOIN shifts s ON s.id = sa.shift_id
           WHERE s.schedule_id = ?
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND sa.user_id IN (${inClause(employeeIds)})`,
         [predecessorId]
       );
@@ -341,21 +342,22 @@ export class AutoScheduleInputLoader {
     // a shift's "at least N at level L" requirement already covers it, and
     // the holder need not be a candidate any more to have been assigned.
     const heldRows = await this.rows(
-      `SELECT sa.user_id, sa.shift_id, sa.is_pinned,
+      `SELECT sa.user_id, sa.shift_id, sa.is_pinned, sa.status = 'completed' AS completed,
               (SELECT GROUP_CONCAT(CONCAT(sk.name, ':', COALESCE(us.proficiency_level, '')) ORDER BY sk.name)
                  FROM user_skills us JOIN skills sk ON sk.id = us.skill_id
-                WHERE us.user_id = sa.user_id) AS skill_levels
+                WHERE us.user_id = sa.user_id AND ${SKILL_VALID_SQL}) AS skill_levels
          -- assignments already held on this schedule
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
         WHERE s.schedule_id = ?
-          AND sa.status IN ('pending', 'confirmed')`,
+          AND ${ACTIVE_ASSIGNMENT}`,
       [scheduleId]
     );
     const held = heldRows.map((r) => ({
       employee_id: String(r.user_id),
       shift_id: String(r.shift_id),
       pinned: Boolean(r.is_pinned),
+      completed: Boolean(r.completed),
       skill_levels: (r.skill_levels as string | null) ?? null,
     }));
 
@@ -374,6 +376,21 @@ export class AutoScheduleInputLoader {
       [schedule.department_id, schedule.department_id]
     );
 
+    const barredRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT u.id AS user_id, s.id AS shift_id
+         -- shifts a skill policy or a lapsed skill bars each candidate from
+         FROM users u
+         JOIN shifts s ON s.schedule_id = ?
+        WHERE u.id IN (${ids}) AND (${LACKS_POLICY_SKILL_SQL} OR ${REQUIRED_SKILL_LAPSED_SQL})`,
+      [scheduleId]
+    );
+    const barredShiftsByUser = new Map<number, string[]>();
+    for (const row of barredRows) {
+      const userId = row.user_id as number;
+      barredShiftsByUser.set(userId, [...(barredShiftsByUser.get(userId) ?? []), String(row.shift_id)]);
+    }
+
     // Equity history: category days worked in the window BEFORE this period,
     // from PUBLISHED schedules only — a draft is not what happened, and a
     // draft's weekends would follow someone into the next month having never
@@ -389,7 +406,7 @@ export class AutoScheduleInputLoader {
              JOIN schedules sc ON sc.id = s.schedule_id
             WHERE sc.status = 'published'
               AND sc.id != ?
-              AND sa.status IN ('pending', 'confirmed')
+              AND ${ACTIVE_ASSIGNMENT}
               AND sa.user_id IN (${ids})
               AND s.date >= DATE_SUB(?, INTERVAL ${EQUITY_HORIZON_DAYS} DAY)
               AND s.date < ?`,
@@ -470,7 +487,7 @@ export class AutoScheduleInputLoader {
             WHERE s.schedule_id != ?
               AND NOT (sc.department_id = ? AND sc.id <> ?
                        AND ${UNPUBLISHED_SQL})
-              AND sa.status IN ('pending', 'confirmed')
+              AND ${ACTIVE_ASSIGNMENT}
               AND sa.user_id IN (${ids})
               AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
       [
@@ -491,9 +508,9 @@ export class AutoScheduleInputLoader {
       shifts,
       employees,
       pinned: held
-        .filter((h) => h.pinned)
+        .filter((h) => h.pinned && !h.completed)
         .map(({ employee_id, shift_id }) => ({ employee_id, shift_id })),
-      held: held.map(({ employee_id, shift_id, skill_levels }) => ({ employee_id, shift_id, skill_levels })),
+      held: held.map(({ pinned: _pinned, ...row }) => row),
       pairings: pairingRows.map((r) => ({
         employee_id: String(r.user_id),
         other_id: String(r.other_user_id),
@@ -502,6 +519,7 @@ export class AutoScheduleInputLoader {
       contracts,
       workingTimeLimits,
       unavailableByUser: expandUnavailability(unavailRows),
+      barredShiftsByUser,
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({

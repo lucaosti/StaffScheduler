@@ -1717,7 +1717,7 @@ describe('skills catalogue runs against the real schema', () => {
 
     const held = await request(app).get(skillsOfUser).set('Cookie', cookie);
     expect(held.body.data.filter((s: { id: number }) => s.id === skillId)).toEqual([
-      { id: skillId, name, description: null, proficiencyLevel: 4 },
+      { id: skillId, name, description: null, proficiencyLevel: 4, validFrom: null, validUntil: null },
     ]);
 
     await request(app).delete(`${skillsOfUser}/${skillId}`).set('Cookie', cookie).expect(200);
@@ -4583,16 +4583,23 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   };
 
   /** A live, unpinned assignment — what a manual assignment or an earlier run leaves on a draft. */
-  const hold = (onShift: number, personId: number) =>
+  const hold = (onShift: number, personId: number, status = 'pending') =>
     admin.query(
-      `INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES (?, ?, 'pending', ?)`,
-      [onShift, personId, userId]
+      `INSERT INTO shift_assignments (shift_id, user_id, status, assigned_by) VALUES (?, ?, ?, ?)`,
+      [onShift, personId, status, userId]
     );
+  const publish = (id: number) =>
+    admin.query(`UPDATE schedules SET status = 'published', published_at = NOW() WHERE id = ?`, [id]);
 
   /** A per-person contract, so no global policy leaks into the rest of the suite. */
   const contract = async (
     personId: number,
-    limits: { max_hours_per_week?: number; max_consecutive_days?: number; min_hours_between_shifts?: number }
+    limits: {
+      max_hours_per_week?: number;
+      max_hours_per_day?: number;
+      max_consecutive_days?: number;
+      min_hours_between_shifts?: number;
+    }
   ): Promise<void> => {
     const columns = Object.keys(limits);
     const [row] = await admin.query<mysql.ResultSetHeader>(
@@ -4837,6 +4844,233 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+
+  it('refuses a shift longer than the daily hours of the contract, by hand and by generation (#1202)', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    await contract(a, { max_hours_per_day: 8 });
+    const id = await draft(dept.id, 340, 341);
+    const long = await shift(id, dept.id, 340, '08:00:00', '20:00:00');
+    const allowed = await shift(id, dept.id, 341, '09:00:00', '17:00:00');
+    const cookie = await authCookie();
+    const assign = (shiftId: number) =>
+      request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: a });
+
+    const refused = await assign(long);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/12h .* maximum of 8h a day/);
+
+    expect((await assign(allowed)).status).toBe(201);
+    expect((await generate(id)).assignmentsCreated).toBe(0);
+  });
+
+  it('holds every way of giving a shift to the skill policy, until an exception is approved (#1204)', async () => {
+    const { AssignmentValidator } =
+      require('../../services/AssignmentValidator') as typeof import('../../services/AssignmentValidator');
+    const { database } = require('../../config/database');
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department(true);
+    const a = await person(dept.id);
+    const qualified = await person(dept.id);
+    const outsider = await person(dept.id);
+    const id = await draft(dept.id, 350, 350);
+    const day = await shift(id, dept.id, 350, '09:00:00', '17:00:00');
+    const skill = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`policy-${tag()}`]);
+    await insert('INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)', [qualified, skill]);
+    await insert('INSERT INTO user_org_units (user_id, org_unit_id) VALUES (?, ?)', [a, dept.orgUnitId]);
+    const policy = (scope: string, scopeId: number) =>
+      insert(
+        `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id)
+         VALUES (?, ?, 'skill_required', ?, ?)`,
+        [scope, scopeId, JSON.stringify({ skillIds: [skill] }), userId]
+      );
+    // The exchange of two shifts asks this for each person: when offered, when requested and when approved.
+    const canTake = (who: number) => new AssignmentValidator(database.getPool()).canTake(who, day);
+
+    expect(await canTake(a)).toBe(true);
+    const unitPolicy = await policy('org_unit', dept.orgUnitId!);
+    expect([await canTake(a), await canTake(qualified), await canTake(outsider)]).toEqual([false, true, true]);
+    const schedulePolicy = await policy('schedule', id);
+    expect([await canTake(a), await canTake(qualified), await canTake(outsider)]).toEqual([false, true, false]);
+
+    await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [qualified]);
+    const cookie = await authCookie();
+    const assign = () =>
+      request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId: day, userId: a });
+    expect((await assign()).status).toBe(409);
+    expect((await generate(id)).assignmentsCreated).toBe(0);
+    const offered = async () =>
+      (await request(app).get(`/api/v1/assignments/shift/${day}/available-employees`).set('Cookie', cookie)).body.data;
+    expect(await offered()).toEqual([]);
+
+    for (const waived of [unitPolicy, schedulePolicy]) {
+      await insert(
+        `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, user_id, status, requested_by_user_id)
+         VALUES (?, 'shift_assignment', ?, ?, 'approved', ?)`,
+        [waived, day, a, userId]
+      );
+    }
+    expect([await canTake(a), await canTake(outsider)]).toEqual([true, false]);
+    expect((await offered()).map((p: { userId: number }) => p.userId)).toEqual([a]);
+    expect((await generate(id)).assignmentsCreated).toBe(1);
+  });
+
+  it('counts a skill only on the days it is valid, whichever way the shift is given (#1057)', async () => {
+    const { AssignmentValidator } =
+      require('../../services/AssignmentValidator') as typeof import('../../services/AssignmentValidator');
+    const { database } = require('../../config/database');
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department();
+    const a = await person(dept.id);
+    const id = await draft(dept.id, 351, 352);
+    const lastValid = await shift(id, dept.id, 351, '09:00:00', '17:00:00');
+    const lapsed = await shift(id, dept.id, 352, '09:00:00', '17:00:00');
+    const skill = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`lapsing-${tag()}`]);
+    await admin.query('INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?), (?, ?)', [
+      lastValid, skill, lapsed, skill,
+    ]);
+    const [days] = await admin.query<mysql.RowDataPacket[]>(
+      "SELECT DATE_FORMAT(date, '%Y-%m-%d') AS day FROM shifts WHERE id IN (?, ?) ORDER BY date",
+      [lastValid, lapsed]
+    );
+    const cookie = await authCookie();
+    const holdSkill = (validFrom: string | null, validUntil: string | null) =>
+      request(app)
+        .post(`/api/v1/employees/${a}/skills`)
+        .set('Cookie', cookie)
+        .send({ skillId: skill, proficiencyLevel: 3, validFrom, validUntil });
+    const canTake = () =>
+      Promise.all([lastValid, lapsed].map((day) => new AssignmentValidator(database.getPool()).canTake(a, day)));
+    const offered = async (day: number) =>
+      (
+        await request(app).get(`/api/v1/assignments/shift/${day}/available-employees`).set('Cookie', cookie)
+      ).body.data.map((p: { userId: number }) => p.userId);
+
+    expect((await holdSkill(days[1].day, days[0].day)).status).toBe(400);
+    expect((await holdSkill(days[1].day, null)).status).toBeLessThan(300);
+    expect(await canTake()).toEqual([false, true]);
+
+    expect((await holdSkill(null, days[0].day)).status).toBeLessThan(300);
+    const held = await request(app).get(`/api/v1/employees/${a}/skills`).set('Cookie', cookie);
+    expect(held.body.data).toEqual([expect.objectContaining({ validFrom: null, validUntil: days[0].day })]);
+    expect(await canTake()).toEqual([true, false]);
+    expect([await offered(lastValid), await offered(lapsed)]).toEqual([[a], []]);
+    const refused = await request(app)
+      .post('/api/v1/assignments')
+      .set('Cookie', cookie)
+      .send({ shiftId: lapsed, userId: a });
+    expect(refused.status).toBe(409);
+    expect((await generate(id)).assignmentsCreated).toBe(1);
+    const [given] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT shift_id FROM shift_assignments WHERE user_id = ?',
+      [a]
+    );
+    expect(given).toEqual([{ shift_id: lastValid }]);
+  });
+
+  it('warns a person once before a skill expires, and again after a renewal (#1057)', async () => {
+    const { warnOfExpiringSkillsOnce } =
+      require('../../services/SkillExpiryWorker') as typeof import('../../services/SkillExpiryWorker');
+    const { database } = require('../../config/database');
+    const a = await person((await department()).id);
+    const [skill] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO skills (name, is_active) VALUES (?, 1)',
+      [`expiring-${tag()}`]
+    );
+    await admin.query('INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)', [a, skill.insertId]);
+    const noticesWhenExpiringIn = async (days: number): Promise<number> => {
+      await admin.query(
+        'UPDATE user_skills SET valid_until = DATE_ADD(CURDATE(), INTERVAL ? DAY) WHERE user_id = ?',
+        [days, a]
+      );
+      // Two replicas at once, then a later run.
+      await Promise.all([warnOfExpiringSkillsOnce(database.getPool()), warnOfExpiringSkillsOnce(database.getPool())]);
+      await warnOfExpiringSkillsOnce(database.getPool());
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        "SELECT id FROM notifications WHERE user_id = ? AND type = 'skill.expiring'",
+        [a]
+      );
+      return rows.length;
+    };
+
+    expect(await noticesWhenExpiringIn(31)).toBe(0);
+    expect(await noticesWhenExpiringIn(-1)).toBe(0);
+    expect(await noticesWhenExpiringIn(10)).toBe(1);
+    expect(await noticesWhenExpiringIn(30)).toBe(2);
+  });
+
+  describe('completed shifts still count (#1062)', () => {
+    it('toward the weekly limit of the next one, and for their seat', async () => {
+      const dept = await department();
+      const a = await person(dept.id);
+      await contract(a, { max_hours_per_week: 32 });
+      const id = await draft(dept.id, 320, 324);
+      const worked: number[] = [];
+      for (let day = 320; day < 324; day++) {
+        worked.push(await shift(id, dept.id, day, '09:00:00', '17:00:00'));
+        await hold(worked[worked.length - 1], a, 'completed');
+      }
+      const fifth = await shift(id, dept.id, 324, '09:00:00', '17:00:00');
+      const cookie = await authCookie();
+      const assign = (shiftId: number, person: number) =>
+        request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: person });
+
+      await assign(fifth, a);
+      const [refused] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT code FROM compliance_violations WHERE user_id = ?',
+        [a]
+      );
+      expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
+      expect((await generate(id)).assignmentsCreated).toBe(0);
+
+      const seatTaken = await assign(worked[0], await person(dept.id));
+      expect(seatTaken.status).toBe(409);
+      expect(seatTaken.body.error.message).toMatch(/maximum capacity/);
+    });
+
+    it('when a published schedule is planned again', async () => {
+      const dept = await department();
+      const a = await person(dept.id);
+      await contract(a, { min_hours_between_shifts: 11 });
+      const id = await draft(dept.id, 330, 331);
+      await hold(await shift(id, dept.id, 330, '15:00:00', '23:00:00'), a, 'completed');
+      await shift(id, dept.id, 331, '07:00:00', '15:00:00');
+      await publish(id);
+
+      expect(await generate(id)).toMatchObject({ status: 'PROPOSED', proposedAssignments: 0, brokenCommitments: [] });
+    });
+
+    it('and give one figure in the dashboard and both reports, without the pending ones', async () => {
+      const cookie = await authCookie();
+      const get = async (path: string) => {
+        const res = await request(app).get(`/api/v1${path}`).set('Cookie', cookie);
+        expect(res.status).toBe(200);
+        return res.body.data;
+      };
+      const before = (await get('/dashboard/stats')).monthlyHours;
+
+      const dept = await department();
+      const id = await draft(dept.id, 0, 0);
+      for (const status of ['pending', 'confirmed', 'completed']) {
+        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), await person(dept.id), status);
+      }
+      await publish(id);
+
+      const [[{ today }]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today`
+      );
+      const range = `startDate=${today}&endDate=${today}`;
+      const people: Array<{ hours: number }> = await get(`/reports/hours-worked?${range}&departmentId=${dept.id}`);
+      const departments: Array<{ departmentId: number; hours: number }> = await get(
+        `/reports/cost-by-department?${range}`
+      );
+      expect(people.map((p) => p.hours)).toEqual([8, 8]);
+      expect(departments.find((d) => d.departmentId === dept.id)!.hours).toBe(16);
+      expect((await get('/dashboard/stats')).monthlyHours - before).toBe(16);
+    });
   });
 });
 

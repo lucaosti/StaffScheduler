@@ -66,7 +66,7 @@ export class SkillGapService {
       [departmentId, rangeStart, rangeEnd, departmentId, rangeStart, rangeEnd]
     );
 
-    // Supply: active users belonging to the department who have each skill.
+    // Supply: active users belonging to the department who hold each skill at some point in the range.
     const [supplyRows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT sk.id AS skill_id, sk.name AS skill_name,
               COUNT(DISTINCT u.id) AS supply
@@ -76,8 +76,10 @@ export class SkillGapService {
          JOIN skills sk ON us.skill_id = sk.id
         WHERE ud.department_id = ?
           AND u.is_active = 1
+          AND (us.valid_from IS NULL OR us.valid_from <= ?)
+          AND (us.valid_until IS NULL OR us.valid_until >= ?)
         GROUP BY sk.id, sk.name`,
-      [departmentId]
+      [departmentId, rangeEnd, rangeStart]
     );
 
     const supplyByName = new Map<string, { id: number; supply: number }>();

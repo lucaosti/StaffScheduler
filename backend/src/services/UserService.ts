@@ -530,29 +530,6 @@ export class UserService {
     );
   }
 
-  async updateUserSkills(userId: number, skillIds: number[]): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        await connection.execute('DELETE FROM user_skills WHERE user_id = ?', [userId]);
-        if (skillIds.length > 0) {
-          const ph = skillIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO user_skills (user_id, skill_id) VALUES ${ph}`,
-            skillIds.flatMap(s => [userId, s])
-          );
-        }
-        await connection.commit();
-        logger.info('User skills updated: ' + userId);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update user skills:', error);
-        throw error;
-      }
-    });
-  }
-
   private async getUserPasswordHash(userId: number): Promise<string | null> {
     try {
       const [rows] = await this.pool.execute<RowDataPacket[]>(

@@ -646,13 +646,27 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "validFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "name",
           "description",
-          "proficiencyLevel"
+          "proficiencyLevel",
+          "validFrom",
+          "validUntil"
         ],
         "additionalProperties": false
       },
@@ -5779,7 +5793,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The skills the employee holds, with the level of each.",
+            "description": "The skills the employee holds, with the level of each and the days it is valid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5811,7 +5825,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Give a skill to an employee, or change its level",
+        "summary": "Give a skill to an employee, or replace its level and the dates it is valid",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5833,6 +5847,30 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 5
+                  },
+                  "validFrom": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "validUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [

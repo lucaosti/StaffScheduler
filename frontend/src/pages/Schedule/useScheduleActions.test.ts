@@ -194,6 +194,19 @@ describe('useScheduleActions', () => {
       expect(result.current.info).toBeNull();
     });
 
+    it('a schedule without shifts: says there was nothing to schedule, and drops the last success (#1205)', async () => {
+      const { result } = renderActions();
+      act(() => result.current.openGenerateModal(5));
+      mockGenerateSchedule.mockResolvedValue({ success: true, data: { status: 'OK', engine: 'or-tools' } });
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+      expect(result.current.info).toMatch(/optimal engine/);
+
+      mockGenerateSchedule.mockResolvedValue({ success: true, data: { status: 'EMPTY', engine: 'or-tools' } });
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+      expect(result.current.error).toMatch(/nothing to schedule/i);
+      expect(result.current.info).toBeNull();
+    });
+
     it('published schedule: says a proposal was created and opens it, instead of reporting success', async () => {
       mockGenerateSchedule.mockResolvedValue({ success: true, data: { status: 'PROPOSED', engine: 'or-tools' } });
       const { result } = renderActions();

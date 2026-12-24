@@ -5,7 +5,6 @@
  *   - getAllUsers filters
  *   - updateUser (each branch incl. password hashing, duplicate email)
  *   - deleteUser
- *   - updateUserSkills (transactional rollback)
  *   - verifyPassword + validatePassword paths (incl. inactive, mismatch, error)
  *   - getUsersByDepartment / getUsersByRole forwarding
  *   - getUserStatistics
@@ -372,21 +371,6 @@ describe('UserService invitations', () => {
     answerUser(execute, row);
     await expect(new UserService(pool).inviteUser(1, 9)).rejects.toThrow(message);
     expect(invite).not.toHaveBeenCalled();
-  });
-});
-
-describe('UserService.updateUserSkills', () => {
-  it('replaces skills transactionally and rolls back on error', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
-    const svc = new UserService(pool);
-    expect(await svc.updateUserSkills(1, [2])).toBe(true);
-
-    conn.execute.mockRejectedValueOnce(new Error('boom'));
-    await expect(svc.updateUserSkills(1, [2])).rejects.toThrow(/boom/);
-    expect(conn.rollback).toHaveBeenCalled();
   });
 });
 

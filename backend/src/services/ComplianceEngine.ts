@@ -11,6 +11,7 @@
  *   - Maximum consecutive working days.
  *   - Minimum rest between shifts (hours).
  *   - Maximum hours in a rolling 7-day window anchored on the candidate shift.
+ *   - Maximum hours in one day, when the contract states them.
  *
  * Adding a rule means:
  *   1. Implement a new pure function `<rule>(input): ComplianceViolation | null`.
@@ -22,6 +23,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 import {
   DEFAULT_WORKING_TIME_LIMITS,
   WorkingTimeLimitsService,
@@ -65,7 +67,8 @@ interface ComplianceInput {
 type ComplianceCode =
   | 'MAX_CONSECUTIVE_DAYS'
   | 'MIN_REST_HOURS'
-  | 'MAX_WEEKLY_HOURS';
+  | 'MAX_WEEKLY_HOURS'
+  | 'MAX_DAILY_HOURS';
 
 export interface ComplianceViolation {
   code: ComplianceCode;
@@ -240,6 +243,20 @@ const checkMaxWeeklyHours = (input: ComplianceInput): ComplianceViolation | null
   return null;
 };
 
+/** A shift counts on the day it starts, as in the constraint validator. */
+const checkMaxDailyHours = ({ candidate, existing, policy }: ComplianceInput): ComplianceViolation | null => {
+  if (policy.maxHoursPerDay === undefined) return null;
+  const minutes = [candidate, ...existing]
+    .filter((s) => s.date === candidate.date)
+    .reduce((sum, s) => sum + shiftMinutes(toShiftTimes(s)), 0);
+  if (!exceedsHours(minutes, policy.maxHoursPerDay)) return null;
+  return {
+    code: 'MAX_DAILY_HOURS',
+    message: `Assignment would result in ${formatHours(minutes)}h on ${candidate.date}, exceeding the contract's maximum of ${policy.maxHoursPerDay}h a day.`,
+    details: { totalHours: Number((minutes / 60).toFixed(2)), limit: policy.maxHoursPerDay },
+  };
+};
+
 /* ------------------------------------------------------------------ */
 /* Composite                                                           */
 /* ------------------------------------------------------------------ */
@@ -253,6 +270,7 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
     checkMaxConsecutiveDays,
     checkMinRest,
     checkMaxWeeklyHours,
+    checkMaxDailyHours,
   ];
 
   const violations: ComplianceViolation[] = [];
@@ -301,7 +319,7 @@ export const evaluateAssignmentCompliance = async (
        FROM shift_assignments sa
        JOIN shifts s ON sa.shift_id = s.id
       WHERE sa.user_id = ?
-        AND sa.status IN ('pending', 'confirmed')
+        AND ${ACTIVE_ASSIGNMENT}
         AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
     [userId, candidateDate, candidateDate]
   );
