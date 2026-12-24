@@ -67,6 +67,15 @@ const ShiftTable: React.FC<Props> = ({
     );
   }
 
+  /** Counted as in the understaffed list of the dashboard; only a cancelled shift has a status of its own. */
+  const staffing = (shift: Shift): { badge: string; label: string } => {
+    if (shift.status === 'cancelled') return { badge: 'bg-secondary', label: t('shifts.table.cancelled') };
+    const missing = shift.minStaff - shift.assignedStaff;
+    return missing > 0
+      ? { badge: 'bg-danger', label: t('schedule.needMore', { count: missing }) }
+      : { badge: 'bg-success', label: t('shifts.table.staffed') };
+  };
+
   return (
     <div className="row">
       {shifts.map((shift) => {
@@ -76,6 +85,7 @@ const ShiftTable: React.FC<Props> = ({
           t('shifts.table.unknownDepartment');
         const dateStr = toLocalDateString(shift.date);
         const isArchived = archivedScheduleIds.has(Number(shift.scheduleId));
+        const { badge, label } = staffing(shift);
 
         return (
           <div key={shift.id} className="col-md-6 col-lg-4 mb-4">
@@ -136,13 +146,7 @@ const ShiftTable: React.FC<Props> = ({
               <div className="card-body">
                 <div className="d-flex justify-content-between align-items-center mb-2">
                   <span className="badge bg-primary">{deptName}</span>
-                  <span
-                    className={`badge ${
-                      shift.status === 'confirmed' ? 'bg-success' : 'bg-secondary'
-                    }`}
-                  >
-                    {shift.status || t('shifts.table.statusOpen')}
-                  </span>
+                  <span className={`badge ${badge}`}>{label}</span>
                 </div>
                 <div className="row g-2">
                   <div className="col-6">

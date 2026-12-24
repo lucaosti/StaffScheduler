@@ -52,6 +52,7 @@ test('a planner assigns a person to a shift from the panel', async ({ page }) =>
   await candidate.getByRole('button', { name: 'Assign', exact: true }).click();
 
   await expect(panel.getByRole('listitem').filter({ hasText: person }).getByRole('button', { name: 'Remove' })).toBeVisible();
+  await expect(page.locator('.card', { hasText: notes })).toContainText('Staffed');
   const assignments = await dataOf(await page.request.get(`${API}/assignments?shiftId=${shiftId}`));
   expect(assignments).toEqual([expect.objectContaining({ userName: person, status: 'pending' })]);
 });
