@@ -483,8 +483,9 @@ describe('a shift swap', () => {
     ]);
 
     expect(claims.map((claim) => claim.status).sort()).toEqual(['fulfilled', 'rejected']);
-    const swaps = await services.swaps.list({ userId: employee });
-    expect(swaps).toEqual([expect.objectContaining({ requesterAssignmentId: offered, status: 'pending' })]);
+    // The cases above leave swaps of the same person.
+    const swaps = (await services.swaps.list({ userId: employee })).filter((swap) => swap.requesterAssignmentId === offered);
+    expect(swaps).toEqual([expect.objectContaining({ status: 'pending' })]);
     expect(await services.offers.getOpenOfferById(offer.id)).toMatchObject({
       status: 'claimed',
       claimedBySwapRequestId: swaps[0].id,
