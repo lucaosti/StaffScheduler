@@ -24,7 +24,7 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
@@ -162,7 +162,7 @@ export class ShiftService {
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id = ?
         GROUP BY s.id`,
         [id]
@@ -252,7 +252,7 @@ export class ShiftService {
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const conditions: string[] = [];
@@ -612,7 +612,7 @@ export class ShiftService {
         FROM shifts s
         LEFT JOIN schedules sch ON s.schedule_id = sch.id
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
       const params: SqlParam[] = [];
@@ -703,7 +703,7 @@ export class ShiftService {
             s.id, s.min_staff, s.max_staff,
             COUNT(DISTINCT sa.id) as assigned_staff
           FROM shifts s
-          LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+          LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
           ${whereClause}
           GROUP BY s.id
         ) as shift_stats`,

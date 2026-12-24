@@ -13,6 +13,7 @@
 import { CalendarService } from '../services/CalendarService';
 import { driverDate } from './helpers/driverDate';
 import { icsMoment } from './helpers/icsMoment';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 
 /** Answers the first query with the shifts and the second with the people on them. */
 const makePool = (rows: unknown[], people: string[]) => {
@@ -85,7 +86,8 @@ describe('the person and role filters', () => {
     // Filtering the joined assignment rows would keep the shift and drop
     // everyone else from its description: the event would say "1 on duty" for a
     // shift with four people on it.
-    expect(calls[0].sql).toContain('EXISTS (SELECT 1 FROM shift_assignments fa');
+    expect(calls[0].sql).toContain('EXISTS (SELECT 1 FROM shift_assignments sa');
+    expect(calls[0].sql).toContain(ACTIVE_ASSIGNMENT);
   });
 
   it('matches a role through unexpired grants only', async () => {
@@ -95,10 +97,10 @@ describe('the person and role filters', () => {
     expect(calls[0].sql).toMatch(/ur\.expires_at IS NULL OR ur\.expires_at > NOW\(\)/);
   });
 
-  it('counts only pending and confirmed assignments', async () => {
+  it('leaves out cancelled assignments', async () => {
     const { calls } = await build({ visibleOrgUnitIds: null }, [shiftRow()]);
     // A cancelled assignment is not someone being on duty.
-    expect(calls[1].sql).toContain("sa.status IN ('pending', 'confirmed')");
+    expect(calls[1].sql).toContain(ACTIVE_ASSIGNMENT);
   });
 });
 

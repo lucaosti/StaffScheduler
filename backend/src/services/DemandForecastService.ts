@@ -39,6 +39,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 
 /**
  * How far back historical shifts are read, in weeks.
@@ -101,7 +102,7 @@ export class DemandForecastService {
          JOIN schedules sc ON sc.id = s.schedule_id
          LEFT JOIN shift_assignments sa
                 ON sa.shift_id = s.id
-               AND sa.status IN ('pending', 'confirmed')
+               AND ${ACTIVE_ASSIGNMENT}
         WHERE sc.status = 'published'
           AND s.department_id = ?
           AND s.start_time = ?
