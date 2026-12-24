@@ -27,6 +27,7 @@ jest.mock('../services/RbacService', () => ({
 }));
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     (req as unknown as { user: unknown }).user = { id: 9 };
     next();

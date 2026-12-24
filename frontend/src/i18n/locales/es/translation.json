@@ -283,7 +283,7 @@
   "policies.list.scopes.schedule": "Horario",
   "policies.list.scopes.shiftTemplate": "Plantilla de turno",
   "policies.list.form.scopeIdPlaceholder": "ID de alcance",
-  "policies.list.form.policyKeyPlaceholder": "clave de política (p. ej. min_rest_hours)",
+  "policies.list.form.pickKey": "Elige una clave de política…",
   "policies.list.form.valueJsonPlaceholder": "valor JSON, p. ej. {\"hours\":11}",
   "policies.list.form.descriptionPlaceholder": "Descripción",
   "policies.list.form.add": "Añadir",

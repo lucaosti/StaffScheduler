@@ -34,7 +34,7 @@ import { DepartmentService } from '../services/DepartmentService';
 import { UserService } from '../services/UserService';
 import { GeofenceService } from '../services/GeofenceService';
 import { KioskService } from '../services/KioskService';
-import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { assertInScope } from '../services/access/AccessPolicy';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
@@ -302,7 +302,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     return managed.some((d) => d.id === departmentId && d.managerId === actor.id);
   };
 
-  router.get('/:id/geofences', authenticate, validateParams(idParam), async (req, res) => {
+  router.get('/:id/geofences', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -311,7 +311,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.json({ success: true, data: geofences });
   });
 
-  router.post('/:id/geofences', authenticate, validateParams(idParam), validateBody(createGeofenceBody), async (req, res) => {
+  router.post('/:id/geofences', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), validateBody(createGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -320,7 +320,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.status(201).json({ success: true, data: geofence });
   });
 
-  router.put('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), validateBody(updateGeofenceBody), async (req, res) => {
+  router.put('/:id/geofences/:geofenceId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndGeofenceIdParam), validateBody(updateGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -329,7 +329,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.json({ success: true, data: geofence });
   });
 
-  router.delete('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), async (req, res) => {
+  router.delete('/:id/geofences/:geofenceId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndGeofenceIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -338,7 +338,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.json({ success: true, data: { message: 'Geofence deleted successfully' } });
   });
 
-  router.get('/:id/kiosks', authenticate, validateParams(idParam), async (req, res) => {
+  router.get('/:id/kiosks', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -350,7 +350,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
   // Response carries `token` in plaintext — the ONLY time it exists outside
   // the hash in kiosk_devices; the admin UI must show it once and not offer
   // to display it again, since it genuinely cannot be recovered afterward.
-  router.post('/:id/kiosks', authenticate, validateParams(idParam), validateBody(createKioskDeviceBody), async (req, res) => {
+  router.post('/:id/kiosks', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), validateBody(createKioskDeviceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
@@ -359,7 +359,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.status(201).json({ success: true, data: { ...device, token } });
   });
 
-  router.delete('/:id/kiosks/:kioskId', authenticate, validateParams(idAndKioskIdParam), async (req, res) => {
+  router.delete('/:id/kiosks/:kioskId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndKioskIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     if (!(await canManageDepartment(req.user!, departmentId))) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });

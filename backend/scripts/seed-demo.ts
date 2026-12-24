@@ -687,8 +687,8 @@ const insertOrgTreeAndPolicies = async (
     `INSERT INTO policies
        (scope_type, scope_id, policy_key, policy_value, description,
         imposed_by_user_id, is_active)
-     VALUES ('org_unit', ?, 'max_hours_week', ?, '[DEMO] Cap weekly hours in Emergency', ?, 1)`,
-    [emergencyUnitId, JSON.stringify({ hours: 48 }), adminId]
+     VALUES ('global', NULL, 'max_hours_week', ?, '[DEMO] Cap weekly hours', ?, 1)`,
+    [JSON.stringify({ hours: 48 }), adminId]
   );
   const maxHoursPolicyId = maxHoursRes.insertId;
 
@@ -1020,6 +1020,8 @@ export async function seedDemo(): Promise<void> {
     await conn.beginTransaction();
 
     await wipeAll(conn);
+    // The dataset includes on-call periods, loans and exceptions, so the demo shows every module.
+    await conn.query('UPDATE modules SET is_enabled = TRUE');
 
     const roleIds     = await loadRoleIds(conn);
     const deptIds     = await insertDepartments(conn, fixture);
