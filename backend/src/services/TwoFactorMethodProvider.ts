@@ -3,7 +3,7 @@
  *
  * `TwoFactorService` dispatches to one of these by `TwoFactorMethodType`
  * rather than owning TOTP-specific logic itself, so a new second-factor
- * method (WebAuthn #587, email code #588, SMS #589) is a new class
+ * method (WebAuthn #587, email code #588) is a new class
  * implementing this interface, registered in `TwoFactorService`'s provider
  * map — no change to the dispatcher, the routes, or the schema.
  *
@@ -16,7 +16,7 @@
  */
 
 /** Every method type the registry can hold a row for. */
-export type TwoFactorMethodType = 'totp' | 'webauthn' | 'email' | 'sms';
+export type TwoFactorMethodType = 'totp' | 'webauthn' | 'email';
 
 export interface TwoFactorSetupPayload {
   /** Provider-specific data the client needs to complete enrollment (e.g. a TOTP secret + otpauth URI). */

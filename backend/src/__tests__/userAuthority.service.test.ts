@@ -142,6 +142,39 @@ describe('assertCanManageUser', () => {
   });
 });
 
+describe('assertCanSetDepartments', () => {
+  /** The target is in departments 1 (unit 5) and 2 (unit 9); 3 is in unit 5, 4 in unit 9. */
+  const units: Record<number, number> = { 1: 5, 2: 9, 3: 5, 4: 9 };
+  const makeDepartmentService = () => {
+    const execute = jest.fn(async (sql: string, params: number[]) =>
+      sql.includes('FROM user_departments')
+        ? [[{ department_id: 1 }, { department_id: 2 }], null]
+        : [params.map((id) => ({ id, unit: units[id], owner: null, party: null })), null]);
+    return { service: new UserAuthorityService({ execute } as never, 'user.manage'), execute };
+  };
+  const scoped = actor(['user.manage'], [5]);
+
+  it('needs no query when departments are unchanged or the actor is unscoped', async () => {
+    const { service, execute } = makeDepartmentService();
+    await service.assertCanSetDepartments(scoped, 20, undefined);
+    await service.assertCanSetDepartments(actor(['user.manage']), 20, [4]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('allows moves inside the scope that keep the other memberships', async () => {
+    const { service } = makeDepartmentService();
+    await expect(service.assertCanSetDepartments(scoped, 20, [3, 2])).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['joining', [1, 2, 4]],
+    ['leaving', [1]],
+  ])('refuses %s a department outside the scope', async (_label, departmentIds) => {
+    const { service } = makeDepartmentService();
+    await expect(service.assertCanSetDepartments(scoped, 20, departmentIds)).rejects.toThrow(NotFoundError);
+  });
+});
+
 describe('scope and self-deactivation (review of #809/#810)', () => {
   it('refuses any role grant from a scoped actor, since these grants are organization-wide', async () => {
     const { service } = makeService();
