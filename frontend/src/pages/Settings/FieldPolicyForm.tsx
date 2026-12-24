@@ -18,6 +18,8 @@ interface Props {
   onCancel: () => void;
 }
 
+const PATTERN_EXAMPLE = '^[A-Z]{2}\\d{4}$';
+
 const FieldPolicyForm: React.FC<Props> = ({ editing, permissionCodes, saving, onChange, onSubmit, onCancel }) => {
   const { t } = useTranslation();
   return (
@@ -125,7 +127,7 @@ const FieldPolicyForm: React.FC<Props> = ({ editing, permissionCodes, saving, on
             id="policy-pattern"
             className="form-control font-monospace"
             maxLength={200}
-            placeholder="^[A-Z]{2}\d{4}$"
+            placeholder={PATTERN_EXAMPLE}
             value={editing.pattern}
             onChange={(e) => onChange({ ...editing, pattern: e.target.value })}
           />

@@ -55,6 +55,7 @@ import { PolicyExceptionService } from '../src/services/PolicyExceptionService';
 import { ShiftSwapService } from '../src/services/ShiftSwapService';
 import { TimeOffService } from '../src/services/TimeOffService';
 import { DateUtils } from '../src/utils';
+import { ABSENT_SQL } from '../src/utils/sql';
 
 dotenv.config();
 
@@ -896,12 +897,25 @@ const createRequests = async (
     await askException(1, '[DEMO] Cover one-off urgent shift');
 
     const onCall = new OnCallService(pool);
-    for (const [daysFromNow, userId] of [admin, emergencyManager, null, null].entries()) {
+    for (const daysFromNow of [0, 1, 2, 3]) {
       const { id } = await onCall.createPeriod({
         departmentId: deptIds.get('Emergency')!, date: dateOffset(daysFromNow),
-        startTime: '20:00', endTime: '08:00', notes: '[DEMO] Overnight on-call',
+        startTime: '20:00', endTime: '07:00', notes: '[DEMO] Overnight on-call',
       });
-      if (userId) await onCall.assign(id, userId, admin);
+      if (daysFromNow > 1) continue;
+      // Someone of the department who neither works that night nor is away.
+      const [free] = await pool.execute<mysql.RowDataPacket[]>(
+        `SELECT u.id FROM on_call_periods s
+           JOIN user_departments ud ON ud.department_id = s.department_id
+           JOIN users u ON u.id = ud.user_id AND u.is_active
+          WHERE s.id = ? AND NOT ${ABSENT_SQL}
+            AND NOT EXISTS (SELECT 1 FROM shift_assignments sa JOIN shifts w ON w.id = sa.shift_id
+                             WHERE sa.user_id = u.id AND w.date = s.date
+                               AND (w.end_time > s.start_time OR w.end_time <= w.start_time))
+          ORDER BY u.id LIMIT 1`,
+        [id]
+      );
+      await onCall.assign(id, free[0].id as number, admin);
     }
 
     // The mornings of the last three days; those of yesterday still wait for approval.
@@ -978,7 +992,6 @@ export async function seedDemo(): Promise<void> {
     await conn.commit();
   } catch (err) {
     await conn.rollback();
-    logger.error('Demo seed failed — rolled back', err);
     throw err;
   } finally {
     await conn.end();
@@ -992,5 +1005,8 @@ export async function seedDemo(): Promise<void> {
 if (require.main === module) {
   seedDemo()
     .then(() => process.exit(0))
-    .catch(() => process.exit(1));
+    .catch((err) => {
+      logger.error('Demo seed failed', err);
+      process.exit(1);
+    });
 }

@@ -88,6 +88,10 @@ module.exports = [
               '[0-9!-/:-@[-`{-~]+',
               '[A-Z_-]+',
               /^\p{Emoji}+$/u,
+              // Separators and signs, then codes: `startDate`, `org_unit`, `auth.signIn`.
+              '[\\s–—·×]+',
+              '[a-z]+([A-Z][a-z]*)+',
+              '[a-z]+([._][a-zA-Z]+)+',
               '--[\\w-]+',
               '[\\d.]+(px|rem|em|%|vh|vw)?',
             ],
@@ -128,7 +132,8 @@ module.exports = [
             // `to`), `EmptyState`'s `icon` (a Bootstrap Icons class name, not
             // prose), `Dropdown`'s `toggleClassName` and `Modal`'s
             // `dialogClassName` (CSS classes, the same reasoning as `className`),
-            // `PasswordField`'s `autoComplete` (a browser token), and
+            // `PasswordField`'s `autoComplete` (a browser token), `value` (what
+            // a form sends), and
             // Bootstrap's `data-bs-*` hooks.
             exclude: [
               'className',
@@ -145,6 +150,7 @@ module.exports = [
               'toggleClassName',
               'dialogClassName',
               'autoComplete',
+              'value',
               'data-bs-.*',
             ],
           },

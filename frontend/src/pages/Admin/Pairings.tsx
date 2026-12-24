@@ -14,7 +14,7 @@ import ErrorAlert from '../../components/ErrorAlert';
 import QueryState from '../../components/QueryState';
 import { usePairingMutations, usePairingsQuery } from '../../hooks/usePairings';
 import type { Pairing } from '../../services/pairingService';
-import PairingModal from './PairingModal';
+import PairingModal, { PAIRING_KINDS } from './PairingModal';
 import PairingReasonModal from './PairingReasonModal';
 
 const Pairings: React.FC = () => {
@@ -38,7 +38,7 @@ const Pairings: React.FC = () => {
       </div>
 
       <dl>
-        {(['apart', 'requires'] as const).map((kind) => (
+        {PAIRING_KINDS.map((kind) => (
           <React.Fragment key={kind}>
             <dt>{t(`admin.pairings.kind.${kind}`)}</dt>
             <dd>{t(`admin.pairings.help.${kind}`)}</dd>

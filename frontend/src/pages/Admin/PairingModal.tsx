@@ -16,6 +16,8 @@ import ErrorAlert from '../../components/ErrorAlert';
 import FormModal from '../../components/FormModal';
 import PersonOptions from '../../components/PersonOptions';
 
+export const PAIRING_KINDS = ['apart', 'requires'] as const;
+
 const toId = (value: string | number | undefined) => (value ? Number(value) : undefined);
 
 const PairingModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -57,7 +59,7 @@ const PairingModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       {personSelect('userId')}
       <fieldset className="mb-3">
         <legend className="form-label fs-6">{t('admin.pairings.rule')}</legend>
-        {(['apart', 'requires'] as const).map((kind) => (
+        {PAIRING_KINDS.map((kind) => (
           <div className="form-check" key={kind}>
             <input
               id={`pairing-${kind}`}
