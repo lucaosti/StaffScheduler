@@ -2006,9 +2006,9 @@ because every network request crosses exactly one nginx: the frontend's `/api`
 proxy, or `backend-lb` under this overlay (the two are siblings, not chained, so
 the overlay stays at one). Raise it by one for each further proxy chained in
 front, e.g. `2` behind a TLS terminator in front of the frontend. For the same
-reason the base file publishes the backend's own port on `127.0.0.1` only: a
-client that reached it directly could write its own `X-Forwarded-For` and pick
-the address it is limited under. The backend's built-in default stays `0`, for
+reason both layouts publish the API port on `127.0.0.1` only: a client that
+reached it directly could write its own `X-Forwarded-For` and pick the address
+it is limited under. Clients on the network use the frontend's port. The backend's built-in default stays `0`, for
 a process run with no proxy in front (`npm run dev`), where trusting a hop
 would let any client spoof its IP.
 `scripts/compose-config.test.mjs` asserts both, on the configuration Compose
