@@ -19,7 +19,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,14 @@ test('the backend trusts exactly the one nginx hop in front of it (#822)', () =>
 test('TRUST_PROXY_HOPS stays overridable from the environment (#822)', () => {
   const backend = resolved({ env: { ...REQUIRED_ENV, TRUST_PROXY_HOPS: '2' } }).services.backend;
   assert.equal(backend.environment.TRUST_PROXY_HOPS, '2');
+});
+
+test('every variable in .env.example reaches a container (#759)', () => {
+  const names = [...readFileSync(path.join(root, '.env.example'), 'utf8').matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm)].map((match) => match[1]);
+  // Numbers because some are ports; directories must look like paths.
+  const markers = Object.fromEntries(names.map((name, i) => [name, `${name.endsWith('_DIR') ? '/' : ''}${20000 + i}`]));
+  const model = JSON.stringify(resolved({ profiles: ['ops', 'dev', 'backup', 'seed'], env: markers }));
+  assert.deepEqual(names.filter((name) => !model.includes(markers[name])), []);
 });
 
 test('the optimizer settings reach the backend (#734)', () => {
