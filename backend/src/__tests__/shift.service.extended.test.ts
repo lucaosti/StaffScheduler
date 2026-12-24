@@ -130,9 +130,14 @@ describe('ShiftService.getAllShifts', () => {
 });
 
 describe('ShiftService.updateShift', () => {
+  const OPEN_MAY = { status: 'draft', start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+
   it('updates dynamic fields and refreshes', async () => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[{ schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
       .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
@@ -153,6 +158,8 @@ describe('ShiftService.updateShift', () => {
   it('updates required skills (replace path)', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[{ schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[OPEN_MAY], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete existing skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // insert new skill
     execute
@@ -164,12 +171,22 @@ describe('ShiftService.updateShift', () => {
       requiredSkills: [{ skillId: 9, minProficiency: 3 }, { skillId: 8, minQualifiedLevel: 4, minQualifiedStaff: 2 }],
     });
     expect(r.id).toBe(1);
-    expect(conn.execute.mock.calls[1][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
+    expect(conn.execute.mock.calls[3][1]).toEqual([1, 9, 3, null, null, 1, 8, null, 4, 2]);
+  });
+
+  it('refuses a shift that does not exist', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]);
+    await expect(new ShiftService(pool).updateShift(9, { notes: 'x' })).rejects.toThrow('Shift not found');
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('throws when refresh returns null', async () => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute
+      .mockResolvedValueOnce([[{ schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[OPEN_MAY], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ShiftService(pool);
     await expect(svc.updateShift(1, { status: 'cancelled' } as never)).rejects.toThrow(

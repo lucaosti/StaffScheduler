@@ -32,6 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
+import { assertFitsSchedule } from './shiftPlacement';
 import {
   Shift,
   CreateShiftRequest,
@@ -78,14 +79,7 @@ export class ShiftService {
       try {
         await connection.beginTransaction();
 
-        const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM schedules WHERE id = ? LIMIT 1',
-          [shiftData.scheduleId]
-        );
-
-        if (scheduleRows.length === 0) {
-          throw new NotFoundError('Schedule not found');
-        }
+        await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
 
         const [deptRows] = await connection.execute<RowDataPacket[]>(
           'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
@@ -383,6 +377,10 @@ export class ShiftService {
     
       try {
         await connection.beginTransaction();
+
+        const [[shift]] = await connection.execute<RowDataPacket[]>('SELECT schedule_id FROM shifts WHERE id = ?', [id]);
+        if (!shift) throw new NotFoundError('Shift not found');
+        await assertFitsSchedule(connection, shift.schedule_id, { date: shiftData.date });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to

@@ -8,7 +8,6 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { Shift, Schedule } from '../../types';
-import type { Department } from '../../services/departmentService';
 import { formatTime, toLocalDateString, todayIso } from '../../utils/format';
 import { useStaffingSuggestion } from '../../hooks/useStaffingSuggestion';
 import { useShiftRequiredSkills } from '../../hooks/useShifts';
@@ -20,7 +19,6 @@ import RequiredSkillsEditor from './RequiredSkillsEditor';
 interface Props {
   editingShift: Shift | null;
   schedules: Schedule[];
-  departments: Department[];
   submitting: boolean;
   formError: string | null;
   onClose: () => void;
@@ -31,7 +29,6 @@ interface Props {
 const ShiftModal: React.FC<Props> = ({
   editingShift,
   schedules,
-  departments,
   submitting,
   formError,
   onClose,
@@ -43,9 +40,7 @@ const ShiftModal: React.FC<Props> = ({
   // Tracked separately from the rest of the (uncontrolled) form, purely to
   // feed the staffing suggestion — the fields that decide which historical
   // shifts match. Submission itself still reads everything from FormData.
-  const [departmentId, setDepartmentId] = useState(
-    editingShift?.departmentId ? String(editingShift.departmentId) : ''
-  );
+  const [scheduleId, setScheduleId] = useState(String(editingShift?.scheduleId ?? ''));
   const [date, setDate] = useState(editingDateDefault);
   const [startTime, setStartTime] = useState(editingShift?.startTime || '');
   const [endTime, setEndTime] = useState(editingShift?.endTime || '');
@@ -53,12 +48,27 @@ const ShiftModal: React.FC<Props> = ({
   const [maxStaff, setMaxStaff] = useState(String(editingShift?.maxStaff ?? ''));
   const [templateId, setTemplateId] = useState('');
 
+  // The schedule decides the department and the days; the shifts of an archived one no longer change.
+  const offeredSchedules = editingShift ? schedules : schedules.filter((s) => s.status !== 'archived');
+  const schedule = schedules.find((s) => String(s.id) === scheduleId);
+  const departmentId = schedule?.departmentId;
+  const firstDay = toLocalDateString(schedule?.startDate);
+  const lastDay = toLocalDateString(schedule?.endDate);
+
+  const chooseSchedule = (id: string) => {
+    setScheduleId(id);
+    setTemplateId('');
+    const chosen = schedules.find((s) => String(s.id) === id);
+    const first = toLocalDateString(chosen?.startDate);
+    if (date < first || date > toLocalDateString(chosen?.endDate)) setDate(first);
+  };
+
   const storedSkills = useShiftRequiredSkills(editingShift?.id);
   const [changedSkills, setChangedSkills] = useState<NamedRequiredSkill[]>();
 
   // A saved shift keeps the template it came from.
   const templatesQuery = useShiftTemplatesQuery(!editingShift);
-  const templates = (templatesQuery.data ?? []).filter((template) => String(template.departmentId) === departmentId);
+  const templates = (templatesQuery.data ?? []).filter((template) => template.departmentId === departmentId);
 
   /** Copies the template into the form, where every value can still be changed. */
   const chooseTemplate = (id: string) => {
@@ -73,7 +83,7 @@ const ShiftModal: React.FC<Props> = ({
   };
 
   const { data: suggestion, isLoading: suggestionLoading } = useStaffingSuggestion({
-    departmentId: departmentId ? Number(departmentId) : undefined,
+    departmentId,
     date: date || undefined,
     startTime: startTime || undefined,
     endTime: endTime || undefined,
@@ -114,16 +124,15 @@ const ShiftModal: React.FC<Props> = ({
                     id="shift-schedule"
                     name="scheduleId"
                     className="form-select"
-                    defaultValue={
-                      editingShift?.scheduleId ? String(editingShift.scheduleId) : ''
-                    }
+                    value={scheduleId}
+                    onChange={(e) => chooseSchedule(e.target.value)}
                     required
-                    disabled={submitting || !!editingShift || schedules.length === 0}
+                    disabled={submitting || !!editingShift || offeredSchedules.length === 0}
                   >
                     <option value="" disabled>
-                      {schedules.length === 0 ? t('shifts.form.noSchedulesAvailable') : t('shifts.form.selectSchedule')}
+                      {offeredSchedules.length === 0 ? t('shifts.form.noSchedulesAvailable') : t('shifts.form.selectSchedule')}
                     </option>
-                    {schedules.map((s) => (
+                    {offeredSchedules.map((s) => (
                       <option key={s.id} value={String(s.id)}>
                         {s.name}
                       </option>
@@ -134,29 +143,8 @@ const ShiftModal: React.FC<Props> = ({
                   <label htmlFor="shift-department" className="form-label">
                     {t('shifts.form.department')}
                   </label>
-                  <select
-                    id="shift-department"
-                    name="departmentId"
-                    className="form-select"
-                    value={departmentId}
-                    onChange={(e) => {
-                      setDepartmentId(e.target.value);
-                      setTemplateId('');
-                    }}
-                    required
-                    disabled={submitting || !!editingShift || departments.length === 0}
-                  >
-                    <option value="" disabled>
-                      {departments.length === 0
-                        ? t('shifts.form.noDepartmentsAvailable')
-                        : t('shifts.form.selectDepartment')}
-                    </option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={String(d.id)}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                  <input id="shift-department" className="form-control" value={schedule?.departmentName ?? ''} disabled />
+                  <input type="hidden" name="departmentId" value={departmentId ?? ''} />
                 </div>
               </div>
 
@@ -170,6 +158,8 @@ const ShiftModal: React.FC<Props> = ({
                     id="shift-date"
                     name="date"
                     className="form-control"
+                    min={firstDay}
+                    max={lastDay}
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     required

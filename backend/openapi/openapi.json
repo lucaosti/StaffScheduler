@@ -11526,6 +11526,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "The schedule is archived."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12072,6 +12075,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"

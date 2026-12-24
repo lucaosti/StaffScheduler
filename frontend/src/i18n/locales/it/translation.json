@@ -708,8 +708,6 @@
   "shifts.form.noSchedulesAvailable": "Nessuna pianificazione disponibile",
   "shifts.form.selectSchedule": "Seleziona una pianificazione",
   "shifts.form.department": "Reparto *",
-  "shifts.form.noDepartmentsAvailable": "Nessun reparto disponibile",
-  "shifts.form.selectDepartment": "Seleziona un reparto",
   "shifts.form.date": "Data *",
   "shifts.form.template": "Modello",
   "shifts.form.noTemplate": "Nessun modello",

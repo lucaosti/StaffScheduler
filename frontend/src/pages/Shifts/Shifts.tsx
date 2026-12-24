@@ -201,7 +201,7 @@ const Shifts: React.FC = () => {
             <button
               className="btn btn-primary"
               type="button"
-              disabled={schedules.length === 0 || departments.length === 0}
+              disabled={schedules.length === 0}
               onClick={() => {
                 setFormError(null);
                 setEditingShift(null);
@@ -295,7 +295,6 @@ const Shifts: React.FC = () => {
           key={editingShift?.id}
           editingShift={editingShift}
           schedules={schedules}
-          departments={departments}
           submitting={submitting}
           formError={formError}
           onClose={() => {

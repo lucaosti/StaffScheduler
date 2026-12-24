@@ -708,8 +708,6 @@
   "shifts.form.noSchedulesAvailable": "No schedules available",
   "shifts.form.selectSchedule": "Select a schedule",
   "shifts.form.department": "Department *",
-  "shifts.form.noDepartmentsAvailable": "No departments available",
-  "shifts.form.selectDepartment": "Select a department",
   "shifts.form.date": "Date *",
   "shifts.form.template": "Template",
   "shifts.form.noTemplate": "No template",
