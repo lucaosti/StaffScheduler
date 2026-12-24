@@ -99,12 +99,14 @@ export const previewVcardImport = (vcf: string): Promise<ApiResponse<{ rows: Vca
 
 export const importVcard = (
   vcf: string,
+  orgUnitId: number,
   credential: InitialCredential
 ): Promise<ApiResponse<VcardImportResult>> =>
   apiClient.post<VcardImportResult, '/directory/import-vcard'>(
     '/directory/import-vcard',
     {
       vcf,
+      orgUnitId,
       ...('password' in credential ? { defaultPassword: credential.password } : credential),
     } satisfies ImportBody
   );

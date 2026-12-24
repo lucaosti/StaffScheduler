@@ -50,6 +50,8 @@
   "credential.setPassword": "Definir una contraseña inicial",
   "credential.password": "Contraseña inicial",
   "credential.passwordHelp": "Al menos 8 caracteres.",
+  "orgUnitSelect.label": "Unidad organizativa",
+  "orgUnitSelect.choose": "Elige una unidad organizativa",
   "invitation.emailed": "Una invitación va en camino a {{email}}.",
   "invitation.handOver": "Este sistema no envía correo. Entrega a {{email}} este enlace de un solo uso; solo se muestra ahora.",
   "invitation.send": "Enviar invitación",

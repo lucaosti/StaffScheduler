@@ -22,6 +22,10 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
 
+jest.mock('../../hooks/useOrg', () => ({
+  useOrgUnitsQuery: () => ({ data: { units: [{ id: 4, name: 'Clinic', isActive: true }] } }),
+}));
+
 // Always allow page render for role-gated UI.
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, email: 'admin@x', role: 'admin' } }),
@@ -72,7 +76,7 @@ describe('<Employees />', () => {
       ])
     );
     mockGetDepartments.mockResolvedValue(ok([
-      { id: 1, name: 'Emergency Medicine', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      { id: 1, name: 'Emergency Medicine', orgUnitId: 7, isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
       { id: 2, name: 'Radiology', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
     ]));
     mockCreateEmployee.mockResolvedValue(ok({ id: 99 }));
@@ -140,6 +144,8 @@ describe('<Employees />', () => {
     const sent = mockCreateEmployee.mock.calls[0][0];
     const parsed = createUserBody.safeParse(sent);
     expect(parsed.success).toBe(true);
+    // The department brings its own org unit, so none was asked for.
+    expect(sent).toMatchObject({ departmentIds: [1], orgUnitId: undefined });
 
     // Delete flow: click delete button, confirm via modal
     const delBtn = within(adaRow as HTMLElement).getByTitle(/delete employee/i);
@@ -160,12 +166,18 @@ describe('<Employees />', () => {
     await userEvent.type(screen.getByLabelText(/^email \*/i), 'new@example.com');
     await userEvent.type(screen.getByLabelText(/first name/i), 'New');
     await userEvent.type(screen.getByLabelText(/last name/i), 'Person');
+    // Radiology belongs to no org unit, so the form asks for one, as with no department.
+    expect(screen.getByLabelText('Org unit')).toBeRequired();
+    await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '1');
+    expect(screen.queryByLabelText('Org unit')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '2');
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Clinic');
     await userEvent.click(screen.getByRole('button', { name: /create employee/i }));
 
     expect(await screen.findByLabelText(/give new@example\.com this one-time link/i)).toHaveValue(link);
     const sent = JSON.parse(JSON.stringify(mockCreateEmployee.mock.calls[0][0]));
     expect(createUserBody.parse(sent)).toEqual(sent);
-    expect(sent).toMatchObject({ sendInvitation: true });
+    expect(sent).toMatchObject({ sendInvitation: true, departmentIds: [2], orgUnitId: 4 });
   });
 
   describe('editing', () => {

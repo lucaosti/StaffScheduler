@@ -71,10 +71,10 @@ export const createUsersRouter = (pool: Pool) => {
     res.json({ success: true, data: users });
   });
 
-  // Create new user. The departments the account is placed in are named in the
-  // body and held to the caller's scope, exactly as on POST /employees — this
-  // is the same write behind a different permission.
-  router.post('/', authenticate, requirePermission('user.manage'), validateBody(createUserBody), scope.reach('user.manage', 'department', 'body.departmentIds[]'), async (req, res) => {
+  // Create new user. The departments and the org unit the account is placed in
+  // are named in the body and held to the caller's scope, exactly as on
+  // POST /employees — this is the same write behind a different permission.
+  router.post('/', authenticate, requirePermission('user.manage'), validateBody(createUserBody), scope.reach('user.manage', 'department', 'body.departmentIds[]'), scope.reach('user.manage', 'orgUnit', 'body.orgUnitId'), async (req, res) => {
     const user = req.user as User;
     const userData = res.locals.body;
 

@@ -255,7 +255,7 @@ describe('BulkImportService.importEmployees — unknown role', () => {
       .mockResolvedValueOnce([[], null]); // SELECT roles → not found
     const svc = new BulkImportService(pool);
     const csv = 'email,firstName,lastName,role\ntest@example.com,First,Last,GhostRole';
-    const result = await svc.importEmployees(csv, 'default', ADMIN_ACTOR);
+    const result = await svc.importEmployees(csv, 4, 'default', ADMIN_ACTOR);
     expect(result.inserted).toBe(0);
     expect(result.errors[0].message).toMatch(/Unknown role/);
     expect(conn.rollback).toHaveBeenCalled();

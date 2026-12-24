@@ -156,7 +156,7 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(1);
     expect(out.skipped).toEqual([]);
@@ -168,7 +168,7 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(0);
     expect(out.skipped[0]).toMatchObject({ email: 'dup@x.com', reason: 'email already exists' });
@@ -179,7 +179,7 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:No Email\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(0);
     expect(out.skipped[0].reason).toBe('missing email');
@@ -191,7 +191,7 @@ describe('UserDirectoryService.importVcf', () => {
     conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
     const out = await new UserDirectoryService(pool).importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(invite).toHaveBeenCalledWith(5, conn);
     expect(out.invitationLinks).toEqual([{ email: 'bruno@example.local', link: 'https://app.example/l' }]);

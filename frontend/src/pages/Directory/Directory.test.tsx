@@ -25,6 +25,10 @@ const getMyProfile = jest.fn();
 const getProfile = jest.fn();
 const saveProfileFields = jest.fn();
 const removeProfileField = jest.fn();
+jest.mock('../../hooks/useOrg', () => ({
+  useOrgUnitsQuery: () => ({ data: { units: [{ id: 4, name: 'Clinic', isActive: true }] } }),
+}));
+
 const previewVcardImport = jest.fn();
 const importVcard = jest.fn();
 
@@ -211,7 +215,7 @@ describe('bulk vCard import (#534)', () => {
     expect(importVcard).not.toHaveBeenCalled();
   });
 
-  it('requires a password of at least 8 characters before confirming, once one is asked for', async () => {
+  it('requires an org unit, and a password of at least 8 characters once one is asked for, before confirming', async () => {
     permissions = ['user.manage'];
     previewVcardImport.mockImplementation(() =>
       okResponse({ rows: [{ email: 'new@x.com', name: 'New Person', outcome: 'create' }] })
@@ -223,6 +227,8 @@ describe('bulk vCard import (#534)', () => {
     await screen.findByText('Will create an account');
 
     const confirm = screen.getByRole('button', { name: /confirm import/i });
+    expect(confirm).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Clinic');
     expect(confirm).toBeEnabled();
     await userEvent.click(screen.getByLabelText('Set an initial password'));
     expect(confirm).toBeDisabled();
@@ -247,11 +253,13 @@ describe('bulk vCard import (#534)', () => {
     await chooseVcfFile('BEGIN:VCARD\r\nFN:New Person\r\nEMAIL:new@x.com\r\nEND:VCARD\r\n');
     await userEvent.click(await screen.findByRole('button', { name: /preview contacts\.vcf/i }));
     await screen.findByText('Will create an account');
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Clinic');
     await userEvent.click(screen.getByRole('button', { name: /confirm import/i }));
 
     await waitFor(() =>
       expect(importVcard).toHaveBeenCalledWith(
         'BEGIN:VCARD\r\nFN:New Person\r\nEMAIL:new@x.com\r\nEND:VCARD\r\n',
+        4,
         { sendInvitation: true }
       )
     );

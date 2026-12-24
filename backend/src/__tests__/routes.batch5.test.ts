@@ -83,7 +83,7 @@ describe('bulkImport route — POST /employees password too short returns 400', 
     const app = mount('/api/import', createBulkImportRouter(fakePool));
     const res = await request(app)
       .post('/api/import/employees')
-      .send({ csv: 'email,firstName,lastName,role\ntest@x.com,A,B,employee', defaultPassword: 'short' });
+      .send({ csv: 'email,firstName,lastName,role\ntest@x.com,A,B,employee', orgUnitId: 4, defaultPassword: 'short' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details[0].message).toMatch(/at least 8 characters/);

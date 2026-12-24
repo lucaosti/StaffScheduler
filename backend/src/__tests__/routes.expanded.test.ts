@@ -1932,7 +1932,7 @@ describe('bulk-import router (extended)', () => {
       .mockResolvedValue({ inserted: 2, errors: [] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
@@ -1941,7 +1941,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(400);
   });
 
@@ -1951,7 +1951,7 @@ describe('bulk-import router (extended)', () => {
       .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
   });
@@ -1960,7 +1960,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(500);
   });
 
@@ -1968,7 +1968,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new ForbiddenError('You cannot assign a role with permissions you do not hold'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
@@ -1982,7 +1982,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ inserted: 2, errors: [] });
-    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
@@ -1991,7 +1991,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
-    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(400);
   });
 
@@ -1999,7 +1999,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
-    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(500);
   });
 
@@ -2012,7 +2012,7 @@ describe('bulk-import router (extended)', () => {
       (BulkImportService.prototype.importShifts as jest.Mock) = jest.fn().mockRejectedValue(fault);
       const res = await request(app())
         .post(`/api/import/${kind}`)
-        .send({ csv: 'x', defaultPassword: 'Pass123!' });
+        .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
       expect(res.status).toBe(500);
       expect(res.body.error).toEqual({ code: 'INTERNAL_ERROR', message: 'An internal error occurred' });
     }
@@ -2022,7 +2022,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new ForbiddenError('Not allowed'));
-    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
+    const res = await request(app()).post('/api/import/shifts').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
@@ -2118,7 +2118,7 @@ describe('directory router (extended)', () => {
     const weakPassword = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'pw' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'pw' });
     expect(weakPassword.status).toBe(400);
 
     (UserDirectoryService.prototype.importVcf as jest.Mock) = jest
@@ -2127,7 +2127,7 @@ describe('directory router (extended)', () => {
     const ok = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'initial-password-1' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'initial-password-1' });
     expect(ok.status).toBe(200);
   });
 

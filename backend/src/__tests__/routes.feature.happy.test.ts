@@ -553,6 +553,7 @@ describe('directory router', () => {
       .post('/api/directory/import-vcard')
       .send({
         vcf: 'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:x@y.com\r\nEND:VCARD\r\n',
+        orgUnitId: 4,
         defaultPassword: 'initial-password-1',
       });
     expect(res.status).toBe(200);
@@ -566,7 +567,7 @@ describe('bulk-import router', () => {
       .mockResolvedValue({ inserted: 1, errors: [] });
     const res = await request(mountApp('/api/bulk-import', createBulkImportRouter(fakePool)))
       .post('/api/bulk-import/employees')
-      .send({ csv: 'email,firstName,lastName,role\nx@y.com,X,Y,employee\n', defaultPassword: 'Pass123!' });
+      .send({ csv: 'email,firstName,lastName,role\nx@y.com,X,Y,employee\n', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(200);
   });
 

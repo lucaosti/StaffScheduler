@@ -375,7 +375,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
 
     expect(user).toMatchObject({ id: 99 });
     expect(createUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3] })
+      expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3], orgUnitId: null })
     );
     // createUser then stores a password nobody knows.
     expect(createUser.mock.calls[0][0].password).toBeUndefined();

@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import CredentialChoice from '../../components/CredentialChoice';
 import InvitationNotice from '../../components/InvitationNotice';
+import OrgUnitSelect from '../../components/OrgUnitSelect';
 import QueryState from '../../components/QueryState';
 import { useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
@@ -47,6 +48,7 @@ const UserAccounts: React.FC = () => {
   const [lastName, setLastName] = useState('');
   const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
   const [roleId, setRoleId] = useState('');
+  const [orgUnitId, setOrgUnitId] = useState<number>();
   const [invited, setInvited] = useState<({ email: string } & Invited) | null>(null);
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
@@ -62,6 +64,7 @@ const UserAccounts: React.FC = () => {
           firstName,
           lastName,
           ...credential,
+          orgUnitId,
           ...(roleId ? { roleIds: [Number(roleId)] } : {}),
         })
         .then(({ data }) => {
@@ -144,6 +147,9 @@ const UserAccounts: React.FC = () => {
                 <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
               ))}
             </select>
+          </div>
+          <div className="col-md-3">
+            <OrgUnitSelect value={orgUnitId} onChange={setOrgUnitId} />
           </div>
           <div className="col-12">
             <CredentialChoice value={credential} onChange={setCredential} />

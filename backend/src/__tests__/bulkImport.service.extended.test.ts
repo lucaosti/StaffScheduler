@@ -36,7 +36,7 @@ describe('BulkImportService.importEmployees — DB error rollback', () => {
     conn.execute.mockRejectedValueOnce(dbErr);
 
     const service = new BulkImportService(pool);
-    await expect(service.importEmployees(csv, 'pw', ADMIN_ACTOR)).rejects.toThrow('DB constraint violation');
+    await expect(service.importEmployees(csv, 4, 'pw', ADMIN_ACTOR)).rejects.toThrow('DB constraint violation');
     expect(conn.rollback).toHaveBeenCalled();
     expect(conn.release).toHaveBeenCalled();
   });

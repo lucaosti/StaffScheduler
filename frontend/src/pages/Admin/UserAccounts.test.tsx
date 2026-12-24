@@ -44,6 +44,12 @@ jest.mock('../../hooks/useRbac', () => ({
   }),
 }));
 
+jest.mock('../../hooks/useOrg', () => ({
+  useOrgUnitsQuery: () => ({
+    data: { units: [{ id: 4, name: 'Clinic', isActive: true }, { id: 5, name: 'Closed', isActive: false }] },
+  }),
+}));
+
 const account = (over: Record<string, unknown> = {}) => ({
   id: 1,
   email: 'ada@example.com',
@@ -95,6 +101,7 @@ const fillGrace = async () => {
   await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com');
   await userEvent.type(screen.getByLabelText('First name'), 'Grace');
   await userEvent.type(screen.getByLabelText('Last name'), 'Hopper');
+  await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Clinic');
 };
 const submit = () => userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
@@ -120,6 +127,7 @@ describe('creating', () => {
       email: 'grace@example.com',
       firstName: 'Grace',
       lastName: 'Hopper',
+      orgUnitId: 4,
       sendInvitation: true,
     });
     expect(await screen.findByLabelText(/give grace@example\.com this one-time link/i)).toHaveValue(link);
@@ -148,9 +156,20 @@ describe('creating', () => {
       email: 'grace@example.com',
       firstName: 'Grace',
       lastName: 'Hopper',
+      orgUnitId: 4,
       password: 'correct-horse',
     });
     expect(screen.queryByText(/invitation is on its way/i)).not.toBeInTheDocument();
+  });
+
+  it('requires an org unit, and offers only the active ones', async () => {
+    await fillGrace();
+    const select = screen.getByLabelText('Org unit');
+    expect(select).toBeRequired();
+    expect(screen.queryByRole('option', { name: 'Closed' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(select, 'Choose an org unit');
+    await submit();
+    expect(createUserAccount).not.toHaveBeenCalled();
   });
 
   it('sends the chosen role', async () => {

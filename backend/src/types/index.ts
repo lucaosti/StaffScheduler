@@ -166,6 +166,8 @@ export interface CreateUserRequest {
   position?: string;
   hourlyRate?: number;
   departmentIds?: number[];
+  /** The primary org unit; absent, the first department's. `null`: nobody is there to choose one. */
+  orgUnitId?: number | null;
   skillIds?: number[];
 }
 

@@ -181,7 +181,7 @@ async function main(): Promise<void> {
   try {
     world.admin = await login(world, 'ADMIN', a.adminEmail, a.adminPassword);
     await refresh(world, world.admin);
-    await setupSimOrgs(world, a.departments, a.concurrency);
+    await setupSimOrgs(world, a.departments);
     await loginEveryone(world, a.concurrency);
 
     // A tag that is deterministic on a fresh database and still unique when a
