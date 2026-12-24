@@ -38,7 +38,7 @@ import { logger } from '../config/logger';
 import { eventBus } from './EventBus';
 import { setOptimizationQueueDepth } from '../observability/metrics';
 import type { Pool } from 'mysql2/promise';
-import type { AutoScheduleResult as OptimizationResult } from './AutoScheduleService';
+import type { GenerationResult } from '@staff-scheduler/shared';
 
 const QUEUE_NAME = 'schedule-optimization';
 /** Keep a finished job for an hour so status/result stays queryable. */
@@ -53,7 +53,7 @@ export interface OptimizationJobStatus {
   jobId: string;
   state: 'waiting' | 'active' | 'completed' | 'failed' | 'unknown';
   progress: number;
-  result?: OptimizationResult;
+  result?: GenerationResult;
   failedReason?: string;
   /** True once a running job has had time for a full solve and for the greedy fallback after it. */
   overdue: boolean;
@@ -105,17 +105,17 @@ export const parseRedisUrl = (url: string): { host: string; port: number; passwo
   }
 };
 
-let queue: Queue<OptimizationJobData, OptimizationResult> | null = null;
-let worker: Worker<OptimizationJobData, OptimizationResult> | null = null;
+let queue: Queue<OptimizationJobData, GenerationResult> | null = null;
+let worker: Worker<OptimizationJobData, GenerationResult> | null = null;
 
 /** True when the async job model is available (i.e. Redis is configured). */
 export const isOptimizationQueueEnabled = (): boolean => isRedisConfigured();
 
 /** Lazily creates and returns the queue, or null when Redis is off. */
-export const getOptimizationQueue = (): Queue<OptimizationJobData, OptimizationResult> | null => {
+export const getOptimizationQueue = (): Queue<OptimizationJobData, GenerationResult> | null => {
   if (!isOptimizationQueueEnabled()) return null;
   if (!queue) {
-    queue = new Queue<OptimizationJobData, OptimizationResult>(QUEUE_NAME, {
+    queue = new Queue<OptimizationJobData, GenerationResult>(QUEUE_NAME, {
       connection: connection(),
       defaultJobOptions: {
         removeOnComplete: { age: COMPLETED_TTL_SECONDS },
@@ -195,7 +195,7 @@ export const cancelOptimization = async (scheduleId: number): Promise<boolean> =
  */
 export const initOptimizationWorker = (pool: Pool): void => {
   if (!isOptimizationQueueEnabled() || worker) return;
-  worker = new Worker<OptimizationJobData, OptimizationResult>(
+  worker = new Worker<OptimizationJobData, GenerationResult>(
     QUEUE_NAME,
     async (job: Job<OptimizationJobData>) => {
       const { scheduleId, createdBy } = job.data;
@@ -216,7 +216,7 @@ export const initOptimizationWorker = (pool: Pool): void => {
         payload: { scheduleId, ...result },
       });
       refreshQueueDepth();
-      return result as OptimizationResult;
+      return result;
     },
     {
       connection: connection(),

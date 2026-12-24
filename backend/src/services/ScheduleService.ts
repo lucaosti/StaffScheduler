@@ -20,7 +20,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import type { ScheduleWithShifts } from '@staff-scheduler/shared';
+import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
@@ -35,7 +35,6 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
-import type { AutoScheduleResult } from './AutoScheduleService';
 
 export class ScheduleService {
   private audit: AuditLogService;
@@ -715,7 +714,7 @@ export class ScheduleService {
   async generateOptimizedSchedule(
     scheduleId: number,
     createdBy: number
-  ): Promise<{ success: true } & AutoScheduleResult> {
+  ): Promise<{ success: true } & GenerationResult> {
     return this.orchestrator.generateOptimizedSchedule(scheduleId, createdBy);
   }
 }

@@ -297,6 +297,7 @@ const DOMAIN_COMPONENTS: Record<string, z.ZodType> = {
   WebhookSubscription: sharedSchemas.webhookSubscriptionSchema,
   CostPlan: sharedSchemas.costPlanSchema,
   ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
+  GenerationResult: sharedSchemas.generationResultSchema,
 };
 
 const main = (): void => {

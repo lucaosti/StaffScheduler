@@ -6843,7 +6843,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Generation result. */
+                /** @description Generation result. `coveragePercentage` is the filled share of the required seats, rounded down, and stays 0 for a `PROPOSED` plan. With `or-tools`, `solverStatus` says whether the schedule is proven optimal and `optimalityGap` how far it may be from the optimum. `degraded` marks a draft. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -13214,44 +13214,39 @@ export interface components {
             }[];
         };
         GenerationResult: {
-            assignmentsCreated?: number;
-            totalShifts?: number;
-            /** @description Filled share of the seats the schedule requires (the sum of every shift's minStaff), rounded down. Stays 0 for a PROPOSED plan, which has filled nothing yet. */
-            coveragePercentage?: number;
-            status?: string;
-            /**
-             * @description Engine that produced the schedule: 'or-tools' is the CP-SAT solver, 'greedy' is the best-effort draft engine.
-             * @enum {string}
-             */
-            engine?: "or-tools" | "greedy";
-            /**
-             * @description Present when engine is 'or-tools'. OPTIMAL: proven optimal. FEASIBLE: the best schedule found when the time limit stopped the search.
-             * @enum {string}
-             */
+            scheduleId: number;
+            assignmentsCreated: number;
+            totalShifts: number;
+            coveragePercentage: number;
+            status: string;
+            proposalId?: number;
+            proposedAssignments?: number;
+            /** @enum {string} */
+            engine: "or-tools" | "greedy";
+            /** @enum {string} */
             solverStatus?: "OPTIMAL" | "FEASIBLE";
-            /** @description Present when engine is 'or-tools'. Relative distance between the schedule's objective and the best one still possible: 0 when OPTIMAL, and it can exceed 1. */
             optimalityGap?: number;
-            /** @description Shifts the generated plan leaves below their minimum staff. */
-            understaffedShifts?: {
-                shiftId?: number;
-                missing?: number;
+            understaffedShifts: {
+                shiftId: number;
+                missing: number;
             }[];
-            /** @description Shifts the generated plan leaves without the qualified people a skill requires. */
-            qualifiedStaffShortfalls?: {
-                shiftId?: number;
-                skill?: string;
-                level?: number;
-                missing?: number;
+            qualifiedStaffShortfalls: {
+                shiftId: number;
+                skill: string;
+                level: number;
+                missing: number;
             }[];
-            /** @description People whose other work already exceeds a working-time limit, so the run could not use them. */
-            overCommittedEmployees?: {
-                userId?: number;
-                rule?: string;
-                detail?: string;
+            overCommittedEmployees: {
+                userId: number;
+                rule: string;
+                detail: string;
             }[];
-            /** @description True when the optimal engine was requested but the run fell back to greedy (e.g. OR-Tools unavailable), or when the post-solve ComplianceEngine check withheld assignments that would break a working-time limit. The result is a draft, not the optimum. */
-            degraded?: boolean;
-            /** @description Why the run degraded, when it did: the fallback reason, and each withheld assignment (user, shift, rule). */
+            keptCommitments: number;
+            brokenCommitments: {
+                userId: number;
+                shiftId: number;
+            }[];
+            degraded: boolean;
             degradedReason?: string;
         };
     };

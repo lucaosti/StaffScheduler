@@ -331,6 +331,7 @@ describe('domain components match the shared schemas', () => {
     WebhookSubscription: sharedSchemas.webhookSubscriptionSchema,
     CostPlan: sharedSchemas.costPlanSchema,
     ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
+    GenerationResult: sharedSchemas.generationResultSchema,
   } as const;
 
   const componentProps = (name: string): string[] =>

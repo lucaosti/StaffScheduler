@@ -26,10 +26,9 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import type { ScheduleWithShifts } from '@staff-scheduler/shared';
+import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { NotFoundError } from '../errors';
 import { Schedule } from '../types';
-import type { AutoScheduleResult } from './AutoScheduleService';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
@@ -332,7 +331,7 @@ export class ScheduleOptimizationOrchestrator {
   async generateOptimizedSchedule(
     scheduleId: number,
     createdBy: number
-  ): Promise<{ success: true } & AutoScheduleResult> {
+  ): Promise<{ success: true } & GenerationResult> {
     // Lazy require to avoid a circular dependency at module load.
     const { AutoScheduleService } = require('./AutoScheduleService');
     const auto = new AutoScheduleService(this.pool);

@@ -44,8 +44,8 @@ import {
   coverageShortfalls,
   findOverCommitments,
   qualifiedStaffShortfalls,
-  type OverCommitment,
 } from '../optimization/constraintValidator';
+import type { GenerationResult } from '@staff-scheduler/shared';
 import { ScheduleOptimizer } from '../optimization/ScheduleOptimizerORTools';
 import type { OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { logger } from '../config/logger';
@@ -56,64 +56,9 @@ import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, fixedOnThisSchedule, type ScheduleInputs } from './autoScheduleProblem';
 import { describeWithheld, listWithheld, withholdNonCompliant } from './generatedScheduleCompliance';
 
-export interface AutoScheduleResult {
-  scheduleId: number;
-  assignmentsCreated: number;
-  totalShifts: number;
-  /** Filled share of the seats the schedule requires, rounded down so that only a full schedule reads 100. */
-  coveragePercentage: number;
-  status: string;
-  /**
-   * Set when `status` is `PROPOSED`: the schedule was published, so the run
-   * recorded a plan for approval instead of writing it.
-   */
-  proposalId?: number;
-  /** How many assignments the pending proposal contains. */
-  proposedAssignments?: number;
-  /** The engine that actually produced this schedule. */
-  engine: 'or-tools' | 'greedy';
-  /**
-   * Set when or-tools produced the schedule: OPTIMAL is proven, FEASIBLE is
-   * the best one found when the time limit stopped the search (#980).
-   */
-  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
-  /** Relative distance from the best objective still possible; 0 when OPTIMAL. */
-  optimalityGap?: number;
-  /** Shifts the generated plan leaves below their minimum staff. */
-  understaffedShifts: Array<{ shiftId: number; missing: number }>;
-  /** Shifts the generated plan leaves without the qualified people a skill requires. */
-  qualifiedStaffShortfalls: Array<{ shiftId: number; skill: string; level: number; missing: number }>;
-  /** People whose other work already exceeds a limit, so this run could not use them. */
-  overCommittedEmployees: Array<{ userId: number } & Pick<OverCommitment, 'rule' | 'detail'>>;
-  /**
-   * Published assignments this run preserved.
-   *
-   * Reported alongside the broken ones because "nothing moved" is exactly the
-   * answer a re-run on unchanged inputs should give, and an empty broken list
-   * on its own is indistinguishable from a diff that was never computed.
-   */
-  keptCommitments: number;
-  /**
-   * Published assignments this run had to break — someone was told they were
-   * working and now is not. The one outcome a re-solve must never produce
-   * silently.
-   */
-  brokenCommitments: Array<{ userId: number; shiftId: number }>;
-  /**
-   * True when the optimal engine (or-tools) was requested but the run fell back
-   * to greedy (Python unavailable/timed out, or the solver errored), or when
-   * the post-solve compliance check withheld assignments (#963). Otherwise
-   * false, including for an intentionally-selected greedy draft. Lets the UI
-   * flag "this is a draft, not the optimum" clearly rather than silently.
-   */
-  degraded: boolean;
-  /** Why the run degraded, when it did (for logs and the UI banner). */
-  degradedReason?: string;
-}
-
 /** Which engine ran, and whether that was the one asked for. */
 type SolveOutcome = Pick<
-  AutoScheduleResult,
+  GenerationResult,
   'engine' | 'solverStatus' | 'optimalityGap' | 'degraded' | 'degradedReason'
 > & { assignments: ScheduleAssignment[] };
 
@@ -139,9 +84,9 @@ const WITHHELD_LOG_LIMIT = 20;
  * Stating only what differs makes each branch's claim the thing you read.
  */
 const outcome = (
-  fields: Partial<AutoScheduleResult> &
-    Pick<AutoScheduleResult, 'scheduleId' | 'status' | 'engine'>
-): AutoScheduleResult => ({
+  fields: Partial<GenerationResult> &
+    Pick<GenerationResult, 'scheduleId' | 'status' | 'engine'>
+): GenerationResult => ({
   assignmentsCreated: 0,
   totalShifts: 0,
   coveragePercentage: 0,
@@ -172,7 +117,7 @@ export class AutoScheduleService {
    * other. The lock is taken here, around load → persist, so every path is
    * covered and a second caller gets a 409 instead of a duplicate solve.
    */
-  async generate(scheduleId: number, createdBy: number): Promise<AutoScheduleResult> {
+  async generate(scheduleId: number, createdBy: number): Promise<GenerationResult> {
     return withNamedLock(
       this.pool,
       `schedule-generate-${scheduleId}`,
@@ -181,7 +126,7 @@ export class AutoScheduleService {
     );
   }
 
-  private async generateLocked(scheduleId: number, createdBy: number): Promise<AutoScheduleResult> {
+  private async generateLocked(scheduleId: number, createdBy: number): Promise<GenerationResult> {
     // Null means the schedule holds no shifts — nothing to solve, so the loader
     // stopped before the reads that could only describe who might have worked
     // them, and there are no commitments to keep or break.
@@ -261,7 +206,7 @@ export class AutoScheduleService {
   private describeShortfalls(
     problem: OptimizationProblem,
     assignments: ScheduleAssignment[]
-  ): Pick<AutoScheduleResult, 'understaffedShifts' | 'qualifiedStaffShortfalls' | 'overCommittedEmployees'> {
+  ): Pick<GenerationResult, 'understaffedShifts' | 'qualifiedStaffShortfalls' | 'overCommittedEmployees'> {
     return {
       understaffedShifts: coverageShortfalls(problem, assignments).map((s) => ({
         shiftId: Number(s.shiftId),
@@ -395,7 +340,7 @@ export class AutoScheduleService {
     inputs: ScheduleInputs,
     assignments: ScheduleAssignment[],
     scheduleId: number
-  ): Pick<AutoScheduleResult, 'keptCommitments' | 'brokenCommitments'> {
+  ): Pick<GenerationResult, 'keptCommitments' | 'brokenCommitments'> {
     // A draft's held rows stay as they are — they were fixed work, not
     // decisions — so a commitment among them is kept by construction.
     const proposed = new Set([

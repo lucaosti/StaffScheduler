@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, Schedule, ScheduleWithShifts } from '../types';
+import { ApiResponse, GenerationResult, Schedule, ScheduleWithShifts } from '../types';
 import { apiClient } from '../api/client';
 
 interface CreateScheduleParams {
@@ -32,39 +32,6 @@ interface CreateScheduleParams {
   endDate: string;
   departmentId: number | string;
   notes?: string;
-}
-
-/**
- * The synchronous generate result.
- *
- * Aligned with what `AutoScheduleResult` actually sends. It previously
- * declared `totalAssignments`, `coverage`, `fairnessScore` and `message`,
- * none of which the backend has ever produced, and typed `scheduleId` as a
- * string where it is a number. Nothing read them, which is the only reason it
- * was harmless — the same shape that made the audit log's actor column render
- * an em-dash on every row once something did.
- *
- * `fairnessScore` is the pointed one: the schedule engine now genuinely
- * optimises workload balance, but it reports the achieved distribution through
- * `/api/reports/fairness`, not through this response. Declaring a field here
- * suggested a number that was never computed anywhere.
- */
-interface GenerateScheduleResponse {
-  scheduleId: number;
-  assignmentsCreated: number;
-  totalShifts: number;
-  coveragePercentage: number;
-  status: string;
-  /** Engine that produced the schedule: 'or-tools' or 'greedy' (draft/fallback). */
-  engine?: 'or-tools' | 'greedy';
-  /** With or-tools: OPTIMAL is proven, FEASIBLE is the best schedule found within the time limit. */
-  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
-  /** Relative distance from the best result still possible; 0 when OPTIMAL. */
-  optimalityGap?: number;
-  /** True when the optimum was requested but the run fell back to greedy — the result is a draft. */
-  degraded?: boolean;
-  /** Why the run degraded, when it did (shown to the user). */
-  degradedReason?: string;
 }
 
 /**
@@ -120,7 +87,7 @@ export const deleteSchedule = (id: string | number) =>
  * both shapes so callers can branch on the presence of `jobId`.
  */
 export const generateSchedule = (id: string | number) =>
-  apiClient.post<GenerateScheduleResponse | OptimizationEnqueued, '/schedules/{id}/generate'>(
+  apiClient.post<GenerationResult | OptimizationEnqueued, '/schedules/{id}/generate'>(
     '/schedules/{id}/generate',
     undefined,
     { params: { id: Number(id) } }
@@ -136,7 +103,7 @@ export interface OptimizationStatus {
   jobId: string;
   state: 'waiting' | 'active' | 'completed' | 'failed' | 'unknown';
   progress: number;
-  result?: GenerateScheduleResponse;
+  result?: GenerationResult;
   failedReason?: string;
   /** True once a running job has exceeded the time it can legitimately take. */
   overdue: boolean;
