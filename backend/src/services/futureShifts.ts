@@ -30,6 +30,7 @@ export const countFutureShifts = async (pool: Pool, userId: number): Promise<num
 /**
  * Cancels the assignments and returns their ids. Call it before any write to
  * the account: whoever assigns a person locks the shift first, then the person.
+ * An assignment made at the same instant can survive, because the other order would risk deadlocks.
  */
 export const cancelFutureAssignments = async (conn: PoolConnection, userId: number): Promise<number[]> => {
   const [shifts] = await conn.execute<RowDataPacket[]>(`SELECT s.id ${FUTURE_ASSIGNMENTS}`, [userId]);

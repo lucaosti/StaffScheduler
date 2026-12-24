@@ -5804,6 +5804,9 @@ describe('personal data requests (#1036)', () => {
     await deleteExpiredOnce(database.getPool());
     expect(await count('attendance_records')).toBe(0);
     expect(await count('attendance_period_lines')).toBe(1);
+    const reopen = await request(app).delete(`/api/v1/attendance/periods/${period.insertId}`).set('Cookie', cookie);
+    expect(reopen.status).toBe(409);
+    expect(reopen.body.error.message).toMatch(/records were deleted/);
     expect(await count('audit_logs', "action = 'retention.delete'")).toBeGreaterThanOrEqual(2);
     for (const key of ['time_off_months', 'attendance_months', 'notifications_months']) await setPeriod(key, '0');
   });

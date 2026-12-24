@@ -13313,6 +13313,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Attendance records of the period were deleted by a retention period."
           }
         }
       }
