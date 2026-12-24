@@ -76,6 +76,7 @@ export type ScopedKind =
   | 'assignment'
   | 'timeOff'
   | 'attendance'
+  | 'attendancePeriod'
   | 'loan'
   | 'costPlan'
   | 'orgUnit'
@@ -290,6 +291,7 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
     sql: (ids) => `SELECT a.id, uou.org_unit_id AS unit, a.user_id AS owner, NULL AS party FROM attendance_records a
             LEFT JOIN user_org_units uou ON uou.user_id = a.user_id WHERE a.id IN (${ids})`,
   },
+  attendancePeriod: { label: 'Attendance period', sql: (ids) => `SELECT id, org_unit_id AS unit, NULL AS owner, NULL AS party FROM attendance_periods WHERE id IN (${ids})` },
   // A loan is decided by the unit receiving the person — the same unit the
   // approval workflow resolves its approvers from (EmployeeLoanService).
   loan: { label: 'Loan', sql: (ids) => `SELECT id, to_org_unit_id AS unit, NULL AS owner, NULL AS party FROM employee_loans WHERE id IN (${ids})` },

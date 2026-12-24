@@ -15,7 +15,7 @@ import { Pool } from 'mysql2/promise';
 import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
-import { scheduleIdParam, reportRangeQuery, fairnessExportQuery } from '../schemas';
+import { scheduleIdParam, reportRangeQuery, exportQuery } from '../schemas';
 import { ReportsService } from '../services/ReportsService';
 import { AttendanceService } from '../services/AttendanceService';
 import { AuditLogService } from '../services/AuditLogService';
@@ -84,7 +84,7 @@ export const createReportsRouter = (pool: Pool, readPool: Pool = pool): Router =
     '/fairness/:scheduleId/export',
     validateParams(scheduleIdParam),
     inScopeSchedule,
-    validateQuery(fairnessExportQuery),
+    validateQuery(exportQuery),
     async (req: Request, res: Response) => {
       const scheduleId = res.locals.params.scheduleId;
       const report = await service.fairnessForSchedule(scheduleId);

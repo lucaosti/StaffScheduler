@@ -270,6 +270,7 @@ describe('AccessPolicy', () => {
       ['policyException', 'Policy exception'],
       ['shiftSwap', 'Shift swap request'],
       ['attendance', 'Attendance record'],
+      ['attendancePeriod', 'Attendance period'],
       ['loan', 'Loan'],
       ['assignment', 'Assignment'],
     ] as const) {

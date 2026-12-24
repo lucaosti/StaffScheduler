@@ -9,11 +9,15 @@ import {
   clockIn,
   clockOut,
   getAttendanceRecords,
-  getPendingApprovals,
   approveAttendance,
   rejectAttendance,
+  correctAttendance,
   punchKiosk,
   getCostEstimate,
+  getTimesheet,
+  getClosedPeriods,
+  closePeriod,
+  reopenPeriod,
 } from './attendanceService';
 
 const okJson = (body: unknown): Response =>
@@ -29,7 +33,7 @@ const errJson = (status: number, code: string, message: string): Response =>
   });
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue(okJson({ success: true, data: [] })) as jest.Mock;
+  global.fetch = jest.fn(async () => okJson({ success: true, data: [] })) as jest.Mock;
   localStorage.clear();
   localStorage.setItem('token', 'jwt-token');
 });
@@ -81,20 +85,20 @@ describe('getAttendanceRecords', () => {
   });
 });
 
-describe('getPendingApprovals', () => {
-  it('GETs /attendance filtered to pending', async () => {
-    await getPendingApprovals();
-    const [url] = fetchMock().mock.calls[0];
-    expect(url).toContain('status=pending');
-  });
-});
-
-describe('approveAttendance / rejectAttendance', () => {
+describe('approveAttendance / rejectAttendance / correctAttendance', () => {
   it('POSTs to /attendance/:id/approve', async () => {
     await approveAttendance(9, 'looks right');
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/attendance\/9\/approve$/);
     expect(init?.method).toBe('POST');
+  });
+
+  it('POSTs the new times and the reason to /attendance/:id/correct', async () => {
+    const correction = { clockIn: '2026-07-10T08:00:00Z', clockOut: '2026-07-10T16:00:00Z', reason: 'Forgot' };
+    await correctAttendance(9, correction);
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/attendance\/9\/correct$/);
+    expect(JSON.parse(String(init?.body))).toEqual(correction);
   });
 
   it('POSTs to /attendance/:id/reject', async () => {
@@ -129,5 +133,25 @@ describe('getCostEstimate', () => {
     const [url] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/attendance\/cost-estimate\?/);
     expect(url).toContain('startDate=2026-01-01');
+  });
+});
+
+describe('timesheets and periods', () => {
+  const period = { orgUnitId: 3, startDate: '2026-07-01', endDate: '2026-07-31' };
+
+  it('GETs the hours of a unit in a range', async () => {
+    await getTimesheet(period);
+    expect(fetchMock().mock.calls[0][0]).toContain('/attendance/timesheet?orgUnitId=3&startDate=2026-07-01&endDate=2026-07-31');
+  });
+
+  it('lists, closes and reopens periods', async () => {
+    await getClosedPeriods();
+    await closePeriod(period);
+    await reopenPeriod(5);
+    expect(fetchMock().mock.calls.map(([url, init]) => [String(url).replace(/^.*\/attendance/, ''), init?.method])).toEqual([
+      ['/periods', 'GET'],
+      ['/periods', 'POST'],
+      ['/periods/5', 'DELETE'],
+    ]);
   });
 });

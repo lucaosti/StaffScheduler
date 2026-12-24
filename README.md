@@ -90,8 +90,10 @@ Constraints, objective levels and the fallback rules are in
 
 ### Attendance
 
-Employees clock in and out, a manager approves or rejects each record, and the
-records can be exported.
+Employees clock in and out, and a manager corrects, approves or rejects each
+record. A timesheet shows the hours per person of an org unit: ordinary,
+overtime, night and Sunday. A manager closes a period to lock its hours, and the
+records and the hours of a closed period can be exported.
 
 ### Security and access control
 
@@ -137,7 +139,7 @@ answer 404.
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
 | Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has open defects ([#826](https://github.com/lucaosti/StaffScheduler/issues/826), [#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 

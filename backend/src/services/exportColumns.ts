@@ -25,6 +25,7 @@
 
 import type { Shift, ShiftAssignment, User } from '../types';
 import type { CostByDepartmentRow, HoursWorkedRow } from './ReportsService';
+import type { TimesheetLine } from './TimesheetService';
 import type { CsvColumn } from '../utils/csv';
 
 /** `HH:MM` from a `HH:MM:SS` time column, left alone if already short. */
@@ -164,4 +165,17 @@ export const timeOffColumns: readonly CsvColumn<TimeOffExportRow>[] = [
   // An approved request only frees the person once it has produced an
   // unavailability row; the export says which, for the same reason the UI does.
   { header: 'Recorded As Unavailable', value: (r) => (r.unavailabilityId ? 'yes' : 'no') },
+];
+
+/** Hours by category of one person in a closed attendance period (#1030). */
+export const timesheetColumns: readonly CsvColumn<TimesheetLine & { startDate: string; endDate: string }>[] = [
+  { header: 'Employee ID', value: (r) => r.userId },
+  { header: 'Employee', value: (r) => r.fullName },
+  { header: 'Start Date', value: (r) => r.startDate },
+  { header: 'End Date', value: (r) => r.endDate },
+  { header: 'Ordinary Hours', value: (r) => r.ordinaryHours },
+  { header: 'Overtime Hours', value: (r) => r.overtimeHours },
+  { header: 'Total Hours', value: (r) => r.totalHours },
+  { header: 'Of Which Night', value: (r) => r.nightHours },
+  { header: 'Of Which Sunday', value: (r) => r.sundayHours },
 ];

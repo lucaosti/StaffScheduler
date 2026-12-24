@@ -369,7 +369,8 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
   world.expectOk(admin, await c.post('/approval-workflows/escalate'), 'admin.escalate');
   if (thorough) {
     const exp = await c.post<{ id: number }>('/integrations/payroll/export', { startDate: ctx.periodStart, endDate: ctx.periodEnd });
-    if (world.expectOk(admin, exp, 'admin.payroll.create')) {
+    // Refused while no attendance period of these days is closed.
+    if (world.outcome(admin, exp, 'admin.payroll.create') && exp.body.data) {
       world.expectOk(admin, await c.get(`/integrations/payroll/export/${exp.body.data.id}`), 'admin.payroll.get');
     }
     world.expectOk(admin, await c.get('/integrations/payroll/export'), 'admin.payroll.list');

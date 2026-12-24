@@ -70,7 +70,7 @@ interface Fixtures {
   asgA: number; asgB: number;
   empA: number; empB: number; unassigned: number;
   toA: number; toB: number;
-  attB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
+  attB: number; periodA: number; periodB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
   onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
   unassigned2: number;
   /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
@@ -128,7 +128,15 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /attendance/{id}': [{ params: { id: f.attB } }],
     'POST /attendance/{id}/approve': [{ params: { id: f.attB }, body: {} }],
     'POST /attendance/{id}/reject': [{ params: { id: f.attB }, body: {} }],
+    'POST /attendance/{id}/correct': [{
+      params: { id: f.attB },
+      body: { clockIn: '2026-03-05T09:00:00Z', clockOut: '2026-03-05T17:00:00Z', reason: 'Forgot to clock out' },
+    }],
     'GET /attendance/cost-estimate': [{ query: { startDate: D1, endDate: D2, departmentId: f.deptB } }],
+    'GET /attendance/timesheet': [{ query: { orgUnitId: f.unitB, startDate: D1, endDate: D2 } }],
+    'POST /attendance/periods': [{ body: { orgUnitId: f.unitB, startDate: '2026-01-01', endDate: '2026-01-31' } }],
+    'DELETE /attendance/periods/{id}': [{ params: { id: f.periodB } }],
+    'GET /attendance/periods/{id}/export': [{ params: { id: f.periodB } }],
 
     'POST /cost-plans': [{ as: 'scopedAdmin', body: { departmentId: f.deptB, startDate: D1, endDate: D2, targetAmount: 10 } }],
     'GET /cost-plans/{id}': [{ params: { id: f.cpB } }],
@@ -442,6 +450,7 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     'GET /time-off/export': [{ leaks: textLeaks }],
     'GET /attendance': [{ leaks: (r) => idsOf(r).includes(f.attB) }],
     'GET /attendance/export': [{ leaks: textLeaks }],
+    'GET /attendance/periods': [{ leaks: (r) => idsOf(r).includes(f.periodB), has: (r) => idsOf(r).includes(f.periodA) }],
     'GET /org/loans': [{ leaks: (r) => idsOf(r).includes(f.loanB) }],
     'GET /cost-plans': [{ leaks: (r) => idsOf(r).includes(f.cpB) }],
     'GET /reports/cost-by-department': [{
@@ -606,6 +615,12 @@ beforeAll(async () => {
   const toA = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empA, D1, D1]);
   const toB = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empB, D1, D1]);
   const attB = await insert(`INSERT INTO attendance_records (user_id, clock_in, status) VALUES (?, '2031-03-05 09:00:00', 'pending')`, [empB]);
+  const closedPeriod = (unitId: number) => insert(
+    `INSERT INTO attendance_periods (org_unit_id, start_date, end_date) VALUES (?, '2026-02-01', '2026-02-28')`,
+    [unitId]
+  );
+  const periodA = await closedPeriod(unitA);
+  const periodB = await closedPeriod(unitB);
   const loanB = await insert(
     `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status, requested_by)
      VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
@@ -670,7 +685,7 @@ beforeAll(async () => {
 
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
-    empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
+    empA, empB, unassigned, toA, toB, attB, periodA, periodB, loanB, cpB, skill, swapA, swapAB,
     onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
   };
