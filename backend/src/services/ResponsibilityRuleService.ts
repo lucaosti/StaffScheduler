@@ -151,6 +151,9 @@ export class ResponsibilityRuleService {
 
   /**
    * What a rule can name, besides org units, which have a list of their own.
+   * A rule only chooses who decides an approval step, so the codes are those the
+   * steps look their rules up by.
+   *
    * The department, role and permission lists each need a permission that whoever
    * manages rules may not hold, so this answers only names and codes.
    */
@@ -160,7 +163,11 @@ export class ResponsibilityRuleService {
     roles: Array<{ id: number; name: string }>;
   }> {
     const [[permissions], [departments], [roles]] = await Promise.all([
-      this.pool.execute<RowDataPacket[]>('SELECT code FROM permissions ORDER BY code'),
+      this.pool.execute<RowDataPacket[]>(
+        `SELECT DISTINCT approver_permission_code AS code FROM approval_steps
+          WHERE approver_scope = 'responsibility_rule' AND approver_permission_code IS NOT NULL
+          ORDER BY code`
+      ),
       this.pool.execute<RowDataPacket[]>('SELECT id, name, is_active FROM departments ORDER BY name'),
       this.pool.execute<RowDataPacket[]>('SELECT id, name FROM roles ORDER BY name'),
     ]);
@@ -319,10 +326,10 @@ export class ResponsibilityRuleService {
    * Resolves the user IDs of everyone who holds responsibility for a given
    * permission over a specific subject user. Takes the subject's org unit,
    * department(s) and role(s) and returns all responsible users across all
-   * matching rules — de-duplicated.
+   * matching rules, once each, those of the rule with the highest precedence first.
    *
-   * Used by the approval engine to find the approver(s) when a rule uses
-   * the `responsibility_rule` scope.
+   * The approval engine asks the first one when a step uses the
+   * `responsibility_rule` scope.
    */
   async resolveResponsibleUsers(ctx: ResolveContext, db: Pool | PoolConnection = this.pool): Promise<number[]> {
     // Build a WHERE clause covering all subject conditions that apply.
@@ -352,7 +359,7 @@ export class ResponsibilityRuleService {
 
     // Single query: join rules → responsible org unit members, filter by optional role.
     const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT DISTINCT uou.user_id
+      `SELECT uou.user_id
          FROM responsibility_rules rr
          JOIN user_org_units uou ON uou.org_unit_id = rr.responsible_org_unit_id
          JOIN users u ON u.id = uou.user_id AND u.is_active = TRUE
@@ -363,11 +370,13 @@ export class ResponsibilityRuleService {
         WHERE rr.is_active = TRUE
           AND rr.permission_code = ?
           AND (${subjectClause})
-          AND (rr.delegated_to_role_id IS NULL OR ur.user_id IS NOT NULL)`,
+          AND (rr.delegated_to_role_id IS NULL OR ur.user_id IS NOT NULL)
+        ORDER BY FIELD(rr.subject_type, 'org_unit', 'department', 'role', 'all'),
+                 rr.created_at DESC, rr.id DESC, uou.user_id`,
       params
     );
 
-    return rows.map((r: any) => r.user_id as number);
+    return [...new Set(rows.map((r) => r.user_id as number))];
   }
 
   // --------------------------------------------------------------------------

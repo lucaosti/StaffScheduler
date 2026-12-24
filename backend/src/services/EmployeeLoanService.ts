@@ -18,11 +18,11 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { describeRequest, withNote } from './requestDescriptions';
@@ -100,6 +100,14 @@ export class EmployeeLoanService {
     this.audit = new AuditLogService(pool);
   }
 
+  /** The receiving unit decides, while rules match on whoever asks for the loan. */
+  private async routingContext(
+    loan: { requestedBy: number; toOrgUnitId: number },
+    db: Pool | PoolConnection = this.pool
+  ): Promise<ResolveContext> {
+    return { ...(await this.resolution.subjectContext(loan.requestedBy, db)), requestUnitId: loan.toOrgUnitId };
+  }
+
   /** Creates a loan request and opens the first step of its workflow. */
   async create(input: CreateLoanInput): Promise<EmployeeLoan> {
     if (!input.startDate || !input.endDate) throw new ConflictError('startDate/endDate required');
@@ -118,7 +126,7 @@ export class EmployeeLoanService {
       throw new ValidationError('The person does not belong to the lending org unit');
     }
 
-    const workflowCtx = { actorUserId: input.requestedBy, orgUnitId: input.toOrgUnitId };
+    const workflowCtx = await this.routingContext(input);
     const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Loan.Request', workflowCtx);
     const [step] = workflow.steps;
 
@@ -274,7 +282,7 @@ export class EmployeeLoanService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
+        (db) => this.routingContext(existing, db),
         organizationName
       );
       if (!result.isFinalStep) return result;
@@ -336,7 +344,7 @@ export class EmployeeLoanService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
+        (db) => this.routingContext(existing, db),
         organizationName
       );
       const [res] = await conn.execute<ResultSetHeader>(

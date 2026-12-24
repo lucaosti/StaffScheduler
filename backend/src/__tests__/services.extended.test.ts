@@ -15,6 +15,9 @@ import { OrgUnitService } from '../services/OrgUnitService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { PolicyService } from '../services/PolicyService';
 import { PolicyValidator } from '../services/PolicyValidator';
+import { contextOf } from './helpers/approvalContext';
+
+const requester = contextOf(7);
 
 type Tuple = [unknown, unknown];
 
@@ -278,6 +281,7 @@ describe('PolicyService extended', () => {
 const policyExceptionInternalsOf = (service: PolicyExceptionService) =>
   service as unknown as {
     resolution: {
+      subjectContext: (u: number) => unknown;
       resolveFirstStep: (t: string, c: unknown) => unknown;
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
@@ -297,6 +301,7 @@ const policyExceptionWorkflow = {
 
 const spyPolicyExceptionCreation = (service: PolicyExceptionService) => {
   const internals = policyExceptionInternalsOf(service);
+  jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
   jest
     .spyOn(internals.validator, 'validateAssignment')
     .mockResolvedValue({ violations: [{ policyId: 1, hasApprovedException: false }] } as never);
@@ -429,7 +434,7 @@ describe('PolicyExceptionService extended', () => {
       11,
       policyExceptionWorkflow.steps[0],
       { policyExceptionId: 5 },
-      { actorUserId: 7, policyOwnerId: 8 }
+      { ...requester, policyOwnerId: 8 }
     );
   });
 
@@ -472,14 +477,17 @@ describe('PolicyExceptionService extended', () => {
     expect(deleteCall?.[1]).toEqual([5]);
   });
 
-  const spyDecide = (service: PolicyExceptionService, result: unknown) =>
-    jest
-      .spyOn(policyExceptionInternalsOf(service).decisions, 'decidePendingApproval')
+  const spyDecide = (service: PolicyExceptionService, result: unknown) => {
+    const internals = policyExceptionInternalsOf(service);
+    jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
+    return jest
+      .spyOn(internals.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
         const ctx = await (args[5] as () => Promise<{ policyOwnerId: number }>)();
         expect(ctx.policyOwnerId).toBe(8); // decisions are scoped to the policy's owner
         return result as never;
       });
+  };
 
   it('approve throws Exception request not found when getById returns null', async () => {
     const { pool, execute } = makePool();

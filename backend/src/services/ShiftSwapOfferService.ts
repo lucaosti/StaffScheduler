@@ -293,12 +293,11 @@ export class ShiftSwapOfferService {
       ]);
       if (!workflow || workflow.steps.length === 0) return { swapId: insert.insertId, autoApprove: false };
 
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(offer.userId, conn);
       const step = await this.decisions.createPendingApprovalForStep(
         workflow.id,
         workflow.steps[0],
         { shiftSwapRequestId: insert.insertId },
-        { actorUserId: offer.userId, orgUnitId: orgUnitId ?? undefined },
+        await this.resolution.subjectContext(offer.userId, conn),
         conn
       );
       if (!step) {

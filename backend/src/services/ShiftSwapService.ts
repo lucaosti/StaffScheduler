@@ -150,8 +150,7 @@ export class ShiftSwapService {
     // manager to decide before that; this is a dry-run check only.
     const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');
     if (workflow && workflow.steps.length > 0) {
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(input.requesterUserId);
-      const workflowCtx = { actorUserId: input.requesterUserId, orgUnitId: orgUnitId ?? undefined };
+      const workflowCtx = await this.resolution.subjectContext(input.requesterUserId);
       if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
         throw new ConflictError(
           'No approver could be resolved for this shift swap request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
@@ -262,12 +261,11 @@ export class ShiftSwapService {
         throw new ConflictError(`Cannot respond to swap in status '${current?.status ?? 'unknown'}'`);
       }
       if (!workflow || workflow.steps.length === 0) return false;
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId, conn);
       const step = await this.decisions.createPendingApprovalForStep(
         workflow.id,
         workflow.steps[0],
         { shiftSwapRequestId: id },
-        { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined },
+        await this.resolution.subjectContext(existing.requesterUserId, conn),
         conn
       );
       if (!step) {
@@ -478,10 +476,7 @@ export class ShiftSwapService {
         reviewerId,
         'approved',
         notes,
-        async (db) => {
-          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existingForAuth.requesterUserId, db);
-          return { actorUserId: existingForAuth.requesterUserId, orgUnitId: orgUnitId ?? undefined };
-        },
+        (db) => this.resolution.subjectContext(existingForAuth.requesterUserId, db),
         organizationName
       );
       if (!result.isFinalStep) return result;
@@ -571,7 +566,7 @@ export class ShiftSwapService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requesterUserId }),
+        (db) => this.resolution.subjectContext(existing.requesterUserId, db),
         organizationName
       );
       const [result] = await conn.execute<ResultSetHeader>(

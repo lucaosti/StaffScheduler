@@ -22,6 +22,14 @@ test('an administrator adds a responsibility rule, finds it in the matrix, turns
   const openRules = () => menu.getByRole('link', { name: 'Governance', exact: true }).click();
   const inMatrix = page.getByTitle(description);
 
+  // The form offers the codes of the approval steps that go by a rule. The seed has none, and
+  // the steps of a workflow that already has requests cannot be changed (#901), so a code is added here.
+  await page.route('**/responsibility-rules/options', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, data: { ...body.data, permissionCodes: ['policy.read'] } } });
+  });
+
   await page.goto('/governance');
   await page.getByRole('button', { name: 'Add Rule' }).click();
   await page.getByLabel('Subject Type').selectOption('Department');

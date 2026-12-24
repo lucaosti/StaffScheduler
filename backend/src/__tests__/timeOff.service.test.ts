@@ -15,6 +15,9 @@
 
 import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
+import { contextOf } from './helpers/approvalContext';
+
+const requester = contextOf(7, { orgUnitId: 3 });
 
 type Tuple = [unknown, unknown];
 
@@ -120,7 +123,7 @@ describe('TimeOffService.create', () => {
         ],
         null,
       ] as Tuple) // hydrate workflow steps
-      .mockResolvedValueOnce([[], null] as Tuple); // resolvePrimaryOrgUnitForUser -> no membership
+      .mockResolvedValue([[], null]); // subjectContext: no unit, department or role
 
     const service = new TimeOffService(pool);
     await expect(
@@ -242,7 +245,7 @@ const engineOf = (service: TimeOffService) =>
   service as unknown as {
     workflows: { getWorkflowByChangeType: (t: string) => unknown };
     resolution: {
-      resolvePrimaryOrgUnitForUser: (u: number) => unknown;
+      subjectContext: (u: number) => unknown;
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
@@ -261,7 +264,7 @@ const timeOffWorkflow = {
 const spyWorkflowCreation = (service: TimeOffService, paResult: unknown) => {
   const engine = engineOf(service);
   jest.spyOn(engine.workflows, 'getWorkflowByChangeType').mockResolvedValue(timeOffWorkflow as never);
-  jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
+  jest.spyOn(engine.resolution, 'subjectContext').mockResolvedValue(requester as never);
   jest.spyOn(engine.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return jest.spyOn(engine.decisions, 'createPendingApprovalForStep').mockResolvedValue(paResult as never);
 };
@@ -289,7 +292,7 @@ describe('TimeOffService.create — workflow attachment', () => {
       10,
       timeOffWorkflow.steps[0],
       { timeOffRequestId: 42 },
-      { actorUserId: 7, orgUnitId: 3 }
+      requester
     );
   });
 
@@ -351,12 +354,12 @@ describe('TimeOffService.approve — steps and diagnosis', () => {
 
     const service = new TimeOffService(pool);
     const engine = engineOf(service);
-    jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
+    jest.spyOn(engine.resolution, 'subjectContext').mockResolvedValue(requester as never);
     const decide = jest
       .spyOn(engine.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
         const ctx = await (args[5] as () => Promise<unknown>)();
-        expect(ctx).toEqual({ actorUserId: 7, orgUnitId: 3 }); // the requester's unit decides the next step
+        expect(ctx).toEqual(requester); // the requester's unit decides the next step
         return { isFinalStep: false } as never;
       });
 
@@ -422,6 +425,7 @@ describe('TimeOffService.reject — diagnosis arms', () => {
     conn.execute.mockResolvedValueOnce([updateResult, null]); // guarded UPDATE
     for (const rows of refetchRows) execute.mockResolvedValueOnce([rows, null]);
     const service = new TimeOffService(pool);
+    jest.spyOn(engineOf(service).resolution, 'subjectContext').mockResolvedValue(requester as never);
     jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockImplementation(async (...args: unknown[]) => {
       await (args[5] as () => Promise<unknown>)();
       return undefined as never;

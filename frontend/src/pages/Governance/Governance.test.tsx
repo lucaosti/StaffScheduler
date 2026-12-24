@@ -154,6 +154,19 @@ describe('<Governance /> — Responsibility Matrix', () => {
     expect(screen.queryByText('New Responsibility Rule')).not.toBeInTheDocument();
   });
 
+  it('says that a rule has no effect when no approval step goes by one', async () => {
+    mockGetRuleOptions.mockResolvedValue(ok({ permissionCodes: [], departments: [], roles: [] }));
+    render(<Governance />);
+    expect(await screen.findByText(/a rule would have no effect/)).toBeInTheDocument();
+  });
+
+  it('does not say so when a step does', async () => {
+    render(<Governance />);
+    // The name comes from the options, so they are loaded.
+    await screen.findByText('Sales');
+    expect(screen.queryByText(/a rule would have no effect/)).not.toBeInTheDocument();
+  });
+
   it('shows "No rules defined" when list is empty', async () => {
     mockListRules.mockResolvedValue(ok([]));
     render(<Governance />);

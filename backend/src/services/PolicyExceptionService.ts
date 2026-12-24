@@ -14,13 +14,13 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
 import { DateUtils } from '../utils';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { ASSIGNMENT_POLICY_KEYS } from '../schemas';
 import { logger } from '../config/logger';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
@@ -125,6 +125,14 @@ export class PolicyExceptionService {
     this.audit = new AuditLogService(pool);
   }
 
+  private async routingContext(
+    requesterId: number,
+    policyOwnerId: number,
+    db: Pool | PoolConnection = this.pool
+  ): Promise<ResolveContext> {
+    return { ...(await this.resolution.subjectContext(requesterId, db)), policyOwnerId };
+  }
+
   /** Creates an exception request and opens the first step of its workflow. */
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
@@ -146,7 +154,7 @@ export class PolicyExceptionService {
       throw new ConflictError('This policy does not stop this person from working this shift, so no exception is needed.');
     }
 
-    const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
+    const workflowCtx = await this.routingContext(input.requestedByUserId, policy.imposedByUserId);
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
     const [step] = workflow.steps;
 
@@ -282,7 +290,7 @@ export class PolicyExceptionService {
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db),
         organizationName
       );
       if (!result.isFinalStep) return result;
@@ -342,7 +350,7 @@ export class PolicyExceptionService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.requestedByUserId, policyOwnerId: policy.imposedByUserId }),
+        (db) => this.routingContext(existing.requestedByUserId, policy.imposedByUserId, db),
         organizationName
       );
       const [res] = await conn.execute<ResultSetHeader>(

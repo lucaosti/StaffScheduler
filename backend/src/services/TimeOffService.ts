@@ -34,7 +34,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
-import { ApproverResolutionService } from './ApproverResolutionService';
+import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { DateUtils } from '../utils';
@@ -152,10 +152,9 @@ export class TimeOffService {
     // otherwise be inserted 'pending' with no pending_approvals row —
     // permanently undecidable by anyone. Fail loudly instead.
     const workflow = await this.workflows.getWorkflowByChangeType('TimeOff.Request');
-    let workflowCtx: { actorUserId: number; orgUnitId: number | undefined } | null = null;
+    let workflowCtx: ResolveContext | null = null;
     if (workflow && workflow.steps.length > 0) {
-      const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(input.userId);
-      workflowCtx = { actorUserId: input.userId, orgUnitId: orgUnitId ?? undefined };
+      workflowCtx = await this.resolution.subjectContext(input.userId);
       if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
         throw new ConflictError(
           'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
@@ -408,10 +407,7 @@ export class TimeOffService {
         reviewerId,
         'approved',
         notes,
-        async (db) => {
-          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
-          return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
-        },
+        (db) => this.resolution.subjectContext(existing.userId, db),
         organizationName
       );
       if (!result.isFinalStep) return result;
@@ -480,7 +476,7 @@ export class TimeOffService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.userId }),
+        (db) => this.resolution.subjectContext(existing.userId, db),
         organizationName
       );
       const [result] = await conn.execute<ResultSetHeader>(

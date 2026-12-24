@@ -11,6 +11,9 @@ import { NotificationService } from '../services/NotificationService';
 import * as requestDescriptions from '../services/requestDescriptions';
 import { driverDate } from './helpers/driverDate';
 import { stubCancel } from './helpers/stubCancel';
+import { contextOf } from './helpers/approvalContext';
+
+const requester = contextOf(5);
 
 type Tuple = [unknown, unknown];
 
@@ -94,6 +97,7 @@ describe('EmployeeLoanService.listLoansInto', () => {
 const internalsOf = (service: EmployeeLoanService) =>
   service as unknown as {
     resolution: {
+      subjectContext: (u: number) => unknown;
       resolveFirstStep: (t: string, c: unknown) => unknown;
       canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
@@ -112,6 +116,7 @@ const loanWorkflow = {
 
 const spyLoanCreation = (service: EmployeeLoanService) => {
   const internals = internalsOf(service);
+  jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
   jest
     .spyOn(internals.resolution, 'resolveFirstStep')
     .mockResolvedValue({ workflow: loanWorkflow, approverUserId: 99 } as never);
@@ -162,7 +167,7 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
       10,
       loanWorkflow.steps[0],
       { employeeLoanId: 42 },
-      { actorUserId: 5, orgUnitId: 2 }
+      { ...requester, requestUnitId: 2 }
     );
   });
 
@@ -200,14 +205,17 @@ describe('EmployeeLoanService.create — workflow attachment', () => {
 });
 
 describe('EmployeeLoanService.approve/reject — decision arms', () => {
-  const spyDecide = (service: EmployeeLoanService, result: unknown) =>
-    jest
-      .spyOn(internalsOf(service).decisions, 'decidePendingApproval')
+  const spyDecide = (service: EmployeeLoanService, result: unknown) => {
+    const internals = internalsOf(service);
+    jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
+    return jest
+      .spyOn(internals.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[5] as () => Promise<{ orgUnitId: number }>)();
-        expect(ctx.orgUnitId).toBe(2); // decisions are scoped to the receiving unit
+        const ctx = await (args[5] as () => Promise<{ requestUnitId: number }>)();
+        expect(ctx.requestUnitId).toBe(2); // the receiving unit decides
         return result as never;
       });
+  };
 
   it('approve refuses when no pending approval row exists', async () => {
     const { pool, execute } = makePool();

@@ -13,6 +13,7 @@ import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
 import { NotificationService } from '../services/NotificationService';
 import * as requestDescriptions from '../services/requestDescriptions';
 import { ConflictError } from '../errors';
+import { contextOf } from './helpers/approvalContext';
 
 type Tuple = [unknown, unknown];
 
@@ -91,7 +92,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
       10,
       structureStep,
       { shiftSwapRequestId: 1 },
-      { actorUserId: 7, orgUnitId: 3 }
+      contextOf(7, { orgUnitId: 3 })
     );
 
     expect(pa?.assignedToOrgUnitId).toBe(3);
@@ -103,8 +104,8 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
   });
 
   it.each([
-    ['there is no org unit', { actorUserId: 7 }],
-    ['the unit has no head', { actorUserId: 7, orgUnitId: 3 }],
+    ['there is no org unit', contextOf(7)],
+    ['the unit has no head', contextOf(7, { orgUnitId: 3 })],
   ])('opens nothing for a unit_structure step when %s', async (_case, ctx) => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[], null]);
@@ -126,7 +127,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
       10,
       personStep,
       { shiftSwapRequestId: 1 },
-      { actorUserId: 7 }
+      contextOf(7)
     );
 
     expect(pa?.assignedToOrgUnitId).toBeNull();
@@ -141,7 +142,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
       10,
       unresolvedStep,
       { shiftSwapRequestId: 1 },
-      { actorUserId: 7 } // no policyOwnerId in context
+      contextOf(7) // no policyOwnerId in context
     );
     expect(pa).toBeNull();
   });
@@ -161,7 +162,7 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
       10,
       { ...personStep, autoApproveForOwner },
       { shiftSwapRequestId: 1 },
-      { actorUserId }
+      contextOf(actorUserId)
     );
     expect(pa?.autoApprove).toBe(expected);
   });
@@ -197,7 +198,7 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
       .mockResolvedValueOnce([[buildPaRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
 
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }));
+    const result = await engine.decidePendingApproval(conn, 501, 7, 'approved', null, async () => contextOf(7));
     expect(result.isFinalStep).toBe(true);
     expect(result.decision).toBe('approved');
   });
@@ -213,7 +214,7 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
       .mockResolvedValueOnce([[buildPaRow({ status: 'approved', decided_by_user_id: 55 })], null] as Tuple); // post-decision fetch
 
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.decidePendingApproval(conn, 501, 55, 'approved', null, async () => ({ actorUserId: 55 }));
+    const result = await engine.decidePendingApproval(conn, 501, 55, 'approved', null, async () => contextOf(55));
     expect(result.isFinalStep).toBe(true);
 
     const updateCall = execute.mock.calls[3];
@@ -228,7 +229,7 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
 
     const engine = new ApprovalDecisionService(pool);
     await expect(
-      engine.decidePendingApproval(conn, 501, 999, 'approved', null, async () => ({ actorUserId: 999 }))
+      engine.decidePendingApproval(conn, 501, 999, 'approved', null, async () => contextOf(999))
     ).rejects.toThrow(/Not authorized/);
   });
 
@@ -237,7 +238,7 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
     execute.mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7, status: 'approved' })], null] as Tuple);
 
     await expect(
-      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }))
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => contextOf(7))
     ).rejects.toThrow(/already approved/);
     expect(execute.mock.calls[0][0]).toContain('FOR UPDATE');
     expect(execute).toHaveBeenCalledTimes(1);
@@ -252,7 +253,7 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
       .mockResolvedValueOnce([[nextStep], null] as Tuple); // next-step lookup
 
     await expect(
-      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }))
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => contextOf(7))
     ).rejects.toThrow(ConflictError);
   });
 });
@@ -582,7 +583,7 @@ describe('reassignment happy paths (first time)', () => {
     const { pool, conn, execute } = makePool();
     execute.mockResolvedValueOnce([[], null]);
     await expect(
-      new ApprovalDecisionService(pool).decidePendingApproval(conn, 999, 1, 'approved', null, async () => ({ actorUserId: 1 }))
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 999, 1, 'approved', null, async () => contextOf(1))
     ).rejects.toThrow('Pending approval not found');
   });
 });

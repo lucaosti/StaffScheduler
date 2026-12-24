@@ -16,6 +16,7 @@ import { AssignmentService } from '../services/AssignmentService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { NotificationService } from '../services/NotificationService';
 import { ApproverResolutionService } from '../services/ApproverResolutionService';
+import { contextOf } from './helpers/approvalContext';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -168,6 +169,7 @@ describe('EmployeeLoanService.create — notices', () => {
     // employeeLoan.service.test.ts for the dedicated workflow-attachment suite.
     const internals = svc as unknown as {
       resolution: {
+        subjectContext: (u: number) => unknown;
         resolveFirstStep: (t: string, c: unknown) => unknown;
         canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
       };
@@ -176,6 +178,7 @@ describe('EmployeeLoanService.create — notices', () => {
       };
     };
     const workflow = { id: 1, changeType: 'Loan.Request', description: null, steps: [{ id: 1, workflowId: 1, stepOrder: 1, approverScope: 'company_user' }] };
+    jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(contextOf(1) as never);
     jest.spyOn(internals.resolution, 'resolveFirstStep').mockResolvedValue({
       workflow, approverUserId: 8,
     } as never);
@@ -227,7 +230,7 @@ describe('ApproverResolutionService.resolveFirstStep — unknown approver scope 
       .mockResolvedValueOnce([[workflowRow], null] as Tuple) // getWorkflowByChangeType
       .mockResolvedValueOnce([[stepRow], null] as Tuple);    // hydrateWorkflow steps
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Loan.Request', { actorUserId: 1 });
+    const result = await svc.resolveFirstStep('Loan.Request', contextOf(1));
     expect(result.approverUserId).toBeNull();
   });
 });
@@ -261,7 +264,7 @@ describe('ApproverResolutionService.resolveFirstStep — unit_manager_chain empt
       .mockResolvedValueOnce([[stepRow], null] as Tuple)     // hydrateWorkflow steps
       .mockResolvedValueOnce([[], null] as Tuple);           // findUnitManagerChain SELECT → empty
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Loan.Request', { actorUserId: 1, orgUnitId: 42 });
+    const result = await svc.resolveFirstStep('Loan.Request', contextOf(1, { orgUnitId: 42 }));
     expect(result.approverUserId).toBeNull();
   });
 });

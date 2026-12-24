@@ -20,7 +20,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { nextState, actionForDecision } from './ApprovalStateMachine';
 import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
-import { activeManagersAbove, ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
+import { activeManagersAbove, ApproverResolutionService, decidingUnit, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
 import { describeRequest } from './requestDescriptions';
@@ -119,7 +119,7 @@ export class ApprovalDecisionService {
         stepId: step.id,
         stepOrder: step.stepOrder,
         assignedToUserId,
-        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? ctx.orgUnitId! : null,
+        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? decidingUnit(ctx) : null,
       });
       if (!isRequester) await this.notifyApprover(db, assignedToUserId, entityRef);
       return this.getPendingApprovalById(id, db);

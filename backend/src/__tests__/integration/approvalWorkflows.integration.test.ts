@@ -28,6 +28,7 @@ interface Services {
   candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
+  authority: import('../../services/AuthorityService').AuthorityService;
   assignments: import('../../services/AssignmentService').AssignmentService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
@@ -118,6 +119,7 @@ beforeAll(async () => {
   const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
+  const { AuthorityService } = require('../../services/AuthorityService');
   const { AssignmentService } = require('../../services/AssignmentService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
@@ -129,6 +131,7 @@ beforeAll(async () => {
     candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
+    authority: new AuthorityService(pool),
     assignments: new AssignmentService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
@@ -1036,5 +1039,107 @@ describe('what a request is about', () => {
       `${asked} on ${date} 09:00-17:00 Dept`,
       `${asked} for employee Itest on ${date} 09:00-17:00 Dept`,
     ]);
+  });
+});
+
+/**
+ * Last in this file, because it replaces the steps of every workflow. The
+ * manager files each request, and people of a unit they do not belong to decide.
+ */
+describe.each(['department', 'role'])('a responsibility rule on a %s (#1279)', (subjectType) => {
+  const permission = 'timeoff.approve';
+  let responsible: number;
+
+  /** Every workflow gets the steps given, in this order. */
+  const setSteps = async (...scopes: Array<'responsibility_rule' | 'company_user'>) => {
+    await admin.query('DELETE FROM decision_reassignments; DELETE FROM pending_approvals; DELETE FROM approval_steps');
+    for (const [index, scope] of scopes.entries()) {
+      await admin.query(
+        `INSERT INTO approval_steps (workflow_id, step_order, approver_scope, approver_permission_code, approver_user_id)
+         SELECT id, ?, ?, ?, ? FROM approval_workflows`,
+        [index + 1, scope, scope === 'responsibility_rule' ? permission : null, scope === 'company_user' ? employee : null]
+      );
+    }
+  };
+
+  /** The newest open step of any request. */
+  const openStep = async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id, assigned_to_user_id AS assignee FROM pending_approvals WHERE status = 'pending' ORDER BY id DESC LIMIT 1`
+    );
+    return rows[0];
+  };
+
+  const namedOnThePage = async (changeType: string, stepOrder: number) => {
+    const { approvals } = (await services.authority.getAuthorityProfile(manager))!;
+    return approvals.find((w) => w.changeType === changeType)!.steps.find((s) => s.stepOrder === stepOrder)!.approver?.id;
+  };
+
+  const allRequests: typeof requestTypes = [
+    ...requestTypes,
+    [
+      'ShiftSwap.Request',
+      async () => {
+        const offer = await services.offers.createOpenOffer(manager, await makeAssignment(manager));
+        return services.offers.claimOpenOffer(offer.id, colleague, await makeAssignment(colleague), [unit]);
+      },
+    ],
+  ];
+
+  beforeAll(async () => {
+    responsible = await makeUser(`responsible-${subjectType}`);
+    const second = await makeUser(`second-${subjectType}`);
+    const office = await insert(`INSERT INTO org_units (name, is_active) VALUES (?, 1)`, [`Office ${subjectType}`]);
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1), (?, ?, 1)', [
+      second, office, responsible, office,
+    ]);
+    await admin.query('INSERT IGNORE INTO user_departments (user_id, department_id) VALUES (?, ?)', [manager, department]);
+    const [[managerRole]] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM roles WHERE name = 'Manager'`);
+    await admin.query('DELETE FROM responsibility_rules');
+    await insert(
+      `INSERT INTO responsibility_rules (subject_type, subject_id, permission_code, responsible_org_unit_id) VALUES (?, ?, ?, ?)`,
+      [subjectType, subjectType === 'role' ? managerRole.id : department, permission, office]
+    );
+  });
+
+  it.each(allRequests)('%s: reaches the person the page names', async (changeType, file) => {
+    await setSteps('responsibility_rule');
+    await file();
+    expect((await openStep()).assignee).toBe(responsible);
+    expect(await namedOnThePage(changeType, 1)).toBe(responsible);
+  });
+
+  it.each(allRequests)('%s: reaches them after another approver too', async (changeType, file) => {
+    await setSteps('company_user', 'responsibility_rule');
+    await file();
+    await services.decide((await openStep()).id, employee, 'approved');
+    expect((await openStep()).assignee).toBe(responsible);
+    expect(await namedOnThePage(changeType, 2)).toBe(responsible);
+  });
+
+  it('asks the people of the rule about the group before those of a rule about everyone', async () => {
+    await setSteps('responsibility_rule');
+    await insert(`INSERT INTO responsibility_rules (subject_type, permission_code, responsible_org_unit_id) VALUES ('all', ?, ?)`, [
+      permission,
+      unit,
+    ]);
+    await fileTimeOff();
+    expect((await openStep()).assignee).toBe(responsible);
+  });
+
+  it('is refused, and named for nobody, once the rule is off', async () => {
+    await setSteps('responsibility_rule');
+    await admin.query('UPDATE responsibility_rules SET is_active = 0');
+    await expect(fileTimeOff()).rejects.toMatchObject({ status: 409 });
+    expect(await namedOnThePage('TimeOff.Request', 1)).toBeUndefined();
+  });
+
+  it('offers for a rule only what a step looks rules up by', async () => {
+    const { ResponsibilityRuleService } = require('../../services/ResponsibilityRuleService');
+    const codes = async () => (await new ResponsibilityRuleService(admin).getOptions()).permissionCodes;
+    await setSteps('responsibility_rule');
+    expect(await codes()).toEqual([permission]);
+    await setSteps('company_user');
+    expect(await codes()).toEqual([]);
   });
 });

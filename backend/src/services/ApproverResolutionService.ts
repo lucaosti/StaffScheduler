@@ -17,15 +17,24 @@ import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope } fro
 import { ResponsibilityRuleService } from './ResponsibilityRuleService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 
-export interface ResolveContext {
-  orgUnitId?: number;
-  policyOwnerId?: number;
-  /** The person who made the request: a step resolving to them is their own (`autoApproveForOwner`). */
+/** The person a request is routed for: who files it, and what the responsibility rules match them on. */
+export interface SubjectContext {
+  /** A step resolving to this person is their own (`autoApproveForOwner`). */
   actorUserId: number;
-  /** Subject context for responsibility_rule scope. */
-  subjectDepartmentIds?: number[];
-  subjectRoleIds?: number[];
+  orgUnitId: number | null;
+  departmentIds: number[];
+  roleIds: number[];
 }
+
+/** The subject comes from `subjectContext`; the rest is what only the request knows. */
+export interface ResolveContext extends SubjectContext {
+  /** The unit whose head decides, when it is not the unit of the subject: the one that receives a loan. */
+  requestUnitId?: number;
+  policyOwnerId?: number;
+}
+
+/** The unit a `unit_...` step belongs to. */
+export const decidingUnit = (ctx: ResolveContext): number | null => ctx.requestUnitId ?? ctx.orgUnitId;
 
 const MAX_ORG_DEPTH = 20;
 
@@ -57,24 +66,6 @@ export class ApproverResolutionService {
   }
 
   /**
-   * For a `responsibility_rule` step, returns all user IDs who hold
-   * responsibility (not just the first). Useful for fan-out notifications.
-   */
-  async resolveAllApproversForStep(step: ApprovalStep, ctx: ResolveContext): Promise<number[]> {
-    if (step.approverScope !== 'responsibility_rule') {
-      const single = await this.resolveStepApprover(step, ctx);
-      return single !== null ? [single] : [];
-    }
-    if (!step.approverPermissionCode) return [];
-    return this.responsibilitySvc.resolveResponsibleUsers({
-      permissionCode: step.approverPermissionCode,
-      orgUnitId: ctx.orgUnitId ?? null,
-      departmentIds: ctx.subjectDepartmentIds ?? [],
-      roleIds: ctx.subjectRoleIds ?? [],
-    });
-  }
-
-  /**
    * The workflow a request of this type is about to be attached to, and who
    * its first step resolves to — for a caller that records the approver on its
    * own row.
@@ -102,13 +93,33 @@ export class ApproverResolutionService {
     return (await this.resolveStepApprover(step, ctx)) !== null;
   }
 
-  /** Primary org-unit membership for a user — used to resolve context for time-off/shift-swap decisions. */
-  async resolvePrimaryOrgUnitForUser(userId: number, db: Pool | PoolConnection = this.pool): Promise<number | null> {
-    const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT org_unit_id FROM user_org_units WHERE user_id = ? AND is_primary = 1 LIMIT 1`,
+  /**
+   * What routes the requests of this person. Every request and the authority page
+   * build it here, so that the page names whoever is really asked.
+   *
+   * Exactly one membership is primary, and `OrgUnitService` enforces it. The
+   * fallback is for older data with no primary, which would otherwise route to
+   * nobody.
+   */
+  async subjectContext(userId: number, db: Pool | PoolConnection = this.pool): Promise<SubjectContext> {
+    const [units] = await db.execute<RowDataPacket[]>(
+      `SELECT org_unit_id FROM user_org_units WHERE user_id = ? ORDER BY is_primary DESC, org_unit_id ASC LIMIT 1`,
       [userId]
     );
-    return rows.length === 0 ? null : ((rows[0] as any).org_unit_id as number);
+    const [departments] = await db.execute<RowDataPacket[]>(
+      `SELECT department_id FROM user_departments WHERE user_id = ?`,
+      [userId]
+    );
+    const [roles] = await db.execute<RowDataPacket[]>(
+      `SELECT role_id FROM user_roles WHERE user_id = ? AND (expires_at IS NULL OR expires_at > NOW())`,
+      [userId]
+    );
+    return {
+      actorUserId: userId,
+      orgUnitId: units.length > 0 ? (units[0].org_unit_id as number) : null,
+      departmentIds: departments.map((r) => r.department_id as number),
+      roleIds: roles.map((r) => r.role_id as number),
+    };
   }
 
   private async findUnitManager(orgUnitId: number, db: Pool | PoolConnection): Promise<number | null> {
@@ -133,14 +144,15 @@ export class ApproverResolutionService {
     ctx: ResolveContext,
     db: Pool | PoolConnection = this.pool
   ): Promise<number | null> {
+    const unitId = decidingUnit(ctx);
     switch (step.approverScope as ApproverScope) {
       case 'policy_owner':
         return this.findActiveUser(ctx.policyOwnerId, db);
       case 'unit_manager':
       case 'unit_structure':
-        return ctx.orgUnitId ? this.findUnitManager(ctx.orgUnitId, db) : null;
+        return unitId ? this.findUnitManager(unitId, db) : null;
       case 'unit_manager_chain':
-        return ctx.orgUnitId ? this.findUnitManagerChain(ctx.orgUnitId, db) : null;
+        return unitId ? this.findUnitManagerChain(unitId, db) : null;
       case 'company_role':
         return step.approverRoleId ? this.findFirstActiveByRoleId(step.approverRoleId, db) : null;
       case 'company_user':
@@ -149,9 +161,9 @@ export class ApproverResolutionService {
         if (!step.approverPermissionCode) return null;
         const ids = await this.responsibilitySvc.resolveResponsibleUsers({
           permissionCode: step.approverPermissionCode,
-          orgUnitId: ctx.orgUnitId ?? null,
-          departmentIds: ctx.subjectDepartmentIds ?? [],
-          roleIds: ctx.subjectRoleIds ?? [],
+          orgUnitId: ctx.orgUnitId,
+          departmentIds: ctx.departmentIds,
+          roleIds: ctx.roleIds,
         }, db);
         return ids.length > 0 ? ids[0] : null;
       }

@@ -33,7 +33,7 @@ export const SUBJECT_TYPE_LABEL_KEYS: Record<ResponsibilitySubjectType, string> 
   all: 'governance.subjectTypes.all',
 };
 
-const governanceKeys = {
+export const governanceKeys = {
   matrix: ['responsibility-matrix'] as const,
   rules: ['responsibility-rules'] as const,
   options: ['responsibility-rule-options'] as const,

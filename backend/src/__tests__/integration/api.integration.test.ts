@@ -1312,10 +1312,19 @@ describe('a responsibility rule names what exists (#1198)', () => {
       .set('Cookie', await authCookie())
       .send({ subjectType: 'department', responsibleOrgUnitId: orgUnitId, ...rule });
 
+  // A rule offers the codes of the approval steps that look rules up.
+  beforeAll(() =>
+    admin.query(
+      `INSERT INTO approval_steps (workflow_id, step_order, approver_scope, approver_permission_code)
+       SELECT id, 9, 'responsibility_rule', 'timeoff.approve' FROM approval_workflows WHERE change_type = 'TimeOff.Request'`
+    )
+  );
+  afterAll(() => admin.query('DELETE FROM approval_steps WHERE step_order = 9'));
+
   it('saves a rule made of the offered options', async () => {
     const options = await request(app).get('/api/v1/responsibility-rules/options').set('Cookie', await authCookie());
 
-    expect(options.body.data.permissionCodes).toContain('timeoff.approve');
+    expect(options.body.data.permissionCodes).toEqual(['timeoff.approve']);
     expect(options.body.data.roles).toContainEqual({ id: expect.any(Number), name: 'Manager' });
     const department = options.body.data.departments.find((d: { id: number }) => d.id === departmentId);
     expect(department).toEqual({ id: departmentId, name: expect.any(String), isActive: true });

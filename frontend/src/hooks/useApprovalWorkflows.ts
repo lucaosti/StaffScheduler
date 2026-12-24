@@ -17,6 +17,7 @@ import {
   type CreateWorkflowBody,
   type UpdateWorkflowBody,
 } from '../services/approvalWorkflowService';
+import { governanceKeys } from './useGovernance';
 
 export const approvalWorkflowsKey = ['approval-workflows'] as const;
 
@@ -31,10 +32,13 @@ export function useApprovalWorkflowsQuery() {
   });
 }
 
-/** Create / update / delete a workflow. Each invalidates the whole list. */
+/** Create / update / delete a workflow. Each invalidates the list, and what a responsibility rule can name. */
 export function useApprovalWorkflowMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: approvalWorkflowsKey });
+  const invalidate = () =>
+    Promise.all(
+      [approvalWorkflowsKey, governanceKeys.options].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+    );
 
   return {
     create: useMutation({

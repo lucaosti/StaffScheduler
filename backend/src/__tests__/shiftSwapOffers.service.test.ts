@@ -9,6 +9,9 @@
 import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { ShiftSwapOfferService } from '../services/ShiftSwapOfferService';
+import { contextOf } from './helpers/approvalContext';
+
+const requester = contextOf(7, { orgUnitId: 3 });
 
 type Tuple = [unknown, unknown];
 
@@ -228,7 +231,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     service as unknown as {
       workflows: { getWorkflowByChangeType: (t: string) => unknown };
       resolution: {
-        resolvePrimaryOrgUnitForUser: (u: number) => unknown;
+        subjectContext: (u: number) => unknown;
       };
       decisions: {
         createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
@@ -238,7 +241,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
   const spyWorkflowResolution = (service: ShiftSwapOfferService) => {
     const internals = internalsOf(service);
     jest.spyOn(internals.workflows, 'getWorkflowByChangeType').mockResolvedValue(workflow as never);
-    jest.spyOn(internals.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
+    jest.spyOn(internals.resolution, 'subjectContext').mockResolvedValue(requester as never);
     return internals;
   };
 

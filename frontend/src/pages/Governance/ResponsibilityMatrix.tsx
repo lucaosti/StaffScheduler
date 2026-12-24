@@ -89,6 +89,11 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
         )}
       </div>
 
+      <p className="text-muted small">{t('governance.matrix.help')}</p>
+      {optionsQuery.isSuccess && permissionCodes.length === 0 && (
+        <div className="alert alert-warning" role="status">{t('governance.matrix.noSteps')}</div>
+      )}
+
       {showRuleForm && canManage && (
         <div className="card mb-4">
           <div className="card-body">

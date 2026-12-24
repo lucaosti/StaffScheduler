@@ -6260,7 +6260,7 @@ export interface paths {
         };
         /**
          * List what a rule can name
-         * @description Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.
+         * @description Returns the permission codes of the approval steps that go by a responsibility rule, and the names of the departments and roles a rule can use. Requires responsibility.read.
          */
         get: {
             parameters: {
@@ -12400,7 +12400,7 @@ export interface paths {
         };
         /**
          * Authority profile for a person
-         * @description Who has authority over this person: their manager chain, who may grant or revoke their roles (labelled by whether that comes from a responsibility rule or from holding `role.manage` outright), and — for every configured approval workflow — who would decide each step for them. Defaults to the caller. Reading someone else's profile requires `org_unit.read`, the same gate the rest of the org tree carries; reading your own needs nothing beyond being authenticated, because knowing who decides your requests is what you need in order to use the system. Every name is resolved by the component that would actually take the decision, so this cannot drift from what would really happen. A step that resolves to nobody is reported with `unresolved: true` rather than omitted — it means requests of that kind currently have no one who can decide them.
+         * @description Who has authority over this person: their manager chain, who may grant or revoke their roles (everyone else who holds `role.manage`), and — for every configured approval workflow — who would decide each step for them. Defaults to the caller. Reading someone else's profile requires `org_unit.read`, the same gate the rest of the org tree carries; reading your own needs nothing beyond being authenticated, because knowing who decides your requests is what you need in order to use the system. Every name is resolved by the component that would actually take the decision, so this cannot drift from what would really happen. A step that resolves to nobody is reported with a null `approver` rather than omitted — it means requests of that kind currently have no one who can decide them, unless `dependsOnRequest` is true: the owner of the policy decides an exception and the receiving unit a loan, and both are known only once the request exists.
          */
         get: {
             parameters: {
