@@ -78,6 +78,7 @@ interface Fixtures {
   toA: number; toB: number;
   attB: number; periodA: number; periodB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
   onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
+  contractB: number;
   unassigned2: number;
   /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
   deptA1: number;
@@ -357,6 +358,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'DELETE /shifts/templates/{id}': [{ params: { id: f.templateB } }],
     'GET /employment-contracts/users/{userId}': [{ params: { userId: f.empB } }],
     'POST /employment-contracts/users/{userId}': [{ params: { userId: f.empB }, body: { contractId: 1, effectiveFrom: D1 } }],
+    'PUT /employment-contracts/users/{userId}/{id}': [
+      { params: { userId: f.empB, id: f.contractB }, body: { contractId: 1, effectiveFrom: D1 } },
+    ],
+    'DELETE /employment-contracts/users/{userId}/{id}': [{ params: { userId: f.empB, id: f.contractB } }],
     'GET /preferences/{userId}': [{ params: { userId: f.empB } }],
     'PUT /preferences/{userId}': [{ params: { userId: f.empB }, body: { maxHoursPerWeek: 10 } }],
     'POST /employee-pairings': [{ body: { userId: f.empA, otherUserId: f.empB, kind: 'apart' } }],
@@ -808,6 +813,11 @@ beforeAll(async () => {
     [policyId, shiftId, empB]
   );
   const exceptionB = await exception(shiftB);
+  const contract = await insert(`INSERT INTO employment_contracts (name) VALUES ('Authz contract')`, []);
+  const contractB = await insert(
+    `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, ?)`,
+    [empB, contract, D1]
+  );
   // Requested by a person of B, for a shift of A: the shift decides.
   const exceptionA = await exception(shiftA);
   const swap = (requester: number, offered: number, target: number, wanted: number) => insert(
@@ -861,7 +871,7 @@ beforeAll(async () => {
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, periodA, periodB, loanB, cpB, skill, swapA, swapAB,
-    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
+    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, contractB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
     attA, loanA, cpA, policyId, asgBSoon, offerB, noticeB, tokenB, approvalB, revokedDelegation,
   };

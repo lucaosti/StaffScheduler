@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
 import EmploymentContracts from './EmploymentContracts';
@@ -27,6 +27,8 @@ const createContract = jest.fn();
 const updateContract = jest.fn();
 const getUserContracts = jest.fn();
 const assignContract = jest.fn();
+const correctUserContract = jest.fn();
+const removeUserContract = jest.fn();
 
 jest.mock('../../services/employmentContractService', () => ({
   __esModule: true,
@@ -34,6 +36,8 @@ jest.mock('../../services/employmentContractService', () => ({
   createContract: (...a: unknown[]) => createContract(...a),
   getUserContracts: (...a: unknown[]) => getUserContracts(...a),
   assignContract: (...a: unknown[]) => assignContract(...a),
+  correctUserContract: (...a: unknown[]) => correctUserContract(...a),
+  removeUserContract: (...a: unknown[]) => removeUserContract(...a),
   updateContract: (...a: unknown[]) => updateContract(...a),
 }));
 
@@ -76,6 +80,8 @@ beforeEach(() => {
     ])
   );
   assignContract.mockReset().mockImplementation(() => okResponse({ id: 5 }));
+  correctUserContract.mockReset().mockImplementation(() => okResponse({ id: 4 }));
+  removeUserContract.mockReset().mockImplementation(() => okResponse(null));
   getEmployees
     .mockReset()
     .mockImplementation(() => okResponse([{ id: 9, firstName: 'Grace', lastName: 'Hopper' }]));
@@ -189,6 +195,66 @@ describe('assigning', () => {
     // Two contracts in force at once has no defined meaning, and the server
     // says which period clashed.
     expect(await screen.findByRole('alert')).toHaveTextContent(/covering that period/);
+  });
+});
+
+describe('changing an assignment', () => {
+  const setDate = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  /** The row of the history, which is the second table of the page. */
+  const historyButton = async (name: string) => {
+    const from = await screen.findByRole('cell', { name: '2033-01-01' });
+    return within(from.closest('tr') as HTMLElement).getByRole('button', { name });
+  };
+
+  beforeEach(async () => {
+    render(<EmploymentContracts />);
+    await screen.findByRole('cell', { name: 'Full time' });
+    await userEvent.selectOptions(screen.getByLabelText('Person'), '9');
+  });
+
+  it('says that a later contract ends the open one', async () => {
+    await historyButton('Edit');
+    setDate('In force from', '2033-01-01');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    setDate('In force from', '2034-05-01');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '"Full time" has no end: it will end on the day before 2034-05-01.'
+    );
+  });
+
+  it('ends a contract', async () => {
+    await userEvent.click(await historyButton('Edit'));
+    expect(screen.getByLabelText('In force from')).toHaveValue('2033-01-01');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    setDate('Until (optional)', '2033-06-30');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(correctUserContract).toHaveBeenCalledWith(9, 4, {
+        contractId: 1,
+        effectiveFrom: '2033-01-01',
+        effectiveTo: '2033-06-30',
+      })
+    );
+    expect(await screen.findByRole('button', { name: 'Assign' })).toBeInTheDocument();
+    expect(assignContract).not.toHaveBeenCalled();
+  });
+
+  it('goes back to a new assignment on cancel', async () => {
+    await userEvent.click(await historyButton('Edit'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+  });
+
+  it('removes a mistake only after a confirmation', async () => {
+    await userEvent.click(await historyButton('Delete'));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(removeUserContract).not.toHaveBeenCalled();
+
+    await userEvent.click(await historyButton('Delete'));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(removeUserContract).toHaveBeenCalledWith(9, 4));
   });
 });
 

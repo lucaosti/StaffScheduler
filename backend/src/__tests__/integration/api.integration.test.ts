@@ -2620,7 +2620,7 @@ describe('employment contracts run against the real schema', () => {
     expect(clash.status).toBe(400);
   });
 
-  it('treats an open-ended assignment as covering everything after it', async () => {
+  it('replaces an open contract on a date, then corrects and removes the new one', async () => {
     const cookie = await authCookie();
     const created = await request(app)
       .post('/api/v1/employment-contracts')
@@ -2634,13 +2634,51 @@ describe('employment contracts run against the real schema', () => {
       .send({ contractId, effectiveFrom: '2045-01-01' });
     expect(open.status).toBe(201);
 
-    // `effective_to IS NULL` means still in force, so a later period overlaps
-    // it. Getting this wrong in SQL would silently allow two live contracts.
-    const later = await request(app)
-      .post(`/api/v1/employment-contracts/users/${userId}`)
-      .set('Cookie', cookie)
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const periods = async () => {
+      const { body } = await request(app).get(path).set('Cookie', cookie);
+      return body.data
+        .filter((a: { contractId: number }) => a.contractId === contractId)
+        .map((a: { effectiveFrom: string; effectiveTo: string | null }) => [a.effectiveFrom, a.effectiveTo]);
+    };
+
+    // Nothing is ended when the new contract cannot be saved.
+    const unknown = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: 999999, effectiveFrom: '2046-01-01' });
+    expect(unknown.status).toBe(422);
+    expect(await periods()).toEqual([['2045-01-01', null]]);
+
+    const later = await request(app).post(path).set('Cookie', cookie)
       .send({ contractId, effectiveFrom: '2046-01-01' });
-    expect(later.status).toBe(400);
+    expect(later.status).toBe(201);
+    expect(await periods()).toEqual([['2046-01-01', null], ['2045-01-01', '2045-12-31']]);
+
+    const row = `${path}/${later.body.data.id}`;
+    const clash = await request(app).put(row).set('Cookie', cookie).send({ contractId, effectiveFrom: '2045-12-31' });
+    expect(clash.status).toBe(400);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId, effectiveFrom: '2046-02-01', effectiveTo: '2046-06-30' });
+    expect(ended.status).toBe(200);
+    expect(await periods()).toEqual([['2046-02-01', '2046-06-30'], ['2045-01-01', '2045-12-31']]);
+
+    // Under another person's path the assignment does not exist.
+    const elsewhere = `/api/v1/employment-contracts/users/${delegateeId}/${later.body.data.id}`;
+    expect((await request(app).delete(elsewhere).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app).delete(row).set('Cookie', cookie)).status).toBe(200);
+    expect(await periods()).toEqual([['2045-01-01', '2045-12-31']]);
+
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action FROM audit_logs
+        WHERE entity_type = 'user' AND entity_id = ? AND action LIKE 'contract_assignment.%'
+        ORDER BY id DESC LIMIT 4`,
+      [userId]
+    );
+    expect(audit.map((entry) => entry.action)).toEqual([
+      'contract_assignment.delete',
+      'contract_assignment.update',
+      'contract_assignment.create',
+      'contract_assignment.create',
+    ]);
   });
 });
 
@@ -3943,6 +3981,29 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     await assignContract(personId, 11);
 
     expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+  });
+
+  it.each([
+    ['after', 90, 2],
+    ['before', 60, 1],
+  ])('uses the limits of the day when a change of contract comes %s the schedule', async (_when, days, created) => {
+    const { scheduleId, personId } = await loneCandidateSchedule();
+    await assignContract(personId, 8);
+    const [stricter] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, min_hours_between_shifts, is_active) VALUES (?, 11, 1)`,
+      [`changed ${tag()}`]
+    );
+    const [[{ day }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL ? DAY, '%Y-%m-%d') AS day`,
+      [days]
+    );
+    const changed = await request(app)
+      .post(`/api/v1/employment-contracts/users/${personId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: stricter.insertId, effectiveFrom: day });
+    expect(changed.status).toBe(201);
+
+    expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
   });
 
   it("refuses it under the organization's 11 h rest policy", async () => {

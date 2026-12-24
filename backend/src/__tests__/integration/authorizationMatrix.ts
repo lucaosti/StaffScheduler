@@ -220,6 +220,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /employment-contracts/{id}': org('a contract type is organization-wide; editing it changes every unit\'s limits, and the default Manager role holds preferences.manage (#926)', 'preferences.manage'),
   'GET /employment-contracts/users/{userId}': unit('employee.read'),
   'POST /employment-contracts/users/{userId}': unit('preferences.manage'),
+  'PUT /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
+  'DELETE /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
 
   'GET /events/stream': self('events published to the caller'),
   'GET /health': pub('liveness probe'),
