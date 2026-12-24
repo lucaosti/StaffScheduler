@@ -357,11 +357,14 @@ npm run test:scripts          # tests of the audit gate and the mobile build che
 ### Docker
 
 ```bash
-./start.sh                    # all services, production mode
-./start-dev.sh                # development mode with volume mounts
-./stop.sh                     # stop; -c also removes containers, -p deletes volumes (asks first)
-./build.sh
+docker compose up --detach --build --wait   # build and start the production stack
+docker compose stop                          # stop it; `up` starts it again
+docker compose down                          # remove the containers, keep the data
+./scripts/verify-in-docker.sh serve          # development servers with hot reload and demo data
 ```
+
+`docker compose down --volumes` also deletes the database. The files in
+`BACKUP_HOST_DIR` stay.
 
 ```bash
 docker compose --profile dev up -d      # the stack plus phpMyAdmin

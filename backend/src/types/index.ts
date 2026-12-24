@@ -317,13 +317,6 @@ export interface UpdateShiftTemplateRequest {
   maxStaff?: number;
 }
 
-export interface EmployeeSkill {
-  id: number;
-  name: string;
-  description?: string;
-  proficiencyLevel: number;
-}
-
 // ============================================================================
 // ASSIGNMENT TYPES
 // ============================================================================

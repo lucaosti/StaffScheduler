@@ -44,7 +44,13 @@ import { spawn } from 'child_process';
 import { join } from 'path';
 import { config } from '../config';
 import logger from '../config/logger';
-import { coverageShortfalls, dailyBudgetHours, findOverCommitments, minRestHoursFor } from './constraintValidator';
+import {
+  coverageShortfalls,
+  dailyBudgetHours,
+  findOverCommitments,
+  minRestHoursFor,
+  qualifiedStaffShortfalls,
+} from './constraintValidator';
 // The overnight-aware time arithmetic these engines share. It used to be four
 // private helpers here and equivalent copies in constraintValidator, kept in
 // step by a comment — see ./shiftTime for why that was not good enough.
@@ -309,6 +315,16 @@ const errorReason = (stdout: string): string | undefined => {
   }
 };
 
+/**
+ * Required places left unfilled, seats and qualified staff alike: the top
+ * level of the CP-SAT objective (MEDIUM in `_build_objective_function`).
+ */
+const unfilledPlaces = (problem: OptimizationProblem, assignments: ScheduleAssignment[]): number =>
+  [
+    ...coverageShortfalls(problem, assignments),
+    ...qualifiedStaffShortfalls(problem, assignments),
+  ].reduce((sum, s) => sum + s.required - s.assigned, 0);
+
 export class ScheduleOptimizer {
   private pythonScriptPath: string;
 
@@ -326,7 +342,8 @@ export class ScheduleOptimizer {
    *
    * Falls back to the greedy TypeScript solver when Python is unavailable,
    * the process times out, the process exits with a code other than 0 or 1,
-   * or the solver finishes with a status that carries no schedule.
+   * the solver finishes with a status that carries no schedule, or its time
+   * limit left it with a schedule that covers less than the greedy one.
    *
    * @param problem - Problem data with shifts, employees, preferences
    * @param optimizationConfig - Optimization configuration
@@ -340,6 +357,7 @@ export class ScheduleOptimizer {
     logger.info(`Problem size: ${problem.shifts.length} shifts, ${problem.employees.length} employees`);
 
     const startTime = Date.now();
+    let draft: ScheduleAssignment[] | undefined;
 
     try {
       // Validate input
@@ -375,20 +393,34 @@ export class ScheduleOptimizer {
         );
       }
 
+      // Compared rather than given to the solver as a hint: CP-SAT may reach
+      // its limit before it has used a hint, and a proven optimum needs neither.
+      if (result.status === 'FEASIBLE') {
+        draft = await this.generateGreedySchedule(problem);
+        const unfilled = unfilledPlaces(problem, result.assignments);
+        const draftUnfilled = unfilledPlaces(problem, draft);
+        if (draftUnfilled < unfilled) {
+          throw new Error(
+            `OR-Tools reached its time limit with ${unfilled} required place(s) unfilled; ` +
+              `the greedy schedule leaves ${draftUnfilled}`
+          );
+        }
+      }
+
       if (result.statistics.coverageStats) {
         logger.info(`Coverage: ${result.statistics.coverageStats.coveragePercentage.toFixed(1)}%`);
       }
 
       return { ...result, status: result.status };
     } catch (error) {
-      // Python not installed, process timed out, non-zero exit, or a solver
-      // status without a schedule — fall back to the TypeScript greedy solver
-      // so callers always get a usable result.
+      // Python not installed, process timed out, non-zero exit, a solver
+      // status without a schedule, or one that covers less than the greedy:
+      // use the greedy schedule so callers always get a usable result.
       const reason = error instanceof Error ? error.message : 'Unknown error';
-      logger.warn(`OR-Tools optimizer produced no schedule (${reason}); falling back to greedy solver`);
+      logger.warn(`OR-Tools optimizer produced no usable schedule (${reason}); falling back to greedy solver`);
 
       try {
-        const greedy = await this.generateGreedySchedule(problem);
+        const greedy = draft ?? (await this.generateGreedySchedule(problem));
         const elapsedTime = (Date.now() - startTime) / 1000;
         const totalShifts = problem.shifts.length;
         const covered = problem.shifts.filter(

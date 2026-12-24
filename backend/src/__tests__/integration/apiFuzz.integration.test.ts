@@ -1057,7 +1057,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /preferences/me | undocumented-status | 400': 903,
   'PUT /schedules/{id} | undocumented-status | 409': 903,
   'PUT /settings/currency | undocumented-status | 400': 903,
-  'PUT /shifts/{id} | undocumented-status | 400': 903,
   'PUT /users/{id} | undocumented-status | 400': 903,
   // #903, 2xx without `data`: success responses that carry no `data` field.
   'DELETE /approval-workflows/{id} | success-envelope | 200': 903,
@@ -1100,12 +1099,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
   'POST /integrations/payroll/export | 5xx | 500': 936,
   'POST /time-off | 5xx | 500': 936,
-  // #938: database constraint violations (FK, CHECK, duplicate, enum truncation) return 500.
-  'POST /employment-contracts/users/{userId} | 5xx | 500': 938,
-  'POST /sso/providers | 5xx | 500': 938,
-  'PUT /assignments/{id} | 5xx | 500': 938,
-  'PUT /on-call/periods/{id} | 5xx | 500': 938,
-  'PUT /shifts/{id} | 5xx | 500': 938,
   // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
   'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
   'GET /directory/vcard.vcf | valid-rejected | 400': 939,
