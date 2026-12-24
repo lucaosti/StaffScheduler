@@ -40,7 +40,6 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { AssignmentValidator } from './AssignmentValidator';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 export type SwapStatus = 'pending_target' | 'pending' | 'approved' | 'declined' | 'cancelled';
@@ -421,7 +420,7 @@ export class ShiftSwapService {
       conn,
       swap.requesterUserId,
       {
-        date: typeof tgtRow.date === 'string' ? tgtRow.date : DateUtils.fromMySQLDate(tgtRow.date as Date),
+        date: tgtRow.date,
         startTime: tgtRow.start_time as string,
         endTime: tgtRow.end_time as string,
       },
@@ -434,7 +433,7 @@ export class ShiftSwapService {
       conn,
       swap.targetUserId,
       {
-        date: typeof reqRow.date === 'string' ? reqRow.date : DateUtils.fromMySQLDate(reqRow.date as Date),
+        date: reqRow.date,
         startTime: reqRow.start_time as string,
         endTime: reqRow.end_time as string,
       },

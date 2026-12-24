@@ -3,7 +3,6 @@
  */
 
 import { OnCallService } from '../services/OnCallService';
-import { driverDate } from './helpers/driverDate';
 
 const buildPeriodRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -141,7 +140,7 @@ describe('OnCallService.assign', () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([
-        [{ id: 1, max_staff: 4, assigned_count: 1, date: driverDate('2026-05-01'), start_time: '20:00:00', end_time: '08:00:00' }],
+        [{ id: 1, max_staff: 4, assigned_count: 1, date: '2026-05-01', start_time: '20:00:00', end_time: '08:00:00' }],
         null,
       ])
       .mockResolvedValueOnce([[], null]) // not assigned yet

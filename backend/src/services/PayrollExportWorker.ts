@@ -20,7 +20,6 @@ import { logger } from '../config/logger';
 import { PayrollExportService } from './PayrollExportService';
 import { GustoProvider } from './GustoProvider';
 import type { PayrollProvider } from './PayrollProvider';
-import { DateUtils } from '../utils';
 import { createPollingWorker, runPollingBatch } from './PollingWorker';
 
 const MAX_ATTEMPTS = 6;
@@ -66,7 +65,7 @@ export async function processPayrollExportOutboxOnce(pool: Pool): Promise<number
       if (!provider) {
         throw new Error(`No payroll provider registered for "${row.provider}"`);
       }
-      const batch = await service.buildBatch(DateUtils.toDateString(row.range_start), DateUtils.toDateString(row.range_end));
+      const batch = await service.buildBatch(row.range_start, row.range_end);
       return provider.export(batch);
     },
     outcome: {

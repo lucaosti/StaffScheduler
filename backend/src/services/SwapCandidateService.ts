@@ -40,7 +40,6 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ForbiddenError, NotFoundError } from '../errors';
 import { AssignmentValidator } from './AssignmentValidator';
-import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
@@ -146,7 +145,7 @@ export class SwapCandidateService {
           userId: row.user_id as number,
           userName: row.user_name as string,
           shiftId: row.shift_id as number,
-          date: DateUtils.toDateString(row.date as string | Date),
+          date: row.date as string,
           startTime: row.start_time as string,
           endTime: row.end_time as string,
           departmentName: row.department_name as string,
@@ -171,7 +170,7 @@ export class SwapCandidateService {
   ): Promise<boolean> {
     const callerClashes = await this.validator.checkConflicts(
       callerId,
-      other.date as string | Date,
+      other.date as string,
       other.start_time as string,
       other.end_time as string
     );
@@ -179,7 +178,7 @@ export class SwapCandidateService {
 
     const otherClashes = await this.validator.checkConflicts(
       other.user_id as number,
-      own.date as string | Date,
+      own.date as string,
       own.start_time as string,
       own.end_time as string
     );

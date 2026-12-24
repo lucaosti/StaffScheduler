@@ -447,7 +447,7 @@ export class AttendanceService {
       );
       const records = rows.map(mapRow);
       const original = records.find((r) => r.id === id)!;
-      const days = [new Date(original.clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
+      const days = [new Date(original.clockIn), clockIn].map((moment) => DateUtils.toLocalDateString(moment));
       const [closed] = await conn.execute<RowDataPacket[]>(
         `SELECT p.id FROM attendance_periods p
            JOIN attendance_period_lines l ON l.period_id = p.id

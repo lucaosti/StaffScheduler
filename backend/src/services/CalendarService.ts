@@ -28,7 +28,6 @@
 
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
@@ -240,7 +239,7 @@ export class CalendarService {
     let latestUpdated = '';
 
     for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
+      const date = row.date as string;
       const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
       const colleagues = colleaguesByShift.get(row.shift_id as number) ?? [];
       const description = [
@@ -261,7 +260,7 @@ export class CalendarService {
     }
 
     for (const row of onCallRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
+      const date = row.date as string;
       const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
       events.push({
         uid: `oncall-${row.assignment_id}@staffscheduler`,
@@ -382,7 +381,7 @@ export class CalendarService {
     let latestUpdated = '';
 
     for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
+      const date = row.date as string;
       const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
       const assignees = (row.assignees as string | null)?.split(',').filter(Boolean) ?? [];
       events.push({
@@ -445,7 +444,7 @@ export class CalendarService {
     let latestUpdated = '';
 
     for (const row of shiftRows) {
-      const date = DateUtils.toDateString(row.date as string | Date);
+      const date = row.date as string;
       const { start, end } = shiftToEventTimes(date, row.start_time as string, row.end_time as string);
       const assignees = (row.assignees as string | null)?.split(',').filter(Boolean) ?? [];
       const description = [

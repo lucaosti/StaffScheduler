@@ -61,8 +61,8 @@ const mapPeriod = (row: RowDataPacket): AttendancePeriod => ({
   id: row.id as number,
   orgUnitId: row.org_unit_id as number,
   orgUnitName: row.org_unit_name as string,
-  startDate: DateUtils.toDateString(row.start_date),
-  endDate: DateUtils.toDateString(row.end_date),
+  startDate: row.start_date,
+  endDate: row.end_date,
   closedBy: (row.closed_by as number | null) ?? null,
   closedAt: row.closed_at as string,
 });
@@ -186,7 +186,7 @@ export class TimesheetService {
 
   async close(input: PeriodInput, actorId: number): Promise<AttendancePeriod> {
     const { orgUnitId, startDate, endDate } = input;
-    if (endDate >= DateUtils.toDateString(new Date())) {
+    if (endDate >= DateUtils.toLocalDateString(new Date())) {
       throw new ValidationError('A period can be closed only after its last day');
     }
 

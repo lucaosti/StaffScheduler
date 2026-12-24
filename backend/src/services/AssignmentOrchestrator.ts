@@ -208,7 +208,7 @@ export class AssignmentOrchestrator {
         );
         if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
         const shift = shiftRows[0];
-        const shiftDate = DateUtils.toDateString(shift.date as string | Date);
+        const shiftDate = shift.date as string;
         const [shiftStart, shiftEnd] = DateUtils.shiftBounds(shiftDate, shift.start_time, shift.end_time);
 
         // Department members, PLUS anyone on an approved loan into the

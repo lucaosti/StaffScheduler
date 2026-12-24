@@ -20,6 +20,13 @@ import { config } from '../config';
 import { usingConnection, withTransaction } from '../utils/transaction';
 
 /**
+ * A `DATE` is a calendar day, so it stays the `YYYY-MM-DD` that MySQL sends.
+ * As a `Date` at local midnight, JSON turned it into the day before for every
+ * server east of UTC. `DATETIME` and `TIMESTAMP` are moments and stay `Date`s.
+ */
+const DAYS_AS_STRINGS: mysql.PoolOptions['dateStrings'] = ['DATE'];
+
+/**
  * Database Class
  * 
  * Manages MySQL database connections and provides query execution utilities.
@@ -45,6 +52,7 @@ class Database {
       connectionLimit: config.database.connectionLimit,
       queueLimit: config.database.queueLimit,
       connectTimeout: config.database.connectTimeout,
+      dateStrings: DAYS_AS_STRINGS,
     });
   }
 
@@ -204,5 +212,6 @@ export function createReadPool(primaryPool: mysql.Pool): mysql.Pool {
     connectionLimit: config.database.replicaConnectionLimit,
     queueLimit: config.database.queueLimit,
     connectTimeout: config.database.connectTimeout,
+    dateStrings: DAYS_AS_STRINGS,
   });
 }

@@ -14,7 +14,6 @@
 import { ReplanProposalService } from '../services/ReplanProposalService';
 import { AuditLogService } from '../services/AuditLogService';
 import { ConflictError, NotFoundError } from '../errors';
-import { driverDate } from './helpers/driverDate';
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -344,7 +343,7 @@ describe('auditing broken commitments', () => {
   });
 
   it('formats a date the driver hands back as a Date', async () => {
-    await applyWith([lost({ date: driverDate('2033-04-01') })]);
+    await applyWith([lost({ date: '2033-04-01' })]);
     expect(auditWrite.mock.calls[0][0].description).toContain('2033-04-01');
   });
 

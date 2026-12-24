@@ -374,16 +374,6 @@ describe('buildOptimizationProblem', () => {
       expect(problem.employees[0].id).toBe('7');
     });
 
-    it('normalises a shift date arriving as a Date, the way mysql2 sends it', () => {
-      // Same failure mode as #716: `shifts.date` is a DATE column, so the
-      // driver materialises it as a Date and a naive stringify would put
-      // "Fri May 01" on the wire to the solver.
-      const problem = buildOptimizationProblem(
-        inputs({ shifts: [{ ...SHIFT, date: new Date(2026, 4, 1) }] })
-      );
-      expect(problem.shifts[0].date).toBe('2026-05-01');
-    });
-
     it('passes a date already in YYYY-MM-DD through unchanged', () => {
       expect(buildOptimizationProblem(inputs()).shifts[0].date).toBe('2026-05-01');
     });

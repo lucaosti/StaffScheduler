@@ -1,12 +1,6 @@
 /**
  * The column catalogue — what each export actually publishes.
  *
- * The date cases are here because the driver decides the type: a MySQL DATE
- * arrives as a `YYYY-MM-DD` string, but a DATETIME may arrive as a `Date`, and
- * the same column definition has to produce a calendar date either way. The
- * `Date` branch is the one with the trap, and the one nothing in a normal run
- * exercises.
- *
  * @author Luca Ostinelli
  */
 
@@ -24,25 +18,8 @@ const cell = <T>(columns: readonly { header: string; value: (r: T) => unknown }[
   columns.find((c) => c.header === header)!.value(row);
 
 describe('date columns', () => {
-  it('slices a MySQL date string', () => {
+  it('writes the calendar day as it is stored', () => {
     expect(cell(shiftColumns, 'Date', { date: '2026-07-30' } as never)).toBe('2026-07-30');
-  });
-
-  it('slices the date out of a datetime string', () => {
-    expect(cell(shiftColumns, 'Date', { date: '2026-07-30T22:00:00.000Z' } as never)).toBe('2026-07-30');
-  });
-
-  it('reads a Date by its LOCAL calendar day', () => {
-    // A `Date` at 00:30 in a positive-offset zone is still the previous day in
-    // UTC, so `toISOString().slice(0, 10)` would export the wrong date — the
-    // same trap the frontend has on the other side of the wire.
-    const justAfterMidnight = new Date(2026, 6, 30, 0, 30);
-    expect(cell(shiftColumns, 'Date', { date: justAfterMidnight } as never)).toBe('2026-07-30');
-  });
-
-  it('leaves a missing date empty rather than writing "null"', () => {
-    expect(cell(shiftColumns, 'Date', { date: null } as never)).toBe('');
-    expect(cell(assignmentColumns, 'Date', {} as never)).toBe('');
   });
 
   it('shortens times to HH:MM', () => {

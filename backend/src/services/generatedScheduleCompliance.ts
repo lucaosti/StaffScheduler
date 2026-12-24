@@ -58,7 +58,6 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { logger } from '../config/logger';
 import { OptimizationFailedError } from '../errors';
@@ -149,7 +148,7 @@ const loadWork = async (
     const id = String(row.user_id);
     work.set(id, [
       ...(work.get(id) ?? []),
-      dated(DateUtils.toDateString(row.date as string | Date), row.start_time as string, row.end_time as string),
+      dated(row.date as string, row.start_time as string, row.end_time as string),
     ]);
   }
   return work;
@@ -184,7 +183,7 @@ export const withholdNonCompliant = async (
   const shifts = new Map(
     inputs.shifts.map((s) => [
       String(s.id),
-      dated(DateUtils.toDateString(s.date), s.start_time, s.end_time),
+      dated(s.date, s.start_time, s.end_time),
     ])
   );
   const candidateOf = (a: ScheduleAssignment): Dated => shifts.get(a.shiftId)!;

@@ -21,7 +21,6 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { DateUtils } from '../utils';
 import {
   DEFAULT_WORKING_TIME_LIMITS,
   WorkingTimeLimitsService,
@@ -310,7 +309,7 @@ export const evaluateAssignmentCompliance = async (
     .filter((row: any) => options.excludeAssignmentId !== row.id)
     .map((row: any) => ({
       id: row.id,
-      date: typeof row.date === 'string' ? row.date : DateUtils.fromMySQLDate(row.date),
+      date: row.date,
       startTime: row.start_time,
       endTime: row.end_time,
     }));

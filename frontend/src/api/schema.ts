@@ -13745,9 +13745,7 @@ export interface components {
         Schedule: {
             id: number;
             name: string;
-            /** Format: date-time */
             startDate: string;
-            /** Format: date-time */
             endDate: string;
             /** @enum {string} */
             status: "draft" | "published" | "archived";
@@ -13774,7 +13772,6 @@ export interface components {
             departmentId: number;
             departmentName?: string;
             templateId?: number;
-            /** Format: date-time */
             date: string;
             startTime: string;
             endTime: string;
@@ -13795,7 +13792,6 @@ export interface components {
             userId: number;
             userName?: string;
             userEmail?: string;
-            /** Format: date-time */
             shiftDate?: string;
             startTime?: string;
             endTime?: string;
@@ -13958,9 +13954,7 @@ export interface components {
         ScheduleWithShifts: {
             id: number;
             name: string;
-            /** Format: date-time */
             startDate: string;
-            /** Format: date-time */
             endDate: string;
             /** @enum {string} */
             status: "draft" | "published" | "archived";

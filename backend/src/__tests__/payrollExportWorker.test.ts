@@ -32,8 +32,8 @@ const poolWith = (conn: ReturnType<typeof makeConn>, batchRows: unknown[] = []) 
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   provider: 'gusto',
-  range_start: driverDate('2026-05-01'),
-  range_end: driverDate('2026-05-31'),
+  range_start: '2026-05-01',
+  range_end: '2026-05-31',
   attempts: 0,
   ...overrides,
 });
@@ -49,7 +49,6 @@ const batchLine = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-import { driverDate } from './helpers/driverDate';
 import {
   processPayrollExportOutboxOnce,
   startPayrollExportWorker,

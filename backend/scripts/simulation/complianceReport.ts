@@ -12,7 +12,6 @@
 
 import { RowDataPacket } from 'mysql2/promise';
 import { evaluateAssignmentCompliance } from '../../src/services/ComplianceEngine';
-import { DateUtils } from '../../src/utils';
 import { World } from './world';
 
 export async function verifyComplianceForSchedule(world: World, scheduleId: number, label: string): Promise<void> {
@@ -30,7 +29,7 @@ export async function verifyComplianceForSchedule(world: World, scheduleId: numb
       world.pool,
       row.user_id as number,
       {
-        date: typeof row.date === 'string' ? row.date : DateUtils.fromMySQLDate(row.date as Date),
+        date: row.date,
         startTime: row.start_time as string,
         endTime: row.end_time as string,
       },
@@ -54,7 +53,7 @@ export async function verifyComplianceForSchedule(world: World, scheduleId: numb
           [row.user_id, row.date, row.date]
         );
         week = ` | week: ${around
-          .map((a) => `s${a.schedule_id} ${typeof a.date === 'string' ? a.date : DateUtils.fromMySQLDate(a.date as Date)} ${a.start_time}-${a.end_time}`)
+          .map((a) => `s${a.schedule_id} ${a.date} ${a.start_time}-${a.end_time}`)
           .join(', ')}`;
       }
       world.dbFinding(

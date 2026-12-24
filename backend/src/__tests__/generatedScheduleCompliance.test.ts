@@ -19,7 +19,6 @@ import type { ScheduleInputs, ShiftInputRow } from '../services/autoScheduleProb
 import type { ScheduleAssignment } from '../optimization/types';
 import { OptimizationFailedError } from '../errors';
 import { logger } from '../config/logger';
-import { driverDate } from './helpers/driverDate';
 
 jest.mock('../services/WorkingTimeLimitsService', () => ({
   ...jest.requireActual('../services/WorkingTimeLimitsService'),
@@ -131,7 +130,7 @@ describe('withholdNonCompliant', () => {
   it('counts work the problem builder missed, because it reads the work itself', async () => {
     // The loader's rows (externalAssignmentsByUser) say nothing; the check's
     // own query finds the evening before. This is #963's failure, caught.
-    const { pool } = poolWith([{ user_id: 1, date: driverDate('2026-05-01'), start_time: '15:00', end_time: '23:00' }]);
+    const { pool } = poolWith([{ user_id: 1, date: '2026-05-01', start_time: '15:00', end_time: '23:00' }]);
     limitsFor({ 1: { minRestHoursBetweenShifts: 11 } });
     const out = await withholdNonCompliant(
       pool,

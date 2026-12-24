@@ -125,8 +125,11 @@ gate_migrations() {
 }
 
 gate_integration() {
-  step "real-MySQL integration suite"
-  (cd backend && npm run test:integration)
+  local tz=Europe/Rome
+  step "real-MySQL integration suite under $tz"
+  mysql -h"$DB_HOST" -uroot -p"$DB_PASSWORD" -e "SET GLOBAL time_zone = '$tz'"
+  (cd backend && TZ=$tz npm run test:integration)
+  mysql -h"$DB_HOST" -uroot -p"$DB_PASSWORD" -e "SET GLOBAL time_zone = 'SYSTEM'"
 }
 
 seed_demo() {

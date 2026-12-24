@@ -28,7 +28,6 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type ScheduleShift = ScheduleWithShifts['shifts'][number];
@@ -145,7 +144,7 @@ export class ScheduleOptimizationOrchestrator {
         const shift: ScheduleShift = shifts.get(row.id) ?? {
           id: row.id,
           scheduleId: row.schedule_id,
-          date: DateUtils.toDateString(row.date),
+          date: row.date,
           startTime: row.start_time,
           endTime: row.end_time,
           minStaff: row.min_staff,

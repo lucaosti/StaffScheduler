@@ -18,7 +18,6 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { SHIFT_HOURS_SQL } from '../utils/sql';
-import { DateUtils } from '../utils';
 import { PendingApprovalService } from './PendingApprovalService';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -288,7 +287,7 @@ export class DashboardService {
         truncated: understaffedRows.length > MAX_ATTENTION_ITEMS,
         items: understaffedRows.slice(0, MAX_ATTENTION_ITEMS).map((row) => ({
           id: row.id,
-          date: DateUtils.toDateString(row.date),
+          date: row.date,
           startTime: row.start_time,
           endTime: row.end_time,
           departmentName: row.department_name,

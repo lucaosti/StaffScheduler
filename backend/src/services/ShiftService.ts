@@ -26,7 +26,6 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
-import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
@@ -519,8 +518,8 @@ export class ShiftService {
           throw new ConflictError('Shifts can be added from a template only while the schedule is a draft');
         }
         if (
-          startDate < DateUtils.toDateString(schedule.start_date) ||
-          endDate > DateUtils.toDateString(schedule.end_date)
+          startDate < schedule.start_date ||
+          endDate > schedule.end_date
         ) {
           throw new ValidationError("The dates must be within the schedule's period");
         }
@@ -549,7 +548,7 @@ export class ShiftService {
           'SELECT date FROM shifts WHERE schedule_id = ? AND template_id = ?',
           [scheduleId, templateId]
         );
-        const taken = new Set(takenRows.map((row) => DateUtils.toDateString(row.date)));
+        const taken = new Set(takenRows.map((row) => row.date));
 
         const shiftIds: number[] = [];
         for (const date of dates.filter((day) => !taken.has(day))) {

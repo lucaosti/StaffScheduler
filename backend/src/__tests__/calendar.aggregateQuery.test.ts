@@ -172,16 +172,6 @@ describe('the events it emits', () => {
     expect(result.body).toContain('Bring the keys');
   });
 
-  it('handles a Date from the driver without shifting the day', async () => {
-    // A DATE column can arrive as a `Date`; formatting it through UTC would
-    // move a European date back a day.
-    const { result } = await build(
-      { visibleOrgUnitIds: null },
-      [shiftRow({ date: new Date(2026, 6, 30) })]
-    );
-    expect(result.body).toContain('20260730');
-  });
-
   it('falls back to a generic "Shift" summary and blank location when the department has no name', async () => {
     const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ department_name: null })]);
     expect(result.body).toContain('Shift — 2 on duty');

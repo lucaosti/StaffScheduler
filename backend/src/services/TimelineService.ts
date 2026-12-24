@@ -42,7 +42,6 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ValidationError } from '../errors';
-import { DateUtils } from '../utils';
 import { shiftBoundsMs } from '../optimization/shiftTime';
 import { inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
@@ -194,7 +193,7 @@ export class TimelineService {
         if (!lanes.has(laneId)) {
           lanes.set(laneId, { id: laneId, label: row.user_name, kind: 'employee' });
         }
-        const date = DateUtils.toDateString(row.date as string | Date);
+        const date = row.date as string;
         // Absolute instants via the shared overnight arithmetic: a 22:00–06:00
         // bar must be one interval ending the next morning, not one that ends
         // before it begins. Re-deriving that here would be a fifth copy of a

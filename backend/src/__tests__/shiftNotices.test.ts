@@ -7,12 +7,11 @@
 import fs from 'fs';
 import path from 'path';
 import { noticeDeclined, withShiftNotices } from '../services/shiftNotices';
-import { driverDate } from './helpers/driverDate';
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 10,
   user_id: 3,
-  date: driverDate('2033-04-01'),
+  date: '2033-04-01',
   start_time: '09:00:00',
   end_time: '17:00:00',
   ...over,
@@ -58,7 +57,7 @@ describe('withShiftNotices', () => {
   });
 
   it('sends one message per person, however many of their shifts changed', async () => {
-    const { told } = await notices([row(), row({ id: 11, date: driverDate('2033-04-02') })], [], [10, 11]);
+    const { told } = await notices([row(), row({ id: 11, date: '2033-04-02' })], [], [10, 11]);
     expect(told).toEqual([
       [3, 'No longer assigned to you: 2033-04-01 09:00–17:00. No longer assigned to you: 2033-04-02 09:00–17:00.'],
     ]);
@@ -86,7 +85,7 @@ describe('noticeDeclined', () => {
   const declined = {
     departmentId: 2,
     userName: 'Ada Lovelace',
-    shiftDate: driverDate('2033-04-01'),
+    shiftDate: '2033-04-01',
     startTime: '09:00:00',
     endTime: '17:00:00',
   };

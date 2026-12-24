@@ -21,9 +21,9 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
-import { DateUtils } from '../utils';
 import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
+import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
 import {
@@ -184,7 +184,7 @@ export class AutoScheduleInputLoader {
       const workedNight = new Set<number>();
       for (const row of workedRows) {
         const userId = row.user_id as number;
-        const date = DateUtils.toDateString(row.date as string | Date);
+        const date = row.date as string;
         if (isWeekendDay(date)) workedWeekend.add(userId);
         if (
           isNightWork({
@@ -284,8 +284,7 @@ export class AutoScheduleInputLoader {
       schedule.department_id,
     ]);
     const deptOrgUnitId = deptRows.length > 0 ? (deptRows[0].org_unit_id as number | null) : null;
-    const startDate = DateUtils.toDateString(schedule.start_date);
-    const endDate = DateUtils.toDateString(schedule.end_date);
+    const { start_date: startDate, end_date: endDate } = schedule;
     const loanedInUserIds = deptOrgUnitId
       ? await new EmployeeLoanService(this.pool).listLoanedInUserIds(
           deptOrgUnitId,
@@ -506,7 +505,7 @@ export class AutoScheduleInputLoader {
       carried: carriedLoads(
         historyRows.map((r) => ({
           userId: r.user_id as number,
-          date: DateUtils.toDateString(r.date as string | Date),
+          date: r.date as string,
           startTime: r.start_time as string,
           endTime: r.end_time as string,
         })),
@@ -521,10 +520,9 @@ export class AutoScheduleInputLoader {
 const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
   const byUser = new Map<number, string[]>();
   for (const row of rows) {
-    const end = new Date(row.end_date as Date);
     const dates: string[] = [];
-    for (let d = new Date(row.start_date as Date); d <= end; d.setDate(d.getDate() + 1)) {
-      dates.push(DateUtils.fromMySQLDate(d));
+    for (let ms = dateToMs(row.start_date); ms <= dateToMs(row.end_date); ms += DAY_MS) {
+      dates.push(new Date(ms).toISOString().slice(0, 10));
     }
     const userId = row.user_id as number;
     byUser.set(userId, [...(byUser.get(userId) ?? []), ...dates]);
@@ -541,7 +539,7 @@ const groupAssignmentsByUser = (
     const userId = row.user_id as number;
     const list = byUser.get(userId) ?? [];
     list.push({
-      date: DateUtils.toDateString(row.date as string | Date),
+      date: row.date as string,
       start_time: row.start_time as string,
       end_time: row.end_time as string,
     });

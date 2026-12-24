@@ -40,7 +40,6 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
 import type { SqlParam } from '../types';
 import { inClause } from '../utils/sql';
 
@@ -203,13 +202,8 @@ export class EmploymentContractService {
       userId: r.user_id as number,
       contractId: r.contract_id as number,
       contractName: r.contract_name as string,
-      // mysql2 materializes a DATE column as a `Date`, so `String(...)` gives
-      // "Sat Jan 01 2033 ..." and slicing it yields "Sat Jan 01". The same trap
-      // that produced `Invalid time value` in conflict detection; DateUtils
-      // exists for exactly this, and reads LOCAL components rather than
-      // `toISOString()`, which rolls back a day in any positive UTC offset.
-      effectiveFrom: DateUtils.toDateString(r.effective_from),
-      effectiveTo: r.effective_to === null ? null : DateUtils.toDateString(r.effective_to),
+      effectiveFrom: r.effective_from,
+      effectiveTo: r.effective_to,
     }));
   }
 
@@ -335,8 +329,8 @@ export class EmploymentContractService {
 
       // An absent end is "still in force"; an absent start cannot come from
       // the table (NOT NULL) and is read as "from before the period".
-      const from = row.assignment_from ? DateUtils.toDateString(row.assignment_from as Date | string) : startDate;
-      const to = row.assignment_to ? DateUtils.toDateString(row.assignment_to as Date | string) : '9999-12-31';
+      const from = (row.assignment_from as string | null) ?? startDate;
+      const to = (row.assignment_to as string | null) ?? '9999-12-31';
       contracts.set(userId, [...(contracts.get(userId) ?? []), { ...contract, from, to }]);
     }
 

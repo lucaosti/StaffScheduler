@@ -41,6 +41,7 @@ import * as crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 import { logger } from '../src/config/logger';
+import { DateUtils } from '../src/utils';
 
 dotenv.config();
 
@@ -127,7 +128,7 @@ const dbConfig = {
 const dateOffset = (daysFromNow = 0): string => {
   const d = new Date();
   d.setDate(d.getDate() + daysFromNow);
-  return d.toISOString().slice(0, 10);
+  return DateUtils.toLocalDateString(d);
 };
 
 const sha256 = (raw: string): string =>
@@ -411,7 +412,7 @@ const insertDelegations = async (
         delegatorId,
         delegateeId,
         JSON.stringify(delegation.permissionCodes),
-        expiresAt.toISOString().slice(0, 19).replace('T', ' '),
+        expiresAt,
         isActive ? 1 : 0,
       ]
     );

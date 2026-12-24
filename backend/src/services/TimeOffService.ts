@@ -37,7 +37,6 @@ import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
-import { DateUtils } from '../utils';
 import { memberCondition } from './access/AccessPolicy';
 
 type TimeOffType = 'vacation' | 'sick' | 'personal' | 'other';
@@ -90,10 +89,8 @@ interface ListTimeOffFilters {
 const mapRow = (row: RowDataPacket): TimeOffRequest => ({
   id: row.id as number,
   userId: row.user_id as number,
-  startDate:
-    typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
-  endDate:
-    typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startDate: row.start_date as string,
+  endDate: row.end_date as string,
   type: row.type as TimeOffType,
   reason: (row.reason as string) ?? null,
   status: row.status as TimeOffStatus,
@@ -341,7 +338,7 @@ export class TimeOffService {
     );
     const uncovered = rows.map((r) => ({
       shiftId: r.shift_id as number,
-      date: DateUtils.toDateString(r.date),
+      date: r.date,
       startTime: r.start_time as string,
       endTime: r.end_time as string,
       departmentName: r.department_name as string,

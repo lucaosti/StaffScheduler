@@ -22,7 +22,6 @@ import { ScheduleOptimizer } from '../optimization/ScheduleOptimizerORTools';
 import { config } from '../config';
 import { logger } from '../config/logger';
 import { spawn } from 'child_process';
-import { driverDate } from './helpers/driverDate';
 import { OptimizationFailedError } from '../errors';
 import { registry } from '../observability/metrics';
 
@@ -298,23 +297,6 @@ describe('AutoScheduleService.generate', () => {
   });
 
   /**
-   * REGRESSION (#716). `schedules.start_date` is a DATE column and the pool is
-   * built without `dateStrings`, so mysql2 hands the value over as a
-   * JavaScript `Date` — never a string. The period was converted for the two
-   * lookups that need `YYYY-MM-DD` with `String(value).slice(0, 10)`, which on
-   * a Date yields `'Fri May 01'`: not a date, and unparseable by MySQL.
-   *
-   * The consequence was silent and total. `listLoanedInUserIds` matched no
-   * loan, so approving one never made anyone schedulable; `resolveLimitsForPeriod`
-   * matched no contract, so every employee fell back to the `user_preferences`
-   * defaults that contracts exist to replace. Both features appeared to work
-   * and produced a plausible schedule built on the wrong limits.
-   *
-   * Every pre-existing fixture states these columns as STRINGS, which is the
-   * one shape where the old conversion happened to be right — which is exactly
-   * why 933 lines of tests never saw it. These feed the driver's real shape.
-   */
-  /**
    * The limits the problem carries come from the chain ComplianceEngine uses
    * (#838, #883). They were `COALESCE(preference, 40)`, `COALESCE(preference,
    * 5)` and a constant 8 h of rest for everyone, so neither a contract's rest
@@ -369,20 +351,10 @@ describe('AutoScheduleService.generate', () => {
     });
   });
 
-  describe('schedule period conversion (mysql2 hands DATE columns over as Date)', () => {
-    // Local midnight, matching how mysql2 materialises a DATE, so the
-    // assertion does not depend on the machine's timezone.
-    const dateSchedule = [
-      {
-        ...SCHEDULE_ROW,
-        start_date: new Date(2026, 4, 1),
-        end_date: new Date(2026, 4, 31),
-      },
-    ];
-
-    it('passes YYYY-MM-DD to the loan lookup, not a stringified Date', async () => {
+  describe('the period of the schedule reaches the lookups that need it (#716)', () => {
+    it('in the loan lookup', async () => {
       const { pool, conn, execute } = makePool();
-      primeQueries(execute, { schedule: dateSchedule, deptOrgUnit: [{ org_unit_id: 55 }] });
+      primeQueries(execute, { deptOrgUnit: [{ org_unit_id: 55 }] });
       conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
 
       await new AutoScheduleService(pool).generate(1, 7);
@@ -391,28 +363,15 @@ describe('AutoScheduleService.generate', () => {
       expect(queryFor(execute, 'loanedIn')[1]).toEqual([55, '2026-05-31', '2026-05-01']);
     });
 
-    it('passes YYYY-MM-DD to the contract-limit lookup, not a stringified Date', async () => {
+    it('in the contract-limit lookup', async () => {
       const { pool, conn, execute } = makePool();
-      primeQueries(execute, { schedule: dateSchedule });
+      primeQueries(execute, {});
       conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
 
       await new AutoScheduleService(pool).generate(1, 7);
 
       // resolveForPeriod binds [endDate, startDate].
       expect(queryFor(execute, 'contracts')[1]).toEqual(['2026-05-31', '2026-05-01']);
-    });
-
-    it('still handles a period that arrives as a string', async () => {
-      // Seeds, JSON payloads and fixtures deliver the same columns as strings;
-      // the conversion has to accept both shapes rather than trade one for the
-      // other.
-      const { pool, conn, execute } = makePool();
-      primeQueries(execute, { deptOrgUnit: [{ org_unit_id: 55 }] });
-      conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
-
-      await new AutoScheduleService(pool).generate(1, 7);
-
-      expect(queryFor(execute, 'loanedIn')[1]).toEqual([55, '2026-05-31', '2026-05-01']);
     });
   });
 
@@ -830,8 +789,8 @@ describe('AutoScheduleService.generate', () => {
       unavailability: [
         {
           user_id: 7,
-          start_date: driverDate('2026-05-01'),
-          end_date: driverDate('2026-05-03'),
+          start_date: '2026-05-01',
+          end_date: '2026-05-03',
         },
       ],
     });
@@ -945,7 +904,7 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
   it('counts a withheld assignment as an unfilled seat', async () => {
     const { pool, execute } = makePool();
     primeQueries(execute, {
-      recheck: [{ user_id: 1, date: driverDate('2026-04-30'), start_time: '23:00', end_time: '07:00' }],
+      recheck: [{ user_id: 1, date: '2026-04-30', start_time: '23:00', end_time: '07:00' }],
     });
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
@@ -1289,7 +1248,7 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     primeQueries(execute, {
       external: [],
       // The night before shift 10 (08:00 on 2026-05-01): 1 h of rest.
-      recheck: [{ user_id: 1, date: driverDate('2026-04-30'), start_time: '23:00', end_time: '07:00' }],
+      recheck: [{ user_id: 1, date: '2026-04-30', start_time: '23:00', end_time: '07:00' }],
     });
     conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);

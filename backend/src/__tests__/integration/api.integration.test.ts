@@ -44,6 +44,7 @@ const DB = {
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
+  dateStrings: ['DATE' as const],
 };
 
 const ADMIN_EMAIL = 'itest-admin@example.com';
@@ -2850,6 +2851,53 @@ describe('database constraint violations are typed errors (#938)', () => {
 });
 
 describe('dates and moments of the calendar (#936, #900)', () => {
+  /** CI runs this suite east of UTC, where a DATE read as a moment becomes the day before (#1248). */
+  it('sends a calendar day as it is stored', async () => {
+    const cookie = await authCookie();
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Calendar days', '2047-07-29', '2047-08-04', ?, 'published', ?)`,
+      [departmentId, userId]
+    );
+    const [shift] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, '2047-07-30', '09:00:00', '17:00:00', 1, 1, 'open')`,
+      [schedule.insertId, departmentId]
+    );
+    const [assignment] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+      [shift.insertId, userId]
+    );
+    const read = async (path: string) => (await request(app).get(`/api/v1${path}`).set('Cookie', cookie)).body.data;
+
+    const period = { startDate: '2047-07-29', endDate: '2047-08-04' };
+    expect(await read(`/schedules/${schedule.insertId}`)).toMatchObject(period);
+    expect(await read('/schedules')).toContainEqual(expect.objectContaining({ id: schedule.insertId, ...period }));
+    expect(await read(`/shifts/${shift.insertId}`)).toMatchObject({ date: '2047-07-30' });
+    expect(await read(`/assignments/${assignment.insertId}`)).toMatchObject({ shiftDate: '2047-07-30' });
+    expect(await read(`/assignments/user/${userId}`)).toContainEqual(
+      expect.objectContaining({ id: assignment.insertId, shiftDate: '2047-07-30' })
+    );
+  });
+
+  it('refuses to offer a shift of yesterday', async () => {
+    const [shift] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, CURDATE() - INTERVAL 1 DAY, '09:00:00', '17:00:00', 1, 1, 'open')`,
+      [scheduleId, departmentId]
+    );
+    const [assignment] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+      [shift.insertId, userId]
+    );
+    const res = await request(app)
+      .post('/api/v1/shift-swap/open')
+      .set('Cookie', await authCookie())
+      .send({ assignmentId: assignment.insertId });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe('Cannot offer a shift that has already passed');
+  });
+
   it('stores the expiry of a role grant at the moment the request names', async () => {
     const cookie = await authCookie();
     const [role] = await admin.query<mysql.ResultSetHeader>("INSERT INTO roles (name) VALUES ('Expiring role')");
@@ -4624,7 +4672,6 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   const complianceViolations = async (id: number): Promise<string[]> => {
     const { evaluateAssignmentCompliance } =
       require('../../services/ComplianceEngine') as typeof import('../../services/ComplianceEngine');
-    const { DateUtils } = require('../../utils') as typeof import('../../utils');
     const { database } = require('../../config/database');
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
@@ -4638,7 +4685,7 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
         database.getPool(),
         row.user_id as number,
         {
-          date: DateUtils.toDateString(row.date as Date),
+          date: row.date as string,
           startTime: row.start_time as string,
           endTime: row.end_time as string,
         },

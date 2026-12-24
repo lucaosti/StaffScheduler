@@ -29,7 +29,6 @@ import {
   CreateScheduleRequest,
   UpdateScheduleRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
-import { DateUtils } from '../utils';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
@@ -321,15 +320,8 @@ export class ScheduleService {
         });
 
         // Whole calendar days between the two period starts, computed on
-        // "YYYY-MM-DD" strings anchored to UTC. The previous arithmetic
-        // subtracted the driver's LOCAL-midnight Date from a UTC-midnight one
-        // and rendered the result with `toISOString()`: west of UTC the
-        // offset floored one day short, east of UTC the rendering rolled back
-        // a day, so every cloned shift landed a day early on any server not
-        // running in UTC — and a 23-hour DST day could do the same on its own.
-        const dayOffset = Math.round(
-          (dateToMs(copy.startDate) - dateToMs(DateUtils.toDateString(source.start_date))) / DAY_MS
-        );
+        // "YYYY-MM-DD" strings anchored to UTC.
+        const dayOffset = (dateToMs(copy.startDate) - dateToMs(source.start_date)) / DAY_MS;
 
         const [shifts] = await connection.execute<RowDataPacket[]>(
           'SELECT * FROM shifts WHERE schedule_id = ?',
@@ -339,11 +331,7 @@ export class ScheduleService {
         // Build old->new shift ID map and insert all shifts.
         const oldToNewShiftId = new Map<number, number>();
         for (const shift of shifts) {
-          const shiftDate = new Date(
-            dateToMs(DateUtils.toDateString(shift.date)) + dayOffset * DAY_MS
-          )
-            .toISOString()
-            .slice(0, 10);
+          const shiftDate = new Date(dateToMs(shift.date) + dayOffset * DAY_MS).toISOString().slice(0, 10);
           const [shiftResult] = await connection.execute<ResultSetHeader>(
             `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
@@ -408,8 +396,8 @@ export class ScheduleService {
 
         const period = {
           departmentId: existing.department_id as number,
-          startDate: scheduleData.startDate ?? DateUtils.toDateString(existing.start_date),
-          endDate: scheduleData.endDate ?? DateUtils.toDateString(existing.end_date),
+          startDate: scheduleData.startDate ?? existing.start_date,
+          endDate: scheduleData.endDate ?? existing.end_date,
         };
         if (scheduleData.startDate !== undefined || scheduleData.endDate !== undefined) {
           await this.assertPeriodFree(connection, period, id);
@@ -536,7 +524,7 @@ export class ScheduleService {
     if ((rows[0].department_id as number) !== input.departmentId) {
       throw new ConflictError('The previous schedule must belong to the same department');
     }
-    if (DateUtils.toDateString(rows[0].start_date) > input.startDate) {
+    if (rows[0].start_date > input.startDate) {
       throw new ConflictError('The previous schedule cannot start after this one');
     }
   }
@@ -583,14 +571,14 @@ export class ScheduleService {
     // the same rule the optimizer applies, stated in one place here and read
     // from the same ordering.
     const defaultId = rows.find(
-      (r) => r.status === 'published' && DateUtils.toDateString(r.end_date) < DateUtils.toDateString(self.start_date)
+      (r) => r.status === 'published' && r.end_date < self.start_date
     )?.id as number | undefined;
 
     return rows.map((r) => ({
       id: r.id as number,
       name: r.name as string,
-      startDate: DateUtils.toDateString(r.start_date),
-      endDate: DateUtils.toDateString(r.end_date),
+      startDate: r.start_date,
+      endDate: r.end_date,
       status: r.status as string,
       isCurrent: (self.previous_schedule_id as number | null) === r.id,
       isDefault: (self.previous_schedule_id as number | null) === null && r.id === defaultId,

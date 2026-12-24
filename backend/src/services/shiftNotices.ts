@@ -9,12 +9,11 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { ShiftAssignment } from '../types';
-import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { NotificationService } from './NotificationService';
 
-const describeTime = (date: string | Date, start: string, end: string): string =>
-  `${DateUtils.toDateString(date)} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
+const describeTime = (date: string, start: string, end: string): string =>
+  `${date} ${start.slice(0, 5)}–${end.slice(0, 5)}`;
 
 interface AssignedShift {
   userId: number;

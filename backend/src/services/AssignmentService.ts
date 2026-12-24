@@ -54,7 +54,6 @@ import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { WebhookService } from './WebhookService';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
 
@@ -202,8 +201,7 @@ export class AssignmentService {
 
         // Block the assignment if it would exceed configured compliance limits.
         const compliance = await evaluateAssignmentCompliance(this.pool, assignmentData.userId, {
-          date:
-            typeof shift.date === 'string' ? shift.date : DateUtils.fromMySQLDate(shift.date),
+          date: shift.date,
           startTime: shift.start_time,
           endTime: shift.end_time,
         });
@@ -527,7 +525,7 @@ export class AssignmentService {
 
   // ── Delegated to AssignmentValidator ──────────────────────────────────────
 
-  async checkConflicts(userId: number, date: string | Date, startTime: string, endTime: string): Promise<any[]> {
+  async checkConflicts(userId: number, date: string, startTime: string, endTime: string): Promise<any[]> {
     return this.validator.checkConflicts(userId, date, startTime, endTime);
   }
 

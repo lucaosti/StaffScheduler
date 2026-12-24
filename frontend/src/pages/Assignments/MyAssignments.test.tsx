@@ -65,8 +65,9 @@ describe('MyAssignments', () => {
     expect(getMyAssignments).toHaveBeenCalledWith(5);
   });
 
-  it('shows the shift with its times', async () => {
+  it('shows the shift with its day and times', async () => {
     render(<MyAssignments />);
+    expect(await screen.findByText('Apr 1, 2033')).toBeInTheDocument();
     expect(await screen.findByText('09:00–17:00')).toBeInTheDocument();
   });
 
