@@ -48,6 +48,8 @@ export function useScheduleActions() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
+  // Not there until the server has queued a job, then usable once.
+  const [stop, setStop] = useState<'unavailable' | 'available' | 'requested'>('unavailable');
   const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
   const [replanError, setReplanError] = useState<string | null>(null);
 
@@ -133,12 +135,19 @@ export function useScheduleActions() {
       const outcome = await mutations.generate.mutateAsync({
         scheduleId: selectedScheduleId,
         signal: controller.signal,
+        onQueued: () => setStop('available'),
         messages: {
           failed: t('schedule.optimizationFailedDefault'),
           timedOut: t('schedule.optimizationTimedOut'),
+          unknown: t('schedule.optimizationUnknown'),
         },
       });
       setShowGenerateModal(false);
+      if (outcome?.status === 'CANCELLED') {
+        setError(null);
+        setInfo(t('schedule.generationStopped'));
+        return;
+      }
       if (outcome?.status === 'PROPOSED') {
         setError(null);
         setInfo(t('schedule.replan.created'));
@@ -154,6 +163,20 @@ export function useScheduleActions() {
     } catch (err) {
       if (isAbort(err)) return; // the page went away; nobody to tell
       setGenerateError(failureMessage(err, t('schedule.generateFailed')));
+    } finally {
+      setStop('unavailable');
+    }
+  };
+
+  // The generation being polled ends once the server has stopped it.
+  const handleStopGeneration = async () => {
+    setGenerateError(null);
+    setStop('requested');
+    try {
+      await mutations.stopGeneration.mutateAsync(selectedScheduleId!);
+    } catch (err) {
+      setGenerateError(failureMessage(err, t('schedule.stopFailed')));
+      setStop('available');
     }
   };
 
@@ -204,6 +227,7 @@ export function useScheduleActions() {
     generateError,
     isSaving: mutations.create.isPending || mutations.update.isPending || mutations.duplicate.isPending,
     isGenerating: mutations.generate.isPending,
+    stop,
     selectedScheduleId,
     setSelectedScheduleId,
     reviewedScheduleId,
@@ -221,6 +245,7 @@ export function useScheduleActions() {
     handleSaveSchedule,
     handleDelete,
     handleGenerateSchedule,
+    handleStopGeneration,
     handlePublish,
     handleArchive,
   };

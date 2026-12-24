@@ -14,10 +14,12 @@ interface Props {
   schedules: Schedule[];
   selectedScheduleId: string | number | null;
   isGenerating: boolean;
+  stop: 'unavailable' | 'available' | 'requested';
   generateError: string | null;
   onSelectSchedule: (id: string | number | null) => void;
   onClose: () => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onStop: () => void;
 }
 
 const GenerateScheduleModal: React.FC<Props> = ({
@@ -25,10 +27,12 @@ const GenerateScheduleModal: React.FC<Props> = ({
   schedules,
   selectedScheduleId,
   isGenerating,
+  stop,
   generateError,
   onSelectSchedule,
   onClose,
   onSubmit,
+  onStop,
 }) => {
   const { t } = useTranslation();
 
@@ -98,6 +102,11 @@ const GenerateScheduleModal: React.FC<Props> = ({
               >
                 {t('common.cancel')}
               </button>
+              {stop !== 'unavailable' && (
+                <button type="button" className="btn btn-outline-danger" onClick={onStop} disabled={stop === 'requested'}>
+                  {stop === 'requested' ? t('schedule.stopping') : t('schedule.stopGeneration')}
+                </button>
+              )}
               <button type="submit" className="btn btn-success" disabled={isGenerating}>
                 {isGenerating ? (
                   <>
