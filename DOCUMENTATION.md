@@ -943,7 +943,8 @@ Redis is available (`backend/src/services/OptimizationQueue.ts`, BullMQ):
 - `DELETE /api/schedules/:id/optimization` cancels the job: `200` when it
   had not started (it is removed), `202` when it is running (it is asked to
   stop, and ends in state `cancelled`), `409 OPTIMIZATION_NOT_CANCELLABLE`
-  when it already completed or failed, `404` when there is none.
+  when it already completed or failed, `404` when there is none. The generate
+  dialog has a **Stop generation** button while there is a job to stop.
 - Progress is also pushed over the SSE stream as `optimization.progress`,
   `optimization.completed`, `optimization.failed` and
   `optimization.cancelled` events.

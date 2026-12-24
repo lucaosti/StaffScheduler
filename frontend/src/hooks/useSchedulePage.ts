@@ -140,8 +140,9 @@ export function useScheduleShifts(
 
 /**
  * The engine-provenance subset of an optimization result the UI cares about.
- * Enough to tell the user whether they got the optimum, a signalled draft, or
- * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision.
+ * Enough to tell the user whether they got the optimum, a signalled draft,
+ * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision,
+ * or (`'CANCELLED'`) nothing.
  */
 export interface OptimizationOutcome {
   status?: string;
@@ -175,7 +176,8 @@ const wait = (ms: number, signal?: AbortSignal) =>
  * Polls the optimization job until it finishes or the server reports it
  * overdue, so a stuck job never hangs the UI; stops at once when `signal`
  * aborts. Throws ApiError on a failed or timed-out job (its reason is safe to
- * show); on 'completed' returns the job result so the caller can say which engine ran.
+ * show); on 'completed' returns the job result so the caller can say which engine
+ * ran, and `status: 'CANCELLED'` for a job somebody stopped.
  */
 const waitForOptimization = async (
   scheduleId: number,
@@ -184,14 +186,16 @@ const waitForOptimization = async (
 ): Promise<OptimizationOutcome | undefined> => {
   for (;;) {
     await wait(POLL_MS, signal);
-    const status = await scheduleService.getOptimizationStatus(scheduleId);
+    const status = await scheduleService.getOptimizationStatus(scheduleId).catch((error: unknown) => {
+      // A job stopped before it started is removed from the queue.
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    });
     if (signal?.aborted) throw abortError();
-    const state = status.data?.state;
+    const state = status?.data?.state;
+    if (!status || state === 'cancelled') return { status: 'CANCELLED' };
     if (state === 'completed') return status.data?.result;
-    // A cancelled job (#966) is as finished as a failed one; its reason says so.
-    if (state === 'failed' || state === 'cancelled') {
-      throw new ApiError(status.data?.failedReason || messages.failed);
-    }
+    if (state === 'failed') throw new ApiError(status.data?.failedReason || messages.failed);
     // 'waiting' / 'active' / 'unknown' → keep polling.
     if (status.data?.overdue) throw new ApiError(messages.timedOut);
   }
@@ -200,6 +204,8 @@ const waitForOptimization = async (
 export interface GenerateVariables {
   scheduleId: string | number;
   signal?: AbortSignal;
+  /** Called once there is a job to stop; a server without a queue has none. */
+  onQueued?: () => void;
   /** Translated fallbacks for a failed / timed-out job (the hook has no `t`). */
   messages?: { failed: string; timedOut: string };
 }
@@ -288,13 +294,18 @@ export function useScheduleMutations() {
       mutationFn: (id: string | number) => ensureSuccess(scheduleService.archiveSchedule(id)),
       onSuccess,
     }),
+    // Refreshes nothing: the generation it stops does, when its poll ends.
+    stopGeneration: useMutation({
+      mutationFn: (id: string | number) => ensureSuccess(scheduleService.cancelOptimization(id)),
+    }),
     generate: useMutation({
-      mutationFn: async ({ scheduleId, signal, messages }: GenerateVariables) => {
+      mutationFn: async ({ scheduleId, signal, onQueued, messages }: GenerateVariables) => {
         const response = await ensureSuccess(scheduleService.generateSchedule(scheduleId));
         // Async path: the backend queued the solve (202 { jobId }); poll until
         // it finishes so the UI reports the real result. Sync path (no Redis):
         // the result is already in the response.
         const data = response.data as ({ jobId?: string } & OptimizationOutcome) | undefined;
+        if (data?.jobId) onQueued?.();
         return data?.jobId
           ? waitForOptimization(
               Number(scheduleId),
