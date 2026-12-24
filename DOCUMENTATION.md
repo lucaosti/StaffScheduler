@@ -2771,6 +2771,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `public-holidays.spec.ts` | Admin adds a public holiday to a unit; a manager sees it there, on the unit below and on the Schedule page, without the buttons to change it, until it is removed |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
+| `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page, and is back for an employee once enabled again |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `schedule-lifecycle.spec.ts` | Manager creates, staffs, generates, reviews and publishes a schedule; the assigned person sees the shift |
 | `session.spec.ts` | A new employee keeps working past the access token's life, turns on two-factor sign-in, signs out (the old cookies are refused), signs in with a code, and uses a recovery code once |

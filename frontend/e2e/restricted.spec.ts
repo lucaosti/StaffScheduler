@@ -57,7 +57,7 @@ test('a manager of one org unit sees that unit only', async ({ browser, browserN
   await expect(page.getByRole('heading', { name: 'Emergency — Current Month [DEMO]' })).toHaveCount(0);
 });
 
-test('a disabled module has no menu entry and its page is not found', async ({ browser }) => {
+test('a disabled module has no menu entry and no page, until it is enabled again', async ({ browser }) => {
   const admin = await adminPage(browser);
   const onCallEntry = (page: Page) =>
     page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'On call' });
@@ -79,6 +79,14 @@ test('a disabled module has no menu entry and its page is not found', async ({ b
     await expect(onCallEntry(employee)).toHaveCount(0);
     expect(requested.filter((path) => path.startsWith('/api/v1/on-call'))).toEqual([]);
     expect((await employee.request.get('/api/v1/on-call/me')).status()).toBe(404);
+
+    await admin.getByRole('button', { name: 'Enable module On-Call' }).click();
+    await admin.getByRole('dialog').getByRole('button', { name: 'Enable', exact: true }).click();
+    await expect(onCallEntry(admin)).toBeVisible();
+    await employee.reload();
+    await onCallEntry(employee).click();
+    await expect(employee).toHaveURL(/\/on-call$/);
+    expect((await employee.request.get('/api/v1/on-call/me')).status()).toBe(200);
   } finally {
     const restored = await admin.request.put('/api/v1/modules/on_call', { data: { isEnabled: true } });
     expect(restored.status()).toBe(200);
