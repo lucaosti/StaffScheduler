@@ -11,9 +11,6 @@ const mockCreateException = jest.fn();
 const mockApproveException = jest.fn();
 const mockRejectException = jest.fn();
 const mockCancelException = jest.fn();
-const mockListMatrix = jest.fn();
-const mockUpdateMatrix = jest.fn();
-const mockListRoles = jest.fn();
 const mockListPresets = jest.fn();
 const mockApplyPreset = jest.fn();
 
@@ -28,15 +25,8 @@ jest.mock('../../services/policyService', () => ({
   approveException: (...args: unknown[]) => mockApproveException(...args),
   rejectException: (...args: unknown[]) => mockRejectException(...args),
   cancelException: (...args: unknown[]) => mockCancelException(...args),
-  listMatrix: (...args: unknown[]) => mockListMatrix(...args),
-  updateMatrix: (...args: unknown[]) => mockUpdateMatrix(...args),
   listPresets: (...args: unknown[]) => mockListPresets(...args),
   applyPreset: (...args: unknown[]) => mockApplyPreset(...args),
-}));
-
-jest.mock('../../services/rbacService', () => ({
-  __esModule: true,
-  listRoles: (...args: unknown[]) => mockListRoles(...args),
 }));
 
 jest.mock('../../contexts/AuthContext', () => ({
@@ -84,18 +74,6 @@ describe('<Policies />', () => {
         },
       ])
     );
-    mockListMatrix.mockResolvedValue(
-      ok([
-        {
-          changeType: 'policy_update',
-          approverScope: 'global',
-          approverRoleId: 7,
-          approverUserId: null,
-          autoApproveForOwner: false,
-          description: 'desc',
-        },
-      ])
-    );
 
     mockCreatePolicy.mockResolvedValue(ok({ id: 2 }));
     mockUpdatePolicy.mockResolvedValue(ok({ id: 1 }));
@@ -104,10 +82,6 @@ describe('<Policies />', () => {
     mockApproveException.mockResolvedValue(ok({ id: 10 }));
     mockRejectException.mockResolvedValue(ok({ id: 10 }));
     mockCancelException.mockResolvedValue(ok({ id: 10 }));
-    mockUpdateMatrix.mockResolvedValue(ok({ id: 1 }));
-    mockListRoles.mockResolvedValue(
-      ok([{ id: 7, name: 'Administrator', isSystem: true }])
-    );
     mockListPresets.mockResolvedValue(
       ok([
         {
@@ -125,7 +99,7 @@ describe('<Policies />', () => {
     jest.restoreAllMocks();
   });
 
-  it('creates policy (string payload path), toggles active, deletes, creates & acts on exceptions, and edits matrix', async () => {
+  it('creates policy (string payload path), toggles active, deletes, and creates & acts on exceptions', async () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
@@ -164,13 +138,6 @@ describe('<Policies />', () => {
     expect(mockRejectException).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelException).toHaveBeenCalled();
-
-    // Matrix tab
-    await userEvent.click(screen.getByRole('button', { name: /approval matrix/i }));
-    const boxes = await screen.findAllByRole('checkbox');
-    expect(boxes.length).toBeGreaterThan(0);
-    await userEvent.click(boxes[0]);
-    expect(mockUpdateMatrix).toHaveBeenCalled();
   });
 
   it('loads a compliance preset after confirmation', async () => {

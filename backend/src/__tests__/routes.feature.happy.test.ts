@@ -383,7 +383,7 @@ describe('two-factor router', () => {
       .post('/api/auth/2fa/setup')
       .send({ methodType: 'webauthn' });
     expect(res.status).toBe(200);
-    expect(TwoFactorService.prototype.beginSetup).toHaveBeenCalledWith(1, 'admin@example', 'webauthn');
+    expect(TwoFactorService.prototype.beginSetup).toHaveBeenCalledWith(1, 'admin@example', 'webauthn', false);
   });
 
   it('POST /enable returns recovery codes', async () => {

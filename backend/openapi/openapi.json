@@ -1766,9 +1766,6 @@
                     "type": "string",
                     "minLength": 1
                   },
-                  "requireAll": {
-                    "type": "boolean"
-                  },
                   "description": {
                     "type": "string"
                   },
@@ -1899,9 +1896,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "requireAll": {
-                    "type": "boolean"
-                  },
                   "description": {
                     "type": "string"
                   },
@@ -3146,13 +3140,16 @@
           "Auth"
         ],
         "summary": "Begin 2FA setup for a method",
-        "description": "`methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active.",
+        "description": "`methodType` selects which method to enroll (defaults to `totp`). Returns provider-specific setup data the client needs to complete enrollment: TOTP returns a secret plus an `otpauth://` URI; WebAuthn returns `PublicKeyCredentialCreationOptionsJSON` for `navigator.credentials.create()`; email needs no client-side data (it sends the verification code directly) and returns an empty object. The caller must confirm via `/auth/2fa/enable` before the method is active. Once the account has an enabled method, `currentCode` must hold a code for it (`currentMethodType`, `totp` by default) or a recovery code.",
         "responses": {
           "200": {
             "description": "Provider-specific setup payload."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The account already has an enabled method and `currentCode` is missing or invalid (`FORBIDDEN`)."
           },
           "409": {
             "description": "The method is already enabled — disable it with a valid code before setting it up again — or is not available (`CONFLICT`)."
@@ -3166,6 +3163,18 @@
                 "type": "object",
                 "properties": {
                   "methodType": {
+                    "type": "string",
+                    "enum": [
+                      "totp",
+                      "webauthn",
+                      "email"
+                    ]
+                  },
+                  "currentCode": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currentMethodType": {
                     "type": "string",
                     "enum": [
                       "totp",
@@ -3786,415 +3795,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
-    "/change-requests": {
-      "get": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "List change requests",
-        "description": "Returns paginated change requests. Requires change_request.review permission.",
-        "parameters": [
-          {
-            "name": "proposerUserId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "approverUserId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64
-            }
-          },
-          {
-            "name": "changeType",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64
-            }
-          },
-          {
-            "name": "targetEntityType",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 1000
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Paginated change request list."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Submit change request",
-        "description": "Creates a new change request proposal. Requires change_request.create permission.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "changeType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "targetEntityType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "targetEntityId": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "proposedPayload": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {}
-                  },
-                  "justification": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "changeType",
-                  "targetEntityType",
-                  "proposedPayload"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Change request created."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/change-requests/{id}": {
-      "get": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Get change request",
-        "description": "Returns a single change request. Accessible by the proposer or any user with change_request.review.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Change request."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
-    "/change-requests/{id}/apply": {
-      "post": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Apply change request",
-        "description": "Marks the approved request as applied. Audit log attributes the action to the approver (authority holder). Requires change_request.review.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "justification": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Change request applied."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Invalid status transition."
-          }
-        }
-      }
-    },
-    "/change-requests/{id}/approve": {
-      "post": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Approve change request",
-        "description": "Moves the request from pending to approved. Requires change_request.review.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "justification": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Change request approved."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Invalid status transition."
-          }
-        }
-      }
-    },
-    "/change-requests/{id}/cancel": {
-      "post": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Cancel change request",
-        "description": "Cancels a pending request. Accessible by the proposer or any user with change_request.review.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Change request cancelled."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Invalid status transition."
-          }
-        }
-      }
-    },
-    "/change-requests/{id}/reject": {
-      "post": {
-        "tags": [
-          "Change Requests"
-        ],
-        "summary": "Reject change request",
-        "description": "Moves the request to rejected. Requires change_request.review.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "rejectionReason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "required": [
-                  "rejectionReason"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Change request rejected."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Invalid status transition."
           }
         }
       }
@@ -7579,112 +7179,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/policies/approval-matrix": {
-      "get": {
-        "tags": [
-          "Policies"
-        ],
-        "summary": "Get the approval matrix",
-        "responses": {
-          "200": {
-            "description": "OK."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      }
-    },
-    "/policies/approval-matrix/{changeType}": {
-      "put": {
-        "tags": [
-          "Policies"
-        ],
-        "summary": "Update an approval matrix row",
-        "parameters": [
-          {
-            "name": "changeType",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "approverScope": {
-                    "type": "string",
-                    "enum": [
-                      "policy_owner",
-                      "unit_manager",
-                      "unit_manager_chain",
-                      "company_role",
-                      "company_user"
-                    ]
-                  },
-                  "approverRoleId": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "approverUserId": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "autoApproveForOwner": {
-                    "type": "boolean"
-                  },
-                  "description": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Matrix row updated."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -13568,6 +13062,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided, or the request behind it can no longer be decided."
           }
         }
       }
@@ -13627,6 +13124,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided, or the request behind it can no longer be decided."
           }
         }
       }
@@ -13666,6 +13166,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }
@@ -13725,6 +13228,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }
@@ -13764,6 +13270,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }

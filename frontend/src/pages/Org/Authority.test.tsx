@@ -144,7 +144,7 @@ describe('<Authority />', () => {
         profile({
           approvals: [
             {
-              changeType: 'change_request',
+              changeType: 'TimeOff.Request',
               description: null,
               steps: [
                 {
