@@ -22,6 +22,24 @@ import { formatTime } from '../../utils/format';
 
 type PeriodValues = z.infer<typeof createOnCallPeriodBody>;
 
+interface Field {
+  name: 'date' | 'startTime' | 'endTime' | 'minStaff' | 'maxStaff';
+  label: string;
+  type: 'date' | 'time' | 'number';
+}
+
+const ROWS: Field[][] = [
+  [{ name: 'date', label: 'onCall.columns.date', type: 'date' }],
+  [
+    { name: 'startTime', label: 'onCall.startTime', type: 'time' },
+    { name: 'endTime', label: 'onCall.endTime', type: 'time' },
+  ],
+  [
+    { name: 'minStaff', label: 'onCall.minStaff', type: 'number' },
+    { name: 'maxStaff', label: 'onCall.maxStaff', type: 'number' },
+  ],
+];
+
 interface Props {
   period?: OnCallPeriod;
   onSaved: (date: string) => void;
@@ -58,13 +76,9 @@ const OnCallPeriodModal: React.FC<Props> = ({ period, onSaved, onClose }) => {
     else create.mutate({ departmentId, ...fields }, { onSuccess });
   };
 
-  const field = (
-    name: 'date' | 'startTime' | 'endTime' | 'minStaff' | 'maxStaff',
-    label: string,
-    type: 'date' | 'time' | 'number'
-  ) => (
-    <div className="col-6 mb-3">
-      <label htmlFor={`oncall-${name}`} className="form-label">{label}</label>
+  const field = ({ name, label, type }: Field) => (
+    <div className="col-6 mb-3" key={name}>
+      <label htmlFor={`oncall-${name}`} className="form-label">{t(label)}</label>
       <input
         id={`oncall-${name}`}
         type={type}
@@ -103,17 +117,9 @@ const OnCallPeriodModal: React.FC<Props> = ({ period, onSaved, onClose }) => {
           )}
         </div>
       )}
-      <div className="row">
-        {field('date', t('onCall.columns.date'), 'date')}
-      </div>
-      <div className="row">
-        {field('startTime', t('onCall.startTime'), 'time')}
-        {field('endTime', t('onCall.endTime'), 'time')}
-      </div>
-      <div className="row">
-        {field('minStaff', t('onCall.minStaff'), 'number')}
-        {field('maxStaff', t('onCall.maxStaff'), 'number')}
-      </div>
+      {ROWS.map((row) => (
+        <div className="row" key={row[0].name}>{row.map(field)}</div>
+      ))}
       <div className="mb-3">
         <label htmlFor="oncall-notes" className="form-label">{t('onCall.notes')}</label>
         <textarea id="oncall-notes" className="form-control" rows={2} {...register('notes')} />
