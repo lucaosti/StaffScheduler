@@ -16,6 +16,7 @@
 import crypto, { randomBytes } from 'crypto';
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { limitOffsetClause } from '../utils/sql';
+import { moduleEnabledSql } from './ModuleService';
 
 export interface WebhookSubscription {
   id: number;
