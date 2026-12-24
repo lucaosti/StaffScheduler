@@ -2274,7 +2274,7 @@ describe('database constraint violations are typed errors (#938)', () => {
     const res = await request(app)
       .post(`/api/v1/employment-contracts/users/${userId}`)
       .set('Cookie', await authCookie())
-      .send({ contractId: 999999, effectiveFrom: '2050-01-01', effectiveTo: '2050-01-31' });
+      .send({ contractId: 999999, effectiveFrom: '2035-01-01', effectiveTo: '2035-01-31' });
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe('REFERENCE_NOT_FOUND');
   });
