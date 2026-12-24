@@ -432,6 +432,32 @@ describe('every fixture-free GET runs against the real schema', () => {
   );
 });
 
+describe('approval workflows', () => {
+  it('can each be saved back unchanged, whatever scope the seeds use (#1004)', async () => {
+    const cookie = await authCookie();
+    const list = async () => (await request(app).get('/api/v1/approval-workflows').set('Cookie', cookie)).body.data;
+    const comparable = (workflows: Array<{ changeType: string; steps: Array<Record<string, unknown>> }>) =>
+      workflows.map(({ changeType, steps }) => ({ changeType, steps: steps.map((s) => ({ ...s, id: null })) }));
+
+    const before = await list();
+    expect(before.length).toBeGreaterThan(0);
+    for (const { id, steps } of before) {
+      await request(app).put(`/api/v1/approval-workflows/${id}`).set('Cookie', cookie).send({ steps }).expect(200);
+    }
+    expect(comparable(await list())).toEqual(comparable(before));
+  });
+
+  it('keep the permission a responsibility rule is looked up by', async () => {
+    const step = { stepOrder: 1, approverScope: 'responsibility_rule', approverPermissionCode: 'timeoff.approve' };
+    const res = await request(app)
+      .post('/api/v1/approval-workflows')
+      .set('Cookie', await authCookie())
+      .send({ changeType: 'Itest.ResponsibilityRule', steps: [step] });
+    expect(res.status).toBe(201);
+    expect(res.body.data.steps).toEqual([expect.objectContaining(step)]);
+  });
+});
+
 /**
  * Mutations, executed against the real schema.
  *

@@ -1819,8 +1819,10 @@
                             "policy_owner",
                             "unit_manager",
                             "unit_manager_chain",
+                            "unit_structure",
                             "company_role",
-                            "company_user"
+                            "company_user",
+                            "responsibility_rule"
                           ]
                         },
                         "approverRoleId": {
@@ -1841,6 +1843,17 @@
                               "type": "integer",
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "approverPermissionCode": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 80
                             },
                             {
                               "type": "null"
@@ -1948,8 +1961,10 @@
                             "policy_owner",
                             "unit_manager",
                             "unit_manager_chain",
+                            "unit_structure",
                             "company_role",
-                            "company_user"
+                            "company_user",
+                            "responsibility_rule"
                           ]
                         },
                         "approverRoleId": {
@@ -1970,6 +1985,17 @@
                               "type": "integer",
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "approverPermissionCode": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 80
                             },
                             {
                               "type": "null"

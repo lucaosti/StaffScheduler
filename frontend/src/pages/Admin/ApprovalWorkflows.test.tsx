@@ -156,6 +156,31 @@ describe('<ApprovalWorkflows />', () => {
     ));
   });
 
+  it.each([
+    { approverScope: 'unit_structure', approverPermissionCode: null },
+    { approverScope: 'responsibility_rule', approverPermissionCode: 'timeoff.approve' },
+  ])('saves a $approverScope step unchanged', async (scope) => {
+    mockListWorkflows.mockResolvedValue({ success: true, data: [{ ...WF_1, steps: [{ ...WF_1.steps[0], ...scope }] }] });
+    render(<ApprovalWorkflows />);
+    await userEvent.click(await screen.findByRole('button', { name: /edit workflow timeoff.request/i }));
+    expect(screen.getByLabelText(/approver scope/i)).toHaveValue(scope.approverScope);
+    await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
+    await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
+      1, expect.objectContaining({ steps: [expect.objectContaining(scope)] })
+    ));
+  });
+
+  it('edits the permission a responsibility rule is looked up by', async () => {
+    render(<ApprovalWorkflows />);
+    await userEvent.click(await screen.findByRole('button', { name: /edit workflow timeoff.request/i }));
+    await userEvent.selectOptions(screen.getByLabelText(/approver scope/i), 'responsibility_rule');
+    await userEvent.type(screen.getByLabelText(/permission code/i), 'loan.approve');
+    await userEvent.click(screen.getByRole('button', { name: /save workflow/i }));
+    await waitFor(() => expect(mockUpdateWorkflow).toHaveBeenCalledWith(
+      1, expect.objectContaining({ steps: [expect.objectContaining({ approverPermissionCode: 'loan.approve' })] })
+    ));
+  });
+
   it('shows and hides step list when steps count is clicked', async () => {
     render(<ApprovalWorkflows />);
     await screen.findByText('TimeOff.Request');

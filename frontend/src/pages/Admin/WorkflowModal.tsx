@@ -23,6 +23,7 @@ const EMPTY_STEP: ApprovalStep = {
   approverScope: 'unit_manager',
   approverRoleId: null,
   approverUserId: null,
+  approverPermissionCode: null,
   autoApproveForOwner: false,
   escalateAfterHours: null,
 };
@@ -88,6 +89,7 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
       approverScope: s.approverScope,
       approverRoleId: s.approverRoleId ?? null,
       approverUserId: s.approverUserId ?? null,
+      approverPermissionCode: s.approverPermissionCode ?? null,
       autoApproveForOwner: s.autoApproveForOwner ?? false,
       escalateAfterHours: s.escalateAfterHours ?? null,
     }));
@@ -213,6 +215,20 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
                         onChange={(e) => updateStep(i, { approverUserId: e.target.value ? Number(e.target.value) : null })}
                         min={1}
                         placeholder={t('admin.approvalWorkflows.modal.userIdPlaceholder')}
+                      />
+                    </div>
+                  )}
+                  {step.approverScope === 'responsibility_rule' && (
+                    <div className="col-md-4">
+                      <label htmlFor={`stepPermission-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.permissionCode')}</label>
+                      <input
+                        id={`stepPermission-${i}`}
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={step.approverPermissionCode ?? ''}
+                        onChange={(e) => updateStep(i, { approverPermissionCode: e.target.value || null })}
+                        maxLength={80}
+                        placeholder="timeoff.approve"
                       />
                     </div>
                   )}
