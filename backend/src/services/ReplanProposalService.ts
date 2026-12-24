@@ -49,7 +49,7 @@ import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { DateUtils } from '../utils';
 import { withShiftNotices } from './shiftNotices';
-import { assertPlaceable, lockPersons } from './placement';
+import { assertPlaceable, lockPersons, lockShifts } from './placement';
 import { inClause } from '../utils/sql';
 import { HAS_RECORDS_SQL } from './assignmentRecords';
 
@@ -291,8 +291,8 @@ export class ReplanProposalService {
   }
 
   /**
-   * Locks the schedule's shifts and the people the plan names, and returns the
-   * shifts. Refuses the whole plan if any of them is gone: a plan that is 95%
+   * Locks the schedule's shifts, the schedule and the people the plan names, and
+   * returns the shifts. Refuses the whole plan if any of them is gone: a plan that is 95%
    * still valid is not 95% approved, because the planner judged a diff, and a
    * subset of it is a schedule nobody agreed to.
    */
@@ -302,6 +302,7 @@ export class ReplanProposalService {
       [scheduleId]
     );
     const shiftIds = shifts.map((s) => s.id as number);
+    if (shiftIds.length > 0) await lockShifts(conn, shiftIds);
     if (payload.assignments.length === 0) return shiftIds;
 
     if (!payload.assignments.every((a) => shiftIds.includes(a.shiftId))) {

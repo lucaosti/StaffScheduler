@@ -142,6 +142,7 @@ describe('AssignmentService.deleteAssignment', () => {
     // deleteAssignment first fetches the snapshot via pool.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
     conn.execute
+      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
     const service = new AssignmentService(pool);
@@ -153,10 +154,13 @@ describe('AssignmentService.deleteAssignment', () => {
     // snapshot (pool.execute), then the DELETE uses conn.execute
     execute.mockResolvedValueOnce([[buildAssignmentRow()], null]);
     conn.execute
+      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const service = new AssignmentService(pool);
     expect(await service.deleteAssignment(1)).toBe(true);
+    // Locked first, or the checks would miss what was committed while waiting (#1260).
+    expect(conn.execute.mock.calls[0][0]).toMatch(/FROM shifts .* FOR UPDATE/);
   });
 });
 

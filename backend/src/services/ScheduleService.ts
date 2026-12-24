@@ -21,8 +21,8 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
-import { usingConnection } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
+import { usingConnection, withTransaction } from '../utils/transaction';
+import { ACTIVE_ASSIGNMENT, inClause, limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -36,6 +36,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
+import { lockShifts } from './placement';
 import { WebhookService } from './WebhookService';
 
 export class ScheduleService {
@@ -68,22 +69,17 @@ export class ScheduleService {
   }
 
   async createSchedule(scheduleData: CreateScheduleRequest): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        const scheduleId = await this.insertDraft(connection, scheduleData);
-        await connection.commit();
-        logger.info(`Schedule created successfully: ${scheduleId}`);
+    try {
+      const scheduleId = await withTransaction(this.pool, (connection) => this.insertDraft(connection, scheduleData));
+      logger.info(`Schedule created successfully: ${scheduleId}`);
 
-        const newSchedule = await this.getScheduleById(scheduleId);
-        if (!newSchedule) throw new Error('Failed to retrieve created schedule');
-        return newSchedule;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to create schedule:', error);
-        throw error;
-      }
-    });
+      const newSchedule = await this.getScheduleById(scheduleId);
+      if (!newSchedule) throw new Error('Failed to retrieve created schedule');
+      return newSchedule;
+    } catch (error) {
+      logger.error('Failed to create schedule:', error);
+      throw error;
+    }
   }
 
   /** Every rule a new schedule must satisfy, then the row itself. */
@@ -302,10 +298,8 @@ export class ScheduleService {
     copy: Pick<CreateScheduleRequest, 'name' | 'startDate' | 'endDate'>,
     createdBy: number
   ): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
+    try {
+      const clonedId = await withTransaction(this.pool, async (connection) => {
         const [sourceRows] = await connection.execute<RowDataPacket[]>(
           'SELECT name, department_id, start_date FROM schedules WHERE id = ? LIMIT 1',
           [sourceId]
@@ -378,25 +372,22 @@ export class ScheduleService {
           }
         }
 
-        await connection.commit();
-        logger.info(`Schedule cloned: ${sourceId} -> ${newScheduleId}`);
+        return newScheduleId;
+      });
+      logger.info(`Schedule cloned: ${sourceId} -> ${clonedId}`);
 
-        const cloned = await this.getScheduleById(newScheduleId);
-        if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-        return cloned;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to clone schedule:', error);
-        throw error;
-      }
-    });
+      const cloned = await this.getScheduleById(clonedId);
+      if (!cloned) throw new Error('Failed to retrieve cloned schedule');
+      return cloned;
+    } catch (error) {
+      logger.error('Failed to clone schedule:', error);
+      throw error;
+    }
   }
 
   async updateSchedule(id: number, scheduleData: UpdateScheduleRequest): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
+    try {
+      await withTransaction(this.pool, async (connection) => {
         const [existingRows] = await connection.execute<RowDataPacket[]>(
           'SELECT status, department_id, start_date, end_date FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
           [id]
@@ -445,28 +436,26 @@ export class ScheduleService {
             values
           );
         }
+      });
+      logger.info(`Schedule updated successfully: ${id}`);
 
-        await connection.commit();
-        logger.info(`Schedule updated successfully: ${id}`);
-
-        const updatedSchedule = await this.getScheduleById(id);
-        if (!updatedSchedule) throw new NotFoundError('Schedule not found after update');
-        return updatedSchedule;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update schedule:', error);
-        throw error;
-      }
-    });
+      const updatedSchedule = await this.getScheduleById(id);
+      if (!updatedSchedule) throw new NotFoundError('Schedule not found after update');
+      return updatedSchedule;
+    } catch (error) {
+      logger.error('Failed to update schedule:', error);
+      throw error;
+    }
   }
 
   async deleteSchedule(id: number): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
+    try {
+      // Read ahead of the transaction: a plain read inside it would fix its view before the locks are held.
+      const [shifts] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM shifts WHERE schedule_id = ?', [id]);
+      await withTransaction(this.pool, async (connection) => {
+        if (shifts.length > 0) await lockShifts(connection, shifts.map((shift) => shift.id as number), 'UPDATE');
         const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status FROM schedules WHERE id = ? LIMIT 1',
+          'SELECT status FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
           [id]
         );
         if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
@@ -496,16 +485,13 @@ export class ScheduleService {
           [id]
         );
         if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
-
-        await connection.commit();
-        logger.info(`Schedule deleted successfully: ${id}`);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to delete schedule:', error);
-        throw error;
-      }
-    });
+      });
+      logger.info(`Schedule deleted successfully: ${id}`);
+      return true;
+    } catch (error) {
+      logger.error('Failed to delete schedule:', error);
+      throw error;
+    }
   }
 
   /**
@@ -598,16 +584,8 @@ export class ScheduleService {
   }
 
   async publishSchedule(id: number, actorId?: number | null, reason?: string): Promise<Schedule> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-
-        const [shiftRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT COUNT(*) as shift_count FROM shifts WHERE schedule_id = ?',
-          [id]
-        );
-        if (shiftRows[0].shift_count === 0) throw new ConflictError('Cannot publish schedule with no shifts');
-
+    try {
+      await withTransaction(this.pool, async (connection) => {
         const [published] = await connection.execute<ResultSetHeader>(
           `UPDATE schedules
           SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
@@ -615,6 +593,19 @@ export class ScheduleService {
           [id]
         );
         if (published.affectedRows === 0) throw new ConflictError('Only a draft schedule can be published');
+
+        // Read once the schedule is locked, so it holds every booking made
+        // before; a later one waits and pins itself.
+        const [shifts] = await connection.execute<RowDataPacket[]>(
+          `SELECT sa.id AS assignment_id
+             FROM shifts s
+             LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
+            WHERE s.schedule_id = ?`,
+          [id]
+        );
+        if (shifts.length === 0) throw new ConflictError('Cannot publish schedule with no shifts');
+        const assignmentIds = shifts.flatMap((shift) => shift.assignment_id ?? []);
+        if (assignmentIds.length === 0) return;
 
         // Publishing is what turns an assignment into a COMMITMENT: it is the
         // moment people are told, and from here a re-solve must plan around it
@@ -634,73 +625,68 @@ export class ScheduleService {
         // Only `pending` and `confirmed`: a declined or cancelled assignment is
         // not something anyone is relying on, and pinning it would ask the
         // optimizer to preserve work nobody is doing.
+        //
+        // By id: a JOIN would lock the shifts too, against the order in placement.ts.
         await connection.execute(
-          `UPDATE shift_assignments sa
-             JOIN shifts s ON s.id = sa.shift_id
-              SET sa.is_pinned = TRUE
-            WHERE s.schedule_id = ?
-              AND sa.status IN ('pending', 'confirmed')`,
-          [id]
+          `UPDATE shift_assignments SET is_pinned = TRUE
+            WHERE id IN (${inClause(assignmentIds)}) AND status IN ('pending', 'confirmed')`
         );
+      });
+      logger.info(`Schedule published successfully: ${id}`);
 
-        await connection.commit();
-        logger.info(`Schedule published successfully: ${id}`);
+      const publishedSchedule = await this.getScheduleById(id);
+      if (!publishedSchedule) throw new NotFoundError('Schedule not found after publishing');
 
-        const publishedSchedule = await this.getScheduleById(id);
-        if (!publishedSchedule) throw new NotFoundError('Schedule not found after publishing');
+      await this.audit.write({
+        actorId: actorId ?? null,
+        action: 'schedule.publish',
+        entityType: 'schedule',
+        entityId: id,
+        description: `Schedule published: ${publishedSchedule.name}`,
+        justification: reason ?? null,
+        after: { id, status: 'published' },
+      });
 
-        await this.audit.write({
-          actorId: actorId ?? null,
-          action: 'schedule.publish',
-          entityType: 'schedule',
-          entityId: id,
-          description: `Schedule published: ${publishedSchedule.name}`,
-          justification: reason ?? null,
-          after: { id, status: 'published' },
+      // One notification per employee actually on the roster — this is the
+      // signal that "the schedule is available", not just an audit entry.
+      // In the simulation harness this same event is what an employee
+      // thread waits on before checking its own assignments for errors.
+      const [assignedRows] = await this.pool.execute<RowDataPacket[]>(
+        `SELECT DISTINCT sa.user_id
+           FROM shift_assignments sa
+           JOIN shifts s ON s.id = sa.shift_id
+          WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
+        [id]
+      );
+      for (const row of assignedRows) {
+        this.notifications.notifyAsync({
+          userId: row.user_id as number,
+          type: 'schedule.published',
+          title: 'Schedule published',
+          body: `"${publishedSchedule.name}" is now available — check your assigned shifts.`,
+          link: '/my-shifts',
         });
-
-        // One notification per employee actually on the roster — this is the
-        // signal that "the schedule is available", not just an audit entry.
-        // In the simulation harness this same event is what an employee
-        // thread waits on before checking its own assignments for errors.
-        const [assignedRows] = await this.pool.execute<RowDataPacket[]>(
-          `SELECT DISTINCT sa.user_id
-             FROM shift_assignments sa
-             JOIN shifts s ON s.id = sa.shift_id
-            WHERE s.schedule_id = ? AND ${ACTIVE_ASSIGNMENT}`,
-          [id]
-        );
-        for (const row of assignedRows) {
-          this.notifications.notifyAsync({
-            userId: row.user_id as number,
-            type: 'schedule.published',
-            title: 'Schedule published',
-            body: `"${publishedSchedule.name}" is now available — check your assigned shifts.`,
-            link: '/my-shifts',
-          });
-        }
-
-        // Best-effort, same as the notification loop above: a webhook
-        // subscriber (if the acting organization has any) hears about the
-        // publish as one event, not once per assigned employee.
-        const organizationName = await this.resolveOrganization(actorId);
-        if (organizationName) {
-          this.webhooks
-            .dispatch(organizationName, 'schedule.published', {
-              scheduleId: id,
-              name: publishedSchedule.name,
-              publishedAt: publishedSchedule.publishedAt,
-            })
-            .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
-        }
-
-        return publishedSchedule;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to publish schedule:', error);
-        throw error;
       }
-    });
+
+      // Best-effort, same as the notification loop above: a webhook
+      // subscriber (if the acting organization has any) hears about the
+      // publish as one event, not once per assigned employee.
+      const organizationName = await this.resolveOrganization(actorId);
+      if (organizationName) {
+        this.webhooks
+          .dispatch(organizationName, 'schedule.published', {
+            scheduleId: id,
+            name: publishedSchedule.name,
+            publishedAt: publishedSchedule.publishedAt,
+          })
+          .catch((err) => logger.error('Webhook dispatch failed for schedule.published', { error: err }));
+      }
+
+      return publishedSchedule;
+    } catch (error) {
+      logger.error('Failed to publish schedule:', error);
+      throw error;
+    }
   }
 
   async archiveSchedule(id: number, actorId?: number | null): Promise<Schedule> {

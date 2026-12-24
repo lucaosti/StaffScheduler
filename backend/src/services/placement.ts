@@ -3,9 +3,24 @@
  * check of whether the people it places still fit (#987).
  *
  * A check is only sound if nobody can book the same person between its reads
- * and the commit. So a writer locks its shifts, then the people it places, and
- * only then reads: under REPEATABLE READ the first plain read fixes what the
- * transaction sees, and it must include what the previous holder committed.
+ * and the commit. So a writer locks first and only then reads: under REPEATABLE
+ * READ the first plain read fixes what the transaction sees, and it must
+ * include what the previous holder committed.
+ *
+ * THE LOCK ORDER, for every transaction that writes schedules, shifts or
+ * assignments (#1260). Two writers that keep it cannot wait for each other:
+ *
+ *   1. the shifts, by id, then their schedules, by id (`lockShifts`)
+ *   2. the people, by id (`lockPersons`)
+ *   3. the assignments, and only then plain reads
+ *
+ * Whoever changes a schedule itself (publish, archive, edit) starts at the
+ * schedule and never locks one of its shifts afterwards, not even through a
+ * JOIN in an UPDATE or DELETE. Whoever adds shifts also starts at the schedule:
+ * nobody else can hold a row that is not committed yet. One exception: an edit
+ * that moves a shift learns its people from the assignments, so it locks those
+ * first. `withTransaction` runs again what still loses, as an absence approved
+ * at that moment may.
  *
  * Placements are judged together, in time order, each against the work a person
  * already holds plus the placements accepted before it. Every rule is an upper
@@ -78,11 +93,22 @@ const append = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   map.set(key, [...(map.get(key) ?? []), value]);
 };
 
-export const lockShifts = async (conn: PoolConnection, shiftIds: number[]): Promise<void> => {
-  await conn.execute(`SELECT id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`);
+/** Locks shifts and then their schedules, which `UPDATE` keeps for the caller alone: a shared lock cannot safely be raised later. */
+export const lockShifts = async (
+  conn: PoolConnection,
+  shiftIds: number[],
+  schedules: 'SHARE' | 'UPDATE' = 'SHARE'
+): Promise<void> => {
+  const [shifts] = await conn.execute<RowDataPacket[]>(
+    `SELECT id, schedule_id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`
+  );
+  if (shifts.length === 0) return;
+  // A second statement: joined, one schedule would be locked before the next shift.
+  const scheduleIds = [...new Set(shifts.map((shift) => shift.schedule_id as number))];
+  await conn.execute(`SELECT id FROM schedules WHERE id IN (${inClause(scheduleIds)}) ORDER BY id FOR ${schedules}`);
 };
 
-/** Locks people in id order, after any shift lock and before any plain read. Returns the active ones. */
+/** Locks people. Returns the active ones. */
 export const lockPersons = async (conn: PoolConnection, userIds: number[]): Promise<number[]> => {
   const [rows] = await conn.execute<RowDataPacket[]>(
     `SELECT id FROM users WHERE id IN (${inClause(userIds)}) AND is_active = 1 ORDER BY id FOR UPDATE`
