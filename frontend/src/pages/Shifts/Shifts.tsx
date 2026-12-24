@@ -22,6 +22,7 @@ import ErrorAlert from '../../components/ErrorAlert';
 import { useShiftsPageData, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
 import { useFinishedOptimizationRefresh } from '../../hooks/useSchedulePage';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import ShiftAssignmentPanel from '../Assignments/ShiftAssignmentPanel';
 import ExportCsvLink from '../../components/ExportCsvLink';
 
@@ -40,7 +41,7 @@ const Shifts: React.FC = () => {
   const { user } = useAuth();
   // Assigning people is `assignment.manage`; editing the shift itself is not.
   // The menu entry is omitted without it rather than shown and refused.
-  const canAssign = (user?.permissions ?? []).includes('assignment.manage');
+  const canAssign = can(user, 'assignment.manage');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');

@@ -92,12 +92,18 @@ test('the optimizer settings reach the backend (#734)', () => {
   assert.equal(chosen.OPTIMIZATION_TIMEOUT, '60000');
 });
 
-test('the backend\'s direct port is loopback-only, so the trusted hop cannot be skipped (#822)', () => {
-  // With one hop trusted, a client that reached the backend directly could
-  // write its own X-Forwarded-For and pick the address it is limited under.
-  const ports = resolved().services.backend.ports;
-  assert.ok(ports.length > 0);
-  for (const port of ports) assert.equal(port.host_ip, '127.0.0.1', JSON.stringify(port));
+test('only the web server is published beyond the loopback interface (#822, #823, #1019)', () => {
+  // With one hop trusted, a client that reached the API without the web server
+  // could write its own X-Forwarded-For and pick the address it is limited under.
+  for (const files of [['docker-compose.yml'], ['docker-compose.yml', 'docker-compose.scale.yml']]) {
+    const { services } = resolved({ files, profiles: ['ops', 'dev', 'backup', 'seed'] });
+    const published = Object.entries(services).filter(([name, service]) => name !== 'frontend' && service.ports?.length);
+    const names = published.map(([name]) => name).sort();
+    assert.deepEqual(names, [files.length > 1 ? 'backend-lb' : 'backend', 'grafana', 'phpmyadmin']);
+    for (const [name, { ports }] of published) {
+      for (const port of ports) assert.equal(port.host_ip, '127.0.0.1', `${name}: ${JSON.stringify(port)}`);
+    }
+  }
 });
 
 test('compose refuses to resolve without a Grafana admin password (#823)', () => {
@@ -119,16 +125,6 @@ test('Grafana takes the operator\'s password verbatim (#823)', () => {
     env: { ...REQUIRED_ENV, GRAFANA_ADMIN_PASSWORD: 'operator-chosen' },
   }).services.grafana;
   assert.equal(grafana.environment.GF_SECURITY_ADMIN_PASSWORD, 'operator-chosen');
-});
-
-test('admin consoles are published on the loopback interface only (#823)', () => {
-  const { services } = resolved({ profiles: ['ops', 'dev'] });
-  for (const name of ['grafana', 'phpmyadmin']) {
-    assert.ok(services[name].ports.length > 0, name);
-    for (const port of services[name].ports) {
-      assert.equal(port.host_ip, '127.0.0.1', `${name}: ${JSON.stringify(port)}`);
-    }
-  }
 });
 
 test('backups live on a host path, out of reach of `down -v` (#847)', () => {

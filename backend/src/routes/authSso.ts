@@ -171,7 +171,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
     const profile = await ssoAuth.verifyIdToken(provider, idToken, cookieNonce);
     const user = await ssoAuth.findOrCreateUser(provider, profile);
 
-    setAccessCookie(res, user.id);
+    setAccessCookie(res, user);
     await setRefreshCookie(req, res, user.id);
     res.redirect(config.cors.origin);
   });

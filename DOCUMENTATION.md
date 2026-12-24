@@ -420,7 +420,7 @@ or request a page.
 Authentication uses a short-lived access token plus a rotating refresh token,
 both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
 
-- **Access token** (`token` cookie): a JWT carrying only the user id and a JTI,
+- **Access token** (`token` cookie): a JWT carrying the user id, a JTI and the user's token version,
   default 15-minute lifetime (`JWT_EXPIRES_IN`). Verified on every request;
   permissions are resolved fresh from the database, so a short access token is
   not a staleness problem. Revoked on logout via the shared JTI blacklist.
@@ -480,12 +480,12 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
 - **Password changes and deactivation end every session**: `UserService`
   revokes all of the user's refresh tokens, in the same transaction, whenever
   the password is changed (via `/users` or `/employees`) or the account is
-  deactivated or deleted, and drops the cached auth context. Access tokens
-  already issued stay valid until they expire (at most `JWT_EXPIRES_IN`) after
-  a password change; a deactivated account's are rejected at once, because
-  `authenticate` checks `is_active`. Deactivation also revokes the person's
-  calendar feeds and every delegation they gave or received; reactivating the
-  account does not bring them back.
+  deactivated or deleted, and drops the cached auth context. The same step
+  raises `users.token_version`, and `authenticate` answers 401 `TOKEN_REVOKED`
+  to an access token that carries an older version, so tokens already issued
+  stop at once. Deactivation also revokes the person's calendar feeds and every
+  delegation they gave or received; reactivating the account does not bring
+  them back.
 
 The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and
@@ -561,14 +561,14 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (per
 
 **Security properties the ID-token verification depends on, stated explicitly:**
 - Signature verified against the provider's OWN JWKS endpoint (`jwks-rsa`), with the algorithm PINNED to `RS256` rather than trusted from the token's own `alg` header — the standard defense against algorithm-confusion attacks.
-- `iss` and `aud` verified against the configured provider, so a validly-signed token from a different client registration on the same IdP cannot be replayed here.
+- `iss` and `aud` verified against the configured provider, so a validly-signed token from a different client registration on the same IdP cannot be replayed here. A token with several audiences must also name this client in `azp`.
 - `nonce` checked against the login attempt's own cookie — without it, a previously-issued, still-valid ID token could be replayed against a fresh login.
 
 **The state/nonce cookies are `SameSite=Lax`, not `Strict`** — the one deliberate exception to this codebase's usual cookie policy. Every other cookie here is `Strict` (first-party XHR/fetch only), but this cookie must survive the trip TO the identity provider and back: a cross-SITE, top-level redirect FROM the IdP's own domain. `Strict` is never sent on a cross-site navigation, even a top-level GET, so a `Strict` state cookie would make every SSO login fail with a false "state mismatch" — indistinguishable from an actual CSRF attempt. `Lax` is sent on top-level cross-site GETs (exactly what an IdP redirect is) while still refusing it on a cross-site POST or embed.
 
-**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch — successfully authenticating at the IdP is not by itself a reason to override an administrator having deactivated the local account.
+**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
-**Trust assumption in step (2), stated explicitly**: linking by email trusts that the identity provider verifies email ownership before asserting an `email` claim — true of every mainstream IdP (Google, Microsoft Entra ID, Okta, Auth0), and the reason "Sign in with Google" account-linking works the same way everywhere. It would NOT be safe for a self-service IdP that lets a user register any email unverified. An administrator configuring a `sso_providers` row is vouching for that IdP's own email verification, the same trust already extended by choosing to enable JIT provisioning at all.
+Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again. A provider that has an `organization_name` links only accounts of that organization.
 
 ### Model
 
@@ -1171,12 +1171,12 @@ Managing devices and geofences follows the rule for editing the department itsel
 
 **Why `ComplianceEngine` and `constraintValidator` both have a min-rest/max-consecutive-days/max-weekly-hours check, and this is not the duplication it looks like.** They judge different things at different scopes: `ComplianceEngine` is an asymmetric, backward-looking check — one NEW candidate shift against a user's shifts that already exist, called synchronously outside any solve (a manual assignment, a shift swap); `constraintValidator` is a symmetric, whole-schedule check — every pairing among every shift ANY employee holds in one proposed solution, called only from inside the two scheduling engines and their parity suite. Forcing one shape onto the other would not simplify either: `ComplianceEngine` has no "whole schedule" to iterate, and `constraintValidator` has no "candidate vs. existing" asymmetry to preserve. What WAS genuine, accidental duplication — the overnight-aware shift-bounds/duration arithmetic each had reimplemented privately, the exact defect class `optimization/shiftTime.ts`'s own header warns about — is fixed: `ComplianceEngine` now imports `shiftBoundsMs`/`shiftMinutes`/`exceedsHours` from that module instead of keeping a fourth private copy of overnight-shift math.
 
-`policyKey` is a free-text field on the `policies` table — the catalog is not a fixed enum — but `PolicyValidator.evaluate()` only assigns real blocking behavior to specific keys:
+`PolicyService.create` and `update` accept only policies something enforces and answer `409` with the reason otherwise: a key that is not in this table, a working-time key outside the `global` scope, or a unit, schedule or template scope without its `scopeId`. The form offers the same combinations (`policyKeysFor` in `packages/shared`). A row saved before this check can be deactivated or deleted, not reactivated.
 
 | `policyKey` | Enforcement |
 |---|---|
 | `manual_assignment_locked` | **Enforced.** Blocks `POST /api/assignments` outright unless the target has an approved `PolicyExceptionRequest`. |
-| `min_rest_hours`, `max_hours_week`, `max_consecutive_days` | **Enforced.** A GLOBAL policy row for one of these keys now participates directly in `ComplianceEngine.evaluateAssignmentCompliance`'s resolution chain — see the rule-set section below. |
+| `min_rest_hours`, `max_hours_week`, `max_consecutive_days` | **Enforced, `global` scope only.** A policy row for one of these keys now participates directly in `ComplianceEngine.evaluateAssignmentCompliance`'s resolution chain — see the rule-set section below. |
 | `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. |
 | `staffing_min` | **Rejected at creation**, not silently accepted. It has no per-assignment meaning — adding one person to a shift can only move it toward a minimum, never away — and the actual minimum-staffing check already exists per-shift as `shifts.min_staff` / `shift_templates.min_staff`, enforced by both scheduling engines' `coverageShortfalls`. `PolicyService.create`/`update` reject this key outright (`ConflictError`) rather than storing a policy that would do nothing; the error message points the caller at `minStaff` on the shift/template instead. |
 
@@ -2005,9 +2005,9 @@ because every network request crosses exactly one nginx: the frontend's `/api`
 proxy, or `backend-lb` under this overlay (the two are siblings, not chained, so
 the overlay stays at one). Raise it by one for each further proxy chained in
 front, e.g. `2` behind a TLS terminator in front of the frontend. For the same
-reason the base file publishes the backend's own port on `127.0.0.1` only: a
-client that reached it directly could write its own `X-Forwarded-For` and pick
-the address it is limited under. The backend's built-in default stays `0`, for
+reason both layouts publish the API port on `127.0.0.1` only: a client that
+reached it directly could write its own `X-Forwarded-For` and pick the address
+it is limited under. Clients on the network use the frontend's port. The backend's built-in default stays `0`, for
 a process run with no proxy in front (`npm run dev`), where trusting a hop
 would let any client spoof its IP.
 `scripts/compose-config.test.mjs` asserts both, on the configuration Compose
@@ -2031,7 +2031,9 @@ ops/deploy/rolling-deploy.sh 2      # replica count (default 2)
 Compose has no native per-replica rolling update, so the script starts the new
 replicas beside the old ones and retires the old ones **by id**:
 
-1. build the new image and record the ids of the replicas running now;
+1. build the new image, record the ids of the replicas running now and run the
+   `migrate` service. A failed migration ends the deploy here, with the old
+   replicas still serving;
 2. `up --no-recreate --scale backend=<old + N>`: the old replicas are left
    untouched and only the added ones start, on the new image;
 3. wait until every **new** replica's own healthcheck reports `healthy` (an
@@ -2045,6 +2047,12 @@ replicas beside the old ones and retires the old ones **by id**:
    retries on another replica, POSTs included, because nothing was sent — then
    remove them;
 6. wait `DRAIN_SECONDS` again, so the proxies forget the old addresses.
+
+The old replicas keep serving on the migrated schema until step 5, so every
+migration must work with the version that is already running. Add a column or a
+table in one release; drop or rename what the old code reads in a later one, once
+no replica uses it. A migration that cannot do this needs a stop of the backend
+instead of a rolling deploy.
 
 Throughout, a poller sends a GET (`/health`) and a POST (`/auth/refresh` with
 no token, answered 401 without touching the database) every second, and the
@@ -2239,7 +2247,9 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
    mutations that invalidate the relevant key) rather than hand-written loading/error
    state in the component. Service modules call the generated typed client
    (`src/api/client`) where the endpoint exists in the OpenAPI spec.
-3. Add the route in `frontend/src/App.tsx`.
+3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it. The
+   router and the sidebar both read that table. Gate each control on the code its
+   endpoint requires with `can(user, 'code')` from `src/utils/permissions.ts`.
 4. Reuse the contract types: import request/response shapes from
    `@staff-scheduler/shared` or the generated `src/api/schema.ts`. Do not hand-copy
    backend types — the shared package exists precisely so they cannot drift.

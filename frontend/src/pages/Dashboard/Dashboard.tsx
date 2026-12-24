@@ -26,6 +26,7 @@ import React, { useState } from 'react';
 import { useLocation, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { formatCurrency, formatPercentage as fmtPct, formatTime } from '../../utils/format';
 import { useDashboardData, useAttentionItems, useRecentActivity } from '../../hooks/useDashboard';
 import QueryState from '../../components/QueryState';
@@ -56,12 +57,11 @@ const Dashboard: React.FC = () => {
   // Gating follows the permissions the server checks for the action itself,
   // not the matching read permission (#894): a reader offered "Add Employee"
   // or "Generate Schedule" is offered a button the server then refuses.
-  const can = (code: string) => user?.permissions?.includes(code) ?? false;
-  const canCreateShift = can('shift.manage');
-  const canAddEmployee = can('employee.manage');
-  const canGenerateSchedule = can('schedule.optimize');
-  const canViewReports = can('report.read');
-  const canReadAudit = can('audit.read');
+  const canCreateShift = can(user, 'shift.manage');
+  const canAddEmployee = can(user, 'employee.manage');
+  const canGenerateSchedule = can(user, 'schedule.optimize');
+  const canViewReports = can(user, 'report.read');
+  const canReadAudit = can(user, 'audit.read');
   const activityQuery = useRecentActivity(canReadAudit);
   const recentActivity = activityQuery.data ?? [];
   // A 404 from the audit endpoint means the audit module is disabled for this

@@ -11,7 +11,8 @@
 # STRATEGY: Compose has no native per-replica rolling update, so the script
 # starts the new replicas beside the old ones and then retires the old ones by
 # id:
-#   1. build the new image and record the ids of the replicas running now
+#   1. build the new image, record the ids of the replicas running now and apply
+#      the pending migrations; the deploy stops here if one fails
 #   2. scale up with --no-recreate, so the old replicas are left exactly as they
 #      are and only the added ones start on the new image
 #   3. wait until every NEW replica's own healthcheck reports healthy
@@ -20,6 +21,8 @@
 #      proxies retry the refused connection on another replica, and requests
 #      already in flight complete), then remove them
 #   6. wait out the TTL again, so the proxies have forgotten the old addresses
+# The old replicas serve on the migrated schema until step 5, so a migration must
+# work with the version already running (DOCUMENTATION.md, section 10a).
 # A poller sends a GET and a POST every second throughout and fails the deploy
 # if a single one was dropped, so "zero downtime" is verified, not assumed.
 #
@@ -97,6 +100,9 @@ cleanup() {
   rm -f "$POLL_LOG"
 }
 trap cleanup EXIT
+
+echo "[deploy] applying pending migrations"
+compose run --rm --no-deps migrate
 
 TARGET=$(( ${#OLD_IDS[@]} + REPLICAS ))
 echo "[deploy] starting ${REPLICAS} new replica(s) beside the old ones (${TARGET} in total)"
