@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen } from '../../test-utils/renderWithClient';
 import { MemoryRouter, Routes, Route } from 'react-router';
 
 import PermissionRoute from './PermissionRoute';
@@ -14,6 +14,11 @@ const mockUseAuth = jest.fn();
 
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
+}));
+
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
 }));
 
 const wrap = (ui: React.ReactElement, initialPath = '/protected') => (
@@ -128,6 +133,20 @@ describe('<PermissionRoute />', () => {
     render(wrap(<PermissionRoute><p>open content</p></PermissionRoute>));
 
     expect(screen.getByText('open content')).toBeInTheDocument();
+  });
+
+  it.each([
+    [['on_call'], 'on-call content'],
+    [[], 'dashboard'],
+  ])('with modules %p on, the page of a module shows %p', async (modules, text) => {
+    mockModules = modules;
+    mockUseAuth.mockReturnValue({ user: { id: 1 }, isAuthenticated: true, isLoading: false });
+
+    render(wrap(<PermissionRoute module="on_call"><p>on-call content</p></PermissionRoute>));
+
+    // Neither the page nor the redirect before the modules are known.
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('redirects to /login when user is not authenticated', () => {

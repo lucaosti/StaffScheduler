@@ -7,6 +7,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import MemberList from './MemberList';
 import type { OrgUnit, UserOrgUnit } from '../../services/orgService';
+import type { Employee } from '../../types';
 
 const makeUnit = (overrides: Partial<OrgUnit> = {}): OrgUnit => ({
   id: 1,
@@ -29,10 +30,16 @@ const makeMember = (overrides: Partial<UserOrgUnit> = {}): UserOrgUnit => ({
   ...overrides,
 });
 
+const people = [
+  { id: 10, firstName: 'Ada', lastName: 'Lovelace', isActive: true },
+  { id: 20, firstName: 'Grace', lastName: 'Hopper', isActive: true },
+] as Employee[];
+
 const defaultProps = {
   units: [makeUnit()],
   selectedUnitId: null,
   members: [],
+  people,
   busy: false,
   canManage: true,
   memberForm: { userId: '', isPrimary: false },
@@ -90,14 +97,13 @@ describe('<MemberList />', () => {
     expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
   });
 
-  it('renders a row for each member', () => {
-    const members = [
-      makeMember({ userId: 10 }),
-      makeMember({ id: 2, userId: 20 }),
-    ];
-    render(<MemberList {...defaultProps} selectedUnitId={1} members={members} />);
-    expect(screen.getByText('10')).toBeInTheDocument();
-    expect(screen.getByText('20')).toBeInTheDocument();
+  it('names each member, and offers to add only the others', () => {
+    render(<MemberList {...defaultProps} selectedUnitId={1} members={[makeMember({ userId: 10 })]} />);
+    expect(screen.getByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Ada Lovelace' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Person' }), { target: { value: '20' } });
+    expect(defaultProps.onMemberFormChange).toHaveBeenCalledWith({ userId: '20', isPrimary: false });
   });
 
   it('shows "primary" badge for primary members', () => {

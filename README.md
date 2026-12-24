@@ -66,12 +66,14 @@ Constraints, objective levels and the fallback rules are in
 ### Requests and approvals
 
 - Time off: request, approve or reject, cancel while pending. The optimizer and
-  manual assignment both respect approved absences.
+  manual assignment both respect approved absences. A manager can record a sick
+  call for someone else, and the shifts an absence leaves open are listed with a
+  link to staff them.
 - Shift swaps: the colleague accepts first, then a manager approves. An
   open-shift board lets a shift be offered and claimed.
 - Multi-step approval workflows, with approvers resolved from the org
-  structure, and delegation of decisions. Overdue steps escalate only when the
-  escalation endpoint is called: nothing in the application schedules it.
+  structure, and delegation of decisions. Overdue steps escalate on
+  their own to the next manager above.
 
 ### Workforce
 
@@ -88,13 +90,17 @@ Constraints, objective levels and the fallback rules are in
 
 ### Attendance
 
-Employees clock in and out, a manager approves or rejects each record, and the
-records can be exported.
+Employees clock in and out, and a manager corrects, approves or rejects each
+record. A timesheet shows the hours per person of an org unit: ordinary,
+overtime, night and Sunday. A manager closes a period to lock its hours, and the
+records and the hours of a closed period can be exported.
 
 ### Security and access control
 
 - A short-lived access token and a rotating refresh token in httpOnly cookies,
   with reuse detection and revocation on the server.
+- Invitations and password reset through one-time links, sent by email or,
+  without email, handed over by the administrator.
 - Two-factor authentication with TOTP and recovery codes, passkeys (WebAuthn)
   or one-time codes by email.
 - Configurable roles and permission codes, resolved from the database and
@@ -121,7 +127,8 @@ are API only.
 ### Optional modules
 
 An administrator turns a module on in Settings → Modules, for everyone or for
-one organization. While it is off, its API routes answer 404.
+one organization. While it is off, its pages are hidden and its API routes
+answer 404.
 
 | Module | What it adds | State |
 |---|---|---|
@@ -132,7 +139,7 @@ one organization. While it is off, its API routes answer 404.
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
 | Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has open defects ([#826](https://github.com/lucaosti/StaffScheduler/issues/826), [#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
@@ -413,7 +420,9 @@ Defaults worth knowing:
 |---|---|---|
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
+| `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
+| `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |
 | `RATE_LIMIT_ORG_MAX_REQUESTS` | `2000` | per-organization budget |
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |

@@ -24,9 +24,9 @@
  *
  * WHY THE MUTATIONS LIVE HERE (#844)
  * ----------------------------------
- * The page's create/generate/publish/archive actions used to call the services
- * directly with hand-kept loading flags, re-invoke a manual reload, and
- * invalidate only this page's key — leaving the Shifts page, the assignment
+ * The page's actions used to call the services directly with hand-kept
+ * loading flags, re-invoke a manual reload, and invalidate only this page's
+ * key — leaving the Shifts page, the assignment
  * screens and the dashboard stale after, say, a generate that created
  * assignments. They are now mutations that invalidate every view a schedule
  * change affects (`SCHEDULE_DEPENDENT_KEYS`). The generate mutation polls the
@@ -41,6 +41,8 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, ty
 import type { Schedule as ScheduleType, ScheduleWithShifts, Employee } from '../types';
 import * as scheduleService from '../services/scheduleService';
 import * as employeeService from '../services/employeeService';
+import * as shiftService from '../services/shiftService';
+import * as assignmentService from '../services/assignmentService';
 import * as departmentService from '../services/departmentService';
 import type { Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
@@ -67,7 +69,7 @@ export const schedulePageKey = ['schedule-page'] as const;
  */
 const SCHEDULE_DEPENDENT_KEYS = new Set(['schedule-page', 'shifts-page', 'shifts-range', 'assignments', 'dashboard', 'reports']);
 
-const invalidateScheduleDependents = (queryClient: QueryClient) =>
+export const invalidateScheduleDependents = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({
     predicate: (query) => SCHEDULE_DEPENDENT_KEYS.has(String(query.queryKey[0])),
   });
@@ -138,9 +140,11 @@ export function useScheduleShifts(
 
 /**
  * The engine-provenance subset of an optimization result the UI cares about.
- * Enough to tell the user whether they got the optimum or a signalled draft.
+ * Enough to tell the user whether they got the optimum, a signalled draft, or
+ * (`status: 'PROPOSED'`) a plan for a published schedule that awaits a decision.
  */
 export interface OptimizationOutcome {
+  status?: string;
   engine?: 'or-tools' | 'greedy';
   degraded?: boolean;
   degradedReason?: string;
@@ -211,7 +215,35 @@ const ensureSuccess = async <R extends { success: boolean; error?: { message?: s
   return response;
 };
 
-/** Create / generate / publish / archive, each refreshing every dependent view. */
+/** The undecided re-plan of a schedule, if any, with the shifts and the live assignments it would change. */
+export function useReplanReview(scheduleId: string | number) {
+  const filters = { scheduleId: Number(scheduleId) };
+  return useQuery({
+    queryKey: [...schedulePageKey, 'replan', scheduleId] as const,
+    queryFn: async () => {
+      const [proposals, shifts, assignments] = await Promise.all([
+        ensureSuccess(scheduleService.getReplanProposals(scheduleId)),
+        ensureSuccess(shiftService.getShifts(filters)),
+        ensureSuccess(assignmentService.getAssignments(filters)),
+      ]);
+      return {
+        proposal: proposals.data?.find((p) => p.status === 'pending') ?? null,
+        shifts: shifts.data ?? [],
+        assignments: (assignments.data ?? []).filter((a) => a.status !== 'cancelled'),
+      };
+    },
+    // A decision must never be taken on a cached, since superseded plan.
+    gcTime: 0,
+  });
+}
+
+export interface ReplanDecision {
+  scheduleId: string | number;
+  proposalId: number;
+  decision: 'apply' | 'reject';
+}
+
+/** Every change to a schedule, each refreshing every dependent view. */
 export function useScheduleMutations() {
   const queryClient = useQueryClient();
   const onSuccess = () => invalidateScheduleDependents(queryClient);
@@ -220,6 +252,29 @@ export function useScheduleMutations() {
     create: useMutation({
       mutationFn: (params: Parameters<typeof scheduleService.createSchedule>[0]) =>
         ensureSuccess(scheduleService.createSchedule(params)),
+      onSuccess,
+    }),
+    decideReplan: useMutation({
+      mutationFn: ({ scheduleId, proposalId, decision }: ReplanDecision) =>
+        ensureSuccess(
+          decision === 'apply'
+            ? scheduleService.applyReplanProposal(scheduleId, proposalId)
+            : scheduleService.rejectReplanProposal(scheduleId, proposalId)
+        ),
+      onSuccess,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, ...params }: { id: string | number } & Parameters<typeof scheduleService.updateSchedule>[1]) =>
+        ensureSuccess(scheduleService.updateSchedule(id, params)),
+      onSuccess,
+    }),
+    duplicate: useMutation({
+      mutationFn: ({ id, ...body }: { id: string | number } & Parameters<typeof scheduleService.duplicateSchedule>[1]) =>
+        ensureSuccess(scheduleService.duplicateSchedule(id, body)),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string | number) => ensureSuccess(scheduleService.deleteSchedule(id)),
       onSuccess,
     }),
     publish: useMutation({

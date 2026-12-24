@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
@@ -34,9 +34,13 @@ jest.mock('../../services/departmentService', () => ({
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
 
-// Always allow page render for role-gated UI.
+jest.mock('../../hooks/useOrg', () => ({
+  useOrgUnitsQuery: () => ({ data: { units: [{ id: 4, name: 'Clinic', isActive: true }] } }),
+}));
+
+let mockPermissions: string[];
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, email: 'admin@x', role: 'admin' } }),
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
 }));
 
 const Employees = require('./Employees').default;
@@ -62,6 +66,7 @@ const servePages = (people: { email: string; departmentIds?: number[]; [field: s
 
 describe('<Employees />', () => {
   beforeEach(() => {
+    mockPermissions = ['employee.read', 'employee.manage'];
     jest.spyOn(window, 'alert').mockImplementation(() => undefined);
 
     servePages([
@@ -100,7 +105,7 @@ describe('<Employees />', () => {
       },
     ]);
     mockGetDepartments.mockResolvedValue(ok([
-      { id: 1, name: 'Emergency Medicine', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      { id: 1, name: 'Emergency Medicine', orgUnitId: 7, isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
       { id: 2, name: 'Radiology', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
     ]));
     mockCreateEmployee.mockResolvedValue(ok({ id: 99 }));
@@ -110,6 +115,28 @@ describe('<Employees />', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('offers a reader no write action, on the list or when it is empty', async () => {
+    mockPermissions = ['employee.read'];
+    mockGetEmployeeSkills.mockResolvedValue(ok([{ id: 5, name: 'Triage', proficiencyLevel: 2 }]));
+    mockGetSkills.mockResolvedValue(ok([]));
+    render(<Employees />);
+    expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+
+    // The skills stay readable, without the controls that change them.
+    await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('Triage')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Level of Triage')).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: /remove|add/i })).not.toBeInTheDocument();
+
+    servePages([]);
+    cleanup();
+    render(<Employees />);
+    expect(await screen.findByText('No employees found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add/i })).not.toBeInTheDocument();
   });
 
   it('filters, opens modals, and triggers create/update/delete flows', async () => {
@@ -152,7 +179,8 @@ describe('<Employees />', () => {
     await userEvent.type(screen.getByLabelText(/^email \*/i), 'new@example.com');
     await userEvent.type(screen.getByLabelText(/first name/i), 'New');
     await userEvent.type(screen.getByLabelText(/last name/i), 'Person');
-    await userEvent.type(screen.getByLabelText(/initial password/i), 'Password1!');
+    await userEvent.click(screen.getByLabelText('Set an initial password'));
+    await userEvent.type(screen.getByLabelText('Initial password'), 'Password1!');
     await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '1');
     await userEvent.type(screen.getByLabelText(/^position$/i), 'Engineer');
     await userEvent.click(screen.getByRole('button', { name: /create employee/i }));
@@ -166,6 +194,8 @@ describe('<Employees />', () => {
     const sent = mockCreateEmployee.mock.calls[0][0];
     const parsed = createUserBody.safeParse(sent);
     expect(parsed.success).toBe(true);
+    // The department brings its own org unit, so none was asked for.
+    expect(sent).toMatchObject({ departmentIds: [1], orgUnitId: undefined });
 
     // The list now searches for the new person, whatever page they sort onto.
     await waitFor(() => expect(search).toHaveValue('new@example.com'));
@@ -180,6 +210,29 @@ describe('<Employees />', () => {
     expect(confirmModal).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
+  });
+
+  it('invites a new employee by default, and shows the link when the system sends no email', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    mockCreateEmployee.mockClear().mockResolvedValue(ok({ id: 99, email: 'new@example.com', invitationLink: link }));
+    render(<Employees />);
+    await userEvent.click(await screen.findByRole('button', { name: /add employee/i }));
+    await userEvent.type(screen.getByLabelText(/employee id/i), 'E-003');
+    await userEvent.type(screen.getByLabelText(/^email \*/i), 'new@example.com');
+    await userEvent.type(screen.getByLabelText(/first name/i), 'New');
+    await userEvent.type(screen.getByLabelText(/last name/i), 'Person');
+    // Radiology belongs to no org unit, so the form asks for one, as with no department.
+    expect(screen.getByLabelText('Org unit')).toBeRequired();
+    await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '1');
+    expect(screen.queryByLabelText('Org unit')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '2');
+    await userEvent.selectOptions(screen.getByLabelText('Org unit'), 'Clinic');
+    await userEvent.click(screen.getByRole('button', { name: /create employee/i }));
+
+    expect(await screen.findByLabelText(/give new@example\.com this one-time link/i)).toHaveValue(link);
+    const sent = JSON.parse(JSON.stringify(mockCreateEmployee.mock.calls[0][0]));
+    expect(createUserBody.parse(sent)).toEqual(sent);
+    expect(sent).toMatchObject({ sendInvitation: true, departmentIds: [2], orgUnitId: 4 });
   });
 
   describe('editing', () => {

@@ -250,6 +250,7 @@ async function routine(world: World, me: Actor, rng: Rng, ctx: RoundContext, tho
       policyId: ctx.exceptionPolicyId,
       targetType: 'user',
       targetId: me.userId,
+      userId: me.userId,
       reason: `[SIM] exception ${i + 1}`,
     });
     if (world.outcome(me, ex, 'policy_exception.create')) {

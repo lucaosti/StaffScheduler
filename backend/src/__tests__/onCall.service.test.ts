@@ -3,6 +3,7 @@
  */
 
 import { OnCallService } from '../services/OnCallService';
+import { driverDate } from './helpers/driverDate';
 
 const buildPeriodRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -139,9 +140,13 @@ describe('OnCallService.assign', () => {
   it('inserts an assignment and promotes period status when min_staff is reached', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 1, max_staff: 4, assigned_count: 1 }], null])
-      .mockResolvedValueOnce([{ insertId: 5 }, null]) // INSERT assignment
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // status promote
+      .mockResolvedValueOnce([
+        [{ id: 1, max_staff: 4, assigned_count: 1, date: driverDate('2026-05-01'), start_time: '20:00:00', end_time: '08:00:00' }],
+        null,
+      ])
+      .mockResolvedValueOnce([[], null]) // not assigned yet
+      .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null]) // INSERT assignment
+      .mockResolvedValue([{ affectedRows: 1, insertId: 1 }, null]); // status promote, notification
     execute.mockResolvedValueOnce([
       [
         {
@@ -159,6 +164,8 @@ describe('OnCallService.assign', () => {
     const service = new OnCallService(pool);
     const out = await service.assign(1, 7, 99);
     expect(out.userId).toBe(7);
+    const notice = conn.execute.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO notifications'));
+    expect(notice![1]).toEqual([7, 'on_call.assigned', 'You are on call', 'Assigned to you: on call 2026-05-01 20:00–08:00.', '/on-call']);
     expect(conn.commit).toHaveBeenCalled();
   });
 });

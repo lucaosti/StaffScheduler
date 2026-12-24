@@ -9,21 +9,24 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { OrgUnit } from '../../types';
+import { Employee, OrgUnit } from '../../types';
 import * as orgService from '../../services/orgService';
 import type { EmployeeLoan } from '../../services/orgService';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
+import { personName } from '../../utils/personName';
 import EmptyState from '../../components/EmptyState';
+import PersonOptions from '../../components/PersonOptions';
 
 interface Props {
   units: OrgUnit[];
   loans: EmployeeLoan[];
+  people: Employee[];
   refreshLoans: () => void;
   setError: (message: string | null) => void;
 }
 
-const LoansTab: React.FC<Props> = ({ units, loans, refreshLoans, setError }) => {
+const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setError }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canRequest = can(user, 'loan.request');
@@ -105,14 +108,16 @@ const LoansTab: React.FC<Props> = ({ units, loans, refreshLoans, setError }) => 
         {canRequest && (
           <form className="row g-2 mb-3" onSubmit={handleCreateLoan}>
             <div className="col-md-2">
-              <input
-                type="number"
-                className="form-control"
-                placeholder={t('orgManagement.loans.userIdPlaceholder')}
+              <select
+                className="form-select"
+                aria-label={t('departments.person')}
                 value={loanForm.userId}
                 onChange={(e) => setLoanForm({ ...loanForm, userId: e.target.value })}
                 required
-              />
+              >
+                <option value="">{t('departments.choosePerson')}</option>
+                <PersonOptions people={people} />
+              </select>
             </div>
             <div className="col-md-2">
               <select
@@ -198,7 +203,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, refreshLoans, setError }) => 
             <tbody>
               {loans.map((l) => (
                 <tr key={l.id}>
-                  <td>{l.userId}</td>
+                  <td>{personName(people, l.userId)}</td>
                   <td>
                     {t('orgManagement.loans.fromToValue', { from: l.fromOrgUnitId, to: l.toOrgUnitId })}
                   </td>

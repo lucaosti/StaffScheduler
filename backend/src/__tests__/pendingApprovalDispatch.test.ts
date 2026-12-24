@@ -24,6 +24,7 @@ const pool = {} as never;
 
 const basePa = {
   id: 1,
+  status: 'pending',
   timeOffRequestId: null,
   employeeLoanId: null,
   shiftSwapRequestId: null,
@@ -38,6 +39,16 @@ describe('dispatchPendingApprovalDecision', () => {
     await expect(dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null)).rejects.toThrow(
       'Pending approval not found'
     );
+  });
+
+  it('refuses a step already decided instead of deciding the next one', async () => {
+    (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
+      ...basePa,
+      status: 'approved',
+      timeOffRequestId: 7,
+    });
+    await expect(dispatchPendingApprovalDecision(pool, 1, 9, 'approved', null)).rejects.toThrow(/already approved/);
+    expect(TimeOffService.prototype.approve).not.toHaveBeenCalled();
   });
 
   it('throws when the row has no linked entity (all four FKs null)', async () => {

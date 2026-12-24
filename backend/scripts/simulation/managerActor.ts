@@ -496,7 +496,7 @@ export async function manage(world: World, dept: SimDepartment, ctx: RoundContex
   // A one-week delegation of time-off approval to a deputy in the unit.
   if (people.length > 0 && maybe(0.3) && (world.can(head, 'delegation.manage') || world.can(head, 'delegation.self'))) {
     const deputy = rng.pick(people);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 3600_000).toISOString();
     const del = await c.post<{ id: number }>('/delegations', {
       delegateeId: deputy.userId,
       permissionCodes: ['timeoff.approve'],
@@ -521,7 +521,7 @@ export async function probeScope(world: World, dept: SimDepartment, ctx: RoundCo
   const head = dept.head;
   const c = head.client;
   const rng = new Rng(ctx.runSeed).child(`probe:${head.userId}`);
-  const others = world.departments.filter((d) => d !== dept && !world.reaches(head, d.orgUnitId));
+  const others = world.departments.filter((d) => d !== dept && !world.reaches(head, 'schedule.manage', d.orgUnitId));
   if (others.length === 0) return;
   const other = rng.pick(others);
   const otherRound = rounds.get(other.departmentId);

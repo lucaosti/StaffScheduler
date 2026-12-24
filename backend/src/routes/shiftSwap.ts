@@ -60,16 +60,17 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
     res.status(201).json({ success: true, data: created });
   });
 
+  // The units whose offers a person may see and claim: their own, narrowed by
+  // a scoped role where one applies.
+  const boardUnits = async (user: User): Promise<number[]> => {
+    const scoped = scopeFor(user, 'schedule.read');
+    const own = await rbac.getUserOrgUnitSubtreeIds(user.id);
+    return scoped === null ? own : own.filter((unit) => scoped.includes(unit));
+  };
+
   router.get('/open', validateQuery(shiftSwapOpenListQuery), async (req: Request, res: Response) => {
-    const actor = req.user as User;
     const mine = res.locals.query.mine === '1';
-    // Same "units this caller may see" scope SwapCandidateService uses for
-    // its own candidate search — null means unrestricted, narrowed by a
-    // scoped role where one applies.
-    const scoped = scopeFor(actor, 'schedule.read');
-    const own = await rbac.getUserOrgUnitSubtreeIds(actor.id);
-    const orgUnitIds = scoped === null ? own : own.filter((unit) => scoped.includes(unit));
-    const listing = await offers.listOpenOffers(actor.id, orgUnitIds, mine);
+    const listing = await offers.listOpenOffers(req.user!.id, await boardUnits(req.user!), mine);
     res.json({ success: true, data: listing });
   });
 
@@ -79,6 +80,7 @@ export const createShiftSwapRouter = (pool: Pool): Router => {
       id,
       req.user!.id,
       res.locals.body.assignmentId,
+      await boardUnits(req.user!),
       (res.locals.body.notes as string | null | undefined) ?? null
     );
     res.status(201).json({ success: true, data: created });

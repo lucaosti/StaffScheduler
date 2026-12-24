@@ -13,8 +13,10 @@ export const SCOPE_LABEL_KEYS: Record<ApproverScope, string> = {
   policy_owner: 'admin.approvalWorkflows.scopes.policyOwner',
   unit_manager: 'admin.approvalWorkflows.scopes.unitManager',
   unit_manager_chain: 'admin.approvalWorkflows.scopes.managerChain',
+  unit_structure: 'admin.approvalWorkflows.scopes.unitStructure',
   company_role: 'admin.approvalWorkflows.scopes.companyRole',
   company_user: 'admin.approvalWorkflows.scopes.specificUser',
+  responsibility_rule: 'admin.approvalWorkflows.scopes.responsibilityRule',
 };
 
 interface Props {
@@ -90,6 +92,7 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                               <span className="badge bg-secondary me-2">{t(SCOPE_LABEL_KEYS[s.approverScope])}</span>
                               {s.approverRoleId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.rolePrefix', { id: s.approverRoleId })}</span>}
                               {s.approverUserId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.userPrefix', { id: s.approverUserId })}</span>}
+                              {s.approverPermissionCode && <code className="me-2">{s.approverPermissionCode}</code>}
                               {s.autoApproveForOwner && <span className="badge bg-success me-2">{t('admin.approvalWorkflows.autoApproveBadge')}</span>}
                               {s.escalateAfterHours != null && (
                                 <span className="text-muted">{t('admin.approvalWorkflows.escalateAfter', { hours: s.escalateAfterHours })}</span>

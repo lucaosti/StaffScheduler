@@ -15,14 +15,15 @@ import {
 } from '../services/ApprovalStateMachine';
 import { ConflictError } from '../errors';
 
-const TERMINAL: ApprovalState[] = ['approved', 'rejected', 'escalated'];
-const ACTIONS: ApprovalAction[] = ['approve', 'reject', 'escalate'];
+const TERMINAL: ApprovalState[] = ['approved', 'rejected', 'escalated', 'skipped'];
+const ACTIONS: ApprovalAction[] = ['approve', 'reject', 'escalate', 'skip'];
 
 describe('legal transitions from pending', () => {
   it.each([
     ['approve', 'approved'],
     ['reject', 'rejected'],
     ['escalate', 'escalated'],
+    ['skip', 'skipped'],
   ] as const)('pending --%s--> %s', (action, expected) => {
     expect(nextState('pending', action)).toBe(expected);
     expect(canTransition('pending', action)).toBe(true);

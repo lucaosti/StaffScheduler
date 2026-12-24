@@ -132,14 +132,7 @@ export const createCalendarRouter = (pool: Pool, readPool: Pool = pool): Router 
     // The owner's authority, resolved exactly as `authenticate` resolves a
     // session's — delegation scopes included — so a delegated read_all for one
     // unit does not publish the whole organization through a feed (#814 review).
-    const roles = await rbac.getUserRoles(ownerId);
-    const allowedOrgUnitIds = await rbac.computeAllowedOrgUnitIds(roles);
-    const owner = {
-      id: ownerId,
-      permissions,
-      allowedOrgUnitIds,
-      delegationScopes: await rbac.getEffectiveDelegationScopes(ownerId, allowedOrgUnitIds),
-    } as User;
+    const owner = { id: ownerId, permissions, permissionScopes: await rbac.getPermissionScopes(ownerId) } as User;
     const visibleOrgUnitIds = await resolveVisibleOrgUnits(rbac, {
       userId: ownerId,
       permissions,

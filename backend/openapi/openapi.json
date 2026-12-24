@@ -82,7 +82,7 @@
               },
               "details": {
                 "type": "array",
-                "description": "Field-level validation errors (present on VALIDATION_ERROR).",
+                "description": "Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID).",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -91,6 +91,10 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "row": {
+                      "type": "integer",
+                      "description": "Row number in the imported file."
                     }
                   }
                 }
@@ -735,6 +739,39 @@
                 "type": "null"
               }
             ]
+          },
+          "uncoveredShifts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shiftId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "date": {
+                  "type": "string"
+                },
+                "startTime": {
+                  "type": "string"
+                },
+                "endTime": {
+                  "type": "string"
+                },
+                "departmentName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "shiftId",
+                "date",
+                "startTime",
+                "endTime",
+                "departmentName"
+              ],
+              "additionalProperties": false
+            }
           },
           "createdAt": {
             "type": "string",
@@ -1771,6 +1808,32 @@
           "degraded"
         ],
         "additionalProperties": false
+      },
+      "AvailableEmployee": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "firstName",
+          "lastName",
+          "email"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -1832,7 +1895,8 @@
         "required": true,
         "schema": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 2147483647
         }
       }
     }
@@ -1990,10 +2054,16 @@
                 "properties": {
                   "changeType": {
                     "type": "string",
-                    "minLength": 1
+                    "enum": [
+                      "TimeOff.Request",
+                      "Loan.Request",
+                      "ShiftSwap.Request",
+                      "Policy.Exception"
+                    ]
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "steps": {
                     "minItems": 1,
@@ -2003,8 +2073,8 @@
                       "properties": {
                         "stepOrder": {
                           "type": "integer",
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "minimum": 1,
+                          "maximum": 127
                         },
                         "approverScope": {
                           "type": "string",
@@ -2012,8 +2082,10 @@
                             "policy_owner",
                             "unit_manager",
                             "unit_manager_chain",
+                            "unit_structure",
                             "company_role",
-                            "company_user"
+                            "company_user",
+                            "responsibility_rule"
                           ]
                         },
                         "approverRoleId": {
@@ -2021,7 +2093,7 @@
                             {
                               "type": "integer",
                               "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 2147483647
                             },
                             {
                               "type": "null"
@@ -2033,7 +2105,18 @@
                             {
                               "type": "integer",
                               "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "approverPermissionCode": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 80
                             },
                             {
                               "type": "null"
@@ -2047,8 +2130,8 @@
                           "anyOf": [
                             {
                               "type": "integer",
-                              "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "minimum": 1,
+                              "maximum": 2147483647
                             },
                             {
                               "type": "null"
@@ -2123,7 +2206,8 @@
                 "type": "object",
                 "properties": {
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "steps": {
                     "type": "array",
@@ -2132,8 +2216,8 @@
                       "properties": {
                         "stepOrder": {
                           "type": "integer",
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "minimum": 1,
+                          "maximum": 127
                         },
                         "approverScope": {
                           "type": "string",
@@ -2141,8 +2225,10 @@
                             "policy_owner",
                             "unit_manager",
                             "unit_manager_chain",
+                            "unit_structure",
                             "company_role",
-                            "company_user"
+                            "company_user",
+                            "responsibility_rule"
                           ]
                         },
                         "approverRoleId": {
@@ -2150,7 +2236,7 @@
                             {
                               "type": "integer",
                               "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 2147483647
                             },
                             {
                               "type": "null"
@@ -2162,7 +2248,18 @@
                             {
                               "type": "integer",
                               "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "approverPermissionCode": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 80
                             },
                             {
                               "type": "null"
@@ -2176,8 +2273,8 @@
                           "anyOf": [
                             {
                               "type": "integer",
-                              "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "minimum": 1,
+                              "maximum": 2147483647
                             },
                             {
                               "type": "null"
@@ -2211,6 +2308,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A step of the workflow is still in use."
           }
         }
       },
@@ -2228,6 +2328,9 @@
           "200": {
             "description": "Workflow deleted."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2236,6 +2339,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A step of the workflow is still in use."
           }
         }
       }
@@ -2285,7 +2391,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2294,7 +2400,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2303,7 +2409,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2312,7 +2418,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2333,7 +2439,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -2341,7 +2448,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -2351,7 +2459,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2423,15 +2531,16 @@
                   "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "reason": {
                     "type": "string",
@@ -2503,15 +2612,16 @@
                         "shiftId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "userId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "notes": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         }
                       },
                       "required": [
@@ -2554,7 +2664,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -2594,13 +2705,17 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
         "responses": {
           "200": {
             "description": "OK."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -2621,13 +2736,33 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "List of available employees."
+            "description": "List of available employees.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AvailableEmployee"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -2651,7 +2786,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -2692,7 +2828,8 @@
         "tags": [
           "Assignments"
         ],
-        "summary": "Update assignment status or notes",
+        "summary": "Update assignment notes",
+        "description": "The status changes only through `confirm`, `decline` and `complete`; sending one is refused.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -2705,23 +2842,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "pending",
-                      "confirmed",
-                      "completed",
-                      "cancelled"
-                    ]
-                  },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "reason": {
                     "type": "string",
                     "maxLength": 2000
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -2766,6 +2896,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
           }
         },
         "requestBody": {
@@ -2828,13 +2961,16 @@
             "description": "Completed."
           },
           "400": {
-            "description": "Assignment is not confirmed."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Assignment is neither confirmed nor completed."
           }
         }
       }
@@ -2856,13 +2992,16 @@
             "description": "Confirmed."
           },
           "400": {
-            "description": "Not in pending status."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not in pending status."
           }
         }
       }
@@ -2888,6 +3027,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not in pending or confirmed status."
           }
         }
       }
@@ -2906,7 +3048,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2915,7 +3057,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2942,7 +3084,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2951,7 +3093,8 @@
             "description": "Inclusive lower bound (YYYY-MM-DD).",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -2960,7 +3103,8 @@
             "description": "Inclusive upper bound (YYYY-MM-DD).",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -2987,7 +3131,7 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -2997,7 +3141,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -3068,7 +3212,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -3077,7 +3221,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -3104,7 +3248,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -3113,7 +3257,8 @@
             "description": "Inclusive lower bound (YYYY-MM-DD).",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -3122,7 +3267,8 @@
             "description": "Inclusive upper bound (YYYY-MM-DD).",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -3616,6 +3762,92 @@
         }
       }
     },
+    "/auth/password-reset/request": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request a password-reset email",
+        "description": "Emails a one-time link to the address if it belongs to an active account. The answer is the same whether or not it does, and when email is not configured (see `passwordResetAvailable` on `GET /system/info`).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Request received."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "description": "Throttled per client address and, for a request, per email address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Set a password with a one-time link",
+        "description": "Sets the password behind the link of a reset or an invitation, uses the link up and ends every session of the account. An invalid, expired, replaced or used token, and one of a deactivated account, all answer the same 400. Does not sign in.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Password set."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "description": "Throttled per client address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/refresh": {
       "post": {
         "tags": [
@@ -3763,7 +3995,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -3790,7 +4024,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -3874,7 +4110,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -4040,7 +4278,7 @@
           "Dashboard"
         ],
         "summary": "Understaffed shifts and aging pending approvals",
-        "description": "A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Visibility mirrors the rest of the app — without `report.read`, understaffed shifts are limited to the org units the caller belongs to; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.",
+        "description": "A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Understaffed shifts are limited to the org units the caller holds `report.read` for, or belongs to when they do not hold it; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.",
         "responses": {
           "200": {
             "description": "OK."
@@ -4065,7 +4303,7 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "description": "Aggregate counters for the landing dashboard. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`."
+        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`."
       }
     },
     "/delegations": {
@@ -4100,25 +4338,28 @@
                   "delegateeId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "permissionCodes": {
                     "minItems": 1,
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   },
                   "expiresAt": {
                     "type": "string",
-                    "minLength": 1
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
                   "scopeOrgUnitId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -4129,7 +4370,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -4256,6 +4497,7 @@
           "Departments"
         ],
         "summary": "List departments",
+        "description": "The departments of the org units the caller manages, and the ones they head or belong to. `settings.manage` lists every department in its scope.",
         "parameters": [
           {
             "name": "search",
@@ -4291,7 +4533,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ],
@@ -4336,20 +4578,22 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "managerId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "orgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   }
                 },
                 "required": [
@@ -4417,20 +4661,22 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "managerId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "orgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "isActive": {
                     "type": "boolean"
@@ -4617,7 +4863,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -4693,7 +4941,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -4734,7 +4984,7 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   }
                 },
                 "required": [
@@ -4753,6 +5003,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -4772,7 +5025,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -4834,7 +5089,7 @@
           "Directory"
         ],
         "summary": "Bulk import from vCard",
-        "description": "Admin only. Existing emails are skipped.",
+        "description": "Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4846,14 +5101,22 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "vcf",
-                  "defaultPassword"
+                  "orgUnitId"
                 ]
               }
             }
@@ -4862,6 +5125,9 @@
         "responses": {
           "200": {
             "description": "Inserted and skipped counts."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4904,6 +5170,9 @@
           "200": {
             "description": "Profile."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -4942,9 +5211,13 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "minLength": 1
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9_-]+$"
                         },
-                        "value": {}
+                        "value": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
                       },
                       "required": [
                         "key",
@@ -5031,6 +5304,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -5053,8 +5329,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           }
         ],
@@ -5074,6 +5349,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5127,7 +5405,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -5183,7 +5461,7 @@
           "Employees"
         ],
         "summary": "Create employee profile",
-        "description": "Creates the employee record for an existing user. Requires `employee.manage`.",
+        "description": "Creates the employee record for an existing user. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5193,6 +5471,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -5200,55 +5479,68 @@
                     "type": "string",
                     "minLength": 8
                   },
+                  "sendInvitation": {
+                    "type": "boolean"
+                  },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 20
                   },
                   "position": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "hourlyRate": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 99999999.99
                   },
                   "departmentIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
+                  },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
                   },
                   "skillIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   }
                 },
                 "required": [
                   "email",
-                  "password",
                   "firstName",
                   "lastName"
                 ]
@@ -5285,7 +5577,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -5341,6 +5634,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -5350,40 +5644,54 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "position": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "hourlyRate": {
                     "anyOf": [
                       {
                         "type": "number",
-                        "minimum": 0
+                        "minimum": 0,
+                        "maximum": 99999999.99
                       },
                       {
                         "type": "null"
@@ -5395,7 +5703,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "isActive": {
@@ -5519,7 +5827,7 @@
                   "skillId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "proficiencyLevel": {
                     "type": "integer",
@@ -5564,7 +5872,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -5664,7 +5973,7 @@
           "Import"
         ],
         "summary": "Bulk import employees from CSV/JSON",
-        "description": "Admin only. Idempotent by email — existing employees are updated.",
+        "description": "Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5676,14 +5985,22 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "defaultPassword": {
                     "type": "string",
                     "minLength": 8
+                  },
+                  "sendInvitation": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "csv",
-                  "defaultPassword"
+                  "orgUnitId"
                 ]
               }
             }
@@ -5692,6 +6009,9 @@
         "responses": {
           "200": {
             "description": "Import result."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5708,7 +6028,7 @@
           "Import"
         ],
         "summary": "Bulk import shifts",
-        "description": "Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written.",
+        "description": "Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5732,6 +6052,9 @@
           "200": {
             "description": "Import result."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -5753,6 +6076,23 @@
         "responses": {
           "200": {
             "description": "Module list with enabled/disabled state."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/modules/enabled": {
+      "get": {
+        "tags": [
+          "Modules"
+        ],
+        "summary": "List the codes of the modules that are on for the caller",
+        "description": "Any signed-in user. The caller's organization override wins over the global switch.",
+        "responses": {
+          "200": {
+            "description": "Module codes."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5791,7 +6131,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -5897,7 +6237,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -6055,6 +6395,9 @@
           "200": {
             "description": "Marked as read."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6076,7 +6419,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -6084,7 +6428,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -6114,7 +6459,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -6131,7 +6476,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -6139,7 +6485,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -6171,11 +6518,12 @@
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "date": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "startTime": {
                     "type": "string",
@@ -6190,7 +6538,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -6200,15 +6548,16 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -6276,7 +6625,8 @@
                 "properties": {
                   "date": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "startTime": {
                     "type": "string",
@@ -6289,17 +6639,22 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "status": {
@@ -6347,6 +6702,9 @@
           "200": {
             "description": "Period deleted."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6380,12 +6738,17 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -6425,13 +6788,17 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
         "responses": {
           "200": {
             "description": "Assignment removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6491,7 +6858,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -6500,7 +6867,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -6509,7 +6876,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -6539,28 +6906,31 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "fromOrgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "toOrgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "reason": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -6583,6 +6953,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -6663,6 +7036,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The loan is no longer pending."
           }
         }
       }
@@ -6750,17 +7126,19 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "parentId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -6772,7 +7150,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -6796,6 +7174,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -6866,12 +7247,18 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "parentId": {
@@ -6879,7 +7266,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -6891,7 +7278,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -6915,6 +7302,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       },
@@ -6937,6 +7327,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The unit has sub-units, members, loans or responsibility rules. Deactivate it instead."
           }
         }
       }
@@ -6985,7 +7378,7 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "isPrimary": {
                     "type": "boolean"
@@ -7065,14 +7458,16 @@
           "Org Units"
         ],
         "summary": "Chain of superiors for a user",
-        "description": "Walks up from the target user's primary org unit to the root, resolving each unit's manager. Open to any authenticated user, same visibility as the rest of the org tree.",
+        "description": "Walks up from the target user's primary org unit to the root, resolving each unit's manager. Reading someone else's requires `org_unit.read` over a unit they belong to; reading your own needs nothing beyond being authenticated.",
         "parameters": [
           {
             "name": "userId",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7085,6 +7480,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -7106,7 +7507,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7143,7 +7545,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7267,13 +7670,16 @@
           "Integrations"
         ],
         "summary": "Trigger a payroll export",
-        "description": "Queues a payroll export job for the given pay period; PayrollExportWorker delivers it asynchronously to the provider, with retry.",
+        "description": "Queues an export of the hours in the attendance periods closed inside the range; PayrollExportWorker delivers it asynchronously to the provider, with retry.",
         "responses": {
           "202": {
             "description": "The queued job."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "No closed attendance period with hours in this range."
           }
         },
         "requestBody": {
@@ -7285,11 +7691,13 @@
                 "properties": {
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "provider": {
                     "type": "string",
@@ -7319,7 +7727,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7396,7 +7806,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -7405,13 +7815,19 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "policyValue": {},
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -7461,7 +7877,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -7479,7 +7895,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -7497,7 +7913,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ]
@@ -7517,28 +7933,40 @@
                   "policyId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "targetType": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 60
                   },
                   "targetId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
+                  },
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
                   },
                   "reason": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
                 "required": [
                   "policyId",
                   "targetType",
-                  "targetId"
+                  "targetId",
+                  "userId"
                 ]
               }
             }
@@ -7550,6 +7978,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "No approver can be found."
           }
         }
       }
@@ -7693,7 +8130,7 @@
           "Policies"
         ],
         "summary": "Validate assignment against policies",
-        "description": "Dry-runs policy checks without creating an assignment. Returns violations.",
+        "description": "Dry-runs policy checks without creating an assignment. Returns violations. Requires `assignment.manage` over the shift and the person.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7704,12 +8141,12 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   }
                 },
                 "required": [
@@ -7726,6 +8163,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -7781,7 +8224,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -7790,13 +8233,19 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "policyValue": {},
                   "description": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "isActive": {
@@ -7877,7 +8326,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "avoidShifts": {
@@ -7885,13 +8334,18 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -7922,7 +8376,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7953,7 +8408,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -7969,7 +8425,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "avoidShifts": {
@@ -7977,22 +8433,29 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "maxHoursPerWeek": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 168
                   },
                   "minHoursPerWeek": {
-                    "type": "number",
-                    "minimum": 0
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 168
                   },
                   "maxConsecutiveDays": {
                     "type": "integer",
@@ -8033,33 +8496,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -8068,7 +8519,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8106,7 +8557,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8139,33 +8592,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -8174,7 +8615,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8210,33 +8651,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -8245,7 +8674,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8272,33 +8701,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -8307,7 +8724,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8364,7 +8781,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8425,7 +8842,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -8440,14 +8857,14 @@
                   "responsibleOrgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "delegatedToRoleId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -8458,7 +8875,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -8515,7 +8932,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -8523,7 +8940,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           },
           {
@@ -8531,7 +8948,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           }
         ],
@@ -8563,7 +8980,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8594,7 +9013,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8619,7 +9040,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -8634,14 +9055,14 @@
                   "responsibleOrgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "delegatedToRoleId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -8652,7 +9073,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -8697,7 +9118,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8765,15 +9188,19 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "permissionCodes": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   }
                 },
@@ -8811,7 +9238,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8843,7 +9271,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -8857,14 +9286,14 @@
                   "roleId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "scopeOrgUnitId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -8872,16 +9301,22 @@
                     ]
                   },
                   "expiresAt": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "justification": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -8897,8 +9332,29 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Role granted."
+          "201": {
+            "description": "Role granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "assigned": {
+                          "type": "integer",
+                          "description": "Number of users who received the role."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -8929,7 +9385,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -8938,7 +9395,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -8947,7 +9405,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ],
@@ -9029,15 +9487,19 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 80
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "permissionCodes": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   }
                 }
@@ -9048,6 +9510,9 @@
         "responses": {
           "200": {
             "description": "Updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9097,7 +9562,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -9117,7 +9582,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -9125,7 +9591,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -9134,7 +9601,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -9189,38 +9656,42 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "templateIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "previousScheduleId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -9251,6 +9722,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "409": {
             "description": "Overlapping schedule exists for this department and date range."
           }
@@ -9270,7 +9744,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -9297,7 +9772,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -9342,7 +9818,7 @@
           "Schedules"
         ],
         "summary": "Update schedule",
-        "description": "Updates name, dates, notes, or status. Requires `schedule.manage`. Archived schedules cannot be modified.",
+        "description": "Updates name, dates or notes. The status changes only through `publish` and `archive`; sending one is refused. Requires `schedule.manage`. Archived schedules cannot be modified.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9357,45 +9833,42 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "draft",
-                      "published",
-                      "archived"
-                    ]
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "previousScheduleId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -9415,6 +9888,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`)."
           }
         }
       },
@@ -9433,9 +9909,6 @@
           "200": {
             "description": "Deleted."
           },
-          "400": {
-            "description": "Schedule is not in draft status."
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -9444,6 +9917,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is not a draft, or swap requests or attendance refer to its assignments."
           }
         }
       }
@@ -9472,6 +9948,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not a draft or published schedule, or some of its assignments are still pending."
           }
         }
       }
@@ -9497,15 +9976,18 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   }
                 },
                 "required": [
@@ -9529,6 +10011,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The new period overlaps another draft or published schedule of the department (`CONFLICT`)."
           }
         }
       }
@@ -9551,7 +10036,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenerationResult"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/GenerationResult"
+                    }
+                  }
                 }
               }
             }
@@ -9681,7 +10174,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -9737,7 +10231,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -9796,7 +10291,7 @@
             "description": "Published."
           },
           "400": {
-            "description": "No shifts or wrong status."
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9806,6 +10301,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule has no shifts or is not a draft."
           }
         },
         "requestBody": {
@@ -9887,15 +10385,17 @@
                   "templateId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "daysOfWeek": {
                     "minItems": 1,
@@ -10207,7 +10707,8 @@
                 "type": "object",
                 "properties": {
                   "value": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -10298,7 +10799,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -10327,15 +10828,16 @@
                   "requesterAssignmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "targetAssignmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -10355,6 +10857,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -10421,7 +10926,7 @@
                   "assignmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
                     "anyOf": [
@@ -10483,7 +10988,7 @@
                   "assignmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "notes": {
                     "anyOf": [
@@ -10587,6 +11092,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The swap no longer waits for this answer, or no approver can be found."
           }
         },
         "requestBody": {
@@ -10766,7 +11274,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -10775,7 +11283,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -10783,7 +11291,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -10791,7 +11300,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -10799,7 +11309,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -10821,7 +11332,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -10888,16 +11399,17 @@
                   "scheduleId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "date": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "startTime": {
                     "type": "string",
@@ -10910,17 +11422,17 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "templateId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "requiredSkills": {
                     "type": "array",
@@ -10930,7 +11442,7 @@
                         "skillId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "minProficiency": {
                           "anyOf": [
@@ -10975,7 +11487,8 @@
                     }
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -11024,7 +11537,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -11058,7 +11572,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -11108,15 +11623,17 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "startTime": {
                     "type": "string",
@@ -11129,12 +11646,12 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "requiredSkills": {
                     "type": "array",
@@ -11144,7 +11661,7 @@
                         "skillId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "minProficiency": {
                           "anyOf": [
@@ -11259,10 +11776,12 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "startTime": {
                     "type": "string",
@@ -11275,12 +11794,12 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "requiredSkills": {
                     "type": "array",
@@ -11290,7 +11809,7 @@
                         "skillId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "minProficiency": {
                           "anyOf": [
@@ -11401,6 +11920,9 @@
           "200": {
             "description": "Shift object."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -11428,7 +11950,8 @@
                 "properties": {
                   "date": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "startTime": {
                     "type": "string",
@@ -11441,12 +11964,12 @@
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "maxStaff": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "status": {
                     "type": "string",
@@ -11465,7 +11988,7 @@
                         "skillId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "minProficiency": {
                           "anyOf": [
@@ -11510,9 +12033,14 @@
                     }
                   },
                   "notes": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -11563,6 +12091,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
           }
         }
       }
@@ -11581,7 +12112,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -11591,7 +12122,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -11601,7 +12133,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -11614,6 +12147,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -11750,6 +12289,9 @@
         "responses": {
           "200": {
             "description": "The override row."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -11946,7 +12488,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -11981,7 +12523,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -12011,7 +12555,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -12095,7 +12641,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -12122,7 +12668,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -12148,7 +12696,7 @@
           "System"
         ],
         "summary": "Runtime metadata",
-        "description": "Returns mode (production | demo | development), version, and active modules. No authentication required.",
+        "description": "Returns `mode` (production | demo | development) and `passwordResetAvailable`, whether this deployment can email a password-reset link. No authentication required.",
         "security": [],
         "responses": {
           "200": {
@@ -12180,7 +12728,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -12209,6 +12757,7 @@
           "Time Off"
         ],
         "summary": "Create time-off request",
+        "description": "Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12216,13 +12765,20 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "type": {
                     "type": "string",
@@ -12234,7 +12790,8 @@
                     ]
                   },
                   "reason": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 },
                 "required": [
@@ -12247,13 +12804,22 @@
         },
         "responses": {
           "201": {
-            "description": "Request created with status `pending`."
+            "description": "Request created with status `pending`, or absence recorded with status `approved`."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "No approver can be found, or the dates are in the wrong order. An absence recorded for someone else also conflicts with one already recorded for the same dates."
           }
         }
       }
@@ -12298,6 +12864,9 @@
           "200": {
             "description": "Approved."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -12306,6 +12875,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is already decided, or cannot be applied any more."
           }
         },
         "requestBody": {
@@ -12356,6 +12928,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is no longer pending."
           }
         }
       }
@@ -12486,7 +13061,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -12503,7 +13078,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -12511,7 +13087,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -12542,7 +13119,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -12551,7 +13129,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -12560,13 +13139,233 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ],
         "responses": {
           "200": {
             "description": "Cost estimate."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/attendance/timesheet": {
+      "get": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Hours worked per person of an org unit",
+        "description": "Requires `attendance.read`. Counts approved records: total, ordinary, overtime, night and Sunday hours. A closed period answers with the hours stored when it was closed.",
+        "parameters": [
+          {
+            "name": "orgUnitId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hours per person and the number of records still pending."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/attendance/periods": {
+      "get": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "List closed attendance periods",
+        "description": "Requires `attendance.read`.",
+        "responses": {
+          "200": {
+            "description": "Closed periods, newest first."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Close an attendance period",
+        "description": "Requires `attendance.approve`. Stores the hours of the people of the unit; their records of those days can no longer be corrected.",
+        "responses": {
+          "201": {
+            "description": "Period closed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The period overlaps a closed one, has pending records, or the unit has no people."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  }
+                },
+                "required": [
+                  "orgUnitId",
+                  "startDate",
+                  "endDate"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/attendance/periods/{id}": {
+      "delete": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Reopen a closed attendance period",
+        "description": "Requires `attendance.approve`. The stored hours are kept in the audit log.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Period reopened."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/attendance/periods/{id}/export": {
+      "get": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Export the hours of a closed attendance period as CSV",
+        "description": "Requires `attendance.read`. One row per person with the hours by category. Audited.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matching rows as a UTF-8 CSV attachment (BOM included, CRLF line endings).",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -12718,6 +13517,72 @@
         }
       }
     },
+    "/attendance/{id}/correct": {
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Correct the times of an attendance record",
+        "description": "Requires `attendance.approve`. The record becomes pending again; the old times and the reason are kept in the audit log.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Corrected."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The times overlap another record of the same person, or the days are in a closed period."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clockIn": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "clockOut": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "clockIn",
+                  "clockOut",
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/time-off/{id}/reject": {
       "post": {
         "tags": [
@@ -12756,11 +13621,20 @@
           "200": {
             "description": "Rejected."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is already decided, or cannot be applied any more."
           }
         }
       }
@@ -12771,7 +13645,7 @@
           "Users"
         ],
         "summary": "List users",
-        "description": "Returns the user directory. Callers holding `user.read_all` get the complete, unscoped list; everyone else receives only users in departments they manage.",
+        "description": "Returns the user directory. Callers holding `user.read_all` get every user in that permission's scope; everyone else receives only users in departments they manage, within the scope of `user.read`.",
         "parameters": [
           {
             "name": "search",
@@ -12797,7 +13671,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -12824,7 +13698,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -12872,7 +13746,7 @@
           "Users"
         ],
         "summary": "Create user",
-        "description": "Creates a new user account. Requires admin permissions.",
+        "description": "Creates a new user account. Requires admin permissions. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12882,6 +13756,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -12889,55 +13764,68 @@
                     "type": "string",
                     "minLength": 8
                   },
+                  "sendInvitation": {
+                    "type": "boolean"
+                  },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 20
                   },
                   "position": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "hourlyRate": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 99999999.99
                   },
                   "departmentIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
+                  },
+                  "orgUnitId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
                   },
                   "skillIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   }
                 },
                 "required": [
                   "email",
-                  "password",
                   "firstName",
                   "lastName"
                 ]
@@ -13004,6 +13892,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
+                    "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
@@ -13013,40 +13902,54 @@
                   },
                   "firstName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "lastName": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "roleIds": {
                     "type": "array",
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "employeeId": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "phone": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "position": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "hourlyRate": {
                     "anyOf": [
                       {
                         "type": "number",
-                        "minimum": 0
+                        "minimum": 0,
+                        "maximum": 99999999.99
                       },
                       {
                         "type": "null"
@@ -13058,7 +13961,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "isActive": {
@@ -13122,6 +14025,40 @@
         }
       }
     },
+    "/users/{id}/invitation": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Invite a user to choose a password",
+        "description": "Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation sent, or link returned."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The account is deactivated or has already signed in (`CONFLICT`)."
+          }
+        }
+      }
+    },
     "/roles/bulk-assign": {
       "post": {
         "tags": [
@@ -13147,7 +14084,7 @@
                   "roleId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "userIds": {
                     "minItems": 1,
@@ -13156,7 +14093,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "scopeOrgUnitId": {
@@ -13164,7 +14101,7 @@
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -13172,16 +14109,22 @@
                     ]
                   },
                   "expiresAt": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "justification": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -13354,7 +14297,7 @@
                     "items": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 2147483647
                     }
                   },
                   "permissionCodes": {
@@ -13370,14 +14313,14 @@
                   "responsibleOrgUnitId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "delegatedToRoleId": {
                     "anyOf": [
                       {
                         "type": "integer",
                         "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 2147483647
                       },
                       {
                         "type": "null"
@@ -13388,7 +14331,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 1000
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -13618,6 +14561,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -13679,6 +14625,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -13761,7 +14710,7 @@
                   "targetUserId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   }
                 },
                 "required": [
@@ -13930,6 +14879,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -13970,6 +14922,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -14043,8 +14998,8 @@
                     "anyOf": [
                       {
                         "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "minimum": 1,
+                        "maximum": 168
                       },
                       {
                         "type": "null"
@@ -14056,7 +15011,7 @@
                       {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 168
                       },
                       {
                         "type": "null"
@@ -14211,8 +15166,8 @@
                     "anyOf": [
                       {
                         "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
+                        "minimum": 1,
+                        "maximum": 168
                       },
                       {
                         "type": "null"
@@ -14224,7 +15179,7 @@
                       {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 168
                       },
                       {
                         "type": "null"
@@ -14309,7 +15264,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -14335,7 +15291,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -14366,17 +15323,19 @@
                   "contractId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "effectiveFrom": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "effectiveTo": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                       },
                       {
                         "type": "null"
@@ -14416,7 +15375,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ]
@@ -14451,12 +15410,12 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "otherUserId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "kind": {
                     "type": "string",
@@ -14612,7 +15571,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -14621,7 +15581,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -14879,33 +15840,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -14914,7 +15863,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -14963,33 +15912,21 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
             "name": "endDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -14998,7 +15935,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15129,7 +16066,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15210,7 +16147,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15219,7 +16156,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15278,7 +16216,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15287,7 +16225,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15295,7 +16233,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15303,7 +16242,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15311,7 +16251,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15333,7 +16274,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15394,7 +16335,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15403,7 +16344,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15412,7 +16353,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15421,7 +16362,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15442,7 +16383,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15450,7 +16392,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15459,7 +16402,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15520,7 +16463,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15537,7 +16480,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15545,7 +16489,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           },
           {
@@ -15606,7 +16551,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           },
           {
@@ -15636,7 +16581,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -15706,7 +16653,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -15715,7 +16664,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -15738,6 +16688,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -15783,7 +16736,8 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 2147483647
             }
           },
           {
@@ -15791,7 +16745,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -15834,7 +16789,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
             }
           }
         ],
@@ -16087,15 +17043,27 @@
                     ]
                   },
                   "minValue": {
-                    "type": [
-                      "number",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -9999999999.99,
+                        "maximum": 9999999999.99
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "maxValue": {
-                    "type": [
-                      "number",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -9999999999.99,
+                        "maximum": 9999999999.99
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "pattern": {
@@ -16285,7 +17253,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
             }
           }
         ],
@@ -16351,7 +17321,7 @@
           "Employees"
         ],
         "summary": "Batch-create employees",
-        "description": "Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`.",
+        "description": "Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required per employee; an invited one carries `invitationLink`, as on `POST /employees`.",
         "responses": {
           "207": {
             "description": "Multi-status: one outcome per input row."
@@ -16382,6 +17352,7 @@
                       "properties": {
                         "email": {
                           "type": "string",
+                          "maxLength": 255,
                           "format": "email",
                           "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                         },
@@ -16389,55 +17360,68 @@
                           "type": "string",
                           "minLength": 8
                         },
+                        "sendInvitation": {
+                          "type": "boolean"
+                        },
                         "firstName": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "maxLength": 100
                         },
                         "lastName": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "maxLength": 100
                         },
                         "roleIds": {
                           "type": "array",
                           "items": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
+                            "maximum": 2147483647
                           }
                         },
                         "employeeId": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 50
                         },
                         "phone": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 20
                         },
                         "position": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 100
                         },
                         "hourlyRate": {
                           "type": "number",
-                          "minimum": 0
+                          "minimum": 0,
+                          "maximum": 99999999.99
                         },
                         "departmentIds": {
                           "type": "array",
                           "items": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
+                            "maximum": 2147483647
                           }
+                        },
+                        "orgUnitId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 2147483647
                         },
                         "skillIds": {
                           "type": "array",
                           "items": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
+                            "maximum": 2147483647
                           }
                         }
                       },
                       "required": [
                         "email",
-                        "password",
                         "firstName",
                         "lastName"
                       ]
@@ -16491,15 +17475,16 @@
                         "shiftId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "userId": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
+                          "maximum": 2147483647
                         },
                         "notes": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         },
                         "reason": {
                           "type": "string",
@@ -16566,6 +17551,7 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "keys": {
@@ -16573,11 +17559,13 @@
                     "properties": {
                       "p256dh": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 255
                       },
                       "auth": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 255
                       }
                     },
                     "required": [
@@ -16621,6 +17609,7 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   }
                 },
@@ -16667,7 +17656,8 @@
                   },
                   "token": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
@@ -16705,7 +17695,8 @@
                 "properties": {
                   "token": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
@@ -16764,6 +17755,7 @@
                 "properties": {
                   "url": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "eventTypes": {
@@ -16826,6 +17818,7 @@
                 "properties": {
                   "url": {
                     "type": "string",
+                    "maxLength": 500,
                     "format": "uri"
                   },
                   "eventTypes": {
@@ -16857,6 +17850,9 @@
         "responses": {
           "200": {
             "description": "Deleted."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -16937,7 +17933,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             }
           }
         ]
@@ -16975,19 +17971,22 @@
                   "departmentId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "startDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "endDate": {
                     "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "targetAmount": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 99999999.99
                   }
                 },
                 "required": [
@@ -17066,7 +18065,8 @@
                 "properties": {
                   "targetAmount": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 99999999.99
                   }
                 },
                 "required": [

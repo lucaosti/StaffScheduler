@@ -3,7 +3,7 @@
  *
  * This is the one endpoint where an ordinary employee learns about a
  * colleague's assignment, so what it is bounded by is the whole design.
- * `allowedOrgUnitIds` is NULL for anyone whose roles carry no scope, and NULL
+ * The scope of a permission is NULL for anyone whose roles carry no scope, and NULL
  * means UNRESTRICTED — so reaching for it alone would answer the question
  * across the entire organization for every employee.
  *
@@ -12,6 +12,7 @@
 
 import express from 'express';
 import request from 'supertest';
+import { orgWide } from './helpers/permissions';
 
 export {};
 
@@ -52,20 +53,20 @@ const mountApp = () => {
 beforeEach(() => {
   forAssignment.mockReset().mockResolvedValue({ candidates: [], truncated: false });
   getUserOrgUnitSubtreeIds.mockReset().mockResolvedValue([3, 4]);
-  currentUser = { id: 7, permissions: [], allowedOrgUnitIds: null };
+  currentUser = { id: 7, ...orgWide(['schedule.read']) };
 });
 
 describe('GET /assignments/:id/swap-candidates', () => {
   it('bounds an ordinary employee by the units they belong to', async () => {
     const res = await request(mountApp()).get('/api/assignments/1/swap-candidates');
     expect(res.status).toBe(200);
-    // `allowedOrgUnitIds` is null here — unrestricted authority — and using it
+    // The role scope is null here — unrestricted authority — and using it
     // would answer for the whole organization.
     expect(forAssignment).toHaveBeenCalledWith(1, 7, [3, 4]);
   });
 
   it('lets a scoped role narrow membership, never widen it', async () => {
-    currentUser = { id: 7, permissions: [], allowedOrgUnitIds: [4, 9] };
+    currentUser = { id: 7, permissions: ['schedule.read'], permissionScopes: { 'schedule.read': [4, 9] } };
     await request(mountApp()).get('/api/assignments/1/swap-candidates');
     // Membership says 3 and 4; the role scope says 4 and 9. A scoped role must
     // not become a way to see somewhere the person does not belong.
@@ -73,14 +74,14 @@ describe('GET /assignments/:id/swap-candidates', () => {
   });
 
   it('skips the membership lookup for a planner', async () => {
-    currentUser = { id: 7, permissions: ['assignment.manage'], allowedOrgUnitIds: null };
+    currentUser = { id: 7, ...orgWide(['assignment.manage']) };
     await request(mountApp()).get('/api/assignments/1/swap-candidates');
     expect(forAssignment).toHaveBeenCalledWith(1, 7, null);
     expect(getUserOrgUnitSubtreeIds).not.toHaveBeenCalled();
   });
 
   it('still respects a scoped role for a planner', async () => {
-    currentUser = { id: 7, permissions: ['assignment.manage'], allowedOrgUnitIds: [4] };
+    currentUser = { id: 7, permissions: ['assignment.manage'], permissionScopes: { 'assignment.manage': [4] } };
     await request(mountApp()).get('/api/assignments/1/swap-candidates');
     expect(forAssignment).toHaveBeenCalledWith(1, 7, [4]);
   });

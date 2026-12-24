@@ -17,6 +17,7 @@ import {
   startOutboxWorker,
   stopOutboxWorker,
 } from '../services/OutboxWorker';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 
 const makeConn = (rows: unknown[]) => ({
   beginTransaction: jest.fn().mockResolvedValue(undefined),
@@ -46,6 +47,20 @@ describe('processOutboxOnce', () => {
     expect(sendEmail).toHaveBeenCalledWith({ to: 'a@b.c', subject: 's', text: 't' });
     expect(conn.execute.mock.calls[0][0]).toMatch(/status = 'sent'/);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('writes a password email on delivery, around a fresh link, whatever address was queued', async () => {
+    const conn = makeConn([{
+      id: 1, recipient_email: 'old@b.c', subject: 's', body: null, attempts: 0,
+      password_link_user_id: 7, password_link_purpose: 'reset',
+    }]);
+    const email = { to: 'new@b.c', subject: 's', text: 'link' };
+    const compose = jest.spyOn(PasswordTokenService.prototype, 'composeEmail').mockResolvedValue(email);
+
+    await processOutboxOnce(poolWith(conn));
+
+    expect(compose).toHaveBeenCalledWith(7, 'reset');
+    expect(sendEmail).toHaveBeenCalledWith(email);
   });
 
   it('keeps a row pending and records the error on a transient failure', async () => {

@@ -15,12 +15,14 @@ import { useEmployeeSkillMutations, useEmployeeSkillsQuery, useSkillsQuery } fro
 
 interface Props {
   employee: Employee;
+  /** Without it the dialog only shows the skills. */
+  canManage: boolean;
   onClose: () => void;
 }
 
 const LEVELS = [1, 2, 3, 4, 5];
 
-const EmployeeSkillsModal: React.FC<Props> = ({ employee, onClose }) => {
+const EmployeeSkillsModal: React.FC<Props> = ({ employee, canManage, onClose }) => {
   const { t } = useTranslation();
   const { message, run: act } = useActionFeedback();
   const [skillId, setSkillId] = useState('');
@@ -85,59 +87,63 @@ const EmployeeSkillsModal: React.FC<Props> = ({ employee, onClose }) => {
                       className="form-select form-select-sm w-auto"
                       aria-label={t('employees.skills.levelOf', { skill: skill.name })}
                       value={skill.proficiencyLevel}
-                      disabled={isSaving}
+                      disabled={isSaving || !canManage}
                       onChange={(e) => act(save.mutateAsync({ skillId: skill.id, level: Number(e.target.value) }))}
                     >
                       {levelOptions}
                     </select>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline-danger"
-                      aria-label={t('employees.skills.remove', { skill: skill.name })}
-                      disabled={isSaving}
-                      onClick={() => act(remove.mutateAsync(skill.id))}
-                    >
-                      <i className="bi bi-trash" aria-hidden="true"></i>
-                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-danger"
+                        aria-label={t('employees.skills.remove', { skill: skill.name })}
+                        disabled={isSaving}
+                        onClick={() => act(remove.mutateAsync(skill.id))}
+                      >
+                        <i className="bi bi-trash" aria-hidden="true"></i>
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             </QueryState>
 
-            <form className="row g-2 align-items-end" onSubmit={addSkill}>
-              <div className="col">
-                <label className="form-label" htmlFor="new-skill">{t('employees.skills.skill')}</label>
-                <select
-                  id="new-skill"
-                  className="form-select"
-                  value={skillId}
-                  onChange={(e) => setSkillId(e.target.value)}
-                  disabled={!held.isSuccess}
-                  required
-                >
-                  <option value="">{t('employees.skills.choose')}</option>
-                  {offered.map((skill) => (
-                    <option key={skill.id} value={skill.id}>{skill.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="col-auto">
-                <label className="form-label" htmlFor="new-skill-level">{t('employees.skills.level')}</label>
-                <select
-                  id="new-skill-level"
-                  className="form-select"
-                  value={level}
-                  onChange={(e) => setLevel(Number(e.target.value))}
-                >
-                  {levelOptions}
-                </select>
-              </div>
-              <div className="col-auto">
-                <button type="submit" className="btn btn-primary" disabled={isSaving}>
-                  {t('admin.skills.form.addSkill')}
-                </button>
-              </div>
-            </form>
+            {canManage && (
+              <form className="row g-2 align-items-end" onSubmit={addSkill}>
+                <div className="col">
+                  <label className="form-label" htmlFor="new-skill">{t('employees.skills.skill')}</label>
+                  <select
+                    id="new-skill"
+                    className="form-select"
+                    value={skillId}
+                    onChange={(e) => setSkillId(e.target.value)}
+                    disabled={!held.isSuccess}
+                    required
+                  >
+                    <option value="">{t('employees.skills.choose')}</option>
+                    {offered.map((skill) => (
+                      <option key={skill.id} value={skill.id}>{skill.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-auto">
+                  <label className="form-label" htmlFor="new-skill-level">{t('employees.skills.level')}</label>
+                  <select
+                    id="new-skill-level"
+                    className="form-select"
+                    value={level}
+                    onChange={(e) => setLevel(Number(e.target.value))}
+                  >
+                    {levelOptions}
+                  </select>
+                </div>
+                <div className="col-auto">
+                  <button type="submit" className="btn btn-primary" disabled={isSaving}>
+                    {t('admin.skills.form.addSkill')}
+                  </button>
+                </div>
+              </form>
+            )}
             <div className="form-text">{t('employees.skills.levelHelp')}</div>
           </div>
         </div>

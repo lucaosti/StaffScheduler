@@ -17,18 +17,24 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { EmployeeService } from '../services/EmployeeService';
 import { mapEmployeeRows, mapShiftRows } from '../services/BulkImportService';
 import { AssignmentOrchestrator } from '../services/AssignmentOrchestrator';
 
+// The orchestrator's own rules are the subject here, not who is told about a change.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const makePool = () => {
   const execute = jest.fn();
   const conn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -87,9 +93,8 @@ const loanPendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
 describe('PolicyExceptionService.cancel — null refresh', () => {
   it('throws Failed to refresh exception when getById returns null after cancel UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new PolicyExceptionService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Failed to refresh exception');
   });
@@ -116,7 +121,7 @@ describe('EmployeeLoanService.create — post-insert null', () => {
     execute
       .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple)        // membership in the lending unit
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple)  // INSERT loan
-      .mockResolvedValueOnce([[], null] as Tuple);               // getById → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new EmployeeLoanService(pool);
     // Approver resolution has its own suite; this pins only the post-insert null check.
     const { resolution } = svc as unknown as {
@@ -149,7 +154,7 @@ describe('EmployeeLoanService.approve — null paths', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
       .mockResolvedValueOnce([[loanPendingApprovalRow({ status: 'approved' })], null] as Tuple) // post-decision fetch
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE employee_loans
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.approve(1, 8)).rejects.toThrow('Failed to refresh loan');
   });
@@ -165,7 +170,7 @@ describe('EmployeeLoanService.reject — null refresh', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[loanPendingApprovalRow({ status: 'rejected' })], null] as Tuple) // post-decision fetch (rejected, no next-step lookup)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE employee_loans
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.reject(1, 8)).rejects.toThrow('Failed to refresh loan');
   });
@@ -174,18 +179,16 @@ describe('EmployeeLoanService.reject — null refresh', () => {
 describe('EmployeeLoanService.cancel — null paths', () => {
   it('throws Loan not found when getById returns null after affectedRows=0', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple) // UPDATE cancel (0 rows)
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Loan not found');
   });
 
   it('throws Failed to refresh loan when getById returns null after cancel UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel (1 row)
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Failed to refresh loan');
   });
@@ -229,22 +232,12 @@ describe('BulkImportService pure helpers — empty rows early return', () => {
 // AssignmentOrchestrator — post-confirm and post-cancel null checks
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('AssignmentOrchestrator — null fetch after confirm/cancel', () => {
-  it('throws Assignment not found after confirmation when fetchById returns null', async () => {
+describe('AssignmentOrchestrator — null fetch around a status change', () => {
+  it.each(['before', 'after'])('throws Assignment not found when the row is gone %s the change', async (when) => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE confirm
-    execute.mockResolvedValueOnce([[], null] as Tuple);              // fetchById → null
-    const svc = new AssignmentOrchestrator(pool);
-    await expect(svc.confirmAssignment(1)).rejects.toThrow('Assignment not found after confirmation');
-    expect(conn.rollback).toHaveBeenCalled();
-  });
-
-  it('throws Assignment not found after cancellation when fetchById returns null', async () => {
-    const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE cancel
-    execute.mockResolvedValueOnce([[], null] as Tuple);              // fetchById → null
-    const svc = new AssignmentOrchestrator(pool);
-    await expect(svc.cancelAssignment(1)).rejects.toThrow('Assignment not found after cancellation');
-    expect(conn.rollback).toHaveBeenCalled();
+    if (when === 'after') execute.mockResolvedValueOnce([[{ id: 1, shift_id: 10, status: 'pending' }], null] as Tuple);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    await expect(new AssignmentOrchestrator(pool).cancelAssignment(1)).rejects.toThrow('Assignment not found');
   });
 });

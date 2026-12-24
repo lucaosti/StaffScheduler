@@ -19,12 +19,15 @@
 
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
+import ReplanReviewModal from '../Schedule/ReplanReviewModal';
 import WeekView from '../Schedule/WeekView';
 import MonthView from '../Schedule/MonthView';
 import StatsBadge from '../Schedule/StatsBadge';
@@ -44,6 +47,13 @@ const weekWithEve = (date: Date): Date[] =>
 
 const Schedule: React.FC = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const canManage = can(user, 'schedule.manage');
+  const canGenerate = can(user, 'schedule.optimize');
+  const canPublish = can(user, 'schedule.publish');
+  const canAssign = can(user, 'assignment.manage');
+  // The review lists the proposals (optimize) and the live assignments, and ends in a decision (publish).
+  const canReviewReplan = canGenerate && canPublish && canAssign;
   // Server state is owned by the hooks in hooks/useSchedulePage: the page
   // lists here, the visible week's shifts below, and the mutations inside
   // useScheduleActions. Only genuinely local UI state lives in this component.
@@ -170,24 +180,28 @@ const Schedule: React.FC = () => {
               <p className="text-muted mb-0">{t('schedule.subtitle')}</p>
             </div>
             <div className="d-flex flex-wrap gap-2">
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={actions.openCreateModal}
-                data-testid="open-create-schedule"
-              >
-                <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
-                {t('schedule.newSchedule')}
-              </button>
-              <button
-                className="btn btn-success"
-                type="button"
-                disabled={schedules.length === 0}
-                onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
-              >
-                <i className="bi bi-magic me-2" aria-hidden="true"></i>
-                {t('schedule.generate')}
-              </button>
+              {canManage && (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={actions.openCreateModal}
+                  data-testid="open-create-schedule"
+                >
+                  <i className="bi bi-plus-lg me-2" aria-hidden="true"></i>
+                  {t('schedule.newSchedule')}
+                </button>
+              )}
+              {canGenerate && (
+                <button
+                  className="btn btn-success"
+                  type="button"
+                  disabled={schedules.length === 0}
+                  onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
+                >
+                  <i className="bi bi-magic me-2" aria-hidden="true"></i>
+                  {t('schedule.generate')}
+                </button>
+              )}
               <div className="btn-group" role="group">
                 <button
                   type="button"
@@ -274,6 +288,7 @@ const Schedule: React.FC = () => {
             isNarrow={isNarrow}
             weekDates={weekDates}
             weekShifts={weekShifts}
+            canAssign={canAssign}
             formatDate={formatDate}
           />
         </QueryState>
@@ -296,21 +311,26 @@ const Schedule: React.FC = () => {
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           <ScheduleList
             schedules={schedules}
-            onGenerate={(schedule) => actions.openGenerateModal(schedule.id)}
-            onPublish={actions.handlePublish}
-            onArchive={actions.handleArchive}
-            onCreateNew={actions.openCreateModal}
+            onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
+            onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
+            onPublish={canPublish ? actions.handlePublish : undefined}
+            onArchive={canManage ? actions.handleArchive : undefined}
+            onEdit={canManage ? actions.openEditModal : undefined}
+            onDuplicate={canManage ? actions.openDuplicateModal : undefined}
+            onDelete={canManage ? actions.handleDelete : undefined}
+            onCreateNew={canManage ? actions.openCreateModal : undefined}
           />
         </div>
       </div>
 
       <CreateScheduleModal
         show={actions.showCreateModal}
+        source={actions.source}
         departments={departments}
-        isCreating={actions.isCreating}
+        isSaving={actions.isSaving}
         createError={actions.createError}
         onClose={actions.closeCreateModal}
-        onSubmit={actions.handleCreateSchedule}
+        onSubmit={actions.handleSaveSchedule}
       />
 
       <GenerateScheduleModal
@@ -323,6 +343,17 @@ const Schedule: React.FC = () => {
         onClose={actions.closeGenerateModal}
         onSubmit={actions.handleGenerateSchedule}
       />
+
+      {actions.reviewedScheduleId !== null && (
+        <ReplanReviewModal
+          scheduleId={actions.reviewedScheduleId}
+          employees={employees}
+          isDeciding={actions.isDecidingReplan}
+          decideError={actions.replanError}
+          onDecide={actions.handleDecideReplan}
+          onClose={actions.closeReplanReview}
+        />
+      )}
       </QueryState>
     </div>
   );

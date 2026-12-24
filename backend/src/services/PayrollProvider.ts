@@ -12,12 +12,12 @@
  * @author Luca Ostinelli
  */
 
-export interface PayrollLineItem {
+import type { WorkedHours } from '../utils/workedHours';
+
+export interface PayrollLineItem extends WorkedHours {
   userId: number;
   fullName: string;
   email: string;
-  hours: number;
-  grossPay: number;
 }
 
 export interface PayrollBatch {

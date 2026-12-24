@@ -72,6 +72,9 @@ const KioskDevicesSection: React.FC = () => {
               employee id — no personal login required. Each device authenticates with its own token,
               shown once when the device is created.
             </p>
+            <p className="text-muted small">
+              On the tablet, open <a href="/kiosk">{`${window.location.origin}/kiosk`}</a> and enter the token there.
+            </p>
 
             <div className="mb-3">
               <label htmlFor="kiosk-department" className="form-label">Department</label>

@@ -29,7 +29,9 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
+import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
+import { assertNoRecords } from './assignmentRecords';
 import {
   Shift,
   CreateShiftRequest,
@@ -368,7 +370,7 @@ export class ShiftService {
    * @param shiftData - Partial shift data to update
    * @returns Promise resolving to updated shift
    */
-  async updateShift(id: number, shiftData: UpdateShiftRequest): Promise<Shift> {
+  async updateShift(id: number, shiftData: UpdateShiftRequest, actorId?: number): Promise<Shift> {
     return usingConnection(this.pool, async (connection) => {
     
       try {
@@ -417,9 +419,11 @@ export class ShiftService {
 
         if (updates.length > 0) {
           values.push(id);
-          await connection.execute(
-            `UPDATE shifts SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            values
+          await withShiftNotices(this.pool, connection, [id], actorId, () =>
+            connection.execute(
+              `UPDATE shifts SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+              values
+            )
           );
         }
 
@@ -447,19 +451,23 @@ export class ShiftService {
    * Deletes a shift
    * 
    * @param id - Shift ID to delete
+   * @param actorId - Who deletes it, and so needs no notice
    * @returns Promise resolving to true if successful
    */
-  async deleteShift(id: number): Promise<boolean> {
+  async deleteShift(id: number, actorId?: number): Promise<boolean> {
     return usingConnection(this.pool, async (connection) => {
     
       try {
         await connection.beginTransaction();
+        await assertNoRecords(connection, 's.id', id);
 
         // Both tables' shift_id are already ON DELETE CASCADE against shifts(id)
         // (see the initial-schema migration), so these two deletes are redundant
         // in practice — kept explicit so this method's behavior does not depend
         // on the schema's cascade rules staying as they are.
-        await connection.execute('DELETE FROM shift_assignments WHERE shift_id = ?', [id]);
+        await withShiftNotices(this.pool, connection, [id], actorId, () =>
+          connection.execute('DELETE FROM shift_assignments WHERE shift_id = ?', [id])
+        );
         await connection.execute('DELETE FROM shift_skills WHERE shift_id = ?', [id]);
 
         const [result] = await connection.execute<ResultSetHeader>(

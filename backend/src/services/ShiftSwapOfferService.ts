@@ -22,9 +22,9 @@ import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
+import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
-import { inClause } from '../utils/sql';
-import { visibleSchedule } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ShiftSwapService, ShiftSwapRequest } from './ShiftSwapService';
 
 type OfferStatus = 'open' | 'claimed' | 'cancelled';
@@ -61,12 +61,27 @@ const mapOfferRow = (row: RowDataPacket): ShiftSwapOffer => ({
   updatedAt: row.updated_at as string,
 });
 
+const BOARD_FROM = `FROM shift_swap_offers o
+         JOIN shift_assignments sa ON sa.id = o.assignment_id
+         JOIN shifts s ON s.id = sa.shift_id
+         JOIN departments d ON d.id = s.department_id`;
+
+/** Which offers of `BOARD_FROM` someone in these units may see, and so claim (`undefined`: any unit). */
+const onBoard = (orgUnitIds: number[] | undefined): { sql: string; params: number[] } => {
+  const units = unitCondition('d.org_unit_id', orgUnitIds);
+  return {
+    sql: `${visibleSchedule([])} AND s.date >= CURDATE()${units ? ` AND ${units.sql}` : ''}`,
+    params: units?.params ?? [],
+  };
+};
+
 export class ShiftSwapOfferService {
   private notifications: NotificationService;
   private audit: AuditLogService;
   private workflows: ApprovalWorkflowService;
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
+  private validator: AssignmentValidator;
 
   constructor(
     private pool: Pool,
@@ -78,6 +93,7 @@ export class ShiftSwapOfferService {
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
+    this.validator = new AssignmentValidator(pool);
   }
 
   /**
@@ -144,40 +160,28 @@ export class ShiftSwapOfferService {
   /**
    * Open offers visible to the caller, enriched with shift details for the
    * board. `orgUnitIds` is the same "units this caller may see" scope
-   * `SwapCandidateService` uses — `null` means unrestricted, an empty array
-   * means nothing visible. `mine`, when true, restricts to the caller's own
-   * offers instead of excluding them (there is no reason to show someone
-   * their own offer as something to claim).
+   * `SwapCandidateService` uses; an empty array means nothing visible. `mine`,
+   * when true, restricts to the caller's own offers, in any unit, instead of
+   * excluding them (there is no reason to show someone their own offer as
+   * something to claim).
    */
   async listOpenOffers(
     callerId: number,
-    orgUnitIds: number[] | null,
+    orgUnitIds: number[],
     mine = false
   ): Promise<ShiftSwapOfferListing[]> {
-    if (!mine && orgUnitIds !== null && orgUnitIds.length === 0) {
-      return [];
-    }
-    const scope = mine
-      ? ' AND o.user_id = ?'
-      : orgUnitIds === null
-        ? ' AND o.user_id != ?'
-        : ` AND o.user_id != ? AND d.org_unit_id IN (${inClause(orgUnitIds)})`;
-
+    const board = onBoard(mine ? undefined : orgUnitIds);
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT o.*, CONCAT(u.first_name, ' ', u.last_name) AS user_name,
               s.id AS shift_id, s.date, s.start_time, s.end_time,
               d.name AS department_name
-         FROM shift_swap_offers o
-         JOIN shift_assignments sa ON sa.id = o.assignment_id
-         JOIN shifts s ON s.id = sa.shift_id
-         JOIN departments d ON d.id = s.department_id
+         ${BOARD_FROM}
          JOIN users u ON u.id = o.user_id
-        WHERE o.status = 'open'
-          AND ${visibleSchedule([])}
-          AND s.date >= CURDATE()${scope}
+        WHERE o.status = 'open' AND ${board.sql}
+          AND o.user_id ${mine ? '=' : '!='} ?
         ORDER BY s.date ASC, s.start_time ASC
         LIMIT 200`,
-      [callerId]
+      [...board.params, callerId]
     );
     return rows.map((row) => ({
       ...mapOfferRow(row),
@@ -220,7 +224,7 @@ export class ShiftSwapOfferService {
    * `pending` (skipping `pending_target`): the offer owner already asked
    * publicly to swap, and offering a specific assignment back is the
    * claimer's consent, in one action — nothing is left for the claimer to
-   * separately accept.
+   * separately accept. An offer the claimer's board does not show is not found.
    *
    * `requesterUserId`/`requesterAssignmentId` on the resulting row are the
    * offer owner's, matching `create()`'s convention that the requester is
@@ -231,23 +235,36 @@ export class ShiftSwapOfferService {
     offerId: number,
     claimerUserId: number,
     claimerAssignmentId: number,
+    orgUnitIds: number[],
     notes: string | null = null
   ): Promise<ShiftSwapRequest> {
-    const offer = await this.getOpenOfferById(offerId);
-    if (!offer) throw new NotFoundError('Open shift offer not found');
+    const board = onBoard(orgUnitIds);
+    const [offerRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT o.* ${BOARD_FROM} WHERE o.id = ? AND ${board.sql} LIMIT 1`,
+      [offerId, ...board.params]
+    );
+    if (offerRows.length === 0) throw new NotFoundError('Open shift offer not found');
+    const offer = mapOfferRow(offerRows[0]);
     if (offer.status !== 'open') throw new ConflictError(`Cannot claim offer in status '${offer.status}'`);
     if (offer.userId === claimerUserId) throw new ConflictError('You cannot claim your own open offer');
 
     const [claimerRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT sa.id, sa.user_id
+      `SELECT sa.user_id, sa.shift_id, offered.shift_id AS offered_shift_id
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
+         JOIN shift_assignments offered ON offered.id = ?
         WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
-      [claimerAssignmentId]
+      [offer.assignmentId, claimerAssignmentId]
     );
     if (claimerRows.length === 0) throw new NotFoundError('Claimer assignment not found');
     if (claimerRows[0].user_id !== claimerUserId) {
       throw new ConflictError('Claimer does not own the offered assignment');
+    }
+    if (
+      !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
+      !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
+    ) {
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
     }
 
     // Resolve the approval gate BEFORE creating the swap request — same dry
@@ -272,13 +289,13 @@ export class ShiftSwapOfferService {
 
         // Re-lock and re-check under the transaction: two people racing to
         // claim the same open offer must not both succeed.
-        const [offerRows] = await conn.execute<RowDataPacket[]>(
+        const [lockedRows] = await conn.execute<RowDataPacket[]>(
           `SELECT status FROM shift_swap_offers WHERE id = ? FOR UPDATE`,
           [offerId]
         );
-        if (offerRows.length === 0) throw new NotFoundError('Open shift offer not found');
-        if (offerRows[0].status !== 'open') {
-          throw new ConflictError(`Cannot claim offer in status '${offerRows[0].status}'`);
+        if (lockedRows.length === 0) throw new NotFoundError('Open shift offer not found');
+        if (lockedRows[0].status !== 'open') {
+          throw new ConflictError(`Cannot claim offer in status '${lockedRows[0].status}'`);
         }
 
         const [insert] = await conn.execute<ResultSetHeader>(

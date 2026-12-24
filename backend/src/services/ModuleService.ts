@@ -137,6 +137,12 @@ export class ModuleService {
     });
   }
 
+  /** The codes of the modules that are on for an organization, or globally without one. */
+  async listEnabled(org: string | null): Promise<string[]> {
+    const modules = await this.listWithOrgOverrides(org ?? '');
+    return modules.filter((m) => m.effectiveEnabled).map((m) => m.code);
+  }
+
   /**
    * Creates or updates a per-organization module override.
    * org-level override takes priority over the global is_enabled value.

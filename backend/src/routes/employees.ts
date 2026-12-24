@@ -155,9 +155,9 @@ router.get('/:id', authenticate, requirePermission('employee.read'), validatePar
   res.json({ success: true, data: employee });
 });
 
-// The new account belongs nowhere yet, but the departments it is placed in are
-// named in the body and must be the caller's to staff.
-router.post('/', authenticate, requirePermission('employee.manage'), validateBody(createUserBody), scope.reach('employee.manage', 'department', 'body.departmentIds[]'), async (req: Request, res: Response) => {
+// The new account belongs nowhere yet, but the departments and the org unit it
+// is placed in are named in the body and must be the caller's to staff.
+router.post('/', authenticate, requirePermission('employee.manage'), validateBody(createUserBody), scope.reach('employee.manage', 'department', 'body.departmentIds[]'), scope.reach('employee.manage', 'orgUnit', 'body.orgUnitId'), async (req: Request, res: Response) => {
   await authority.assertCanAssignRoles(req.user!, res.locals.body.roleIds);
   await enforceFieldPolicy(req, res.locals.body, false);
   const employee = await employeeService.createEmployee(res.locals.body);
@@ -179,8 +179,12 @@ router.post('/batch', authenticate, requirePermission('employee.manage'), valida
   const departmentInScope = await scope.policy.reachChecker(
     req.user!, 'employee.manage', 'department', employees.flatMap((e) => e.departmentIds ?? [])
   );
+  const orgUnitInScope = await scope.policy.reachChecker(
+    req.user!, 'employee.manage', 'orgUnit', employees.flatMap((e) => e.orgUnitId ?? [])
+  );
   const result = await runBatch(employees, async (employeeData) => {
     (employeeData.departmentIds ?? []).forEach(departmentInScope);
+    if (employeeData.orgUnitId) orgUnitInScope(employeeData.orgUnitId);
     await authority.assertCanAssignRoles(req.user!, employeeData.roleIds);
     await enforceFieldPolicy(req, employeeData, false);
     return employeeService.createEmployee(employeeData);

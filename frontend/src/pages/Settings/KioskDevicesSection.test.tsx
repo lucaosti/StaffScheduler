@@ -53,6 +53,11 @@ describe('<KioskDevicesSection />', () => {
     expect(screen.queryByRole('button', { name: /add device/i })).not.toBeInTheDocument();
   });
 
+  it('says which address to open on the tablet', () => {
+    render(<KioskDevicesSection />);
+    expect(screen.getByRole('link', { name: `${window.location.origin}/kiosk` })).toHaveAttribute('href', '/kiosk');
+  });
+
   it('lists kiosk devices for the selected department', async () => {
     getKioskDevices.mockResolvedValue(okResponse([device()]));
     render(<KioskDevicesSection />);

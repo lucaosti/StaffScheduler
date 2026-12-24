@@ -40,6 +40,11 @@ jest.mock('../../services/employeeService', () => ({
   getEmployees: (f: unknown) => mockGetEmployees(f),
 }));
 
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
 // ---- Fixtures ----
 const PERMISSIONS = [
   { id: 1, code: 'employee.read', resource: 'employee', action: 'read', description: 'Read employees' },
@@ -88,6 +93,18 @@ describe('<RbacManagement />', () => {
     expect(screen.getByRole('heading', { name: /roles & permissions/i })).toBeInTheDocument();
     expect(await screen.findByText('Admin')).toBeInTheDocument();
     expect(screen.getByText('Viewer')).toBeInTheDocument();
+  });
+
+  it('shows the History tab only while the governance module is on', async () => {
+    const { unmount } = render(<RbacManagement />);
+    await screen.findByText('Viewer');
+    expect(screen.queryByRole('button', { name: /history/i })).not.toBeInTheDocument();
+    unmount();
+
+    mockModules = ['governance'];
+    render(<RbacManagement />);
+    expect(await screen.findByRole('button', { name: /history/i })).toBeInTheDocument();
+    mockModules = [];
   });
 
   it('shows system badge for system roles and disables Delete for them', async () => {

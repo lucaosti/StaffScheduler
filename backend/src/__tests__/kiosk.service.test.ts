@@ -60,15 +60,16 @@ describe('KioskService.revoke', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
-    await expect(new KioskService(pool).revoke(1)).resolves.toBeUndefined();
+    await expect(new KioskService(pool).revoke(10, 1)).resolves.toBeUndefined();
     expect(execute.mock.calls[0][0]).toContain('is_active = 0');
+    expect(execute.mock.calls[0][1]).toEqual([1, 10]);
   });
 
   it('throws NotFoundError when no device matches', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
 
-    await expect(new KioskService(pool).revoke(999)).rejects.toThrow(/not found/i);
+    await expect(new KioskService(pool).revoke(10, 999)).rejects.toThrow(/not found/i);
   });
 });
 

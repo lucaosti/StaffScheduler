@@ -112,6 +112,7 @@ backend/src/
 │   ├── OptimizationQueue.ts   # BullMQ schedule-optimization jobs (202 + status/cancel)
 │   ├── MailerService.ts       # nodemailer transport, gated by isEmailConfigured()
 │   ├── OutboxWorker.ts        # Delivers email_outbox rows (at-least-once, retries)
+│   ├── PasswordTokenService.ts # One-time links for password reset and invitation
 │   ├── ModuleService.ts       # Runtime module enable/disable with in-process cache
 │   ├── AssignmentValidator.ts # Validation logic extracted from AssignmentService
 │   ├── AssignmentOrchestrator.ts  # Orchestration logic extracted from AssignmentService
@@ -149,7 +150,7 @@ request handler.
 - `requireModule(code)` — The same guard without a user, applied before `authenticate`; used only by the kiosk punch route.
 - `userHasPermission(user, code)` — Helper for finer-grained in-handler authorization checks without adding a middleware layer.
 
-**Password reset**: not implemented — there is no reset or invitation route, service method or page. Accounts are created with an initial password set by an administrator (`createUserBody` requires one).
+**Password reset and invitations**: one mechanism, `PasswordTokenService`. An account is created with exactly one of `password` or `sendInvitation: true` (enforced by the shared schemas, imports included). A link is `<first CORS_ORIGIN>/set-password#token=…`; `password_tokens` holds one hashed token per person, so issuing replaces and using deletes. The raw token is never stored or logged: an `email_outbox` row names the person and `OutboxWorker` creates the token when it sends. Without email the API returns the link once as `invitationLink`, and self-service reset is off (`passwordResetAvailable` in `GET /system/info`). The reset request answers before looking the address up; keep it that way. See DOCUMENTATION.md §5.
 
 **Error handling**: Services throw typed errors from `src/errors` (`NotFoundError` 404, `ConflictError` 409, `ForbiddenError` 403, `ValidationError` 400, `UnauthorizedError` 401); plain `Error` is reserved for internal faults (500). Route handlers do not catch errors — a rejected `async` handler's promise reaches the central `errorHandler` middleware (`src/middleware/errorHandler.ts`) on its own, which renders the envelope. (Express 4 needed every route handler wrapped in an `asyncHandler` helper to get this; Express 5 forwards it natively, so that wrapper was removed — #580.) Never dispatch on `error.message` substrings (an ESLint rule enforces this in `src/routes`). Custom error codes (e.g. `TOTP_REQUIRED`, `INVALID_STATUS`, `DELEGATION_INVALID`) are preserved by catching the typed error in the route and re-rendering with the custom code.
 
@@ -279,7 +280,7 @@ Frontend optionally uses `REACT_APP_API_URL` — the full API base including the
 | `REDIS_URL` / `REDIS_ENABLED` | Shared caches, SSE fan-out and the BullMQ optimization queue. On by default with an in-process fallback; without Redis, `/generate` runs synchronously. |
 | `METRICS_TOKEN` | Bearer token required to scrape `GET /metrics`. Unset leaves it open (dev only). |
 | `OTEL_ENABLED` / `OTEL_EXPORTER_OTLP_ENDPOINT` | Starts OpenTelemetry tracing; spans carry `request.id`. |
-| `EMAIL_HOST` + `EMAIL_USER` + `EMAIL_PASSWORD` | Enables real email delivery via the outbox. Without them no email intent is recorded at all. |
+| `EMAIL_HOST` + `EMAIL_USER` + `EMAIL_PASSWORD` | Enables real email delivery via the outbox, self-service password reset included. Without them no email intent is recorded at all. |
 | `DB_REPLICA_HOST` | Routes `ReportsService`/`CalendarService`/`AuditLogService` SELECTs to a MySQL read replica. Unset leaves `createReadPool` returning the primary pool unchanged — see DOCUMENTATION.md §10a. |
 | `GUSTO_API_KEY` + `GUSTO_COMPANY_ID` | Enables payroll export to Gusto. Without them `GustoProvider` refuses to run rather than sending anywhere — see DOCUMENTATION.md §7e. |
 | `FCM_SERVER_KEY` | Enables native push delivery to Android via FCM's legacy HTTP API. Without it, an android device token's send fails loudly rather than silently — see DOCUMENTATION.md §7c. |

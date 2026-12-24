@@ -13,6 +13,8 @@
 // there takes one. Import it from @staff-scheduler/shared directly if a
 // backend module ever needs it.
 import type {
+  ApprovalChangeType,
+  ApproverScope,
   Permission,
   Role,
   UserRoleAssignment,
@@ -24,7 +26,7 @@ import type {
   NamedRequiredSkill,
   RequiredSkill,
 } from '@staff-scheduler/shared';
-export type { Permission, Role, UserRoleAssignment };
+export type { ApprovalChangeType, ApproverScope, Permission, Role, UserRoleAssignment };
 
 
 // ============================================================================
@@ -36,21 +38,13 @@ export interface User extends SharedUser {
    * Server-only authorisation context, derived per request — never part of the
    * wire contract the UI consumes.
    *
-   * Org-unit IDs the user may access (union of all scoped-role subtrees).
-   * `null` means no scoping — full access across all org units. An empty array
-   * means the user has scoped roles but none resolve to a valid org unit, so
-   * they can access nothing.
+   * The org units each held permission reaches (`null` = the whole
+   * organization, an empty list = nothing). Read it only through
+   * `AccessPolicy.scopeFor`, never directly.
    */
-  allowedOrgUnitIds?: number[] | null;
+  permissionScopes?: Record<string, number[] | null>;
   /** Access tokens carrying another number are revoked (see RefreshTokenService.revokeAllForUser). */
   tokenVersion?: number;
-  /**
-   * The org-unit scope of each code held through an active delegation (merged
-   * with the role scope when a role grants the same code; `null` =
-   * unrestricted). It overrides `allowedOrgUnitIds` for that code; read it only
-   * through `AccessPolicy.scopeFor`, never directly.
-   */
-  delegationScopes?: Array<{ permissionCode: string; allowedOrgUnitIds: number[] | null }>;
   departments?: UserDepartment[];
   /** Convenience field: name of the user's primary department (list queries). */
   department?: string;
@@ -92,18 +86,9 @@ export interface Delegation {
 export interface CreateDelegationRequest {
   delegateeId: number;
   permissionCodes: string[];
-  expiresAt: string;
+  expiresAt: Date;
   scopeOrgUnitId?: number | null;
 }
-
-export type ApproverScope =
-  | 'policy_owner'
-  | 'unit_manager'
-  | 'unit_manager_chain'
-  | 'company_role'
-  | 'company_user'
-  | 'responsibility_rule'
-  | 'unit_structure';
 
 export interface ApprovalStep {
   id: number;
@@ -128,7 +113,7 @@ export interface ApprovalWorkflow {
 }
 
 export interface CreateApprovalWorkflowRequest {
-  changeType: string;
+  changeType: ApprovalChangeType;
   description?: string;
   steps: Array<{
     stepOrder: number;
@@ -156,7 +141,9 @@ interface UserPreferences {
 
 export interface CreateUserRequest {
   email: string;
-  password: string;
+  /** Absent when `sendInvitation` is set: the person chooses it. */
+  password?: string;
+  sendInvitation?: boolean;
   firstName: string;
   lastName: string;
   /** Role ids to grant the new user (unscoped). */
@@ -166,7 +153,17 @@ export interface CreateUserRequest {
   position?: string;
   hourlyRate?: number;
   departmentIds?: number[];
+  /** The primary org unit; absent, the first department's. `null`: nobody is there to choose one. */
+  orgUnitId?: number | null;
   skillIds?: number[];
+}
+
+/**
+ * A created account. `invitationLink` is present when an invitation was asked
+ * for: the link to hand over, or `null` once it is on its way by email.
+ */
+export interface CreatedUser extends User {
+  invitationLink?: string | null;
 }
 
 export interface UpdateUserRequest {
@@ -248,7 +245,6 @@ export interface UpdateScheduleRequest {
   name?: string;
   startDate?: string;
   endDate?: string;
-  status?: 'draft' | 'published' | 'archived';
   departmentId?: number;
   notes?: string;
   /** Schedule this one continues from; null restores the default. */

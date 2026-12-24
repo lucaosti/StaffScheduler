@@ -61,6 +61,8 @@ import DirectionSync from './i18n/DirectionSync';
 import DemoBanner from './components/DemoBanner';
 import LoadingSpinner from './components/LoadingSpinner';
 
+const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
+const SetPassword = lazy(() => import('./pages/Auth/SetPassword'));
 const Kiosk = lazy(() => import('./pages/Kiosk/Kiosk'));
 
 /**
@@ -85,6 +87,8 @@ const App: React.FC = () => {
         <Routes>
         {/* Public Routes - Accessible without authentication */}
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/set-password" element={<SetPassword />} />
         {/* Shared-tablet kiosk: authenticates by device token, not a user session. */}
         <Route path="/kiosk" element={<Kiosk />} />
         
@@ -97,9 +101,9 @@ const App: React.FC = () => {
           {/* Default redirect to dashboard */}
           <Route index element={<Navigate to="/dashboard" replace />} />
           
-          {APP_ROUTES.map(({ path, page: Page, anyOf }) => (
+          {APP_ROUTES.map(({ path, page: Page, anyOf, module }) => (
             <Route key={path} path={path} element={
-              <PermissionRoute anyOf={anyOf}>
+              <PermissionRoute anyOf={anyOf} module={module}>
                 <Page />
               </PermissionRoute>
             } />

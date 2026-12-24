@@ -54,8 +54,10 @@ export class GustoProvider implements PayrollProvider {
             // both systems already agree on.
             employee_compensations: batch.lines.map((line) => ({
               employee_email: line.email,
-              hours: line.hours,
-              gross_pay_cents: Math.round(line.grossPay * 100),
+              hours: line.totalHours,
+              overtime_hours: line.overtimeHours,
+              night_hours: line.nightHours,
+              sunday_hours: line.sundayHours,
             })),
           }),
           signal: controller.signal,

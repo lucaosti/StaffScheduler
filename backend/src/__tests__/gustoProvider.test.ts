@@ -12,7 +12,7 @@ const originalFetch = global.fetch;
 const batch = {
   rangeStart: '2026-05-01',
   rangeEnd: '2026-05-31',
-  lines: [{ userId: 1, fullName: 'Anna Demo', email: 'anna@example.com', hours: 40, grossPay: 800 }],
+  lines: [{ userId: 1, fullName: 'Anna Demo', email: 'anna@example.com', totalHours: 40, overtimeHours: 0, nightHours: 8, sundayHours: 0 }],
 };
 
 beforeEach(() => {

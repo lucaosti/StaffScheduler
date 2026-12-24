@@ -7,7 +7,7 @@ import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 7, email: 'a@x', allowedOrgUnitIds: null };
+    req.user = { id: 7, email: 'a@x', ...require('./helpers/permissions').orgWide(['schedule.read']) };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
@@ -94,7 +94,7 @@ describe('POST /shift-swap/open/:id/claim', () => {
     (ShiftSwapOfferService.prototype.claimOpenOffer as jest.Mock).mockResolvedValueOnce({ id: 501, status: 'pending' });
     const res = await request(mount()).post('/api/shift-swap/open/1/claim').send({ assignmentId: 200 });
     expect(res.status).toBe(201);
-    expect(ShiftSwapOfferService.prototype.claimOpenOffer).toHaveBeenCalledWith(1, 7, 200, null);
+    expect(ShiftSwapOfferService.prototype.claimOpenOffer).toHaveBeenCalledWith(1, 7, 200, [1, 2], null);
   });
 
   it('returns 404 when the offer does not exist', async () => {

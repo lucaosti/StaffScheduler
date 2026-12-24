@@ -78,7 +78,7 @@ describe('approval workflows GET /', () => {
   it('returns 200 with workflow list', async () => {
     (ApprovalWorkflowService.prototype.listWorkflows as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 1, changeType: 'shift_swap' }, { id: 2, changeType: 'time_off' }]);
+      .mockResolvedValue([{ id: 1, changeType: 'ShiftSwap.Request' }, { id: 2, changeType: 'TimeOff.Request' }]);
 
     const res = await request(mountApp()).get('/api/approval-workflows');
     expect(res.status).toBe(200);
@@ -113,12 +113,12 @@ describe('approval workflows GET /:type', () => {
   it('returns 200 when workflow found', async () => {
     (ApprovalWorkflowService.prototype.getWorkflowByChangeType as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 1, changeType: 'shift_swap', steps: [] });
+      .mockResolvedValue({ id: 1, changeType: 'ShiftSwap.Request', steps: [] });
 
-    const res = await request(mountApp()).get('/api/approval-workflows/shift_swap');
+    const res = await request(mountApp()).get('/api/approval-workflows/ShiftSwap.Request');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.changeType).toBe('shift_swap');
+    expect(res.body.data.changeType).toBe('ShiftSwap.Request');
   });
 
   it('returns 404 when workflow not found', async () => {
@@ -136,7 +136,7 @@ describe('approval workflows GET /:type', () => {
       .fn()
       .mockRejectedValue(new Error('db error'));
 
-    const res = await request(mountApp()).get('/api/approval-workflows/shift_swap');
+    const res = await request(mountApp()).get('/api/approval-workflows/ShiftSwap.Request');
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
@@ -146,7 +146,7 @@ describe('approval workflows GET /:type', () => {
 
 describe('approval workflows POST /', () => {
   const validBody = {
-    changeType: 'shift_swap',
+    changeType: 'ShiftSwap.Request',
     description: 'Shift swap approval',
     steps: [{ stepOrder: 1, approverScope: 'company_user' }],
   };
@@ -175,10 +175,19 @@ describe('approval workflows POST /', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('returns 400 when changeType is not one of the request types', async () => {
+    const res = await request(mountApp())
+      .post('/api/approval-workflows')
+      .send({ ...validBody, changeType: 'ShiftSwap.Requests' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('returns 400 when steps array is empty', async () => {
     const res = await request(mountApp())
       .post('/api/approval-workflows')
-      .send({ changeType: 'shift_swap', steps: [] });
+      .send({ changeType: 'ShiftSwap.Request', steps: [] });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -187,7 +196,7 @@ describe('approval workflows POST /', () => {
   it('returns 400 when steps is missing', async () => {
     const res = await request(mountApp())
       .post('/api/approval-workflows')
-      .send({ changeType: 'shift_swap' });
+      .send({ changeType: 'ShiftSwap.Request' });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -242,7 +251,7 @@ describe('approval workflows PUT /:id', () => {
   it('returns 200 on successful update', async () => {
     (ApprovalWorkflowService.prototype.updateWorkflow as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 3, changeType: 'time_off', steps: [] });
+      .mockResolvedValue({ id: 3, changeType: 'TimeOff.Request', steps: [] });
 
     const res = await request(mountApp())
       .put('/api/approval-workflows/3')

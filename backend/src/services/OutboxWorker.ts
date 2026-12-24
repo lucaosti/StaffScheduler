@@ -26,6 +26,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { isEmailConfigured, sendEmail } from './MailerService';
+import { PasswordLinkPurpose, PasswordTokenService } from './PasswordTokenService';
 import { createPollingWorker, runPollingBatch } from './PollingWorker';
 
 /** Give up after this many attempts and mark the row failed (poison-message guard). */
@@ -39,6 +40,9 @@ interface OutboxRow extends RowDataPacket {
   recipient_email: string;
   subject: string;
   body: string | null;
+  /** Set together: the body is then written on delivery, around a fresh link. */
+  password_link_user_id: number | null;
+  password_link_purpose: PasswordLinkPurpose | null;
   attempts: number;
 }
 
@@ -49,13 +53,14 @@ interface OutboxRow extends RowDataPacket {
  * failed once MAX_ATTEMPTS is reached. Exported for tests and one-shot drains.
  */
 export async function processOutboxOnce(pool: Pool): Promise<number> {
+  const passwordTokens = new PasswordTokenService(pool);
   return runPollingBatch<OutboxRow>(pool, {
     label: 'Outbox',
     attemptsOf: (row) => row.attempts,
     claim: (conn: PoolConnection) =>
       conn
         .query<OutboxRow[]>(
-          `SELECT id, recipient_email, subject, body, attempts
+          `SELECT id, recipient_email, subject, body, password_link_user_id, password_link_purpose, attempts
              FROM email_outbox
             WHERE status = 'pending' AND attempts < ?
             ORDER BY created_at
@@ -64,7 +69,12 @@ export async function processOutboxOnce(pool: Pool): Promise<number> {
           [MAX_ATTEMPTS]
         )
         .then(([rows]) => rows),
-    deliver: (row) => sendEmail({ to: row.recipient_email, subject: row.subject, text: row.body ?? '' }),
+    deliver: async (row) =>
+      sendEmail(
+        row.password_link_user_id && row.password_link_purpose
+          ? await passwordTokens.composeEmail(row.password_link_user_id, row.password_link_purpose)
+          : { to: row.recipient_email, subject: row.subject, text: row.body ?? '' }
+      ),
     outcome: {
       onSent: (conn, row) =>
         conn

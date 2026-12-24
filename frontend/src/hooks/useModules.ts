@@ -13,6 +13,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  listEnabledModules,
   listModules,
   removeModuleOrgOverride,
   setModuleEnabled,
@@ -35,11 +36,24 @@ export function useModulesQuery() {
   });
 }
 
+/** Which optional modules are on for the signed-in user; none while unknown. */
+export function useEnabledModules() {
+  const { data, isPending } = useQuery({
+    queryKey: [...modulesKey, 'enabled'],
+    queryFn: async (): Promise<string[]> => (await listEnabledModules()).data ?? [],
+  });
+  return {
+    isPending,
+    /** True for the core, which has no module code. */
+    isModuleOn: (code?: string): boolean => !code || Boolean(data?.includes(code)),
+  };
+}
+
 /**
  * Toggle a module globally, or set/remove a per-organisation override. Each
- * invalidates the global list; the org-scoped view is a plain fetch the
- * page re-runs itself after a successful org-scope mutation, since it isn't
- * a cached query.
+ * invalidates the global list and the caller's own modules, so the menu follows;
+ * the org-scoped view is a plain fetch the page re-runs itself after a
+ * successful org-scope mutation, since it isn't a cached query.
  */
 export function useModuleMutations() {
   const queryClient = useQueryClient();
@@ -63,9 +77,11 @@ export function useModuleMutations() {
         isEnabled: boolean;
         justification?: string;
       }) => setModuleOrgOverride(code, org, isEnabled, justification),
+      onSuccess: invalidate,
     }),
     removeOrgOverride: useMutation({
       mutationFn: ({ code, org }: { code: string; org: string }) => removeModuleOrgOverride(code, org),
+      onSuccess: invalidate,
     }),
   };
 }

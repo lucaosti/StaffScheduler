@@ -22,15 +22,16 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
-import { limitOffsetClause } from '../utils/sql';
-import { ConflictError, NotFoundError } from '../errors';
+import { usingConnection, withTransaction } from '../utils/transaction';
+import { inClause, limitOffsetClause } from '../utils/sql';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
-import { User, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
+import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
 import { memberCondition } from './access/AccessPolicy';
+import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
 
@@ -41,12 +42,14 @@ const MANAGED_BY = `u.id IN (SELECT mud.user_id FROM user_departments mud
 export class UserService {
   private audit: AuditLogService;
   private refreshTokens: RefreshTokenService;
+  private passwordTokens: PasswordTokenService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.refreshTokens = new RefreshTokenService(pool);
+    this.passwordTokens = new PasswordTokenService(pool);
   }
 
-  async createUser(userData: CreateUserRequest, actorId?: number | null): Promise<User> {
+  async createUser(userData: CreateUserRequest, actorId?: number | null): Promise<CreatedUser> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -57,7 +60,7 @@ export class UserService {
         if (existingUsers.length > 0) {
           throw new ConflictError('Email already exists');
         }
-        const passwordHash = await bcrypt.hash(userData.password, config.security.bcryptRounds);
+        const passwordHash = await bcrypt.hash(userData.password ?? unusablePassword(), config.security.bcryptRounds);
         const [result] = await connection.execute<ResultSetHeader>(
           'INSERT INTO users (email, password_hash, first_name, last_name, phone, employee_id, position, hourly_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
@@ -77,6 +80,15 @@ export class UserService {
             userData.departmentIds.flatMap(deptId => [userId, deptId])
           );
         }
+        const unitIds = await this.unitsOf(connection, userData);
+        if (unitIds.length > 0) {
+          await connection.execute(
+            `INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES ${unitIds.map(() => '(?, ?, ?)').join(', ')}`,
+            unitIds.flatMap((unitId, i) => [userId, unitId, i === 0 ? 1 : 0])
+          );
+        } else if (userData.orgUnitId !== null) {
+          throw new ValidationError('Choose an org unit, or a department that belongs to one');
+        }
         if (userData.skillIds && userData.skillIds.length > 0) {
           const ph = userData.skillIds.map(() => '(?, ?)').join(', ');
           await connection.execute(
@@ -84,6 +96,9 @@ export class UserService {
             userData.skillIds.flatMap(skillId => [userId, skillId])
           );
         }
+        const invitationLink = userData.sendInvitation
+          ? await this.passwordTokens.invite(userId, connection)
+          : undefined;
         await connection.commit();
         logger.info('User created: ' + userId);
         const newUser = await this.getUserById(userId);
@@ -96,7 +111,7 @@ export class UserService {
           description: `User created: ${userData.email}`,
           after: { email: userData.email, firstName: userData.firstName, lastName: userData.lastName },
         });
-        return newUser;
+        return { ...newUser, invitationLink };
       } catch (error) {
         await connection.rollback();
         // Unique-key races (email, employee_id) surface as ER_DUP_ENTRY from the
@@ -108,6 +123,22 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** The org units a new account belongs to, the primary one first: the chosen one, then its departments'. */
+  private async unitsOf(
+    connection: PoolConnection,
+    { orgUnitId, departmentIds = [] }: CreateUserRequest
+  ): Promise<number[]> {
+    const units = orgUnitId ? [orgUnitId] : [];
+    if (departmentIds.length > 0) {
+      const ids = inClause(departmentIds);
+      const [rows] = await connection.execute<RowDataPacket[]>(
+        `SELECT org_unit_id FROM departments WHERE id IN (${ids}) AND org_unit_id IS NOT NULL ORDER BY FIELD(id, ${ids})`
+      );
+      units.push(...rows.map((r) => r.org_unit_id as number));
+    }
+    return [...new Set(units)];
   }
 
   async getUserById(id: number): Promise<User | null> {
@@ -322,9 +353,11 @@ export class UserService {
         // SQL injection through column-name interpolation.
         const updates: string[] = [];
         const values: SqlParam[] = [];
+        let emailChanges = false;
         if (userData.email !== undefined) {
-          const [existing] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1', [userData.email, id]);
-          if (existing.length > 0) throw new ConflictError('Email already exists');
+          const [holder] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE email = ? LIMIT 1', [userData.email]);
+          if (holder.length > 0 && holder[0].id !== id) throw new ConflictError('Email already exists');
+          emailChanges = holder.length === 0;
           updates.push('email = ?');
           values.push(userData.email);
         }
@@ -406,6 +439,8 @@ export class UserService {
         const endsSessions = userData.password !== undefined || userData.isActive === false;
         if (endsSessions) await this.refreshTokens.revokeAllForUser(id, connection);
         if (userData.isActive === false) await this.revokeFeedsAndDelegations(id, connection);
+        // A link sent to the old address, or before this password, must not work.
+        if (userData.password !== undefined || emailChanges) await this.passwordTokens.revoke(id, connection);
         await connection.commit();
         // After the commit: invalidating first would let a concurrent request
         // re-cache the still-active account before the change landed.
@@ -431,6 +466,27 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /**
+   * Sends an account that has never signed in a new invitation, replacing any
+   * earlier one. Answers like `CreatedUser.invitationLink`.
+   */
+  async inviteUser(id: number, actorId: number): Promise<string | null> {
+    const user = await this.getUserById(id);
+    if (!user) throw new NotFoundError('User not found');
+    if (!user.isActive || user.lastLogin) {
+      throw new ConflictError('Only an active account that has never signed in can be invited');
+    }
+    const invitationLink = await withTransaction(this.pool, (conn) => this.passwordTokens.invite(id, conn));
+    await this.audit.write({
+      actorId,
+      action: 'user.invite',
+      entityType: 'user',
+      entityId: id,
+      description: `User invited: ${user.email}`,
+    });
+    return invitationLink;
   }
 
   async deleteUser(id: number, actorId?: number | null): Promise<boolean> {

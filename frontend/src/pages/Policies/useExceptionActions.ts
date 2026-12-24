@@ -13,10 +13,16 @@ const EMPTY_EXCEPTION_FORM = {
   policyId: '',
   targetType: 'shift_assignment',
   targetId: '',
+  /** Empty means the person filing the request. */
+  userId: '',
   reason: '',
 };
 
-export function useExceptionActions(refresh: () => void, setError: (message: string | null) => void) {
+export function useExceptionActions(
+  currentUserId: string | number | undefined,
+  refresh: () => void,
+  setError: (message: string | null) => void
+) {
   const [exceptionForm, setExceptionForm] = useState(EMPTY_EXCEPTION_FORM);
   const [busy, setBusy] = useState(false);
 
@@ -29,6 +35,7 @@ export function useExceptionActions(refresh: () => void, setError: (message: str
         policyId: Number(exceptionForm.policyId),
         targetType: exceptionForm.targetType,
         targetId: Number(exceptionForm.targetId),
+        userId: Number(exceptionForm.userId || currentUserId),
         reason: exceptionForm.reason || null,
       });
       setExceptionForm(EMPTY_EXCEPTION_FORM);

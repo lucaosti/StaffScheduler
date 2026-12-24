@@ -2,6 +2,7 @@
  * PayrollExportService unit tests.
  */
 
+import { ConflictError } from '../errors';
 import { PayrollExportService } from '../services/PayrollExportService';
 
 type Tuple = [unknown, unknown];
@@ -12,11 +13,11 @@ const makePool = () => {
 };
 
 describe('PayrollExportService.buildBatch', () => {
-  it('maps numeric strings from MySQL aggregates and omits zero-hour employees', async () => {
+  it('sums the closed periods inside the range and omits people without hours', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
       [
-        { user_id: 1, full_name: 'Anna Demo', email: 'anna@example.com', hours: '40.00', gross_pay: '800.00' },
+        { user_id: 1, full_name: 'Anna Demo', email: 'anna@example.com', total_hours: '45.50', overtime_hours: '5.50', night_hours: '8.00', sunday_hours: '0.00' },
       ],
       null,
     ] as Tuple);
@@ -27,29 +28,18 @@ describe('PayrollExportService.buildBatch', () => {
       rangeStart: '2026-05-01',
       rangeEnd: '2026-05-31',
       lines: [
-        { userId: 1, fullName: 'Anna Demo', email: 'anna@example.com', hours: 40, grossPay: 800 },
+        { userId: 1, fullName: 'Anna Demo', email: 'anna@example.com', totalHours: 45.5, overtimeHours: 5.5, nightHours: 8, sundayHours: 0 },
       ],
     });
     // The zero-hours filter is a HAVING clause, not a JS-side filter.
-    expect(execute.mock.calls[0][0]).toMatch(/HAVING hours > 0/);
+    expect(execute.mock.calls[0][0]).toMatch(/HAVING SUM\(l\.total_hours\) > 0/);
     expect(execute.mock.calls[0][1]).toEqual(['2026-05-01', '2026-05-31']);
   });
 
-  it('returns an empty batch when nobody worked in the range', async () => {
+  it('refuses a range without closed hours', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
-    const batch = await new PayrollExportService(pool).buildBatch('2026-05-01', '2026-05-31');
-    expect(batch.lines).toEqual([]);
-  });
-
-  it('falls back to zero hours/pay when the aggregates are not numbers', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [{ user_id: 1, full_name: 'Anna Demo', email: 'anna@example.com', hours: null, gross_pay: null }],
-      null,
-    ] as Tuple);
-    const batch = await new PayrollExportService(pool).buildBatch('2026-05-01', '2026-05-31');
-    expect(batch.lines[0]).toMatchObject({ hours: 0, grossPay: 0 });
+    await expect(new PayrollExportService(pool).buildBatch('2026-05-01', '2026-05-31')).rejects.toThrow(ConflictError);
   });
 });
 
@@ -57,6 +47,7 @@ describe('PayrollExportService job CRUD', () => {
   it('creates a job and re-reads it', async () => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce([[{ user_id: 1 }], null] as Tuple) // closed hours
       .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple)
       .mockResolvedValueOnce([
         [
@@ -84,6 +75,7 @@ describe('PayrollExportService job CRUD', () => {
   it('throws when the newly inserted job cannot be re-read', async () => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce([[{ user_id: 1 }], null] as Tuple) // closed hours
       .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
 

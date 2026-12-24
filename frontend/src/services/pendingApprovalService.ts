@@ -26,7 +26,7 @@ import { ApiResponse } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
-type PendingApprovalStatus = 'pending' | 'approved' | 'rejected' | 'escalated';
+type PendingApprovalStatus = 'pending' | 'approved' | 'rejected' | 'escalated' | 'skipped';
 
 export interface PendingApprovalItem {
   id: number;
