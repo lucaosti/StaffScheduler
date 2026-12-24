@@ -54,6 +54,7 @@ describe('ShiftService.createShift post-insert empty', () => {
   it('throws when getShiftById returns null after insert', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[{ id: 1 }], null])     // schedule check
       .mockResolvedValueOnce([[{ id: 1 }], null])     // dept check
       .mockResolvedValueOnce([{ insertId: 10 }, null]); // INSERT shift
     // getShiftById calls pool.execute (not conn.execute)

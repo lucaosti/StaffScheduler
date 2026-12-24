@@ -1597,6 +1597,16 @@
             }
           }
         }
+      },
+      "ReferenceNotFound": {
+        "description": "A record named in the request does not exist (`REFERENCE_NOT_FOUND`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
       }
     },
     "parameters": {
@@ -2480,7 +2490,13 @@
                 "type": "object",
                 "properties": {
                   "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "confirmed",
+                      "completed",
+                      "cancelled"
+                    ]
                   },
                   "notes": {
                     "type": "string"
@@ -2497,6 +2513,9 @@
         "responses": {
           "200": {
             "description": "Updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4313,6 +4332,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -10773,6 +10795,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -10977,6 +11002,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -11118,6 +11146,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       },
@@ -11285,6 +11316,9 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -11293,6 +11327,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       },
@@ -11636,6 +11673,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -11782,6 +11822,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -13166,6 +13209,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         }
       }
@@ -14122,6 +14168,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {
@@ -16011,6 +16060,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
           }
         },
         "requestBody": {

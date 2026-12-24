@@ -1124,7 +1124,7 @@
   "schedule.generateFailed": "Generazione del piano non riuscita.",
   "schedule.optimizationFailedDefault": "Ottimizzazione non riuscita.",
   "schedule.optimizationTimedOut": "Ottimizzazione scaduta per timeout.",
-  "schedule.draftOutcome": "Piano generato come BOZZA con l'algoritmo greedy di riserva — il motore ottimale OR-Tools non era disponibile{{reason}}. Rieseguilo quando sarà di nuovo disponibile per ottenere un piano ottimale.",
+  "schedule.draftOutcome": "Piano generato come BOZZA, non come piano ottimale{{reason}}. Controllalo prima di pubblicarlo.",
   "schedule.greedyOutcome": "Piano generato con il motore greedy di riserva.",
   "schedule.optimalOutcome": "Generazione del piano completata con il motore ottimale.",
   "schedule.publishSuccess": "Piano pubblicato.",
