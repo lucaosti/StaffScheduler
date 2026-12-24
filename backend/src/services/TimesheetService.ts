@@ -25,6 +25,15 @@ import { unitCondition } from './access/AccessPolicy';
 /** Weekly hours beyond which work is overtime for a person without a contract. */
 const DEFAULT_WEEKLY_HOURS = 40;
 
+/**
+ * Whether the day of the attendance record `ar` is closed for its person. The
+ * lines say so, not the unit: they hold who was in it at closing.
+ */
+export const CLOSED_DAY_SQL = `EXISTS (
+  SELECT 1 FROM attendance_period_lines l
+    JOIN attendance_periods p ON p.id = l.period_id
+   WHERE l.user_id = ar.user_id AND DATE(ar.clock_in) BETWEEN p.start_date AND p.end_date)`;
+
 interface PeriodInput {
   orgUnitId: number;
   startDate: string;
@@ -108,10 +117,7 @@ export class TimesheetService {
               YEARWEEK(ar.clock_in, 1) AS week,
               DATE(ar.clock_in) >= ? AS in_period,
               COALESCE(c.max_hours_per_week, ${DEFAULT_WEEKLY_HOURS}) AS weekly_limit,
-              EXISTS (SELECT 1 FROM attendance_period_lines l
-                        JOIN attendance_periods p ON p.id = l.period_id
-                       WHERE l.user_id = u.id
-                         AND DATE(ar.clock_in) BETWEEN p.start_date AND p.end_date) AS already_closed
+              ${CLOSED_DAY_SQL} AS already_closed
          FROM user_org_units uou
          JOIN users u ON u.id = uou.user_id
          LEFT JOIN attendance_records ar

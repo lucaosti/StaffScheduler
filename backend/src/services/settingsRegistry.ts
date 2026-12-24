@@ -14,7 +14,7 @@
 
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
-import { currencyCode } from '../schemas';
+import { currencyCode, retentionMonths } from '../schemas';
 
 /** Settings are stored as text. */
 const numeric = (min: number, max: number) =>
@@ -34,6 +34,9 @@ export const SETTINGS = {
   'scheduling.min_hours_between_shifts': { schema: numeric(1, 24), default: '8', readBy: 'WorkingTimeLimitsService' },
   'attendance.late_clock_in_grace_minutes': { schema: numeric(0, 1440), default: '10', readBy: 'AttendanceService' },
   'attendance.early_clock_out_grace_minutes': { schema: numeric(0, 1440), default: '10', readBy: 'AttendanceService' },
+  'privacy.notifications_months': { schema: retentionMonths, default: '0', readBy: 'RetentionWorker' },
+  'privacy.attendance_months': { schema: retentionMonths, default: '0', readBy: 'RetentionWorker' },
+  'privacy.time_off_months': { schema: retentionMonths, default: '0', readBy: 'RetentionWorker' },
 } satisfies Record<string, Setting>;
 
 type SettingName = keyof typeof SETTINGS;
@@ -43,7 +46,7 @@ export const findSetting = (category: string, key: string): Setting | undefined 
   (SETTINGS as Record<string, Setting>)[`${category}.${key}`];
 
 /** The numbers of a category. A missing or unusable value gives the default. */
-export const readNumbers = async <C extends 'scheduling' | 'attendance'>(
+export const readNumbers = async <C extends 'scheduling' | 'attendance' | 'privacy'>(
   db: Pool | PoolConnection,
   category: C
 ): Promise<Record<Extract<SettingName, `${C}.${string}`>, number>> => {

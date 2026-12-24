@@ -21,6 +21,14 @@ describe('readNumbers', () => {
     });
   });
 
+  it('keeps every record when a retention period is missing or unusable', async () => {
+    expect(await readNumbers(poolWith([{ key: 'attendance_months', value: '1.5' }]), 'privacy')).toEqual({
+      'privacy.notifications_months': 0,
+      'privacy.attendance_months': 0,
+      'privacy.time_off_months': 0,
+    });
+  });
+
   // A grace of zero used to read as "not set" and became ten minutes.
   it.each([
     ['30', 30],

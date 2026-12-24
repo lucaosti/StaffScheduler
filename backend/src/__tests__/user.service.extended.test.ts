@@ -236,6 +236,14 @@ describe('UserService.updateUser', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
+  it('refuses to change an account whose data was erased', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(new UserService(pool).updateUser(1, { isActive: true })).rejects.toThrow(/was erased/);
+    expect(conn.execute.mock.calls[0][0]).toMatch(/erased_at IS NULL/);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('throws when post-update fetch is empty', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
