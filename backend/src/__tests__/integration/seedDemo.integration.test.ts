@@ -70,7 +70,7 @@ it('files exceptions only to a policy that stops the person on the shift (#1178)
   const { PolicyValidator } = require('../../services/PolicyValidator') as typeof import('../../services/PolicyValidator');
   const validator = new PolicyValidator(admin as unknown as mysql.Pool);
   const [exceptions] = await admin.query<mysql.RowDataPacket[]>(
-    'SELECT policy_id, target_id, user_id, status FROM policy_exception_requests ORDER BY id'
+    'SELECT policy_id, target_id, user_id, status FROM policy_exception_requests ORDER BY status'
   );
   expect(exceptions.map((e) => e.status)).toEqual(['pending', 'approved']);
   for (const e of exceptions) {
@@ -81,12 +81,41 @@ it('files exceptions only to a policy that stops the person on the shift (#1178)
   }
 });
 
-it('leaves the pending exception to the owner of its policy, who can approve it (#1178)', async () => {
+it('leaves every pending request to the person it is assigned to, who can approve it (#1178, #1232)', async () => {
+  const { TimeOffService } = require('../../services/TimeOffService') as typeof import('../../services/TimeOffService');
+  const { EmployeeLoanService } = require('../../services/EmployeeLoanService') as typeof import('../../services/EmployeeLoanService');
+  const { ShiftSwapService } = require('../../services/ShiftSwapService') as typeof import('../../services/ShiftSwapService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService') as typeof import('../../services/PolicyExceptionService');
   const pool = mysql.createPool({ ...connection, database: SEED_DB });
-  const exceptions = new PolicyExceptionService(pool);
-  const [pending] = await exceptions.list({ status: 'pending' });
-  const [[policy]] = await admin.query<mysql.RowDataPacket[]>('SELECT imposed_by_user_id AS owner FROM policies WHERE id = ?', [pending.policyId]);
-  expect(await exceptions.approve(pending.id, policy.owner)).toMatchObject({ status: 'approved' });
+  const services = {
+    time_off_requests: new TimeOffService(pool),
+    employee_loans: new EmployeeLoanService(pool),
+    shift_swap_requests: new ShiftSwapService(pool),
+    policy_exception_requests: new PolicyExceptionService(pool),
+  };
+  const approved: string[] = [];
+  for (const [table, reference] of [
+    ['time_off_requests', 'time_off_request_id'],
+    ['employee_loans', 'employee_loan_id'],
+    ['shift_swap_requests', 'shift_swap_request_id'],
+    ['policy_exception_requests', 'policy_exception_id'],
+  ] as const) {
+    const [requests] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT r.id, pa.assigned_to_user_id AS approver
+         FROM ${table} r LEFT JOIN pending_approvals pa ON pa.${reference} = r.id AND pa.status = 'pending'
+        WHERE r.status = 'pending'`
+    );
+    for (const { id, approver } of requests) {
+      expect(await services[table].approve(id, approver)).toMatchObject({ status: 'approved' });
+      approved.push(table);
+    }
+  }
   await pool.end();
+  expect(approved).toEqual([
+    'time_off_requests',
+    'time_off_requests',
+    'employee_loans',
+    'shift_swap_requests',
+    'policy_exception_requests',
+  ]);
 });
