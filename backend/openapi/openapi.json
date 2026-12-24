@@ -2059,6 +2059,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A step of the workflow is still in use."
           }
         }
       },
@@ -2076,6 +2079,9 @@
           "200": {
             "description": "Workflow deleted."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2084,6 +2090,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A step of the workflow is still in use."
           }
         }
       }
@@ -6431,6 +6440,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -6511,6 +6523,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The loan is no longer pending."
           }
         }
       }
@@ -7398,6 +7413,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "No approver can be found."
           }
         }
       }
@@ -10233,6 +10251,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -10465,6 +10486,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The swap no longer waits for this answer, or no approver can be found."
           }
         },
         "requestBody": {
@@ -12144,6 +12168,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "No approver can be found, or the dates are in the wrong order. An absence recorded for someone else also conflicts with one already recorded for the same dates."
           }
         }
       }
@@ -12188,6 +12215,9 @@
           "200": {
             "description": "Approved."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -12196,6 +12226,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is already decided, or cannot be applied any more."
           }
         },
         "requestBody": {
@@ -12246,6 +12279,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is no longer pending."
           }
         }
       }
@@ -12646,11 +12682,20 @@
           "200": {
             "description": "Rejected."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The request is already decided, or cannot be applied any more."
           }
         }
       }
@@ -13508,6 +13553,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -13569,6 +13617,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
