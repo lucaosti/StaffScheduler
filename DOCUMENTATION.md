@@ -2246,7 +2246,8 @@ The old replicas keep serving on the migrated schema until step 5, so every
 migration must work with the version that is already running. Add a column or a
 table in one release; drop or rename what the old code reads in a later one, once
 no replica uses it. A migration that cannot do this needs a stop of the backend
-instead of a rolling deploy.
+instead of a rolling deploy; `20261224090000` is one, because the previous version
+writes the `sso_identities.raw_profile` it drops.
 
 Throughout, a poller sends a GET (`/health`) and a POST (`/auth/refresh` with
 no token, answered 401 without touching the database) every second, and the
