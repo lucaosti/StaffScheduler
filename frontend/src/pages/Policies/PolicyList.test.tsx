@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import PolicyList from './PolicyList';
 import type { Policy, PolicyScope } from '../../services/policyService';
 
@@ -64,11 +64,11 @@ describe('<PolicyList />', () => {
   it('renders a row for each policy', () => {
     const policies = [
       makePolicy({ id: 1, policyKey: 'min_rest_hours' }),
-      makePolicy({ id: 2, policyKey: 'max_shifts_per_week' }),
+      makePolicy({ id: 2, policyKey: 'skill_required' }),
     ];
     render(<PolicyList {...defaultProps} policies={policies} />);
-    expect(screen.getByText('min_rest_hours')).toBeInTheDocument();
-    expect(screen.getByText('max_shifts_per_week')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'min_rest_hours' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'skill_required' })).toBeInTheDocument();
   });
 
   it('shows active badge for active policies', () => {
@@ -141,6 +141,39 @@ describe('<PolicyList />', () => {
     fireEvent.change(scopeSelect, { target: { value: 'org_unit' } });
     expect(defaultProps.onFormChange).toHaveBeenCalledWith(
       expect.objectContaining({ scopeType: 'org_unit' })
+    );
+  });
+
+  it('offers the working-time keys only for the global scope', () => {
+    const keys = () =>
+      within(screen.getByLabelText('Key')).getAllByRole('option').slice(1).map((o) => o.textContent);
+    const { rerender } = render(<PolicyList {...defaultProps} />);
+    expect(keys()).toEqual([
+      'min_rest_hours', 'max_hours_week', 'max_consecutive_days', 'manual_assignment_locked', 'skill_required',
+    ]);
+    expect(screen.getByPlaceholderText(/scope id/i)).toBeDisabled();
+
+    rerender(<PolicyList {...defaultProps} policyForm={{ ...defaultForm, scopeType: 'org_unit' }} />);
+    expect(keys()).toEqual(['manual_assignment_locked', 'skill_required']);
+    expect(screen.getByPlaceholderText(/scope id/i)).toBeRequired();
+  });
+
+  it('drops the key and the scope id that the new scope does not take', () => {
+    const { rerender } = render(
+      <PolicyList {...defaultProps} policyForm={{ ...defaultForm, policyKey: 'max_hours_week' }} />
+    );
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'org_unit' } });
+    expect(defaultProps.onFormChange).toHaveBeenLastCalledWith(expect.objectContaining({ policyKey: '' }));
+
+    rerender(
+      <PolicyList
+        {...defaultProps}
+        policyForm={{ ...defaultForm, scopeType: 'org_unit', scopeId: '4', policyKey: 'skill_required' }}
+      />
+    );
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'global' } });
+    expect(defaultProps.onFormChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scopeType: 'global', scopeId: '', policyKey: 'skill_required' })
     );
   });
 

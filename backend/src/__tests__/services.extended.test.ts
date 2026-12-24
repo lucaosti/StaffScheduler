@@ -194,7 +194,7 @@ describe('PolicyService extended', () => {
       .mockResolvedValueOnce([[policyRow()], null] as Tuple);
     const created = await svc.create({
       scopeType: 'global',
-      policyKey: 'k',
+      policyKey: 'min_rest_hours',
       policyValue: { hours: 11 },
       imposedByUserId: 1,
     });
@@ -222,6 +222,37 @@ describe('PolicyService extended', () => {
     await expect(svc.update(5, { policyKey: 'staffing_min' })).rejects.toThrow(/not enforced/);
   });
 
+  it.each([
+    ['a misspelled key', { scopeType: 'global' as const, policyKey: 'min_rest_hour' }, /Unknown policy key 'min_rest_hour'/],
+    ['working hours of one unit', { scopeType: 'org_unit' as const, scopeId: 2, policyKey: 'min_rest_hours' }, /only with the 'global' scope/],
+    ['a unit scope without a unit', { scopeType: 'org_unit' as const, policyKey: 'skill_required' }, /needs a scopeId/],
+  ])('refuses %s, which nothing would enforce', async (_case, policy, reason) => {
+    const { pool, execute } = makePool();
+    const svc = new PolicyService(pool);
+    await expect(svc.create({ ...policy, policyValue: {}, imposedByUserId: 1 })).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(reason),
+    });
+    expect(execute).not.toHaveBeenCalled();
+
+    execute.mockResolvedValueOnce([[policyRow()], null] as Tuple);
+    await expect(svc.update(1, policy)).rejects.toThrow(reason);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches off a policy saved before unknown keys were refused, but not back on', async () => {
+    const { pool, execute } = makePool();
+    const svc = new PolicyService(pool);
+    execute
+      .mockResolvedValueOnce([[policyRow({ policy_key: 'old_key' })], null] as Tuple)
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
+      .mockResolvedValueOnce([[policyRow({ policy_key: 'old_key', is_active: 0 })], null] as Tuple);
+    expect((await svc.update(1, { isActive: false })).isActive).toBe(false);
+
+    execute.mockResolvedValueOnce([[policyRow({ policy_key: 'old_key', is_active: 0 })], null] as Tuple);
+    await expect(svc.update(1, { isActive: true })).rejects.toThrow(/Unknown policy key/);
+  });
+
   it('create throws when refresh returns no row', async () => {
     const { pool, execute } = makePool();
     execute
@@ -229,7 +260,7 @@ describe('PolicyService extended', () => {
       .mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyService(pool);
     await expect(
-      svc.create({ scopeType: 'global', policyKey: 'k', policyValue: 1, imposedByUserId: 1 })
+      svc.create({ scopeType: 'global', policyKey: 'skill_required', policyValue: 1, imposedByUserId: 1 })
     ).rejects.toThrow(/Failed to create/);
   });
 

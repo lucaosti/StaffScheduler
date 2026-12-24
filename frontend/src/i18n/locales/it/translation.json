@@ -288,7 +288,7 @@
   "policies.list.scopes.schedule": "Turno programmato",
   "policies.list.scopes.shiftTemplate": "Modello di turno",
   "policies.list.form.scopeIdPlaceholder": "ID ambito",
-  "policies.list.form.policyKeyPlaceholder": "chiave politica (es. min_rest_hours)",
+  "policies.list.form.pickKey": "Scegli una chiave politica…",
   "policies.list.form.valueJsonPlaceholder": "valore JSON, es. {\"hours\":11}",
   "policies.list.form.descriptionPlaceholder": "Descrizione",
   "policies.list.form.add": "Aggiungi",

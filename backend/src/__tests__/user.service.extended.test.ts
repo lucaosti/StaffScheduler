@@ -287,10 +287,11 @@ describe('UserService ends sessions on a credential or activation change (#818)'
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
 
+  // The statement before the revocation ends the access tokens (#911).
   it.each([
-    ['a password change', { password: 'new-password' }, ['sql', 'revoke', 'commit', 'invalidate']],
+    ['a password change', { password: 'new-password' }, ['sql', 'sql', 'revoke', 'commit', 'invalidate']],
     // The two statements after the sessions end the calendar feeds and the delegations.
-    ['a deactivation', { isActive: false }, ['sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
+    ['a deactivation', { isActive: false }, ['sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']],
   ])('revokes every refresh token inside the transaction on %s, then drops the cached context', async (_label, change, order) => {
     const { pool, conn, execute } = makePool();
     const events = timeline(conn);
@@ -321,7 +322,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'sql', 'sql', 'revoke', 'sql', 'sql', 'commit', 'invalidate']);
   });
 });
 

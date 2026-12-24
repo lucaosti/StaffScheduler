@@ -13,6 +13,7 @@ import { Request, Response } from 'express';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { RefreshTokenService } from '../services/RefreshTokenService';
 import { config } from '../config';
+import { User } from '../types';
 
 const isProduction = config.server.env === 'production';
 
@@ -110,13 +111,13 @@ export const clearRefreshCookie = (req: Request, res: Response): void => {
 
 export interface SessionCookies {
   /**
-   * Issues a short-lived access JWT for a user id and sets the access
+   * Issues a short-lived access JWT for a user and sets the access
    * cookie. Returns the token value too — unused by the web caller (the
    * cookie is authority enough for it) but needed by the mobile-client
    * response mode, which puts the same value in the JSON body alongside the
    * (harmless-if-unused) cookie.
    */
-  setAccessCookie(res: Response, userId: number): string;
+  setAccessCookie(res: Response, user: Pick<User, 'id' | 'tokenVersion'>): string;
   /**
    * Issues a fresh refresh token for a user and sets the (path-scoped)
    * refresh cookie. Returns the token value for the same reason
@@ -133,9 +134,9 @@ export const createSessionCookies = (pool: Pool): SessionCookies => {
   };
 
   return {
-    setAccessCookie(res, userId) {
+    setAccessCookie(res, { id: userId, tokenVersion }) {
       const jti = crypto.randomUUID();
-      const token = jwt.sign({ userId, jti }, config.jwt.secret, jwtSignOptions);
+      const token = jwt.sign({ userId, jti, tokenVersion }, config.jwt.secret, jwtSignOptions);
       res.cookie(JWT_COOKIE_NAME, token, JWT_COOKIE_OPTIONS);
       return token;
     },
