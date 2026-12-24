@@ -51,6 +51,7 @@ import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
+import { HAS_RECORDS_SQL } from './assignmentRecords';
 
 type ReplanPayload = ReplanProposal['payload'];
 
@@ -226,10 +227,15 @@ export class ReplanProposalService {
           // Ids are interpolated because an IN list cannot be one bound
           // parameter; they come from a SELECT this method just issued, so they
           // are integers by construction rather than by validation.
-          const [del] = await conn.execute<ResultSetHeader>(
-            `DELETE FROM shift_assignments WHERE id IN (${inClause(doomed)})`
+          const ids = inClause(doomed);
+          // An assignment with a swap or attendance is history: it is cancelled, not deleted.
+          const [cancelled] = await conn.execute<ResultSetHeader>(
+            `UPDATE shift_assignments sa SET sa.status = 'cancelled' WHERE sa.id IN (${ids}) AND ${HAS_RECORDS_SQL}`
           );
-          removed = del.affectedRows;
+          const [deleted] = await conn.execute<ResultSetHeader>(
+            `DELETE FROM shift_assignments WHERE id IN (${ids}) AND status <> 'cancelled'`
+          );
+          removed = cancelled.affectedRows + deleted.affectedRows;
         }
 
         // Insert what is new. Pinned on arrival: the schedule is published, so

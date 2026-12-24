@@ -249,6 +249,18 @@ export class OrgUnitService {
   async remove(id: number): Promise<void> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Org unit not found');
+    const [[{ in_use: inUse }]] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT EXISTS (SELECT 1 FROM org_units WHERE parent_id = ?)
+           OR EXISTS (SELECT 1 FROM user_org_units WHERE org_unit_id = ?)
+           OR EXISTS (SELECT 1 FROM employee_loans WHERE ? IN (from_org_unit_id, to_org_unit_id))
+           OR EXISTS (SELECT 1 FROM responsibility_rules WHERE responsible_org_unit_id = ?) AS in_use`,
+      [id, id, id, id]
+    );
+    if (inUse) {
+      throw new ConflictError(
+        'This org unit has sub-units, members, loans or responsibility rules, so it cannot be deleted. Deactivate it instead.'
+      );
+    }
     await this.pool.execute(`DELETE FROM org_units WHERE id = ?`, [id]);
     _treeCache = null;
   }

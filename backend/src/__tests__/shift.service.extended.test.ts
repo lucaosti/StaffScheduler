@@ -173,10 +173,21 @@ describe('ShiftService.updateShift', () => {
   });
 });
 
+describe('ShiftService.deleteShift with records', () => {
+  it('refuses, and deletes nothing', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[{ 1: 1 }], null]);
+    await expect(new ShiftService(pool).deleteShift(1)).rejects.toThrow(/cannot be deleted/);
+    expect(conn.execute).toHaveBeenCalledTimes(1);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+});
+
 describe('ShiftService.deleteShift happy', () => {
   it('returns true', async () => {
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // delete shift
