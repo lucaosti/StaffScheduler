@@ -33,7 +33,7 @@ const errJson = (status: number, code: string, message: string): Response =>
   });
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue(okJson({ success: true, data: [] })) as jest.Mock;
+  global.fetch = jest.fn(async () => okJson({ success: true, data: [] })) as jest.Mock;
   localStorage.clear();
   localStorage.setItem('token', 'jwt-token');
 });
