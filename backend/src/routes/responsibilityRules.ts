@@ -6,6 +6,7 @@
  *
  * GET    /api/responsibility-rules           list (responsibility.read)
  * POST   /api/responsibility-rules           create (responsibility.manage)
+ * GET    /api/responsibility-rules/options   what a rule can name (responsibility.read)
  * GET    /api/responsibility-rules/resolve   resolve responsible users (responsibility.read)
  * GET    /api/responsibility-rules/:id       get one (responsibility.read)
  * PUT    /api/responsibility-rules/:id       update (responsibility.manage)
@@ -39,6 +40,11 @@ export const createResponsibilityRulesRouter = (pool: Pool): Router => {
   router.get('/', requirePermission('responsibility.read'), validateQuery(responsibilityRuleListQuery), async (_req: Request, res: Response) => {
     const rules = await svc.list(res.locals.query);
     res.json({ success: true, data: rules });
+  });
+
+  // The permission codes, departments and roles a rule can name
+  router.get('/options', requirePermission('responsibility.read'), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await svc.getOptions() });
   });
 
   // Resolve responsible users for a given subject + permission

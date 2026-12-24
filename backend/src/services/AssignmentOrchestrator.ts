@@ -28,8 +28,8 @@ import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
+import { findUnplaceable } from './placement';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -197,15 +197,15 @@ export class AssignmentOrchestrator {
   }
 
   /**
-   * Who `createAssignment` would accept on this shift as far as conflicts,
-   * unavailability and skills go. Working-time limits and policies are checked
-   * per person when the assignment is made.
+   * Everyone who could be asked to take this shift: those `findUnplaceable`, the
+   * check the assignment itself goes through, accepts, then the others with its
+   * reason. People already on the shift are left out.
    */
   async getAvailableEmployeesForShift(shiftId: number): Promise<AvailableEmployee[]> {
     return usingConnection(this.pool, async (connection) => {
       try {
         const [shiftRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT s.id, s.date, s.start_time, s.end_time, s.department_id, d.org_unit_id
+          `SELECT s.date, s.department_id, d.org_unit_id
              FROM shifts s
              JOIN departments d ON d.id = s.department_id
             WHERE s.id = ?`,
@@ -214,14 +214,13 @@ export class AssignmentOrchestrator {
         if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
         const shift = shiftRows[0];
         const shiftDate = DateUtils.toDateString(shift.date as string | Date);
-        const [shiftStart, shiftEnd] = DateUtils.shiftBounds(shiftDate, shift.start_time, shift.end_time);
 
         // Department members, PLUS anyone on an approved loan into the
         // department's org unit for this shift's date — see EmployeeLoanService.
         // A department with no `org_unit_id` bridge has no loan pool to add.
         const orgUnitId = shift.org_unit_id as number | null;
         const loanedInUserIds = orgUnitId
-          ? await this.loans.listLoanedInUserIds(orgUnitId, shiftDate, shiftDate)
+          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
           : [];
         const loanedInCondition =
           loanedInUserIds.length > 0
@@ -236,20 +235,25 @@ export class AssignmentOrchestrator {
           AND ${loanedInCondition}
           AND NOT EXISTS (
             SELECT 1 FROM shift_assignments sa
-            INNER JOIN shifts s ON sa.shift_id = s.id
-            WHERE sa.user_id = u.id
-            AND ${ACTIVE_ASSIGNMENT}
-            AND ${SHIFT_OVERLAP_SQL}
+            WHERE sa.shift_id = ? AND sa.user_id = u.id AND ${ACTIVE_ASSIGNMENT}
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM user_unavailability un
-            WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date
-          )
-          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
-          ORDER BY u.last_name, u.first_name`,
-          [shift.department_id, shiftDate, shiftDate, shiftEnd, shiftStart, shiftDate, shiftId]
+          ORDER BY u.last_name, u.first_name, u.id`,
+          [shift.department_id, shiftId]
         );
-        return userRows as AvailableEmployee[];
+
+        const refusals = await findUnplaceable(
+          connection,
+          userRows.map((person) => ({ userId: person.userId, shiftId })),
+          { choices: true }
+        );
+        const reasons = new Map(refusals.map((refusal) => [refusal.userId, refusal.violations[0].message]));
+        const people = userRows.map(
+          (person) => ({ ...person, unavailableReason: reasons.get(person.userId) ?? null }) as AvailableEmployee
+        );
+        return [
+          ...people.filter((person) => person.unavailableReason === null),
+          ...people.filter((person) => person.unavailableReason !== null),
+        ];
       } catch (error) {
         logger.error('Error getting available employees for shift:', error);
         throw error;

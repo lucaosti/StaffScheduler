@@ -29,6 +29,9 @@ import { memberCondition, unitCondition, visibleSchedule } from './access/Access
 const MONTH_WINDOW = `s.date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
         AND s.date < DATE_FORMAT(CURDATE() + INTERVAL 1 MONTH, '%Y-%m-01')`;
 
+/** The first day of the current month, as a DATE. */
+const MONTH_START = "CAST(DATE_FORMAT(CURDATE(), '%Y-%m-01') AS DATE)";
+
 /**
  * How far ahead an understaffed shift is worth flagging — long enough to act on
  * (swap it, post it to the open board, escalate it) before it happens, short
@@ -44,6 +47,14 @@ const MAX_ATTENTION_ITEMS = 20;
 
 const AGE_BUCKET_HOURS = { day: 24, twoDays: 48, week: 24 * 7 } as const;
 
+export interface DepartmentCost {
+  departmentId: number;
+  departmentName: string;
+  cost: number;
+  /** The share of the cost plans that falls in the month; null without a plan. */
+  target: number | null;
+}
+
 export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
@@ -51,10 +62,9 @@ export interface DashboardStats {
   monthlyHours: number;
   /** Null for callers without `report.read`: it derives from hourly rates. */
   monthlyCost: number | null;
-  /** The admin-set target for the month, under the same gate as `monthlyCost`. */
-  monthlyCostPlan: number | null;
+  /** Null under the same gate. Departments with neither a cost nor a plan are left out. */
+  monthlyCostByDepartment: DepartmentCost[] | null;
   coverageRate: number;
-  employeeSatisfaction: number;
 }
 
 export interface AttentionItems {
@@ -133,57 +143,45 @@ export class DashboardService {
           AND ${WORKED_ASSIGNMENT}
       `;
 
-    const monthlyCostQuery = `
-        SELECT COALESCE(SUM(${SHIFT_HOURS_SQL} * u.hourly_rate), 0) as total_cost
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        JOIN users u ON sa.user_id = u.id
-        WHERE ${MONTH_WINDOW}
-          AND ${shown}
-          AND sa.status = 'confirmed'
+    // One row per department with a cost or a plan. A plan counts by the share
+    // of its days that falls in this month.
+    const costByDepartmentQuery = `
+        SELECT d.id, d.name, COALESCE(worked.amount, 0) as cost, planned.amount as target
+        FROM departments d
+        LEFT JOIN (
+          SELECT s.department_id, SUM(${SHIFT_HOURS_SQL} * u.hourly_rate) as amount
+          FROM shift_assignments sa
+          JOIN shifts s ON sa.shift_id = s.id
+          JOIN users u ON sa.user_id = u.id
+          WHERE ${MONTH_WINDOW}
+            AND ${visibleSchedule(draftUnitIds)}
+            AND ${WORKED_ASSIGNMENT}
+          GROUP BY s.department_id
+        ) worked ON worked.department_id = d.id
+        LEFT JOIN (
+          SELECT department_id,
+                 SUM(target_amount
+                   * (DATEDIFF(LEAST(end_date, LAST_DAY(CURDATE())), GREATEST(start_date, ${MONTH_START})) + 1)
+                   / (DATEDIFF(end_date, start_date) + 1)) as amount
+          FROM cost_plans
+          WHERE start_date <= LAST_DAY(CURDATE()) AND end_date >= ${MONTH_START}
+          GROUP BY department_id
+        ) planned ON planned.department_id = d.id
+        WHERE (worked.department_id IS NOT NULL OR planned.department_id IS NOT NULL)${inUnits('d.id')}
+        ORDER BY d.name
       `;
 
-    // The other half of the cost comparison: every admin-set target whose
-    // period overlaps the current month, summed across departments. Same
-    // overlap test a plan's own period would use to answer "does this apply to
-    // now" — LAST_DAY/DATE_FORMAT mirror MONTH_WINDOW's own sargable month
-    // bounds rather than introducing a second style.
-    const monthlyCostPlanQuery = `
-        SELECT COALESCE(SUM(target_amount), 0) as total_target
-        FROM cost_plans
-        WHERE start_date <= LAST_DAY(CURDATE())
-          AND end_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')${inUnits('department_id')}
-      `;
-
+    // Covered means staffed to the minimum of the shift. A cancelled shift needs nobody.
     const coverageQuery = `
         SELECT
-          COUNT(DISTINCT s.id) as total_shifts,
-          COUNT(DISTINCT CASE WHEN sa.id IS NOT NULL THEN s.id END) as covered_shifts
+          COUNT(*) as total_shifts,
+          COUNT(CASE WHEN (
+            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
+          ) >= s.min_staff THEN 1 END) as covered_shifts
         FROM shifts s
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status = 'confirmed'
         WHERE ${MONTH_WINDOW}
           AND ${shown}
-      `;
-
-    // Preference-match satisfaction: ratio of this month's assignments where
-    // the assigned shift appears in the employee's preferred_shifts list.
-    const satisfactionQuery = `
-        SELECT
-          COUNT(*) AS total_assignments,
-          SUM(
-            CASE
-              WHEN up.preferred_shifts IS NOT NULL
-                AND JSON_LENGTH(up.preferred_shifts) > 0
-                AND JSON_CONTAINS(up.preferred_shifts, CAST(sa.shift_id AS JSON))
-              THEN 1 ELSE 0
-            END
-          ) AS preferred_assignments
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        LEFT JOIN user_preferences up ON up.user_id = sa.user_id
-        WHERE ${MONTH_WINDOW}
-          AND ${shown}
-          AND sa.status IN ('confirmed', 'completed')
+          AND s.status <> 'cancelled'
       `;
 
     // The aggregates are independent, so run them concurrently.
@@ -192,19 +190,17 @@ export class DashboardService {
       activeSchedules,
       todayShifts,
       monthlyHoursResult,
-      monthlyCostResult,
-      monthlyCostPlanResult,
+      costRows,
       coverageResult,
-      satisfactionResult,
     ] = await Promise.all([
       this.one<{ count: number }>(totalEmployeesQuery, params),
       this.one<{ count: number }>(activeSchedulesQuery, params),
       this.one<{ count: number }>(todayShiftsQuery, params),
       this.one<{ total_hours: number }>(monthlyHoursQuery, params),
-      canSeeCost ? this.one<{ total_cost: number }>(monthlyCostQuery, params) : null,
-      canSeeCost ? this.one<{ total_target: number }>(monthlyCostPlanQuery, params) : null,
+      canSeeCost
+        ? this.rows<{ id: number; name: string; cost: string; target: string | null }>(costByDepartmentQuery, params)
+        : null,
       this.one<{ total_shifts: number; covered_shifts: number }>(coverageQuery, params),
-      this.one<{ total_assignments: number; preferred_assignments: number }>(satisfactionQuery, params),
     ]);
 
     const ratio = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
@@ -218,17 +214,16 @@ export class DashboardService {
       activeSchedules: activeSchedules?.count || 0,
       todayShifts: todayShifts?.count || 0,
       monthlyHours: Math.round(monthlyHoursResult?.total_hours || 0),
-      monthlyCost: canSeeCost ? round(monthlyCostResult?.total_cost || 0, 2) : null,
-      monthlyCostPlan: canSeeCost ? round(monthlyCostPlanResult?.total_target || 0, 2) : null,
+      monthlyCost: costRows && round(costRows.reduce((sum, row) => sum + Number(row.cost), 0), 2),
+      monthlyCostByDepartment:
+        costRows?.map((row) => ({
+          departmentId: row.id,
+          departmentName: row.name,
+          cost: round(Number(row.cost), 2),
+          target: row.target === null ? null : round(Number(row.target), 2),
+        })) ?? null,
       coverageRate: round(
         ratio(coverageResult?.covered_shifts ?? 0, coverageResult?.total_shifts ?? 0),
-        1
-      ),
-      employeeSatisfaction: round(
-        ratio(
-          satisfactionResult?.preferred_assignments ?? 0,
-          satisfactionResult?.total_assignments ?? 0
-        ),
         1
       ),
     };

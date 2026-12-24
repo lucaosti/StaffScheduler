@@ -3,14 +3,14 @@
  *
  * The createAssignment path is exercised in compliance.engine.test.ts via
  * its integration with ComplianceEngine. This file covers the rest of the
- * surface: state-machine transitions, conflict / availability checks, and
- * read-side queries.
+ * surface: state-machine transitions and read-side queries.
  */
 
 import { AssignmentService } from '../services/AssignmentService';
+import { lockOpenShifts } from '../services/archivedSchedules';
 
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
-jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -159,6 +159,9 @@ describe('AssignmentService.deleteAssignment', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const service = new AssignmentService(pool);
     expect(await service.deleteAssignment(1)).toBe(true);
+    // Locked first, or the checks would miss what was committed while waiting (#1260).
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [10]);
+    expect((lockOpenShifts as jest.Mock).mock.invocationCallOrder.at(-1)).toBeLessThan(conn.execute.mock.invocationCallOrder[0]);
   });
 });
 
@@ -168,29 +171,6 @@ describe('AssignmentService.getAssignmentById', () => {
     execute.mockResolvedValueOnce([[], null]);
     const service = new AssignmentService(pool);
     expect(await service.getAssignmentById(99)).toBeNull();
-  });
-});
-
-describe('AssignmentService.checkConflicts', () => {
-  it('returns conflicting assignments for the same time slot', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          id: 5,
-          user_id: 7,
-          shift_id: 11,
-          status: 'pending',
-          shiftDate: '2026-05-01',
-          startTime: '08:00',
-          endTime: '16:00',
-        },
-      ],
-      null,
-    ]);
-    const service = new AssignmentService(pool);
-    const conflicts = await service.checkConflicts(7, '2026-05-01', '08:00', '16:00');
-    expect(conflicts).toHaveLength(1);
   });
 });
 

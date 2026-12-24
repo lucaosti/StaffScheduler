@@ -15,17 +15,28 @@ import {
   createResponsibilityRule,
   deleteResponsibilityRule,
   getResponsibilityMatrix,
+  getRuleOptions,
   listResponsibilityRules,
   updateResponsibilityRule,
   type CreateResponsibilityRuleInput,
   type MatrixEntry,
   type ResponsibilityRule,
+  type ResponsibilitySubjectType,
   type UpdateResponsibilityRuleInput,
 } from '../services/responsibilityService';
+import { useOrgUnitsQuery } from './useOrg';
 
-const governanceKeys = {
+export const SUBJECT_TYPE_LABEL_KEYS: Record<ResponsibilitySubjectType, string> = {
+  org_unit: 'governance.subjectTypes.orgUnit',
+  department: 'governance.subjectTypes.department',
+  role: 'governance.subjectTypes.role',
+  all: 'governance.subjectTypes.all',
+};
+
+export const governanceKeys = {
   matrix: ['responsibility-matrix'] as const,
   rules: ['responsibility-rules'] as const,
+  options: ['responsibility-rule-options'] as const,
 };
 
 /** The full responsibility (RACI) matrix. */
@@ -39,22 +50,47 @@ export function useResponsibilityMatrixQuery() {
   });
 }
 
-/** Active responsibility rules; only fetched when `enabled`. */
+/** The responsibility rules, active or not; only fetched when `enabled`. */
 export function useResponsibilityRulesQuery(enabled: boolean) {
   return useQuery({
     queryKey: governanceKeys.rules,
     queryFn: async (): Promise<ResponsibilityRule[]> => {
-      const res = await listResponsibilityRules({ isActive: true });
+      const res = await listResponsibilityRules();
       return res.success ? (res.data as ResponsibilityRule[]) : [];
     },
     enabled,
   });
 }
 
-/** Create / toggle-active / delete a responsibility rule. Each invalidates the rules list. */
+/** The permission codes, departments and roles a rule can name. */
+export function useRuleOptionsQuery() {
+  return useQuery({
+    queryKey: governanceKeys.options,
+    queryFn: async () => (await getRuleOptions()).data,
+  });
+}
+
+/** The subjects a rule can name, by type, and the name of each one. */
+export function useRuleSubjects() {
+  const { departments = [], roles = [] } = useRuleOptionsQuery().data ?? {};
+  const units = useOrgUnitsQuery().data?.units ?? [];
+  const subjects: Record<ResponsibilitySubjectType, Array<{ id: number; name: string }>> = {
+    org_unit: units,
+    department: departments,
+    role: roles,
+    all: [],
+  };
+  // One that was deleted, or that the caller cannot see, has no name here.
+  const nameOf = (type: ResponsibilitySubjectType, id: number): string =>
+    subjects[type].find((subject) => subject.id === id)?.name ?? `#${id}`;
+  return { subjects, nameOf };
+}
+
+/** Create / toggle-active / delete a responsibility rule. Each refreshes the list and the matrix. */
 export function useResponsibilityRuleMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: governanceKeys.rules });
+  const invalidate = () =>
+    Promise.all([governanceKeys.rules, governanceKeys.matrix].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 
   return {
     create: useMutation({

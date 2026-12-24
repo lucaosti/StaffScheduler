@@ -136,7 +136,8 @@ describe('ScheduleService.countSchedules', () => {
 
 describe('ScheduleService.deleteSchedule affectedRows 0', () => {
   it('throws Schedule not found when DELETE hits no rows', async () => {
-    const { pool, conn } = makePool();
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]); // no shifts
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft' }], null])  // SELECT status
       .mockResolvedValueOnce([[], null])                      // no records

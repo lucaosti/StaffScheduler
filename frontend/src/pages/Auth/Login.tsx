@@ -35,7 +35,7 @@ import AuthCard from '../../components/Auth/AuthCard';
 import ErrorAlert from '../../components/ErrorAlert';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import ButtonSpinner from '../../components/ButtonSpinner';
-import { usePasswordResetAvailable } from '../../hooks/usePasswordReset';
+import { usePasswordResetAvailable } from '../../hooks/usePassword';
 import { useSsoSignInOptions } from '../../hooks/useSsoProviders';
 import { ssoLoginUrl } from '../../services/ssoProviderService';
 

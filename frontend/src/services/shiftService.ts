@@ -30,7 +30,7 @@
  */
 
 import type { CreateShiftsFromTemplateRequest, NamedRequiredSkill } from '@staff-scheduler/shared';
-import type { ApiResponse, Shift } from '../types';
+import type { ApiResponse, CsvImportResult, Shift } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -52,6 +52,10 @@ export const getShift = (
 
 export const createShift = (shiftData: CreateShiftData): Promise<ApiResponse<Shift>> =>
   apiClient.post<Shift, '/shifts'>('/shifts', shiftData);
+
+/** Creates every shift in the file, or none when a row is refused. */
+export const importShifts = (csv: string): Promise<ApiResponse<CsvImportResult>> =>
+  apiClient.post<CsvImportResult, '/import/shifts'>('/import/shifts', { csv });
 
 export const updateShift = (
   shiftId: string | number,

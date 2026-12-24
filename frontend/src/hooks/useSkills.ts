@@ -21,6 +21,7 @@ import {
   SkillFilters,
 } from '../services/skillService';
 import { getEmployeeSkills, removeEmployeeSkill, saveEmployeeSkill } from '../services/employeeService';
+import type { EmployeeSkillInput } from '@staff-scheduler/shared';
 import type { EmployeeSkill } from '../types';
 
 const skillKeys = {
@@ -69,12 +70,15 @@ export function useEmployeeSkillsQuery(employeeId: number) {
 
 export function useEmployeeSkillMutations(employeeId: number) {
   const queryClient = useQueryClient();
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: skillKeys.all });
+  // A skill given, renewed or removed also decides who lacks one on a shift.
+  const onSuccess = () => {
+    queryClient.invalidateQueries({ queryKey: ['assignments'] });
+    return queryClient.invalidateQueries({ queryKey: skillKeys.all });
+  };
 
   return {
     save: useMutation({
-      mutationFn: ({ skillId, level }: { skillId: number; level: number }) =>
-        saveEmployeeSkill(employeeId, skillId, level),
+      mutationFn: (skill: EmployeeSkillInput) => saveEmployeeSkill(employeeId, skill),
       onSuccess,
     }),
     remove: useMutation({

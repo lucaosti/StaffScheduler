@@ -28,9 +28,11 @@ beforeEach(() => {
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
 });
 
-jest.mock('../services/ComplianceEngine', () => ({
-  evaluateAssignmentCompliance: jest.fn().mockResolvedValue({ ok: true, violations: [] }),
-}));
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
+
+// What fits a person is placement.test.ts's subject; here the check is told what to answer.
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 type Tuple = [unknown, unknown];
 
@@ -169,14 +171,14 @@ const pendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/** Queues what ShiftSwapService.approve runs up to the final decision: the two
+/** Queues what ShiftSwapService.approve runs up to the final decision: the three
  *  reads before the transaction, then decidePendingApproval on its connection. */
 const queueDecideApproved = (execute: jest.Mock, conn: { execute: jest.Mock }) => {
   execute
     .mockResolvedValueOnce([[swapRow], null] as Tuple) // getById
-    .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
+    .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
+    .mockResolvedValueOnce([[{ shift_id: 71 }, { shift_id: 72 }], null] as Tuple); // the shifts to lock
   conn.execute
-    .mockResolvedValueOnce([[], null] as Tuple) // lock both users' current assignments
     .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
     .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
     .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
@@ -214,9 +216,6 @@ describe('ShiftSwapService.approve — error paths', () => {
         { assignment_id: 100, user_id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
         { assignment_id: 200, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },
       ], null])
-      .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
-      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
-      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the target can too
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE swap status
@@ -303,6 +302,7 @@ describe('ApprovalWorkflowService.updateWorkflow — null after update', () => {
   it('throws Workflow not found when getWorkflowById returns null after update', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[{ id: 1 }], null]) // locked read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE workflow
     // getWorkflowById uses pool.execute → returns null
     execute.mockResolvedValueOnce([[], null] as Tuple);

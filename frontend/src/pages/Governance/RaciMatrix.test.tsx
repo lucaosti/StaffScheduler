@@ -11,6 +11,17 @@ import RaciMatrix from './RaciMatrix';
 
 jest.mock('../../services/responsibilityService', () => ({
   getResponsibilityMatrix: jest.fn(),
+  getRuleOptions: () =>
+    Promise.resolve({
+      success: true,
+      data: { permissionCodes: [], departments: [{ id: 5, name: 'Surgery', isActive: true }], roles: [{ id: 4, name: 'Nurse lead' }] },
+    }),
+}));
+
+jest.mock('../../services/orgService', () => ({
+  listUnits: () =>
+    Promise.resolve({ success: true, data: [{ id: 10, name: 'HR office', isActive: true }, { id: 20, name: 'Emergency', isActive: true }] }),
+  getTree: () => Promise.resolve({ success: true, data: [] }),
 }));
 
 const { getResponsibilityMatrix: mockGetMatrix } = jest.requireMock(
@@ -75,15 +86,32 @@ describe('<RaciMatrix />', () => {
   it('shows column headers for each unique subject', async () => {
     render(<RaciMatrix />);
     await screen.findByText('schedule.manage');
-    expect(screen.getByText('org_unit')).toBeInTheDocument();
-    expect(screen.getByText('all')).toBeInTheDocument();
+    expect(screen.getByText('Org Unit')).toBeInTheDocument();
+    expect(screen.getByText('All Users')).toBeInTheDocument();
   });
 
   it('shows responsible org unit badge in cells', async () => {
     render(<RaciMatrix />);
     await screen.findByText('schedule.manage');
-    expect(screen.getByText('OU #10')).toBeInTheDocument();
-    expect(screen.getByText('OU #20')).toBeInTheDocument();
+    expect(await screen.findByText('HR office')).toBeInTheDocument();
+    expect(screen.getByText('Emergency')).toBeInTheDocument();
+  });
+
+  it('names the subject, the unit and the delegated role, and finds a column by that name', async () => {
+    mockGetMatrix.mockResolvedValue(
+      makeResponse([
+        ...MATRIX,
+        { subjectType: 'department', subjectId: 5, permissionCode: 'leave.manage', rules: [{ ...RULE(4, 99), delegatedToRoleId: 4 }] },
+      ] as unknown as typeof MATRIX)
+    );
+    render(<RaciMatrix />);
+    expect(await screen.findByText('Surgery')).toBeInTheDocument();
+    expect(screen.getByText('Role: Nurse lead')).toBeInTheDocument();
+    expect(screen.getByText('#99')).toBeInTheDocument(); // no longer exists
+
+    await userEvent.type(screen.getByLabelText(/filter matrix/i), 'surgery');
+    await waitFor(() => expect(screen.queryByText('schedule.manage')).not.toBeInTheDocument());
+    expect(screen.getByText('leave.manage')).toBeInTheDocument();
   });
 
   it('shows inactive badge for inactive rules', async () => {

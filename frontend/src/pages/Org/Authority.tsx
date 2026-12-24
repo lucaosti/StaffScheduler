@@ -34,43 +34,45 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useAuthorityQuery } from '../../hooks/useOrg';
-import type { AuthorityPerson } from '../../services/orgService';
+import { usePeopleQuery } from '../../hooks/useEmployees';
+import PersonOptions from '../../components/PersonOptions';
+import type { AuthorityApprovalStep, AuthorityPerson } from '../../services/orgService';
 
 const fullName = (p: AuthorityPerson) => `${p.firstName} ${p.lastName}`;
 
-/** A change type as a person would say it: `time_off` → "Time off". */
-const changeTypeLabel = (changeType: string): string => {
-  const words = changeType.replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+/** A step whose requests cannot be decided, unlike one whose approver is only not known yet. */
+const isUndecidable = (step: AuthorityApprovalStep) => !step.approver && !step.dependsOnRequest;
 
 const Authority: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  // The same gate the server applies to another person's profile; the check here
-  // only decides whether to offer the field, never whether the answer is given.
-  const canLookUpOthers = can(user, 'org_unit.read');
+  // The gates the server applies to another person's profile and to the list of
+  // people; they only decide whether to offer the field, never the answer.
+  const canLookUpOthers = can(user, 'org_unit.read') && can(user, 'employee.read');
+  const people = usePeopleQuery({ enabled: canLookUpOthers }).data ?? [];
 
   /** How an approver was chosen, in words rather than in the enum's spelling. */
   const SCOPE_LABEL_KEYS: Record<string, string> = {
     unit_manager: 'authority.scope.unitManager',
     unit_manager_chain: 'authority.scope.unitManagerChain',
+    unit_structure: 'authority.scope.unitStructure',
     policy_owner: 'authority.scope.policyOwner',
     company_role: 'authority.scope.companyRole',
     company_user: 'authority.scope.companyUser',
     responsibility_rule: 'authority.scope.responsibilityRule',
   };
 
-  const scopeLabel = (scope: string, permissionCode: string | null): string => {
+  const scopeLabel = ({ approverScope: scope, permissionCode, dependsOnRequest }: AuthorityApprovalStep): string => {
+    // The head of the receiving unit, not of the unit of the person, decides a loan.
+    if (dependsOnRequest && scope !== 'policy_owner') return t('authority.scope.receivingUnit');
     const base = SCOPE_LABEL_KEYS[scope] ? t(SCOPE_LABEL_KEYS[scope]) : scope;
     return scope === 'responsibility_rule' && permissionCode
-      ? t('authority.scopeWithPermission', { base, code: permissionCode })
+      ? t('authority.scopeWithPermission', { base, permission: t(`permissions.${permissionCode}`, permissionCode) })
       : base;
   };
 
   // null means "mine", which is a real value here rather than "not chosen yet".
   const [subjectId, setSubjectId] = useState<number | null>(null);
-  const [lookup, setLookup] = useState('');
 
   const query = useAuthorityQuery(subjectId);
   const profile = query.data ?? null;
@@ -88,42 +90,20 @@ const Authority: React.FC = () => {
         </div>
 
         {canLookUpOthers && (
-          <form
-            className="d-flex align-items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const parsed = Number(lookup);
-              setSubjectId(Number.isInteger(parsed) && parsed > 0 ? parsed : null);
-            }}
-          >
-            <div>
-              <label className="form-label small mb-1" htmlFor="authority-lookup">
-                {t('authority.lookupLabel')}
-              </label>
-              <input
-                id="authority-lookup"
-                className="form-control form-control-sm"
-                value={lookup}
-                onChange={(e) => setLookup(e.target.value)}
-                inputMode="numeric"
-              />
-            </div>
-            <button type="submit" className="btn btn-outline-secondary btn-sm">
-              {t('authority.show')}
-            </button>
-            {!isSelf && (
-              <button
-                type="button"
-                className="btn btn-link btn-sm"
-                onClick={() => {
-                  setSubjectId(null);
-                  setLookup('');
-                }}
-              >
-                {t('authority.backToMe')}
-              </button>
-            )}
-          </form>
+          <div>
+            <label className="form-label small mb-1" htmlFor="authority-person">
+              {t('authority.lookupLabel')}
+            </label>
+            <select
+              id="authority-person"
+              className="form-select form-select-sm"
+              value={subjectId ?? ''}
+              onChange={(e) => setSubjectId(Number(e.target.value) || null)}
+            >
+              <option value="">{t('authority.me')}</option>
+              <PersonOptions people={people.filter((p) => Number(p.id) !== user?.id)} />
+            </select>
+          </div>
         )}
       </div>
 
@@ -188,9 +168,7 @@ const Authority: React.FC = () => {
                           <li key={admin.id} className="mb-2">
                             <div className="fw-semibold">{fullName(admin)}</div>
                             <div className="text-muted small">
-                              {admin.via === 'responsibility_rule'
-                                ? t('authority.roleAdmins.viaRule')
-                                : t('authority.roleAdmins.viaPermission')}
+                              {t('authority.roleAdmins.because')}
                             </div>
                           </li>
                         ))}
@@ -222,22 +200,22 @@ const Authority: React.FC = () => {
                           workflow.steps.map((step, index) => (
                             <tr
                               key={`${workflow.changeType}-${step.stepOrder}`}
-                              className={step.unresolved ? 'table-warning' : undefined}
+                              className={isUndecidable(step) ? 'table-warning' : undefined}
                             >
-                              <td>{index === 0 ? changeTypeLabel(workflow.changeType) : ''}</td>
+                              <td>{index === 0 ? t(`changeTypes.${workflow.changeType}`) : ''}</td>
                               <td>{step.stepOrder}</td>
                               <td>
-                                {step.unresolved ? (
+                                {isUndecidable(step) ? (
                                   <span className="text-danger fw-semibold">
                                     <i className="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
                                     {t('authority.decisions.nobody')}
                                   </span>
                                 ) : (
-                                  step.approvers.map((p) => fullName(p)).join(', ')
+                                  step.approver ? fullName(step.approver) : t('authority.decisions.dependsOnRequest')
                                 )}
                               </td>
                               <td className="text-muted small">
-                                {scopeLabel(step.approverScope, step.permissionCode)}
+                                {scopeLabel(step)}
                               </td>
                             </tr>
                           ))
@@ -247,7 +225,7 @@ const Authority: React.FC = () => {
                   </div>
                 )}
               </div>
-              {profile.approvals.some((w) => w.steps.some((s) => s.unresolved)) && (
+              {profile.approvals.some((w) => w.steps.some(isUndecidable)) && (
                 <div className="card-footer small text-muted">
                   {t('authority.decisions.footerPrefix')} <strong>{t('authority.decisions.footerNobody')}</strong> {t('authority.decisions.footerSuffix')}
                 </div>

@@ -40,6 +40,7 @@ jest.mock('../services/BulkImportService');
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { PreferencesService } from '../services/PreferencesService';
+import { WorkingTimeLimitsService } from '../services/WorkingTimeLimitsService';
 import { AuditLogService } from '../services/AuditLogService';
 import { SkillGapService } from '../services/SkillGapService';
 import { ReportsService } from '../services/ReportsService';
@@ -150,6 +151,18 @@ describe('preferences router', () => {
       .mockResolvedValue({ userId: 1, maxHoursPerWeek: 40 });
     const res = await request(mountApp('/api/preferences', createPreferencesRouter(fakePool))).get('/api/preferences/me');
     expect(res.status).toBe(200);
+  });
+
+  it('GET /me/limits returns the limits that apply to the caller today', async () => {
+    const limits = { maxHoursPerWeek: 38, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 11 };
+    const resolve = jest
+      .spyOn(WorkingTimeLimitsService.prototype, 'resolve')
+      .mockResolvedValue({ limits: new Map([[1, limits]]) } as never);
+    const res = await request(mountApp('/api/preferences', createPreferencesRouter(fakePool))).get('/api/preferences/me/limits');
+    expect(res.body.data).toEqual(limits);
+    const [ids, from, to] = resolve.mock.calls[0];
+    expect(ids).toEqual([1]);
+    expect(from).toBe(to);
   });
 
   it('PUT /me upserts and returns the row', async () => {

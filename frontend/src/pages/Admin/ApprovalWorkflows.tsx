@@ -26,7 +26,7 @@ import ButtonSpinner from '../../components/ButtonSpinner';
 
 const ApprovalWorkflows: React.FC = () => {
   const { t } = useTranslation();
-  const [actionError, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
@@ -61,13 +61,19 @@ const ApprovalWorkflows: React.FC = () => {
     setShowModal(false);
   };
 
+  const openDelete = (w: ApprovalWorkflow) => {
+    setDeleteError(null);
+    setDeleteTarget(w);
+  };
+
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
+    setDeleteError(null);
     try {
       await remove.mutateAsync(deleteTarget.id);
       setDeleteTarget(null);
     } catch (e) {
-      setError((e as Error).message ?? t('admin.approvalWorkflows.errors.deleteFailed'));
+      setDeleteError((e as Error).message ?? t('admin.approvalWorkflows.errors.deleteFailed'));
     }
   };
 
@@ -85,8 +91,6 @@ const ApprovalWorkflows: React.FC = () => {
         </div>
       </div>
 
-      {actionError && <ErrorAlert message={actionError} />}
-
       <div className="card">
         <div className="card-body p-0">
           <QueryState
@@ -97,7 +101,7 @@ const ApprovalWorkflows: React.FC = () => {
             isEmpty={workflows.length === 0}
             empty={<div className="text-center text-muted py-5">{t('admin.approvalWorkflows.empty')}</div>}
           >
-            <WorkflowTable workflows={workflows} onEdit={openEdit} onDelete={setDeleteTarget} />
+            <WorkflowTable workflows={workflows} onEdit={openEdit} onDelete={openDelete} />
           </QueryState>
         </div>
       </div>
@@ -124,7 +128,8 @@ const ApprovalWorkflows: React.FC = () => {
                 <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setDeleteTarget(null)}></button>
               </div>
               <div className="modal-body">
-                {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{deleteTarget.changeType}</strong>?
+                {deleteError && <ErrorAlert message={deleteError} />}
+                {t('admin.approvalWorkflows.deleteModal.confirmPrefix')} <strong>{t(`changeTypes.${deleteTarget.changeType}`)}</strong>?
                 <p className="mt-2 text-muted small">
                   {t('admin.approvalWorkflows.deleteModal.warning')}
                 </p>
@@ -136,7 +141,7 @@ const ApprovalWorkflows: React.FC = () => {
                   className="btn btn-danger"
                   onClick={handleDeleteConfirm}
                   disabled={deleting}
-                  aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: deleteTarget.changeType })}
+                  aria-label={t('admin.approvalWorkflows.deleteModal.confirmAriaLabel', { changeType: t(`changeTypes.${deleteTarget.changeType}`) })}
                 >
                   {deleting ? (
                     <><ButtonSpinner />{t('admin.approvalWorkflows.deleteModal.deleting')}</>

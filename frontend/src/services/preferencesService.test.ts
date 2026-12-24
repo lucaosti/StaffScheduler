@@ -5,7 +5,7 @@
  */
 
 import { ApiError } from './apiUtils';
-import { getMyPreferences, updateMyPreferences } from './preferencesService';
+import { getMyWorkingTimeLimits, getPersonLimits, savePersonLimits, updateMyPreferences } from './preferencesService';
 
 const okJson = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -20,7 +20,7 @@ const errJson = (status: number, code: string, message: string): Response =>
   });
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue(okJson({ success: true, data: {} })) as jest.Mock;
+  global.fetch = jest.fn().mockImplementation(async () => okJson({ success: true, data: {} })) as jest.Mock;
   localStorage.clear();
   localStorage.setItem('token', 'jwt-token');
 });
@@ -29,17 +29,17 @@ afterEach(() => jest.resetAllMocks());
 
 const fetchMock = () => global.fetch as jest.Mock;
 
-describe('getMyPreferences', () => {
-  it('GETs /preferences/me', async () => {
-    await getMyPreferences();
+describe('getMyWorkingTimeLimits', () => {
+  it('GETs /preferences/me/limits', async () => {
+    await getMyWorkingTimeLimits();
     const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/preferences\/me$/);
+    expect(url).toMatch(/\/preferences\/me\/limits$/);
     expect(init?.method ?? 'GET').toBe('GET');
   });
 
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(401, 'UNAUTHORIZED', 'no session'));
-    await expect(getMyPreferences()).rejects.toBeInstanceOf(ApiError);
+    await expect(getMyWorkingTimeLimits()).rejects.toBeInstanceOf(ApiError);
   });
 });
 
@@ -56,5 +56,18 @@ describe('updateMyPreferences', () => {
   it('propagates ApiError on a validation failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(400, 'VALIDATION_ERROR', 'bad input'));
     await expect(updateMyPreferences({} as never)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('the limits of a person', () => {
+  it('are read and saved under the id of the person', async () => {
+    await getPersonLimits(9);
+    expect(fetchMock().mock.calls[0][0]).toMatch(/\/preferences\/9$/);
+
+    await savePersonLimits(9, { maxHoursPerWeek: 24 });
+    const [url, init] = fetchMock().mock.calls[1];
+    expect(url).toMatch(/\/preferences\/9$/);
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(String(init?.body))).toEqual({ maxHoursPerWeek: 24 });
   });
 });

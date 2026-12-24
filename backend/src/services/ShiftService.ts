@@ -23,7 +23,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
@@ -32,7 +32,9 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
-import { assertFitsSchedule } from './shiftPlacement';
+import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
+import { lockOpenShifts } from './archivedSchedules';
+import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
 import {
   Shift,
   CreateShiftRequest,
@@ -81,15 +83,7 @@ export class ShiftService {
         await connection.beginTransaction();
 
         await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
-
-        const [deptRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
-          [shiftData.departmentId]
-        );
-
-        if (deptRows.length === 0) {
-          throw new NotFoundError('Department not found');
-        }
+        await assertActiveDepartment(connection, shiftData.departmentId);
 
         if (shiftData.templateId) await this.templateOf(connection, shiftData.templateId, shiftData.departmentId);
 
@@ -384,13 +378,13 @@ export class ShiftService {
    * @returns Promise resolving to updated shift
    */
   async updateShift(id: number, shiftData: UpdateShiftRequest, actorId?: number): Promise<Shift> {
-    return usingConnection(this.pool, async (connection) => {
-    
-      try {
-        await connection.beginTransaction();
-
+    try {
+      await withTransaction(this.pool, async (connection) => {
+        const assigned = await this.lockForMove(connection, id, shiftData);
         const shift = await this.readForAudit(connection, id);
-        await assertFitsSchedule(connection, shift.scheduleId, { date: shiftData.date });
+        const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
+        const moving = assigned.map((a) => a.id as number);
+        const before = await findUnplaceable(connection, placements, { moving });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
@@ -444,7 +438,7 @@ export class ShiftService {
         }
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
-
+        await assertPlaceable(connection, placements, { moving, before });
         await this.audit.write(
           {
             actorId: actorId ?? null,
@@ -458,23 +452,48 @@ export class ShiftService {
           },
           connection
         );
+      });
 
-        await connection.commit();
+      logger.info(`Shift updated successfully: ${id}`);
 
-        logger.info(`Shift updated successfully: ${id}`);
-
-        const updatedShift = await this.getShiftById(id);
-        if (!updatedShift) {
-          throw new NotFoundError('Shift not found after update');
-        }
-
-        return updatedShift;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update shift:', error);
-        throw error;
+      const updatedShift = await this.getShiftById(id);
+      if (!updatedShift) {
+        throw new NotFoundError('Shift not found after update');
       }
-    });
+
+      return updatedShift;
+    } catch (error) {
+      logger.error('Failed to update shift:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Locks a shift the edit may be made to and, when it moves the shift, the people
+   * assigned to it, whose assignments it returns: the move must not leave them worse placed.
+   */
+  private async lockForMove(connection: PoolConnection, id: number, edit: UpdateShiftRequest): Promise<RowDataPacket[]> {
+    await lockOpenShifts(connection, [id]);
+    const [[stored]] = await connection.execute<RowDataPacket[]>(
+      'SELECT schedule_id, date, start_time, end_time FROM shifts WHERE id = ? FOR UPDATE',
+      [id]
+    );
+    if (!stored) throw new NotFoundError('Shift not found');
+    await assertFitsSchedule(connection, stored.schedule_id, { date: edit.date });
+    const moves =
+      (edit.date !== undefined && edit.date !== DateUtils.toDateString(stored.date)) ||
+      (edit.startTime !== undefined && edit.startTime.slice(0, 5) !== stored.start_time.slice(0, 5)) ||
+      (edit.endTime !== undefined && edit.endTime.slice(0, 5) !== stored.end_time.slice(0, 5));
+    if (!moves) return [];
+
+    // A locking read: a plain one would fix the snapshot before the people are locked.
+    const [assigned] = await connection.execute<RowDataPacket[]>(
+      `SELECT id, user_id FROM shift_assignments
+        WHERE shift_id = ? AND status IN ('pending', 'confirmed') FOR UPDATE`,
+      [id]
+    );
+    if (assigned.length > 0) await lockPersons(connection, assigned.map((a) => a.user_id as number));
+    return assigned;
   }
 
   /**
@@ -489,6 +508,7 @@ export class ShiftService {
     
       try {
         await connection.beginTransaction();
+        await lockOpenShifts(connection, [id]);
         await assertNoRecords(connection, 's.id', id);
         const shift = await this.readForAudit(connection, id);
 
@@ -522,8 +542,7 @@ export class ShiftService {
           },
           connection
         );
-
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Shift deleted successfully: ${id}`);
         return true;

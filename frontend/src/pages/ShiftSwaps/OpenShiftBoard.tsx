@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import QueryState from '../../components/QueryState';
 import type { ShiftAssignment } from '../../types';
 import { useOpenOffersQuery, useOpenOfferMutations } from '../../hooks/useShiftSwaps';
-import { describe, describeOffer } from './shiftSwapFormat';
+import { describe, describeShift } from './shiftSwapFormat';
 
 const OFFER_STATUS_LABEL_KEYS: Record<string, string> = {
   open: 'shiftSwaps.offerStatus.open',
@@ -87,7 +87,7 @@ const OpenShiftBoard: React.FC<Props> = ({ swappable, act }) => {
             {(myOffers.data ?? []).map((o) => (
               <li key={o.id} className="list-group-item d-flex justify-content-between align-items-center">
                 <span>
-                  {t('shiftSwaps.offerLabel', { offer: describeOffer(o), department: o.departmentName })}
+                  {t('shiftSwaps.offerLabel', { offer: describeShift(o), department: o.departmentName })}
                   {o.status !== 'open' && (
                     <span className="badge bg-secondary ms-2">{t(OFFER_STATUS_LABEL_KEYS[o.status] ?? o.status)}</span>
                   )}
@@ -122,7 +122,7 @@ const OpenShiftBoard: React.FC<Props> = ({ swappable, act }) => {
             <li key={o.id} className="list-group-item">
               <div className="d-flex justify-content-between align-items-center">
                 <span>
-                  {t('shiftSwaps.offerSummary', { offer: describeOffer(o), dept: o.departmentName, userName: o.userName })}
+                  {t('shiftSwaps.offerSummary', { offer: describeShift(o), dept: o.departmentName, userName: o.userName })}
                 </span>
                 {claimingOfferId !== o.id && (
                   <button

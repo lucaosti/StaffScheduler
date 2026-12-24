@@ -5,6 +5,12 @@
 import { ShiftService } from '../services/ShiftService';
 import { driverDate } from './helpers/driverDate';
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({
+  ...jest.requireActual('../services/archivedSchedules'),
+  lockOpenShifts: async () => undefined,
+}));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
@@ -211,6 +217,7 @@ describe('ShiftService.deleteShift', () => {
   it('throws when no row matched', async () => {
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([[], null]); // no shift
     const service = new ShiftService(pool);

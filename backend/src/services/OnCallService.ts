@@ -5,7 +5,7 @@
  * active duty; an on-call period means "be reachable, come in if paged".
  * Each period needs `min_staff..max_staff` users available; assignments
  * are tracked separately so a user can be on-call for one window while
- * actively working a different shift in another. Nobody is put on call on a day
+ * actively working a different shift in another. Nobody is put on call while
  * they are absent or during their own shift. On-call hours are not working
  * time: no working-time limit counts them (#1058).
  *
@@ -14,13 +14,14 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
-import { assertNotCut, inClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ABSENT_SQL, assertNotCut, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
 import { AssignmentValidator } from './AssignmentValidator';
 import { NotificationService } from './NotificationService';
+import { lockPersons } from './placement';
 
 /** `assigned` once `minStaff` people are on the period. */
 type OnCallStatus = 'open' | 'assigned';
@@ -70,11 +71,6 @@ interface OnCallAssignment {
   assignedAt: string;
   assignedBy: number | null;
   notes: string | null;
-}
-
-interface Person {
-  id: number;
-  name: string;
 }
 
 interface Times {
@@ -256,8 +252,8 @@ export class OnCallService {
       const maxStaff = input.maxStaff ?? (period.max_staff as number);
       assertStaffRange(minStaff, maxStaff);
       const moved = String(boundsOf(after)) !== String(boundsOf(before));
-      const people = moved ? await this.lockPeople(conn, await this.peopleOn(conn, id)) : [];
-      await this.assertFree(conn, people, after);
+      const onPeriod = moved ? await this.peopleOn(conn, id) : [];
+      const people = onPeriod.length > 0 ? await lockPersons(conn, onPeriod) : [];
 
       await conn.execute(
         `UPDATE on_call_periods
@@ -273,10 +269,11 @@ export class OnCallService {
           id,
         ]
       );
+      await this.assertFree(conn, people, id, after);
       await this.tell(
         conn,
         period,
-        people.map((person) => person.id),
+        people,
         actorId,
         changeNotice(`Moved: ${describePeriod(before)} is now ${describePeriod(after)}.`)
       );
@@ -313,25 +310,25 @@ export class OnCallService {
   }
 
   /**
-   * Locks the active people among `userIds`, after the period and before any
-   * plain read, so that no shift is booked for them between the checks and the
-   * commit (see AssignmentService.createAssignment).
+   * Refuses to have people on the period, as it is saved now, while they are absent or
+   * work a shift. The caller has locked them, so no shift is booked for them between
+   * this and the commit.
    */
-  private async lockPeople(conn: PoolConnection, userIds: number[]): Promise<Person[]> {
-    if (userIds.length === 0) return [];
-    const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT id, CONCAT(first_name, ' ', last_name) AS name
-         FROM users WHERE id IN (${inClause(userIds)}) AND is_active = 1 ORDER BY id FOR UPDATE`
-    );
-    return rows as Person[];
-  }
-
-  /** Refuses to have people on call on a day they are absent, or while they work a shift. */
-  private async assertFree(conn: PoolConnection, people: Person[], { date, startTime, endTime }: Times): Promise<void> {
-    for (const { id, name } of people) {
-      if (!(await this.validator.checkUserAvailability(id, date, conn))) {
-        throw new ConflictError(`${name} is absent on ${date}`);
-      }
+  private async assertFree(
+    conn: PoolConnection,
+    userIds: number[],
+    periodId: number,
+    { date, startTime, endTime }: Times
+  ): Promise<void> {
+    for (const id of userIds) {
+      const [[{ name, absent }]] = await conn.execute<RowDataPacket[]>(
+        `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, ${ABSENT_SQL} AS absent
+           FROM users u
+           JOIN on_call_periods s ON s.id = ?
+          WHERE u.id = ?`,
+        [periodId, id]
+      );
+      if (absent) throw new ConflictError(`${name} is absent on ${date}`);
       const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
       if (shift) {
         throw new ConflictError(
@@ -350,13 +347,13 @@ export class OnCallService {
     await withTransaction(this.pool, async (conn) => {
       const period = await this.lockPeriod(conn, periodId);
       const assigned = await this.peopleOn(conn, periodId);
-      const people = await this.lockPeople(conn, [userId]);
+      const people = await lockPersons(conn, [userId]);
       if (people.length === 0) throw new NotFoundError('User not found or inactive');
       if (assigned.length >= period.max_staff) {
         throw new ConflictError('On-call period is already at max capacity');
       }
       const times = timesOf(period);
-      await this.assertFree(conn, people, times);
+      await this.assertFree(conn, people, periodId, times);
 
       await conn.execute(
         `INSERT INTO on_call_assignments (period_id, user_id, assigned_by, notes)
@@ -412,28 +409,29 @@ export class OnCallService {
   }
 
   /**
-   * Takes someone off call on the days of an absence, in the transaction that
+   * Takes someone off call during an absence, in the transaction that
    * approves it. The manager of each department is told what to cover, or
    * `approverId` where there is none or the manager is the one absent.
    */
   async takeOffForAbsence(
     conn: PoolConnection,
     userId: number,
-    { startDate, endDate }: { startDate: string; endDate: string },
+    unavailabilityId: number,
     approverId: number
   ): Promise<void> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, p.date, p.start_time, p.end_time, d.name AS department_name, d.manager_id,
+      `SELECT a.id, s.date, s.start_time, s.end_time, d.name AS department_name, d.manager_id,
               CONCAT(u.first_name, ' ', u.last_name) AS user_name, sc.status AS schedule_status
          FROM on_call_assignments a
-         JOIN on_call_periods p ON p.id = a.period_id
-         JOIN departments d ON d.id = p.department_id
+         JOIN on_call_periods s ON s.id = a.period_id
+         JOIN departments d ON d.id = s.department_id
          JOIN users u ON u.id = a.user_id
-         LEFT JOIN schedules sc ON sc.id = p.schedule_id
-        WHERE a.user_id = ? AND p.date BETWEEN ? AND ? AND p.date >= CURDATE()
-        ORDER BY p.date, p.start_time
+         JOIN user_unavailability un ON un.id = ? AND un.user_id = a.user_id
+         LEFT JOIN schedules sc ON sc.id = s.schedule_id
+        WHERE a.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL} AND s.date >= CURDATE()
+        ORDER BY s.date, s.start_time
           FOR UPDATE OF a`,
-      [userId, startDate, endDate]
+      [unavailabilityId, userId]
     );
     if (rows.length === 0) return;
     await conn.execute(`DELETE FROM on_call_assignments WHERE id IN (${inClause(rows.map((r) => r.id as number))})`);

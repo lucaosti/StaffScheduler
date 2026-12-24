@@ -20,10 +20,12 @@ jest.mock('../middleware/auth', () => ({
 
 jest.mock('../services/ScheduleService');
 jest.mock('../services/ReplanProposalService');
+jest.mock('../services/SoftRuleService');
 jest.mock('../services/OptimizationQueue');
 
 import { ScheduleService } from '../services/ScheduleService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
+import { SoftRuleService } from '../services/SoftRuleService';
 import {
   enqueueOptimization,
   getOptimizationStatus,
@@ -87,14 +89,31 @@ describe('GET /api/schedules/:id/optimization', () => {
 });
 
 describe('DELETE /api/schedules/:id/optimization', () => {
-  it('cancels an existing job', async () => {
-    (cancelOptimization as jest.Mock).mockResolvedValue(true);
+  it('answers 200 when a waiting job was removed before it started', async () => {
+    (cancelOptimization as jest.Mock).mockResolvedValue('removed');
     const res = await request(app()).delete('/api/schedules/5/optimization');
     expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ state: 'cancelled' });
+  });
+
+  // #966: a running job used to answer 500 ("locked by another worker").
+  it('answers 202 when a running job was asked to stop', async () => {
+    (cancelOptimization as jest.Mock).mockResolvedValue('cancelling');
+    const res = await request(app()).delete('/api/schedules/5/optimization');
+    expect(res.status).toBe(202);
+    expect(res.body.data).toEqual({ state: 'cancelling' });
+  });
+
+  it('answers 409 with a code when the job can no longer be cancelled', async () => {
+    const { OptimizationNotCancellableError } = jest.requireActual('../errors');
+    (cancelOptimization as jest.Mock).mockRejectedValue(new OptimizationNotCancellableError());
+    const res = await request(app()).delete('/api/schedules/5/optimization');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('OPTIMIZATION_NOT_CANCELLABLE');
   });
 
   it('returns 404 when there is nothing to cancel', async () => {
-    (cancelOptimization as jest.Mock).mockResolvedValue(false);
+    (cancelOptimization as jest.Mock).mockResolvedValue(null);
     const res = await request(app()).delete('/api/schedules/5/optimization');
     expect(res.status).toBe(404);
   });
@@ -119,6 +138,16 @@ describe('GET /api/schedules/:id/predecessor-candidates', () => {
     expect(res.body.data).toEqual(candidates);
     expect(ScheduleService.prototype.getPredecessorCandidates).toHaveBeenCalledWith(5, undefined);
   });
+});
+
+it('GET /api/schedules/:id/soft-rule-breaches returns what the schedule breaks', async () => {
+  const breaches = [{ rule: 'daysOff', userId: 3, userName: 'Ada Lovelace', date: null, required: 4, actual: 2 }];
+  (SoftRuleService.prototype.listForSchedule as jest.Mock).mockResolvedValue(breaches);
+
+  const res = await request(app()).get('/api/schedules/5/soft-rule-breaches');
+  expect(res.status).toBe(200);
+  expect(res.body.data).toEqual(breaches);
+  expect(SoftRuleService.prototype.listForSchedule).toHaveBeenCalledWith(5);
 });
 
 /**

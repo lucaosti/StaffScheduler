@@ -1,6 +1,6 @@
 /**
  * RolesTab — list, create, edit (name + permission set), delete non-system
- * roles. Self-contained: owns its own query, mutations, and modal state.
+ * roles, choose the default for new accounts. Self-contained: owns its own query, mutations, and modal state.
  *
  * @author Luca Ostinelli
  */
@@ -86,6 +86,17 @@ const RolesTab: React.FC = () => {
     }
   };
 
+  const makeDefault = async (role: Role) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      await updateRole.mutateAsync({ id: role.id, isDefault: true });
+      setSuccess(t('admin.rbac.roles.updatedMessage', { name: role.name }));
+    } catch (e) {
+      setError((e as Error).message ?? t('admin.rbac.roles.saveFailed'));
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteConfirm) return;
     setError(null);
@@ -130,7 +141,7 @@ const RolesTab: React.FC = () => {
         error={rolesQuery.error}
         onRetry={() => rolesQuery.refetch()}
         isEmpty={roles.length === 0}
-        empty={<p className="text-muted text-center py-4 mb-0">{t('admin.rbac.roles.noRoles', 'No roles yet.')}</p>}
+        empty={<p className="text-muted text-center py-4 mb-0">{t('admin.rbac.roles.noRoles')}</p>}
       >
         <div className="table-responsive">
           <table className="table table-hover">
@@ -146,7 +157,10 @@ const RolesTab: React.FC = () => {
             <tbody>
               {roles.map((role) => (
                 <tr key={role.id}>
-                  <td className="fw-semibold">{role.name}</td>
+                  <td className="fw-semibold">
+                    {role.name}
+                    {role.isDefault && <span className="badge bg-info text-dark ms-2">{t('admin.rbac.roles.defaultBadge')}</span>}
+                  </td>
                   <td className="text-muted small">{role.description ?? t('common.emptyValue')}</td>
                   <td>
                     <div className="d-flex flex-wrap gap-1">
@@ -174,6 +188,15 @@ const RolesTab: React.FC = () => {
                   <td className="text-center">
                     <div className="btn-group btn-group-sm">
                       <button
+                        className="btn btn-outline-secondary"
+                        onClick={() => void makeDefault(role)}
+                        disabled={role.isDefault || saving}
+                        aria-label={t('admin.rbac.roles.makeDefault', { name: role.name })}
+                        title={t('admin.rbac.roles.makeDefault', { name: role.name })}
+                      >
+                        <i className="bi bi-person-check" aria-hidden="true"></i>
+                      </button>
+                      <button
                         className="btn btn-outline-primary"
                         onClick={() => openEdit(role)}
                         aria-label={t('admin.rbac.roles.editAriaLabel', { name: role.name })}
@@ -183,9 +206,13 @@ const RolesTab: React.FC = () => {
                       <button
                         className="btn btn-outline-danger"
                         onClick={() => setDeleteConfirm(role)}
-                        disabled={role.isSystem}
+                        disabled={role.isSystem || role.isDefault}
                         aria-label={t('admin.rbac.roles.deleteAriaLabel', { name: role.name })}
-                        title={role.isSystem ? t('admin.rbac.roles.systemCannotDelete') : undefined}
+                        title={
+                          role.isSystem
+                            ? t('admin.rbac.roles.systemCannotDelete')
+                            : role.isDefault ? t('admin.rbac.roles.defaultCannotDelete') : undefined
+                        }
                       >
                         <i className="bi bi-trash" aria-hidden="true"></i>
                       </button>

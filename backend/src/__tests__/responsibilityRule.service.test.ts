@@ -34,6 +34,10 @@ const makePool = () => {
   return { pool: { execute } as never, execute };
 };
 
+// What the service reads to know that the code and the subject exist.
+const KNOWN_CODE = [[{ code: 'schedule.manage' }], null];
+const KNOWN_DEPARTMENT = [[{ id: 10 }], null];
+
 // ---------------------------------------------------------------------------
 // list
 // ---------------------------------------------------------------------------
@@ -175,6 +179,22 @@ describe('ResponsibilityRuleService.getById', () => {
   });
 });
 
+describe('ResponsibilityRuleService.getOptions', () => {
+  it('returns the codes and the names a rule can use', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce(KNOWN_CODE)
+      .mockResolvedValueOnce([[{ id: 10, name: 'Sales', is_active: 0 }], null])
+      .mockResolvedValueOnce([[{ id: 4, name: 'Nurse lead' }], null]);
+
+    expect(await new ResponsibilityRuleService(pool).getOptions()).toEqual({
+      permissionCodes: ['schedule.manage'],
+      departments: [{ id: 10, name: 'Sales', isActive: false }],
+      roles: [{ id: 4, name: 'Nurse lead' }],
+    });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // create
 // ---------------------------------------------------------------------------
@@ -182,8 +202,10 @@ describe('ResponsibilityRuleService.getById', () => {
 describe('ResponsibilityRuleService.create', () => {
   it('inserts and returns the new rule', async () => {
     const { pool, execute } = makePool();
-    // INSERT → getById → audit write
+    // code → subject → INSERT → getById → audit write
     execute
+      .mockResolvedValueOnce(KNOWN_CODE)
+      .mockResolvedValueOnce(KNOWN_DEPARTMENT)
       .mockResolvedValueOnce([{ insertId: 7, affectedRows: 1 }, null])
       .mockResolvedValueOnce([[buildRow({ id: 7 })], null])
       .mockResolvedValue([{ insertId: 99, affectedRows: 1 }, null]);
@@ -200,7 +222,7 @@ describe('ResponsibilityRuleService.create', () => {
     );
 
     expect(rule.id).toBe(7);
-    const [insertSql, insertParams] = execute.mock.calls[0];
+    const [insertSql, insertParams] = execute.mock.calls[2];
     expect(insertSql).toContain('INSERT INTO responsibility_rules');
     expect(insertParams).toContain('department');
     expect(insertParams).toContain('schedule.manage');
@@ -210,6 +232,8 @@ describe('ResponsibilityRuleService.create', () => {
   it('throws when the newly inserted rule cannot be re-read', async () => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce(KNOWN_CODE)
+      .mockResolvedValueOnce(KNOWN_DEPARTMENT)
       .mockResolvedValueOnce([{ insertId: 7, affectedRows: 1 }, null])
       .mockResolvedValueOnce([[], null]); // getById finds nothing
 
@@ -249,6 +273,7 @@ describe('ResponsibilityRuleService.create', () => {
   it('accepts subject_type "all" with null subjectId', async () => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce(KNOWN_CODE)
       .mockResolvedValueOnce([{ insertId: 8, affectedRows: 1 }, null])
       .mockResolvedValueOnce([[buildRow({ id: 8, subject_type: 'all', subject_id: null })], null])
       .mockResolvedValue([{ insertId: 99, affectedRows: 1 }, null]);
@@ -265,6 +290,8 @@ describe('ResponsibilityRuleService.create', () => {
   it('writes an audit log entry after creation', async () => {
     const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce(KNOWN_CODE)
+      .mockResolvedValueOnce(KNOWN_DEPARTMENT)
       .mockResolvedValueOnce([{ insertId: 7, affectedRows: 1 }, null])
       .mockResolvedValueOnce([[buildRow({ id: 7 })], null])
       .mockResolvedValueOnce([{ insertId: 99, affectedRows: 1 }, null]);
@@ -275,10 +302,41 @@ describe('ResponsibilityRuleService.create', () => {
       42
     );
 
-    // 3rd execute call is the audit INSERT
-    expect(execute).toHaveBeenCalledTimes(3);
-    const [auditSql] = execute.mock.calls[2];
+    // 5th execute call is the audit INSERT
+    expect(execute).toHaveBeenCalledTimes(5);
+    const [auditSql] = execute.mock.calls[4];
     expect(auditSql).toContain('INSERT INTO audit_logs');
+  });
+
+  it('refuses a permission code that does not exist', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]);
+
+    await expect(
+      new ResponsibilityRuleService(pool).create(
+        { subjectType: 'department', subjectId: 10, permissionCode: 'schedule.mange', responsibleOrgUnitId: 3 },
+        1
+      )
+    ).rejects.toMatchObject({ status: 400, message: 'Unknown permission code: schedule.mange' });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['org_unit', 'org_units'],
+    ['department', 'departments'],
+    ['role', 'roles'],
+  ] as const)('refuses an unknown %s', async (subjectType, table) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce(KNOWN_CODE).mockResolvedValueOnce([[], null]);
+
+    await expect(
+      new ResponsibilityRuleService(pool).create(
+        { subjectType, subjectId: 99, permissionCode: 'schedule.manage', responsibleOrgUnitId: 3 },
+        1
+      )
+    ).rejects.toMatchObject({ status: 400, message: `Unknown ${subjectType}: 99` });
+    expect(execute.mock.calls[1][0]).toContain(`FROM ${table} `);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -330,6 +388,7 @@ describe('ResponsibilityRuleService.update', () => {
     const existing = buildRow();
     execute
       .mockResolvedValueOnce([[existing], null])
+      .mockResolvedValueOnce([[{ id: 20 }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[buildRow({ subject_id: 20, delegated_to_role_id: 5, is_active: 0 })], null])
       .mockResolvedValue([{ insertId: 1, affectedRows: 1 }, null]);
@@ -337,7 +396,7 @@ describe('ResponsibilityRuleService.update', () => {
     const svc = new ResponsibilityRuleService(pool);
     await svc.update(1, { subjectId: 20, delegatedToRoleId: 5, isActive: false }, 42);
 
-    const [, params] = execute.mock.calls[1];
+    const [, params] = execute.mock.calls[2];
     expect(params).toContain(20);
     expect(params).toContain(5);
     expect(params).toContain(0); // isActive false → 0
@@ -351,6 +410,17 @@ describe('ResponsibilityRuleService.update', () => {
     const svc = new ResponsibilityRuleService(pool);
     // patch sets subjectId to null while keeping subject_type=department
     await expect(svc.update(1, { subjectId: null }, 1)).rejects.toThrow('subject_id is required');
+  });
+
+  it.each([
+    ['permission code', { permissionCode: 'nope' }],
+    ['subject', { subjectId: 99 }],
+  ])('refuses an unknown %s', async (_what, patch) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[buildRow()], null]).mockResolvedValueOnce([[], null]);
+
+    await expect(new ResponsibilityRuleService(pool).update(1, patch, 1)).rejects.toMatchObject({ status: 400 });
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('writes an audit log entry with before and after snapshots', async () => {
@@ -489,18 +559,14 @@ describe('ResponsibilityRuleService.resolveResponsibleUsers', () => {
     expect(ids).toEqual([]);
   });
 
-  it('de-duplicates user IDs (DISTINCT in SQL)', async () => {
+  it('names each person once, those of the rule with the highest precedence first', async () => {
     const { pool, execute } = makePool();
-    // The DISTINCT is in SQL; mock returns unique ids already
-    execute.mockResolvedValueOnce([[{ user_id: 5 }, { user_id: 5 }], null]);
+    execute.mockResolvedValueOnce([[{ user_id: 8 }, { user_id: 5 }, { user_id: 8 }], null]);
 
-    const svc = new ResponsibilityRuleService(pool);
-    const ids = await svc.resolveResponsibleUsers({ permissionCode: 'schedule.manage' });
+    const ids = await new ResponsibilityRuleService(pool).resolveResponsibleUsers({ permissionCode: 'schedule.manage' });
 
-    const [sql] = execute.mock.calls[0];
-    expect(sql).toContain('DISTINCT');
-    // Raw result from mock is [5,5]; DISTINCT is enforced by SQL — map returns what the mock gives
-    expect(ids).toHaveLength(2); // raw mock result; DISTINCT enforced by DB in production
+    expect(ids).toEqual([8, 5]);
+    expect(execute.mock.calls[0][0]).toContain("ORDER BY FIELD(rr.subject_type, 'org_unit', 'department', 'role', 'all')");
   });
 
   it('filters by delegated_to_role_id when set (LEFT JOIN + null check in SQL)', async () => {
@@ -610,7 +676,10 @@ describe('ResponsibilityRuleService.bulkCreate', () => {
       .mockResolvedValueOnce([{ insertId: 2 }, null])  // rule 2
       .mockResolvedValueOnce([{ insertId: 3 }, null])  // rule 3
       .mockResolvedValueOnce([{ insertId: 4 }, null]); // rule 4
-    execute.mockResolvedValueOnce([[buildRow({ id: 1 }), buildRow({ id: 2 }), buildRow({ id: 3 }), buildRow({ id: 4 })], null]);
+    execute
+      .mockResolvedValueOnce([[{ code: 'timeoff.approve' }, { code: 'schedule.manage' }], null])
+      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null])
+      .mockResolvedValueOnce([[buildRow({ id: 1 }), buildRow({ id: 2 }), buildRow({ id: 3 }), buildRow({ id: 4 })], null]);
 
     const svc = new ResponsibilityRuleService(pool);
     const created = await svc.bulkCreate(
@@ -631,7 +700,9 @@ describe('ResponsibilityRuleService.bulkCreate', () => {
     const { pool, conn, execute } = makeConnPool();
     conn.execute
       .mockResolvedValueOnce([{ insertId: 10 }, null]) // one rule for 'all'
-    execute.mockResolvedValueOnce([[buildRow({ id: 10, subject_type: 'all', subject_id: null })], null]);
+    execute
+      .mockResolvedValueOnce([[{ code: 'admin.access' }], null])
+      .mockResolvedValueOnce([[buildRow({ id: 10, subject_type: 'all', subject_id: null })], null]);
 
     const svc = new ResponsibilityRuleService(pool);
     await svc.bulkCreate(
@@ -660,8 +731,25 @@ describe('ResponsibilityRuleService.bulkCreate', () => {
     ).rejects.toThrow('subjectIds must not be empty');
   });
 
+  it.each([
+    ['permission code', [[{ code: 'schedule.manage' }], null], [[{ id: 10 }], null], 'Unknown permission code: nope'],
+    ['subject', [[{ code: 'schedule.manage' }, { code: 'nope' }], null], [[{ id: 10 }], null], 'Unknown department: 11'],
+  ])('saves nothing when one %s is unknown', async (_what, codes, departments, message) => {
+    const { pool, conn, execute } = makeConnPool();
+    execute.mockResolvedValueOnce(codes).mockResolvedValueOnce(departments);
+
+    await expect(
+      new ResponsibilityRuleService(pool).bulkCreate(
+        { subjectType: 'department', subjectIds: [10, 11], permissionCodes: ['schedule.manage', 'nope'], responsibleOrgUnitId: 3 },
+        1
+      )
+    ).rejects.toMatchObject({ status: 400, message });
+    expect(conn.beginTransaction).not.toHaveBeenCalled();
+  });
+
   it('rolls back on error and rethrows', async () => {
-    const { pool, conn } = makeConnPool();
+    const { pool, conn, execute } = makeConnPool();
+    execute.mockResolvedValueOnce([[{ code: 'x' }], null]).mockResolvedValueOnce([[{ id: 1 }], null]);
     conn.execute.mockRejectedValueOnce(new Error('FK constraint'));
 
     const svc = new ResponsibilityRuleService(pool);

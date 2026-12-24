@@ -11,24 +11,26 @@
  */
 
 import { CalendarService } from '../services/CalendarService';
+import { driverDate } from './helpers/driverDate';
+import { icsMoment } from './helpers/icsMoment';
 import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 
-export {};
-
-const makePool = (rows: unknown[] = []) => {
+/** Answers the first query with the shifts and the second with the people on them. */
+const makePool = (rows: unknown[], people: string[]) => {
   const calls: Array<{ sql: string; params: unknown[] }> = [];
   const query = jest.fn(async (sql: string, params: unknown[]) => {
     calls.push({ sql, params });
-    return [rows, []];
+    return [calls.length === 1 ? rows : people.map((full_name) => ({ shift_id: 11, full_name })), []];
   });
-  return { pool: { query, execute: query } as never, calls };
+  return { pool: { query } as never, calls };
 };
 
 const build = async (
   options: Parameters<CalendarService['buildAggregateFeed']>[0],
-  rows: unknown[] = []
+  rows: unknown[] = [],
+  people = ['Anna Rossi', 'Luca Verdi']
 ) => {
-  const { pool, calls } = makePool(rows);
+  const { pool, calls } = makePool(rows, people);
   const result = await new CalendarService(pool).buildAggregateFeed(options);
   return { result, calls };
 };
@@ -41,8 +43,6 @@ const shiftRow = (over: Record<string, unknown> = {}) => ({
   notes: null,
   schedule_name: 'July',
   department_name: 'Ward A',
-  shift_updated: '2026-07-01 10:00:00',
-  assignees: 'Anna Rossi,Luca Verdi',
   ...over,
 });
 
@@ -98,9 +98,9 @@ describe('the person and role filters', () => {
   });
 
   it('leaves out cancelled assignments', async () => {
-    const { calls } = await build({ visibleOrgUnitIds: null });
+    const { calls } = await build({ visibleOrgUnitIds: null }, [shiftRow()]);
     // A cancelled assignment is not someone being on duty.
-    expect(calls[0].sql).toContain(ACTIVE_ASSIGNMENT);
+    expect(calls[1].sql).toContain(ACTIVE_ASSIGNMENT);
   });
 });
 
@@ -122,19 +122,19 @@ describe('the date range', () => {
 });
 
 describe('the ETag', () => {
-  it('differs between two differently-filtered feeds', async () => {
-    const a = await build({ visibleOrgUnitIds: null, departmentIds: [1] });
-    const b = await build({ visibleOrgUnitIds: null, departmentIds: [2] });
+  const etag = async (rows: unknown[], people?: string[]) =>
+    (await build({ visibleOrgUnitIds: null }, rows, people)).result.etag;
 
-    // Otherwise one filtered feed answers 304 to the other's If-None-Match and
-    // a client shows the wrong calendar indefinitely.
-    expect(a.result.etag).not.toBe(b.result.etag);
+  it('is the same while the events are the same', async () => {
+    expect(await etag([shiftRow()])).toBe(await etag([shiftRow()]));
   });
 
-  it('is stable for the same filters', async () => {
-    const a = await build({ visibleOrgUnitIds: [3], roleIds: [1] });
-    const b = await build({ visibleOrgUnitIds: [3], roleIds: [1] });
-    expect(a.result.etag).toBe(b.result.etag);
+  it('changes when a person is replaced with another (#1005)', async () => {
+    expect(await etag([shiftRow()], ['Anna Rossi'])).not.toBe(await etag([shiftRow()], ['Luca Verdi']));
+  });
+
+  it('changes when a shift moves', async () => {
+    expect(await etag([shiftRow()])).not.toBe(await etag([shiftRow({ start_time: '09:00:00' })]));
   });
 });
 
@@ -148,6 +148,11 @@ describe('the events it emits', () => {
     expect(result.body).toContain('Anna Rossi');
   });
 
+  it('counts a name with a comma as one person (#1005)', async () => {
+    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow()], ['Anna Rossi, RN']);
+    expect(result.body).toContain('1 on duty');
+  });
+
   it('uses a UID distinct from the department feed\'s', async () => {
     const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow()]);
 
@@ -158,7 +163,7 @@ describe('the events it emits', () => {
   });
 
   it('says so when a shift has nobody on it', async () => {
-    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ assignees: null })]);
+    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow()], []);
 
     // An unassigned shift is the one a planner most needs to see in a calendar.
     expect(result.body).toContain('0 on duty');
@@ -173,24 +178,14 @@ describe('the events it emits', () => {
     expect(result.body).toContain('Bring the keys');
   });
 
-  it('handles a Date from the driver without shifting the day', async () => {
-    // A DATE column can arrive as a `Date`; formatting it through UTC would
-    // move a European date back a day.
-    const { result } = await build(
-      { visibleOrgUnitIds: null },
-      [shiftRow({ date: new Date(2026, 6, 30) })]
-    );
-    expect(result.body).toContain('20260730');
+  it('writes the hours of the shift as moments in UTC (#1194)', async () => {
+    const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ date: driverDate('2026-07-30') })]);
+    expect(result.body).toContain(`DTSTART:${icsMoment(new Date(2026, 6, 30, 8))}`);
+    expect(result.body).toContain(`DTEND:${icsMoment(new Date(2026, 6, 30, 16))}`);
   });
 
   it('falls back to a generic "Shift" summary and blank location when the department has no name', async () => {
     const { result } = await build({ visibleOrgUnitIds: null }, [shiftRow({ department_name: null })]);
     expect(result.body).toContain('Shift — 2 on duty');
-  });
-
-  it('changes its ETag when the newest shift changes', async () => {
-    const a = await build({ visibleOrgUnitIds: null }, [shiftRow()]);
-    const b = await build({ visibleOrgUnitIds: null }, [shiftRow({ shift_updated: '2026-07-02 10:00:00' })]);
-    expect(a.result.etag).not.toBe(b.result.etag);
   });
 });

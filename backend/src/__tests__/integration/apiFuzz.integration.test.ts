@@ -26,9 +26,9 @@
  * still open (the epic's rule: a suite that exposes a known defect narrows its
  * assertion with a reference to the open issue, and is never skipped). Each
  * known signature is listed below against its issue. Anything not listed fails
- * the run; in the default configuration a listed signature that no longer
- * fires fails it too, so an entry is removed in the same PR as its fix and the
- * list can only shrink.
+ * the run; in the default configuration a listed signature fails it too when
+ * the operation answered with that status and the failure did not appear, or is
+ * no longer in the spec, so an entry is removed in the same PR as its fix.
  *
  * RUNNING A CAMPAIGN. The default (one request per class, operation and
  * actor, seed 908) is what the `integration` gate runs. Larger runs:
@@ -529,6 +529,8 @@ const cookies = new Map<string, string>();
 const loggedErrors: string[] = [];
 const failures: Failure[] = [];
 const signatures = new Map<string, Failure & { count: number }>();
+/** `METHOD /path | status` of every response of the run. */
+const answered = new Set<string>();
 const stats = { requests: 0, relogins: 0, byVerdict: { valid: 0, invalid: 0, unknown: 0 } as Record<string, number>, operations: 0, skippedMalformed: 0 };
 let operations: Operation[] = [];
 
@@ -562,7 +564,7 @@ const loadFixtures = async (): Promise<void> => {
     }
   };
   await strings('permission', 'SELECT code AS v FROM permissions ORDER BY id');
-  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows');
+  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows WHERE change_type IS NOT NULL');
   await strings('module', 'SELECT code AS v FROM modules ORDER BY id');
   await strings('fieldKey', 'SELECT DISTINCT field_key AS v FROM user_custom_fields');
   await strings('setting', "SELECT CONCAT(category, '/', `key`) AS v FROM system_settings ORDER BY id");
@@ -697,8 +699,17 @@ beforeAll(async () => {
 
   // The demo dataset gives every operation real rows to point at: schedules
   // in each status, pending requests, an org tree, delegations, tokens.
-  // The seed opens its own connection; pin that session's clock as well.
+  // The seed opens a connection and a pool of its own; pin their sessions as well.
   const { seedDemo } = require('../../../scripts/seed-demo') as typeof import('../../../scripts/seed-demo');
+  // Registered before the first query, so every pooled session is pinned.
+  const pinPool = (pool: mysql.Pool): mysql.Pool =>
+    pool.on('connection', (conn: { query: (sql: string, values: unknown[]) => unknown }) => {
+      conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
+    });
+  const realCreatePool = mysql.createPool.bind(mysql);
+  const pinnedPool = jest
+    .spyOn(mysql, 'createPool')
+    .mockImplementation(((options: mysql.PoolOptions) => pinPool(realCreatePool(options))) as unknown as typeof mysql.createPool);
   const realCreateConnection = mysql.createConnection.bind(mysql);
   const pinned = jest.spyOn(mysql, 'createConnection').mockImplementation((async (options: mysql.ConnectionOptions) => {
     const conn = await realCreateConnection(options);
@@ -709,14 +720,12 @@ beforeAll(async () => {
     await seedDemo();
   } finally {
     pinned.mockRestore();
+    pinnedPool.mockRestore();
   }
 
   const { database } = require('../../config/database');
   const { buildApp } = require('../../app');
-  // Registered before the first query, so every pooled session is pinned.
-  database.getPool().on('connection', (conn: { query: (sql: string, values: unknown[]) => unknown }) => {
-    conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
-  });
+  pinPool(database.getPool());
   appPool = database.getPool();
   app = buildApp(database.getPool(), { silent: true });
   // The 500 body is deliberately generic (#895); the cause is in the log.
@@ -801,6 +810,7 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
               record(o, c, undefined, [{ oracle: 'no-response', status: 0, detail: (err as Error).message }]);
               continue;
             }
+            answered.add(`${o.key} | ${res.status}`);
             harvest(o, res);
             record(o, c, res, judgeResponse(o, c, res));
           }
@@ -810,7 +820,13 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
 
     const all = [...signatures.values()].sort((a, b) => a.signature.localeCompare(b.signature));
     const unexpected = all.filter((f) => !KNOWN_FAILURES[f.signature]);
-    const stale = DEFAULT_RUN ? Object.keys(KNOWN_FAILURES).filter((s) => !signatures.has(s)) : [];
+    const stale = DEFAULT_RUN
+      ? Object.keys(KNOWN_FAILURES).filter((s) => {
+          const [operation, , status] = s.split(' | ');
+          const removed = !operations.some((o) => o.key === operation);
+          return removed || (!signatures.has(s) && answered.has(`${operation} | ${status}`));
+        })
+      : [];
 
     const lines = [
       `\nAPI fuzz campaign: seed ${SEED}, ${ITERATIONS} iteration(s), ${stats.operations} operations, ${stats.requests} requests`,
@@ -834,10 +850,12 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
 /*
  * Known failure signatures (`METHOD /path | oracle | status`), each against the
  * open issue that tracks it. An entry is deleted in the PR that fixes it: the
- * default run fails on an entry that no longer fires, so the list only shrinks.
- * Only signatures the default run reaches belong here; what larger campaigns
- * find is tracked by the same issues. Declared last because it is long; it is
- * read only once the tests run.
+ * default run fails when the operation answers with the status of an entry and
+ * the failure does not appear, or when the operation is no longer in the spec.
+ * An entry whose status never came back stays: which rows the requests hit
+ * changes with every route or seed change, so its absence says nothing about
+ * the defect. What only larger campaigns find is tracked by the same issues.
+ * Declared last because it is long; it is read only once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
@@ -988,11 +1006,9 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/loans | undocumented-status | 400': 903,
   'POST /org/loans | undocumented-status | 409': 903,
   'POST /org/loans/{id}/approve | undocumented-status | 409': 903,
-  'POST /org/loans/{id}/cancel | undocumented-status | 403': 903,
   'POST /org/loans/{id}/reject | undocumented-status | 409': 903,
   'POST /org/units | undocumented-status | 400': 903,
   'POST /org/units/{id}/members | undocumented-status | 201': 903,
-  'POST /policies | undocumented-status | 400': 903,
   'POST /policies/exceptions | undocumented-status | 400': 903,
   'POST /policies/exceptions/{id}/approve | undocumented-status | 409': 903,
   'POST /policies/exceptions/{id}/cancel | undocumented-status | 403': 903,
@@ -1016,9 +1032,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /employee-field-policies | undocumented-status | 409': 903,
   'PUT /employees/{id} | undocumented-status | 400': 903,
   'PUT /org/units/{id} | undocumented-status | 400': 903,
-  'PUT /policies/{id} | undocumented-status | 400': 903,
   'PUT /preferences/me | undocumented-status | 400': 903,
-  'PUT /settings/currency | undocumented-status | 400': 903,
   'PUT /users/{id} | undocumented-status | 400': 903,
   // #903, 2xx without `data`: success responses that carry no `data` field.
   'DELETE /approval-workflows/{id} | success-envelope | 200': 903,
@@ -1036,6 +1050,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /responsibility-rules/{id} | success-envelope | 200': 903,
   'DELETE /roles/{id} | success-envelope | 200': 903,
   'DELETE /roles/users/{userId}/{roleId} | success-envelope | 200': 903,
+  'DELETE /schedules/{id} | success-envelope | 200': 903,
   'DELETE /shifts/{id} | success-envelope | 200': 903,
   'DELETE /shifts/templates/{id} | success-envelope | 200': 903,
   'DELETE /skills/{id} | success-envelope | 200': 903,

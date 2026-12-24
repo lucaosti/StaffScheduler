@@ -1,6 +1,6 @@
 /**
- * LoansTab — create a cross-department loan request, view the list, and act
- * on pending ones. Auto-approval is decided server-side by the
+ * LoansTab — create a cross-department loan request, view the list, decide
+ * pending ones and end approved ones. Auto-approval is decided server-side by the
  * `Loan.Request` workflow; this just shows whatever `status` the backend returns.
  * See OrgManagement.tsx.
  *
@@ -13,6 +13,7 @@ import { Employee, OrgUnit } from '../../types';
 import * as orgService from '../../services/orgService';
 import type { EmployeeLoan } from '../../services/orgService';
 import { useAuth } from '../../contexts/AuthContext';
+import { todayIso } from '../../utils/format';
 import { can } from '../../utils/permissions';
 import { personName } from '../../utils/personName';
 import EmptyState from '../../components/EmptyState';
@@ -32,6 +33,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
   const canRequest = can(user, 'loan.request');
   const canDecide = can(user, 'loan.approve');
   const [busy, setBusy] = useState(false);
+  const unitName = (id: number) => units.find((u) => u.id === id)?.name ?? `#${id}`;
   const [loanForm, setLoanForm] = useState({
     userId: '',
     fromOrgUnitId: '',
@@ -122,6 +124,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
             <div className="col-md-2">
               <select
                 className="form-select"
+                aria-label={t('orgManagement.loans.fromUnit')}
                 value={loanForm.fromOrgUnitId}
                 onChange={(e) => setLoanForm({ ...loanForm, fromOrgUnitId: e.target.value })}
                 required
@@ -137,6 +140,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
             <div className="col-md-2">
               <select
                 className="form-select"
+                aria-label={t('orgManagement.loans.toUnit')}
                 value={loanForm.toOrgUnitId}
                 onChange={(e) => setLoanForm({ ...loanForm, toOrgUnitId: e.target.value })}
                 required
@@ -153,6 +157,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
               <input
                 type="date"
                 className="form-control"
+                aria-label={t('orgManagement.loans.startDate')}
                 value={loanForm.startDate}
                 onChange={(e) => setLoanForm({ ...loanForm, startDate: e.target.value })}
                 required
@@ -162,6 +167,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
               <input
                 type="date"
                 className="form-control"
+                aria-label={t('orgManagement.loans.endDate')}
                 value={loanForm.endDate}
                 onChange={(e) => setLoanForm({ ...loanForm, endDate: e.target.value })}
                 required
@@ -205,7 +211,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                 <tr key={l.id}>
                   <td>{personName(people, l.userId)}</td>
                   <td>
-                    {t('orgManagement.loans.fromToValue', { from: l.fromOrgUnitId, to: l.toOrgUnitId })}
+                    {t('orgManagement.loans.fromToValue', { from: unitName(l.fromOrgUnitId), to: unitName(l.toOrgUnitId) })}
                   </td>
                   <td>
                     {t('common.timeRange', { start: l.startDate, end: l.endDate })}
@@ -220,7 +226,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                             : 'bg-secondary'
                       }`}
                     >
-                      {l.status}
+                      {t(`orgManagement.loans.status.${l.status}`)}
                     </span>
                   </td>
                   <td className="text-end">
@@ -242,13 +248,22 @@ const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setErro
                         </button>
                       </>
                     )}
-                    {l.status === 'pending' && user !== null && l.requestedBy === Number(user.id) && (
+                    {l.status === 'pending' && l.requestedBy === Number(user?.id) && (
                       <button
                         className="btn btn-sm btn-outline-secondary"
                         onClick={() => handleCancelLoan(l.id)}
                         disabled={busy}
                       >
                         {t('orgManagement.loans.cancel')}
+                      </button>
+                    )}
+                    {l.status === 'approved' && l.endDate >= todayIso() && (canDecide || l.requestedBy === Number(user?.id)) && (
+                      <button
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => handleCancelLoan(l.id)}
+                        disabled={busy}
+                      >
+                        {t('orgManagement.loans.end')}
                       </button>
                     )}
                   </td>

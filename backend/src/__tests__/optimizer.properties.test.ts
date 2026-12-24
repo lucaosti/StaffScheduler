@@ -89,7 +89,9 @@ const ineligible = (problem: OptimizationProblem, assignments: ValidatedAssignme
     const employee = employees.get(employeeId);
     if (!shift || !employee) found.push(`${pair}: unknown`);
     else if (seen.has(pair)) found.push(`${pair}: repeated`);
-    else if (employee.unavailable_dates.includes(shift.date)) found.push(`${pair}: unavailable`);
+    else if (employee.unavailable_dates.includes(shift.date) || employee.unavailable_shift_ids?.includes(shift.id)) {
+      found.push(`${pair}: unavailable`);
+    }
     else {
       for (const skill of shift.required_skills ?? []) {
         const required = shift.required_skill_levels?.[skill];

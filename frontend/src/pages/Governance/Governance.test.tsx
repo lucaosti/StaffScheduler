@@ -17,6 +17,8 @@ const mockListRules = jest.fn();
 const mockCreateRule = jest.fn();
 const mockUpdateRule = jest.fn();
 const mockDeleteRule = jest.fn();
+const mockGetRuleOptions = jest.fn();
+const mockListUnits = jest.fn();
 
 jest.mock('../../services/responsibilityService', () => ({
   __esModule: true,
@@ -24,6 +26,13 @@ jest.mock('../../services/responsibilityService', () => ({
   createResponsibilityRule: (...a: unknown[]) => mockCreateRule(...a),
   updateResponsibilityRule: (...a: unknown[]) => mockUpdateRule(...a),
   deleteResponsibilityRule: (...a: unknown[]) => mockDeleteRule(...a),
+  getRuleOptions: () => mockGetRuleOptions(),
+}));
+
+jest.mock('../../services/orgService', () => ({
+  __esModule: true,
+  listUnits: () => mockListUnits(),
+  getTree: () => Promise.resolve({ success: true, data: [] }),
 }));
 
 jest.mock('../../contexts/AuthContext', () => ({
@@ -46,9 +55,46 @@ const Governance = require('./Governance').default;
 // Runs before every describe block's own beforeEach, so a mutation mock's
 // call history from one test never leaks into the next test's
 // not.toHaveBeenCalled() assertion.
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockListUnits.mockResolvedValue({
+    success: true,
+    data: [
+      { id: 3, name: 'HR office', isActive: true },
+      { id: 7, name: 'Emergency', isActive: true },
+    ],
+  });
+  mockGetRuleOptions.mockResolvedValue({
+    success: true,
+    data: {
+      permissionCodes: ['schedule.manage', 'timeoff.approve'],
+      departments: [
+        { id: 10, name: 'Sales', isActive: true },
+        { id: 11, name: 'Closed ward', isActive: false },
+      ],
+      roles: [{ id: 4, name: 'Nurse lead' }],
+    },
+  });
+});
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
+
+const choose = async (label: string, option: string) => {
+  await screen.findAllByRole('option', { name: option });
+  await userEvent.selectOptions(screen.getByLabelText(label), option);
+};
+
+const openForm = async () => {
+  await screen.findByText('schedule.manage');
+  await userEvent.click(screen.getByText(/Add Rule/));
+};
+
+const fillForm = async () => {
+  await openForm();
+  await choose('Subject', 'Sales');
+  await choose('Permission', 'timeoff.approve');
+  await choose('Responsible Org Unit', 'HR office');
+};
 
 const sampleRule = {
   id: 1,
@@ -77,6 +123,20 @@ describe('<Governance /> — Responsibility Matrix', () => {
     expect(screen.getByText('HR manages scheduling')).toBeInTheDocument();
   });
 
+  it('names the subject and the responsible unit', async () => {
+    mockListRules.mockResolvedValue(ok([sampleRule, { ...sampleRule, id: 2, subjectType: 'role', subjectId: 4 }]));
+    render(<Governance />);
+    expect(await screen.findByText('Sales')).toBeInTheDocument();
+    expect(screen.getByText('Nurse lead')).toBeInTheDocument();
+    expect(await screen.findAllByText('HR office')).toHaveLength(2);
+  });
+
+  it('shows the id of a subject that no longer exists', async () => {
+    mockListRules.mockResolvedValue(ok([{ ...sampleRule, subjectId: 99 }]));
+    render(<Governance />);
+    expect(await screen.findByText('#99')).toBeInTheDocument();
+  });
+
   it('shows subject type badge', async () => {
     render(<Governance />);
     expect(await screen.findByText('Department')).toBeInTheDocument();
@@ -94,6 +154,19 @@ describe('<Governance /> — Responsibility Matrix', () => {
     expect(screen.queryByText('New Responsibility Rule')).not.toBeInTheDocument();
   });
 
+  it('says that a rule has no effect when no approval step goes by one', async () => {
+    mockGetRuleOptions.mockResolvedValue(ok({ permissionCodes: [], departments: [], roles: [] }));
+    render(<Governance />);
+    expect(await screen.findByText(/a rule would have no effect/)).toBeInTheDocument();
+  });
+
+  it('does not say so when a step does', async () => {
+    render(<Governance />);
+    // The name comes from the options, so they are loaded.
+    await screen.findByText('Sales');
+    expect(screen.queryByText(/a rule would have no effect/)).not.toBeInTheDocument();
+  });
+
   it('shows "No rules defined" when list is empty', async () => {
     mockListRules.mockResolvedValue(ok([]));
     render(<Governance />);
@@ -101,7 +174,7 @@ describe('<Governance /> — Responsibility Matrix', () => {
   });
 });
 
-describe('<Governance /> — Active rules count in matrix', () => {
+describe('<Governance /> — rules count in matrix', () => {
   it('renders the correct number of rules', async () => {
     const twoRules = [
       sampleRule,
@@ -128,10 +201,7 @@ describe('<Governance /> — misc UI', () => {
   it('dismisses the error alert', async () => {
     mockCreateRule.mockRejectedValue(new Error('boom'));
     render(<Governance />);
-    await screen.findByText('schedule.manage');
-    await userEvent.click(screen.getByText(/Add Rule/));
-    await userEvent.type(screen.getByPlaceholderText('e.g. schedule.manage'), 'x');
-    await userEvent.type(screen.getByPlaceholderText('e.g. 3'), '1');
+    await fillForm();
     await userEvent.click(screen.getByText('Save Rule'));
     await screen.findByText('boom');
 
@@ -140,40 +210,61 @@ describe('<Governance /> — misc UI', () => {
     expect(screen.queryByText('boom')).not.toBeInTheDocument();
   });
 
-  it('fills the optional subject id, subject type and description fields', async () => {
+  it.each([
+    ['org_unit', 'Org Unit', 'Emergency', 7],
+    ['role', 'Role', 'Nurse lead', 4],
+  ])('chooses a subject of type %s from a list', async (subjectType, typeLabel, name, subjectId) => {
     mockCreateRule.mockResolvedValue(ok(sampleRule));
     render(<Governance />);
-    await screen.findByText('schedule.manage');
-
-    await userEvent.click(screen.getByText(/Add Rule/));
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'org_unit');
-    await userEvent.type(screen.getByPlaceholderText('e.g. 5'), '7');
-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. schedule\.manage/i), 'leave.manage');
-    await userEvent.type(screen.getByPlaceholderText('e.g. 3'), '5');
+    await openForm();
+    await choose('Subject Type', typeLabel);
+    await choose('Subject', name);
+    await choose('Permission', 'timeoff.approve');
+    await choose('Responsible Org Unit', 'HR office');
     await userEvent.type(screen.getByPlaceholderText('Optional'), 'A description');
     await userEvent.click(screen.getByText('Save Rule'));
 
     await waitFor(() =>
       expect(mockCreateRule).toHaveBeenCalledWith(
-        expect.objectContaining({
-          subjectType: 'org_unit',
-          subjectId: 7,
-          description: 'A description',
-        })
+        expect.objectContaining({ subjectType, subjectId, description: 'A description' })
       )
     );
   });
 
-  it('hides the subject id field for the "all" subject type', async () => {
+  it('hides the subject for the "all" subject type', async () => {
     render(<Governance />);
-    await screen.findByText('schedule.manage');
-    await userEvent.click(screen.getByText(/Add Rule/));
+    await openForm();
 
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'all');
+    await userEvent.selectOptions(screen.getByLabelText('Subject Type'), 'all');
 
-    expect(screen.queryByLabelText(/subject id/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument();
   });
 
+  it('does not offer a department no longer in use', async () => {
+    render(<Governance />);
+    await openForm();
+
+    expect(await screen.findByRole('option', { name: 'Sales' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Closed ward' })).not.toBeInTheDocument();
+  });
+
+  it('says when the lists cannot be loaded', async () => {
+    mockGetRuleOptions.mockRejectedValue(new Error('lists down'));
+    render(<Governance />);
+    await openForm();
+
+    expect(await screen.findByText('lists down')).toBeInTheDocument();
+  });
+
+  it('does not save a rule without a subject', async () => {
+    render(<Governance />);
+    await openForm();
+    await choose('Permission', 'timeoff.approve');
+    await choose('Responsible Org Unit', 'HR office');
+    await userEvent.click(screen.getByText('Save Rule'));
+
+    expect(mockCreateRule).not.toHaveBeenCalled();
+  });
 });
 
 describe('<Governance /> — rule mutations', () => {
@@ -184,16 +275,12 @@ describe('<Governance /> — rule mutations', () => {
   it('creates a rule and refreshes the list', async () => {
     mockCreateRule.mockResolvedValue(ok({ ...sampleRule, id: 9 }));
     render(<Governance />);
-    await screen.findByText('schedule.manage');
-
-    await userEvent.click(screen.getByText(/Add Rule/));
-    await userEvent.type(screen.getByPlaceholderText('e.g. schedule.manage'), 'leave.manage');
-    await userEvent.type(screen.getByPlaceholderText('e.g. 3'), '5');
+    await fillForm();
     await userEvent.click(screen.getByText('Save Rule'));
 
     await waitFor(() =>
       expect(mockCreateRule).toHaveBeenCalledWith(
-        expect.objectContaining({ permissionCode: 'leave.manage', responsibleOrgUnitId: 5 })
+        expect.objectContaining({ subjectId: 10, permissionCode: 'timeoff.approve', responsibleOrgUnitId: 3 })
       )
     );
     // Form closes on success.
@@ -203,11 +290,7 @@ describe('<Governance /> — rule mutations', () => {
   it('shows the service error message when creating a rule fails', async () => {
     mockCreateRule.mockRejectedValue(new Error('permissionCode already governed for this subject'));
     render(<Governance />);
-    await screen.findByText('schedule.manage');
-
-    await userEvent.click(screen.getByText(/Add Rule/));
-    await userEvent.type(screen.getByPlaceholderText('e.g. schedule.manage'), 'leave.manage');
-    await userEvent.type(screen.getByPlaceholderText('e.g. 3'), '5');
+    await fillForm();
     await userEvent.click(screen.getByText('Save Rule'));
 
     expect(await screen.findByText('permissionCode already governed for this subject')).toBeInTheDocument();
@@ -221,6 +304,17 @@ describe('<Governance /> — rule mutations', () => {
     await userEvent.click(screen.getByTitle('Deactivate'));
 
     await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, { isActive: false }));
+  });
+
+  it('keeps a deactivated rule in the list and turns it on again', async () => {
+    mockListRules.mockResolvedValue(ok([{ ...sampleRule, isActive: false }]));
+    mockUpdateRule.mockResolvedValue(ok(sampleRule));
+    render(<Governance />);
+    expect(await screen.findByText('Inactive')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTitle('Activate'));
+
+    await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, { isActive: true }));
   });
 
   it('deletes a rule after confirmation', async () => {

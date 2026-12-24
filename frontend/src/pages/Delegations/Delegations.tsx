@@ -7,8 +7,8 @@
  *
  * A delegation scoped to one org unit may carry only the codes a unit can
  * bound; the server refuses the rest (422). The form reads that list from the
- * server and, while a unit is set, offers only those codes and says so — so
- * the refusal is explained before submitting rather than after.
+ * server and, while a unit is set, offers only those permissions and says so —
+ * so the refusal is explained before submitting rather than after.
  *
  * @author Luca Ostinelli
  */
@@ -16,22 +16,27 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Delegation, CreateDelegationBody } from '../../services/delegationService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useDelegationsQuery, useDelegationMutations, useUnitDelegableCodesQuery } from '../../hooks/useDelegations';
+import { usePeopleQuery } from '../../hooks/useEmployees';
+import { useOrgUnitsQuery } from '../../hooks/useOrg';
+import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
-const EMPTY_FORM: CreateDelegationBody & { permissionInput: string } = {
+const EMPTY_FORM: CreateDelegationBody = {
   delegateeId: 0,
   permissionCodes: [],
   expiresAt: '',
   scopeOrgUnitId: null,
   justification: '',
-  permissionInput: '',
 };
 
 const Delegations: React.FC = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const permissionLabel = (code: string) => t(`permissions.${code}`, code);
   const delegationsQuery = useDelegationsQuery();
   const items = delegationsQuery.data ?? [];
   const loading = delegationsQuery.isLoading;
@@ -45,6 +50,8 @@ const Delegations: React.FC = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [createError, setCreateError] = useState<string | null>(null);
+  const peopleQuery = usePeopleQuery({ enabled: showCreate });
+  const unitsQuery = useOrgUnitsQuery();
 
   // Revoke modal
   const [revokeTarget, setRevokeTarget] = useState<Delegation | null>(null);
@@ -54,15 +61,11 @@ const Delegations: React.FC = () => {
   // ---------- Create ----------
 
   const scopedToUnit = form.scopeOrgUnitId != null;
-  /** The first chosen code a unit-scoped delegation may not carry, if any. */
-  const firstUnbounded = (codes: string[]) => (scopedToUnit ? codes.find((c) => !unitDelegable.includes(c)) : undefined);
+  const mayDelegate = (code: string) => !scopedToUnit || unitDelegable.includes(code);
+  const offered = (user?.permissions ?? []).filter((code) => mayDelegate(code) && !form.permissionCodes.includes(code));
 
-  const addPermission = () => {
-    const code = form.permissionInput.trim();
-    if (!code || form.permissionCodes.includes(code)) return;
-    if (firstUnbounded([code])) { setCreateError(t('delegations.validation.notDelegableForUnit', { code })); return; }
-    setCreateError(null);
-    setForm((f) => ({ ...f, permissionCodes: [...f.permissionCodes, code], permissionInput: '' }));
+  const addPermission = (code: string) => {
+    if (code) setForm((f) => ({ ...f, permissionCodes: [...f.permissionCodes, code] }));
   };
 
   const removePermission = (code: string) => {
@@ -74,8 +77,8 @@ const Delegations: React.FC = () => {
     if (form.permissionCodes.length === 0) { setCreateError(t('delegations.validation.permissionRequired')); return; }
     if (!form.expiresAt) { setCreateError(t('delegations.validation.expiryRequired')); return; }
     // Codes chosen before a unit was set are checked again here.
-    const unbounded = firstUnbounded(form.permissionCodes);
-    if (unbounded) { setCreateError(t('delegations.validation.notDelegableForUnit', { code: unbounded })); return; }
+    const unbounded = form.permissionCodes.find((code) => !mayDelegate(code));
+    if (unbounded) { setCreateError(t('delegations.validation.notDelegableForUnit', { permission: permissionLabel(unbounded) })); return; }
 
     setCreateError(null);
     try {
@@ -152,8 +155,8 @@ const Delegations: React.FC = () => {
               <table className="table table-hover mb-0">
                 <thead className="table-light">
                   <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">{t('delegations.columns.delegateeId')}</th>
+                    <th scope="col">{t('delegations.columns.from')}</th>
+                    <th scope="col">{t('delegations.columns.to')}</th>
                     <th scope="col">{t('delegations.columns.permissions')}</th>
                     <th scope="col">{t('delegations.columns.scopeOrgUnit')}</th>
                     <th scope="col">{t('delegations.columns.active')}</th>
@@ -164,17 +167,17 @@ const Delegations: React.FC = () => {
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.id}>
-                      <td className="text-muted small">{item.id}</td>
-                      <td className="small">{item.delegateeId}</td>
+                      <td className="small">{item.delegatorName}</td>
+                      <td className="small">{item.delegateeName}</td>
                       <td>
                         <div className="d-flex flex-wrap gap-1">
                           {item.permissionCodes.map((code) => (
-                            <span key={code} className="badge bg-primary-subtle text-primary small">{code}</span>
+                            <span key={code} className="badge bg-primary-subtle text-primary small">{permissionLabel(code)}</span>
                           ))}
                         </div>
                       </td>
                       <td className="small text-muted">
-                        {item.scopeOrgUnitId != null ? t('delegations.unitLabel', { id: item.scopeOrgUnitId }) : t('delegations.global')}
+                        {item.scopeOrgUnitName ?? t('delegations.global')}
                       </td>
                       <td>
                         <span className={`badge ${item.isActive ? 'bg-success' : 'bg-secondary'}`}>
@@ -183,11 +186,12 @@ const Delegations: React.FC = () => {
                       </td>
                       <td className="small text-muted text-nowrap">{formatDate(item.expiresAt)}</td>
                       <td className="text-end">
-                        {item.isActive && (
+                        {/* The server lets only who gave a delegation take it back. */}
+                        {item.isActive && item.delegatorId === user?.id && (
                           <button
                             className="btn btn-sm btn-outline-danger"
                             onClick={() => openRevoke(item)}
-                            aria-label={t('delegations.revokeAriaLabel', { id: item.id })}
+                            aria-label={t('delegations.revokeAriaLabel', { name: item.delegateeName })}
                           >
                             <i className="bi bi-x-circle me-1" aria-hidden="true"></i>{t('delegations.revoke')}
                           </button>
@@ -218,17 +222,20 @@ const Delegations: React.FC = () => {
                 {createError && (
                   <div className="alert alert-danger py-2 small" role="alert">{createError}</div>
                 )}
+                {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
+                {unitsQuery.isError && <ErrorAlert error={unitsQuery.error} onRetry={unitsQuery.refetch} />}
                 <div className="row g-3">
                   <div className="col-md-6">
-                    <label htmlFor="delegDelegateeId" className="form-label">{t('delegations.form.delegateeId')} <span className="text-danger">*</span></label>
-                    <input
-                      id="delegDelegateeId"
-                      type="number"
-                      className="form-control"
-                      min={1}
+                    <label htmlFor="delegDelegatee" className="form-label">{t('delegations.form.delegatee')} <span className="text-danger">*</span></label>
+                    <select
+                      id="delegDelegatee"
+                      className="form-select"
                       value={form.delegateeId || ''}
                       onChange={(e) => setForm((f) => ({ ...f, delegateeId: Number(e.target.value) }))}
-                    />
+                    >
+                      <option value="">{t('delegations.form.chooseDelegatee')}</option>
+                      <PersonOptions people={(peopleQuery.data ?? []).filter((p) => Number(p.id) !== user?.id)} />
+                    </select>
                   </div>
                   <div className="col-md-6">
                     <label htmlFor="delegExpiry" className="form-label">{t('delegations.form.expiresAt')} <span className="text-danger">*</span></label>
@@ -241,37 +248,25 @@ const Delegations: React.FC = () => {
                     />
                   </div>
                   <div className="col-12">
-                    <label className="form-label">{t('delegations.form.permissionCodes')} <span className="text-danger">*</span></label>
-                    <div className="input-group">
-                      <input
-                        id="delegPermissionInput"
-                        type="text"
-                        className="form-control"
-                        placeholder={t('delegations.form.permissionCodePlaceholder')}
-                        value={form.permissionInput}
-                        onChange={(e) => setForm((f) => ({ ...f, permissionInput: e.target.value }))}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPermission(); } }}
-                        aria-label={t('delegations.form.permissionCodeInputAriaLabel')}
-                        list={scopedToUnit ? 'delegUnitDelegableCodes' : undefined}
-                      />
-                      {scopedToUnit && (
-                        <datalist id="delegUnitDelegableCodes">
-                          {unitDelegable.map((code) => <option key={code} value={code} />)}
-                        </datalist>
-                      )}
-                      <button className="btn btn-outline-secondary" type="button" onClick={addPermission} aria-label={t('delegations.form.addPermissionAriaLabel')}>
-                        {t('delegations.form.add')}
-                      </button>
-                    </div>
+                    <label htmlFor="delegPermission" className="form-label">{t('delegations.form.permissions')} <span className="text-danger">*</span></label>
+                    <select
+                      id="delegPermission"
+                      className="form-select"
+                      value=""
+                      onChange={(e) => addPermission(e.target.value)}
+                    >
+                      <option value="">{t('delegations.form.addPermission')}</option>
+                      {offered.map((code) => <option key={code} value={code}>{permissionLabel(code)}</option>)}
+                    </select>
                     {form.permissionCodes.length > 0 && (
                       <div className="d-flex flex-wrap gap-1 mt-2">
                         {form.permissionCodes.map((code) => (
                           <span key={code} className="badge bg-primary d-flex align-items-center gap-1">
-                            {code}
+                            {permissionLabel(code)}
                             <button
                               type="button"
                               className="btn-close btn-close-white"
-                              aria-label={t('delegations.form.removePermissionAriaLabel', { code })}
+                              aria-label={t('delegations.form.removePermissionAriaLabel', { permission: permissionLabel(code) })}
                               onClick={() => removePermission(code)}
                               style={{ fontSize: '0.55rem' }}
                             ></button>
@@ -281,22 +276,21 @@ const Delegations: React.FC = () => {
                     )}
                   </div>
                   <div className="col-md-6">
-                    <label htmlFor="delegScopeOrgUnit" className="form-label">{t('delegations.form.scopeOrgUnitId')} <span className="text-muted small">{t('delegations.form.optional')}</span></label>
-                    <input
+                    <label htmlFor="delegScopeOrgUnit" className="form-label">{t('delegations.form.scopeOrgUnit')}</label>
+                    <select
                       id="delegScopeOrgUnit"
-                      type="number"
-                      className="form-control"
-                      min={1}
-                      placeholder={t('delegations.form.scopeOrgUnitPlaceholder')}
+                      className="form-select"
                       value={form.scopeOrgUnitId ?? ''}
-                      onChange={(e) => setForm((f) => ({
-                        ...f,
-                        scopeOrgUnitId: e.target.value ? Number(e.target.value) : null,
-                      }))}
-                    />
+                      onChange={(e) => setForm((f) => ({ ...f, scopeOrgUnitId: Number(e.target.value) || null }))}
+                    >
+                      <option value="">{t('delegations.global')}</option>
+                      {(unitsQuery.data?.units ?? []).filter((unit) => unit.isActive).map((unit) => (
+                        <option key={unit.id} value={unit.id}>{unit.name}</option>
+                      ))}
+                    </select>
                     {scopedToUnit && (
                       <div className="form-text" data-testid="unit-scope-hint">
-                        {t('delegations.form.unitScopeHint', { codes: unitDelegable.join(', ') })}
+                        {t('delegations.form.unitScopeHint')}
                       </div>
                     )}
                   </div>
@@ -339,13 +333,13 @@ const Delegations: React.FC = () => {
           tabIndex={-1}
           role="dialog"
           aria-modal="true"
-          aria-label={t('delegations.revokeAriaLabel', { id: revokeTarget.id })}
+          aria-label={t('delegations.revokeAriaLabel', { name: revokeTarget.delegateeName })}
           style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
         >
           <div className="modal-dialog">
             <div className="modal-content">
               <div className="modal-header">
-                <h5 className="modal-title">{t('delegations.revokeTitle', { id: revokeTarget.id })}</h5>
+                <h5 className="modal-title">{t('delegations.revokeAriaLabel', { name: revokeTarget.delegateeName })}</h5>
                 <button type="button" className="btn-close" aria-label={t('common.close')} onClick={() => setRevokeTarget(null)}></button>
               </div>
               <div className="modal-body">

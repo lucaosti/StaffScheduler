@@ -8,7 +8,7 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReplanReview, type ReplanDecision } from '../../hooks/useSchedulePage';
 import type { Employee, ReplanProposal, Shift, ShiftAssignment } from '../../types';
@@ -49,8 +49,12 @@ const ReplanReviewModal: React.FC<Props> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  const [reason, setReason] = useState('');
   const { data, isLoading, isError, error, refetch } = useReplanReview(scheduleId);
   const proposal = data?.proposal;
+
+  const decide = (proposalId: number, decision: ReplanDecision['decision']) =>
+    onDecide({ scheduleId, proposalId, decision, reason: reason.trim() || null });
 
   const shiftsById = new Map<number, Shift>(data?.shifts.map((s): [number, Shift] => [s.id, s]));
   const startOf = ({ shiftId }: Placement) => {
@@ -94,6 +98,15 @@ const ReplanReviewModal: React.FC<Props> = ({
         {section(t('schedule.replan.added', { count: added.length }), added, true)}
         {section(t('schedule.replan.removed', { count: removed.length }), removed, true)}
         {section(t('schedule.replan.kept', { count: kept.length }), kept, false)}
+        <label htmlFor="replan-reason" className="form-label">{t('schedule.replan.reason')}</label>
+        <textarea
+          id="replan-reason"
+          className="form-control"
+          rows={2}
+          maxLength={2000}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
       </>
     );
   };
@@ -132,7 +145,7 @@ const ReplanReviewModal: React.FC<Props> = ({
                 type="button"
                 className="btn btn-outline-danger"
                 disabled={isDeciding}
-                onClick={() => onDecide({ scheduleId, proposalId: proposal.id, decision: 'reject' })}
+                onClick={() => decide(proposal.id, 'reject')}
               >
                 {t('schedule.replan.reject')}
               </button>
@@ -140,7 +153,7 @@ const ReplanReviewModal: React.FC<Props> = ({
                 type="button"
                 className="btn btn-success"
                 disabled={isDeciding}
-                onClick={() => onDecide({ scheduleId, proposalId: proposal.id, decision: 'apply' })}
+                onClick={() => decide(proposal.id, 'apply')}
               >
                 {t('schedule.replan.apply')}
               </button>

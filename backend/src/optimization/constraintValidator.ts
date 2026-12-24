@@ -57,9 +57,9 @@ export { dailyBudgetHours, findConstraintViolations, minRestHoursFor } from './c
 export type { OverCommitment } from './constraints/coverage';
 export { coverageShortfalls, findOverCommitments } from './constraints/coverage';
 
-export { restShortfalls, timeOffAdjacencies, daysOffShortfalls } from './constraints/restAndTimeOff';
+export { restShortfalls, daysOffShortfalls } from './constraints/restAndTimeOff';
 
-export { startTimeSpreads, illegalTurnarounds, DEFAULT_NIGHT_TURNAROUND_HOURS } from './constraints/shiftPatterns';
+export { illegalTurnarounds, DEFAULT_NIGHT_TURNAROUND_HOURS } from './constraints/shiftPatterns';
 
 export {
   isWeekendDay,
@@ -76,9 +76,8 @@ export { qualifiedStaffShortfalls } from './constraints/qualifiedStaff';
 
 /*
  * Not re-exported here, deliberately: the per-family result-shape types
- * (ConstraintViolation, RestShortfall, TimeOffAdjacency, DaysOffShortfall,
- * StartTimeSpread, IllegalTurnaround, CategoryLoad, ShiftRotationViolation,
- * QualifiedStaffShortfall, IdentifiedShift) and equity's DEFAULT_WEEKEND_DAYS/
+ * (ConstraintViolation, RestShortfall, DaysOffShortfall, IllegalTurnaround,
+ * CategoryLoad, ShiftRotationViolation, QualifiedStaffShortfall, IdentifiedShift) and equity's DEFAULT_WEEKEND_DAYS/
  * DEFAULT_NIGHT_WINDOW/categoryLoads. Every current caller only needs the
  * functions and ValidatedAssignment/OverCommitment above — TypeScript infers
  * a function's return shape without an explicit type import, and knip's

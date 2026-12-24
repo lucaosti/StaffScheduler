@@ -101,14 +101,15 @@ it('names who the plan adds, removes and keeps, in shift order', async () => {
 });
 
 it.each([
-  ['Apply plan', 'apply'],
-  ['Reject plan', 'reject'],
-])('%s decides the pending proposal', async (button, decision) => {
+  ['Apply plan', 'apply', '', null],
+  ['Reject plan', 'reject', ' Too disruptive ', 'Too disruptive'],
+])('%s decides the pending proposal', async (button, decision, typed, reason) => {
   renderModal();
+  fireEvent.change(await screen.findByLabelText(/^Reason/), { target: { value: typed } });
 
   fireEvent.click(await screen.findByRole('button', { name: button }));
 
-  expect(onDecide).toHaveBeenCalledWith({ scheduleId: 5, proposalId: 8, decision });
+  expect(onDecide).toHaveBeenCalledWith({ scheduleId: 5, proposalId: 8, decision, reason });
 });
 
 it('offers no decision when every proposal is already decided', async () => {

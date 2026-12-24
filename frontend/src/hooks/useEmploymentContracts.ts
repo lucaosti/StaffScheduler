@@ -16,18 +16,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   assignContract,
+  AssignContractInput,
   ContractAssignment,
+  correctUserContract,
   createContract,
   EmploymentContract,
   getContracts,
+  getLeaveEntitlements,
   getUserContracts,
+  LeaveEntitlement,
+  setLeaveEntitlement,
+  removeUserContract,
   updateContract,
 } from '../services/employmentContractService';
+import { timeOffKeys } from './useTimeOff';
 
 const contractKeys = {
   all: ['employment-contracts'] as const,
   catalogue: ['employment-contracts', 'catalogue'] as const,
   forUser: (userId: number) => ['employment-contracts', 'user', userId] as const,
+  leave: (userId: number) => ['employment-contracts', 'leave', userId] as const,
 };
 
 export function useContractsQuery() {
@@ -46,6 +54,24 @@ export function useUserContractsQuery(userId: number | null) {
   });
 }
 
+export function useLeaveEntitlementsQuery(userId: number) {
+  return useQuery({
+    queryKey: contractKeys.leave(userId),
+    queryFn: async () => (await getLeaveEntitlements(userId)).data ?? [],
+  });
+}
+
+export function useSetLeaveEntitlement(userId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LeaveEntitlement) => setLeaveEntitlement(userId, body),
+    onSuccess: () =>
+      Promise.all(
+        [contractKeys.leave(userId), timeOffKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+      ),
+  });
+}
+
 export function useContractMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: contractKeys.all });
@@ -61,11 +87,16 @@ export function useContractMutations() {
       onSuccess: invalidate,
     }),
     assign: useMutation({
-      mutationFn: ({
-        userId,
-        ...body
-      }: { userId: number; contractId: number; effectiveFrom: string; effectiveTo?: string | null }) =>
-        assignContract(userId, body),
+      mutationFn: ({ userId, ...body }: { userId: number } & AssignContractInput) => assignContract(userId, body),
+      onSuccess: invalidate,
+    }),
+    correct: useMutation({
+      mutationFn: ({ userId, id, ...body }: { userId: number; id: number } & AssignContractInput) =>
+        correctUserContract(userId, id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: ({ userId, id }: { userId: number; id: number }) => removeUserContract(userId, id),
       onSuccess: invalidate,
     }),
   };
