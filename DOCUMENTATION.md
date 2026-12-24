@@ -2781,6 +2781,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `personal-data.spec.ts` | Admin downloads the data of a person and erases it after typing the full name: the person can no longer sign in, and their shift ahead shows a cancelled, nameless assignment |
 | `person-limits.spec.ts` | Admin limits the weekly hours of one person: an assignment beyond them is refused with the reason, and accepted once the limit is raised |
 | `previous-schedule.spec.ts` | Admin chooses the schedule a new period continues from, and the form shows it again later |
+| `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person is told, and sees it on their own page |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page, and is back for an employee once enabled again |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
