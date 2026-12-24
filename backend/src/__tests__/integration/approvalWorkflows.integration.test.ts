@@ -147,15 +147,16 @@ afterAll(async () => {
 const fileTimeOff = (date = nextDate(), userId = manager) =>
   services.timeOff.create({ userId, startDate: date, endDate: date });
 
-/** A swap the colleague has accepted. */
-const fileSwap = async () => {
-  const swap = await services.swaps.create({
+/** A swap that waits for the colleague's answer. */
+const askColleague = async () =>
+  services.swaps.create({
     requesterUserId: manager,
     requesterAssignmentId: await makeAssignment(manager),
     targetAssignmentId: await makeAssignment(colleague),
   });
-  return services.swaps.respondAsTarget(swap.id, colleague, true);
-};
+
+/** A swap the colleague has accepted. */
+const fileSwap = async () => services.swaps.respondAsTarget((await askColleague()).id, colleague, true);
 
 /** Each request type, filed by the person its first step resolves to. */
 const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>]> = [
@@ -493,6 +494,41 @@ describe('a shift swap', () => {
     });
   });
 
+  describe('that finds no approver any more', () => {
+    beforeEach(() => admin.query('UPDATE org_units SET manager_user_id = NULL WHERE id = ?', [unit]));
+    afterEach(() => admin.query('UPDATE org_units SET manager_user_id = ? WHERE id = ?', [manager, unit]));
+
+    it('still waits for the target who accepted', async () => {
+      const swap = await askColleague();
+      await expect(services.swaps.respondAsTarget(swap.id, colleague, true)).rejects.toMatchObject({ status: 409 });
+      expect((await services.swaps.getById(swap.id))?.status).toBe('pending_target');
+    });
+
+    it('leaves the claimed offer open, and no swap', async () => {
+      const offer = await services.offers.createOpenOffer(employee, await makeAssignment(employee));
+      const swapsBefore = await services.swaps.list({ userId: employee });
+      const claim = services.offers.claimOpenOffer(offer.id, colleague, await makeAssignment(colleague), [unit]);
+      await expect(claim).rejects.toMatchObject({ status: 409 });
+      expect((await services.offers.getOpenOfferById(offer.id))?.status).toBe('open');
+      expect(await services.swaps.list({ userId: employee })).toEqual(swapsBefore);
+    });
+  });
+
+  it('accepted and cancelled at the same moment has an open step only if it still waits for one', async () => {
+    const swap = await askColleague();
+    await Promise.allSettled([
+      services.swaps.respondAsTarget(swap.id, colleague, true),
+      services.swaps.cancel(swap.id, manager),
+    ]);
+    const [steps] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM pending_approvals WHERE shift_swap_request_id = ? AND status = 'pending'`,
+      [swap.id]
+    );
+    const { status } = (await services.swaps.getById(swap.id))!;
+    expect(['pending', 'cancelled']).toContain(status);
+    expect(steps).toHaveLength(status === 'pending' ? 1 : 0);
+  });
+
   describe('that gives a person a shift they cannot work', () => {
     const requireSkill = async (assignmentId: number, level: number | null): Promise<number> => {
       const skill = await insert('INSERT INTO skills (name) VALUES (?)', [`Skill of ${assignmentId}`]);
@@ -571,9 +607,18 @@ describe('a shift swap', () => {
   });
 });
 
-/** Hangs, and so times out, if a decision needs a second connection while it holds the first. */
-describe('a decision on a pool of one connection', () => {
-  it('opens the next step and completes the request', async () => {
+/** Hangs, and so times out, if a transaction needs a second connection while it holds the first. */
+describe('on a pool of one connection', () => {
+  it('a swap is accepted and an offer claimed', async () => {
+    await setAutoApprove('ShiftSwap.Request', false);
+    const { id } = await askColleague();
+    expect((await narrow.swaps.respondAsTarget(id, colleague, true)).status).toBe('pending');
+    const offer = await services.offers.createOpenOffer(employee, await makeAssignment(employee));
+    const claimed = await narrow.offers.claimOpenOffer(offer.id, colleague, await makeAssignment(colleague), [unit]);
+    expect(claimed.status).toBe('pending');
+  });
+
+  it('a decision opens the next step and completes the request', async () => {
     await setApprovers(colleague, null);
     await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
     const request = await fileTimeOff();
@@ -582,7 +627,7 @@ describe('a decision on a pool of one connection', () => {
     expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'approved']);
   });
 
-  it('applies a swap', async () => {
+  it('a decision applies a swap', async () => {
     await setAutoApprove('ShiftSwap.Request', false);
     const swap = await fileSwap();
     expect((await narrow.swaps.approve(swap.id, manager)).status).toBe('approved');

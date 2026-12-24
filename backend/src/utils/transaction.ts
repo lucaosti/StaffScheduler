@@ -26,21 +26,10 @@
  * structurally; the begin/commit/rollback stay visible at the call site, where
  * the reader can see exactly what is atomic. See #721.
  *
- * TWO CALL SITES DELIBERATELY KEEP THE EXPLICIT FORM, because a callback would
- * change their control flow rather than merely their shape:
- *
- *   - `UserDirectoryService.importFromVcf` borrows a connection INSIDE a `for`
- *     loop over vCards and uses `continue` to skip a bad card. A `continue`
- *     cannot cross a function boundary, and a `return` would abandon the
- *     remaining cards instead of skipping one.
- *   - `ShiftSwapService.respondAsTarget` returns early from inside the `try`
- *     while further work follows the statement; inside a callback that return
- *     would yield to the callback, not to the method, and the following work
- *     would run when today it does not.
- *
- * Both are correct as written. Rewriting them to fit the helper would mean
- * restructuring real control flow for uniformity's sake, which is the trade
- * this refactor exists to avoid.
+ * `UserDirectoryService.importFromVcf` deliberately keeps the explicit form: it
+ * borrows a connection INSIDE a `for` loop over vCards and uses `continue` to
+ * skip a bad card. A `continue` cannot cross a function boundary, and a `return`
+ * would abandon the remaining cards instead of skipping one.
  *
  * @author Luca Ostinelli
  */

@@ -229,18 +229,16 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       workflows: { getWorkflowByChangeType: (t: string) => unknown };
       resolution: {
         resolvePrimaryOrgUnitForUser: (u: number) => unknown;
-        canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
       };
       decisions: {
         createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
       };
     };
 
-  const spyWorkflowResolution = (service: ShiftSwapOfferService, canCreate = true) => {
+  const spyWorkflowResolution = (service: ShiftSwapOfferService) => {
     const internals = internalsOf(service);
     jest.spyOn(internals.workflows, 'getWorkflowByChangeType').mockResolvedValue(workflow as never);
     jest.spyOn(internals.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
-    jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(canCreate as never);
     return internals;
   };
 
@@ -293,17 +291,6 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     await expect(makeOfferService(pool).claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/cannot take the other shift/);
   });
 
-  it('refuses upfront when no approver can be resolved for the offer owner', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[offerRow()], null] as Tuple)
-      .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple)
-      .mockResolvedValue([[{ 1: 1 }], null] as Tuple); // both can take the other shift
-    const svc = makeOfferService(pool);
-    spyWorkflowResolution(svc, false);
-    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/No approver could be resolved/);
-  });
-
   it('diagnoses a concurrent claim on the same offer', async () => {
     const { pool, execute, conn } = makePool();
     execute
@@ -317,7 +304,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     expect(conn.rollback).toHaveBeenCalled();
   });
 
-  it('rolls the claim back when approver resolution changes mid-flight', async () => {
+  it('leaves the offer open when no approver can be resolved', async () => {
     const { pool, execute, conn } = makePool();
     execute
       .mockResolvedValueOnce([[offerRow()], null] as Tuple) // getOpenOfferById
@@ -326,17 +313,14 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       .mockResolvedValueOnce([[{ status: 'open' }], null]) // locked re-check
       .mockResolvedValueOnce([{ insertId: 501 }, null]) // INSERT shift_swap_requests
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE offer -> claimed
-    execute.mockResolvedValue([[swapRow()], null] as Tuple); // getById + cleanup UPDATEs fall through
+    execute.mockResolvedValue([[{ 1: 1 }], null] as Tuple); // both can take the other shift
     const svc = makeOfferService(pool);
     const internals = spyWorkflowResolution(svc);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
-    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/approver resolution changed/);
-
-    const revertOffer = execute.mock.calls.find((c) =>
-      String(c[0]).includes("UPDATE shift_swap_offers SET status = 'open'")
-    );
-    expect(revertOffer).toBeDefined();
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/No approver could be resolved/);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   it('approves at once a step that belongs to the offer owner', async () => {
