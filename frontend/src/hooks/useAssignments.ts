@@ -75,7 +75,10 @@ export function useAvailableEmployeesQuery(shiftId: number | null) {
 
 export function useAssignmentMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => invalidateScheduleDependents(queryClient);
+  // Not returned: the picker closes on the answer, without waiting for every view to reload.
+  const invalidate = () => {
+    void invalidateScheduleDependents(queryClient);
+  };
 
   return {
     create: useMutation({
