@@ -5,8 +5,8 @@
  * the last two feed the create/edit form's dropdowns) and mutates shifts via a
  * shared create/update form plus delete. As with the Schedule page, one
  * composite query is the right unit because the three load as a single screen;
- * the create/update/delete mutations invalidate that one key so the table
- * refreshes itself instead of a hand-written `loadShifts()` after each action.
+ * the create/update/delete mutations refresh it together with every other view
+ * that shows shifts.
  *
  * @author Luca Ostinelli
  */
@@ -18,6 +18,7 @@ import * as shiftService from '../services/shiftService';
 import { getSchedules } from '../services/scheduleService';
 import { getDepartments, type Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
+import { invalidateScheduleDependents } from './useSchedulePage';
 
 interface ShiftsPageData {
   shifts: Shift[];
@@ -100,11 +101,11 @@ export function useDeleteShift() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string | number) => shiftService.deleteShift(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shiftsPageKey }),
+    onSuccess: () => invalidateScheduleDependents(queryClient),
   });
 }
 
-/** Create (no id) or update (with id) a shift; invalidates the page data on success. */
+/** Create (no id) or update (with id) a shift; refreshes every view that shows shifts. */
 export function useSaveShift() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -112,6 +113,6 @@ export function useSaveShift() {
       input.id !== undefined
         ? shiftService.updateShift(input.id, input.data)
         : shiftService.createShift(input.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shiftsPageKey }),
+    onSuccess: () => invalidateScheduleDependents(queryClient),
   });
 }
