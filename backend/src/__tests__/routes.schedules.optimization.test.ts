@@ -20,10 +20,12 @@ jest.mock('../middleware/auth', () => ({
 
 jest.mock('../services/ScheduleService');
 jest.mock('../services/ReplanProposalService');
+jest.mock('../services/SoftRuleService');
 jest.mock('../services/OptimizationQueue');
 
 import { ScheduleService } from '../services/ScheduleService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
+import { SoftRuleService } from '../services/SoftRuleService';
 import {
   enqueueOptimization,
   getOptimizationStatus,
@@ -119,6 +121,16 @@ describe('GET /api/schedules/:id/predecessor-candidates', () => {
     expect(res.body.data).toEqual(candidates);
     expect(ScheduleService.prototype.getPredecessorCandidates).toHaveBeenCalledWith(5, undefined);
   });
+});
+
+it('GET /api/schedules/:id/soft-rule-breaches returns what the schedule breaks', async () => {
+  const breaches = [{ rule: 'daysOff', userId: 3, userName: 'Ada Lovelace', date: null, required: 4, actual: 2 }];
+  (SoftRuleService.prototype.listForSchedule as jest.Mock).mockResolvedValue(breaches);
+
+  const res = await request(app()).get('/api/schedules/5/soft-rule-breaches');
+  expect(res.status).toBe(200);
+  expect(res.body.data).toEqual(breaches);
+  expect(SoftRuleService.prototype.listForSchedule).toHaveBeenCalledWith(5);
 });
 
 /**

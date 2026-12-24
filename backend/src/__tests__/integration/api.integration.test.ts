@@ -4570,6 +4570,8 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       max_hours_per_day?: number;
       max_consecutive_days?: number;
       min_hours_between_shifts?: number;
+      min_consecutive_days_off?: number;
+      min_days_off_per_period?: number;
     }
   ): Promise<void> => {
     const columns = Object.keys(limits);
@@ -4838,6 +4840,36 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect([await canTake(a), await canTake(outsider)]).toEqual([true, false]);
     expect((await offered()).map((p: { userId: number }) => p.userId)).toEqual([a]);
     expect((await generate(id)).assignmentsCreated).toBe(1);
+  });
+
+  it('names who gets fewer days off than their contract asks for, until the schedule is changed (#1039)', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    await contract(a, { min_consecutive_days_off: 2, min_days_off_per_period: 2 });
+    const id = await draft(dept.id, 340, 346);
+    const week: number[] = [];
+    for (let day = 340; day <= 346; day++) {
+      week.push(await shift(id, dept.id, day, '08:00:00', '16:00:00'));
+      await hold(week[week.length - 1], a);
+    }
+    const cookie = await authCookie();
+    const breaches = async () => {
+      const res = await request(app).get(`/api/v1/schedules/${id}/soft-rule-breaches`).set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      return res.body.data;
+    };
+    const [[{ firstDay }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL 340 DAY, '%Y-%m-%d') AS firstDay`
+    );
+
+    const who = { userId: a, userName: 'Compliance Checked', required: 2, actual: 0 };
+    expect(await breaches()).toEqual([
+      { rule: 'consecutiveDaysOff', date: firstDay, ...who },
+      { rule: 'daysOff', date: null, ...who },
+    ]);
+
+    await admin.query(`DELETE FROM shift_assignments WHERE shift_id IN (?)`, [week.slice(5)]);
+    expect(await breaches()).toEqual([]);
   });
 
   describe('completed shifts still count (#1062)', () => {

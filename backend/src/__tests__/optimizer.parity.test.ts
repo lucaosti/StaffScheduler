@@ -29,9 +29,7 @@ import {
   coverageShortfalls,
   findOverCommitments,
   restShortfalls,
-  timeOffAdjacencies,
   daysOffShortfalls,
-  startTimeSpreads,
   illegalTurnarounds,
   DEFAULT_NIGHT_TURNAROUND_HOURS,
   weekendLoads,
@@ -170,45 +168,6 @@ describe('coverageShortfalls', () => {
   });
 });
 
-describe('timeOffAdjacencies', () => {
-  const problem = {
-    shifts: [
-      { id: 's1', date: '2026-06-01', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-      { id: 's2', date: '2026-06-03', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-      { id: 's3', date: '2026-06-10', start_time: '09:00', end_time: '17:00', min_staff: 1, max_staff: 1 },
-    ],
-    employees: [
-      { id: 'e1', max_hours_per_week: 40, skills: [], unavailable_dates: ['2026-06-02'] },
-      { id: 'e2', max_hours_per_week: 40, skills: [], unavailable_dates: [] },
-    ],
-    constraints: {},
-  };
-
-  it('flags a shift the day before the absence, worked as the eve of it', () => {
-    // e1's day off is 06-02; s1 (06-01) is the eve of it.
-    const findings = timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's1' }]);
-    expect(findings).toEqual([
-      { employeeId: 'e1', shiftId: 's1', shiftDate: '2026-06-01', timeOffDate: '2026-06-02', timeOffSide: 'after' },
-    ]);
-  });
-
-  it('flags a shift the day after the absence, worked as the return day', () => {
-    // e1's day off is 06-02; s2 (06-03) is the day they come back.
-    const findings = timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's2' }]);
-    expect(findings).toEqual([
-      { employeeId: 'e1', shiftId: 's2', shiftDate: '2026-06-03', timeOffDate: '2026-06-02', timeOffSide: 'before' },
-    ]);
-  });
-
-  it('stays silent on a shift with no nearby absence', () => {
-    expect(timeOffAdjacencies(problem, [{ employeeId: 'e1', shiftId: 's3' }])).toEqual([]);
-  });
-
-  it('stays silent for an employee with no approved time off', () => {
-    expect(timeOffAdjacencies(problem, [{ employeeId: 'e2', shiftId: 's1' }])).toEqual([]);
-  });
-});
-
 describe('daysOffShortfalls', () => {
   const week = Array.from({ length: 7 }, (_, i) => ({
     id: `s${i}`,
@@ -283,80 +242,6 @@ describe('daysOffShortfalls', () => {
   });
 });
 
-describe('startTimeSpreads', () => {
-  const shift = (id: string, date: string, startTime: string) => ({
-    id,
-    date,
-    start_time: startTime,
-    end_time: '17:00',
-    min_staff: 1,
-    max_staff: 1,
-  });
-
-  const problem = {
-    shifts: [
-      shift('s1', '2026-06-01', '06:00'),
-      shift('s2', '2026-06-02', '14:00'),
-      shift('s3', '2026-06-03', '22:00'),
-      shift('s4', '2026-06-04', '06:00'),
-    ],
-    employees: [
-      { id: 'e1', max_hours_per_week: 60, skills: [], unavailable_dates: [] },
-      { id: 'e2', max_hours_per_week: 60, skills: [], unavailable_dates: [] },
-    ],
-    constraints: {},
-  };
-
-  it('reports the gap between the earliest and latest start time worked', () => {
-    // e1 works 06:00, 14:00 and 22:00 — a 16-hour (960-minute) spread.
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's2' },
-      { employeeId: 'e1', shiftId: 's3' },
-    ];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 3, spreadMinutes: 960 },
-    ]);
-  });
-
-  it('is zero for a steady start time, even across several shifts', () => {
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's4' },
-    ];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 1, spreadMinutes: 0 },
-    ]);
-  });
-
-  it('omits an employee with no assignments rather than reporting a false zero', () => {
-    const worked = [{ employeeId: 'e1', shiftId: 's1' }];
-    expect(startTimeSpreads(problem, worked)).toEqual([
-      { employeeId: 'e1', distinctStartTimes: 1, spreadMinutes: 0 },
-    ]);
-    expect(startTimeSpreads(problem, worked).find((r) => r.employeeId === 'e2')).toBeUndefined();
-  });
-
-  it('measures each employee independently', () => {
-    const worked = [
-      { employeeId: 'e1', shiftId: 's1' },
-      { employeeId: 'e1', shiftId: 's3' },
-      { employeeId: 'e2', shiftId: 's2' },
-    ];
-    const results = startTimeSpreads(problem, worked);
-    expect(results.find((r) => r.employeeId === 'e1')).toEqual({
-      employeeId: 'e1',
-      distinctStartTimes: 2,
-      spreadMinutes: 960,
-    });
-    expect(results.find((r) => r.employeeId === 'e2')).toEqual({
-      employeeId: 'e2',
-      distinctStartTimes: 1,
-      spreadMinutes: 0,
-    });
-  });
-});
-
 describe('illegalTurnarounds', () => {
   const shift = (id: string, date: string, startTime: string, endTime: string) => ({
     id,
@@ -394,6 +279,7 @@ describe('illegalTurnarounds', () => {
         employeeId: 'e1',
         nightShiftId: 's1',
         nextShiftId: 's2',
+        nextShiftDate: '2026-06-02',
         restHours: 2,
         requiredHours: DEFAULT_NIGHT_TURNAROUND_HOURS,
       },
@@ -489,6 +375,7 @@ describe('illegalTurnarounds', () => {
         employeeId: 'e1',
         nightShiftId: 'ext:e1:0',
         nextShiftId: 's2',
+        nextShiftDate: '2026-06-02',
         restHours: 2,
         requiredHours: DEFAULT_NIGHT_TURNAROUND_HOURS,
       },

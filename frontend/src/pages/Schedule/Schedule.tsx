@@ -324,6 +324,7 @@ const Schedule: React.FC = () => {
             schedules={schedules}
             shortShifts={shortShifts}
             canAssign={canAssign}
+            showSoftRules={canGenerate}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}

@@ -138,6 +138,14 @@ export function useScheduleShifts(
   });
 }
 
+/** The soft rules a schedule breaks as it stands; refetched with the rest of the page after any change. */
+export function useSoftRuleBreaches(scheduleId: ScheduleType['id']) {
+  return useQuery({
+    queryKey: [...schedulePageKey, 'soft-rules', scheduleId] as const,
+    queryFn: async () => (await scheduleService.getSoftRuleBreaches(scheduleId)).data ?? [],
+  });
+}
+
 /**
  * The engine-provenance subset of an optimization result the UI cares about.
  * Enough to tell the user whether they got the optimum, a signalled draft, or
