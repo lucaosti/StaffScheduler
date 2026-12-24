@@ -50,6 +50,7 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
     conn.execute.mockResolvedValueOnce([{ insertId: 5 }, null]);
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
 
     const vcf =
       'BEGIN:VCARD\r\n' +
@@ -64,15 +65,16 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
 
     expect(out.inserted).toBe(1);
     expect(out.skipped).toEqual([]);
-    expect(conn.execute).toHaveBeenCalledTimes(4);
-    const cfCall = conn.execute.mock.calls[2];
+    expect(conn.execute).toHaveBeenCalledTimes(5);
+    const cfCall = conn.execute.mock.calls[3];
     expect(cfCall[0]).toMatch(/INSERT INTO user_custom_fields/);
     expect(cfCall[1]).toContain('department');
     expect(cfCall[1]).toContain('Engineering');
   });
 
   it('skips X-EMPLOYEE-ID and X-ROLE custom-field storage but assigns the role by name', async () => {
-    const { pool, conn } = makePool();
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ id: 1 }], null]);          // role id by name
     conn.execute.mockResolvedValueOnce([[], null]);            // duplicate-email check
     conn.execute.mockResolvedValueOnce([{ insertId: 6 }, null]); // INSERT user
     conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]); // INSERT IGNORE user_roles
@@ -92,6 +94,7 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
     expect(out.inserted).toBe(1);
     // 4 calls: duplicate check, INSERT user, INSERT IGNORE user_roles, INSERT user_org_units
     expect(conn.execute).toHaveBeenCalledTimes(4);
+    expect(conn.execute.mock.calls[2]).toEqual([expect.stringContaining('INSERT IGNORE INTO user_roles'), [6, 1]]);
     // No custom_fields INSERT should have been called (X-ROLE and X-EMPLOYEE-ID are reserved).
     expect(conn.execute.mock.calls.some((c: any[]) =>
       typeof c[0] === 'string' && c[0].includes('user_custom_fields')

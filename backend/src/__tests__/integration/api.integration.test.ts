@@ -3234,6 +3234,15 @@ describe('user-management authority (#809, #810)', () => {
     const createEmployee = async (cookie: string) =>
       request(app).post('/api/v1/employees').set('Cookie', cookie)
         .send({ email: `default-${tag()}@example.com`, password: PASSWORD, firstName: 'New', lastName: 'Person', orgUnitId });
+    const importCard = async (cookie: string, roleLine = '') => {
+      const email = `default-vcf-${tag()}@example.com`;
+      const res = await request(app).post('/api/v1/directory/import-vcard').set('Cookie', cookie).send({
+        vcf: `BEGIN:VCARD\nVERSION:3.0\nFN:New Person\nEMAIL:${email}\n${roleLine}END:VCARD`,
+        orgUnitId,
+        defaultPassword: PASSWORD,
+      });
+      return { email, res };
+    };
 
     afterEach(async () => {
       await editRole(await roleId('Employee'), { isDefault: true });
@@ -3262,7 +3271,21 @@ describe('user-management authority (#809, #810)', () => {
     it('does not let a manager create an account with more permissions than their own', async () => {
       await editRole(await roleId('Administrator'), { isDefault: true });
       const manager = await makeUser('Manager');
-      expect((await createEmployee(await loginCookie(manager.email, PASSWORD))).status).toBe(403);
+      const cookie = await loginCookie(manager.email, PASSWORD);
+      expect((await createEmployee(cookie)).status).toBe(403);
+      const { email, res } = await importCard(cookie);
+      expect(res.status).toBe(403);
+      expect(await userByEmail(email)).toBeNull();
+    });
+
+    it.each([
+      ['no role', '', ['Employee']],
+      ['only unknown roles', 'X-ROLE:Ghost,Phantom\n', ['Employee']],
+      ['one known role among others', 'X-ROLE:Ghost,Manager\n', ['Manager']],
+    ])('is given to the person of a vCard unless the card names a known role: %s', async (_label, line, roles) => {
+      const { email, res } = await importCard(await authCookie(), line);
+      expect(res.status).toBe(200);
+      expect(await roleNamesOf((await userByEmail(email))!)).toEqual(roles);
     });
 
     it('is one at most, whatever writes the table', async () => {

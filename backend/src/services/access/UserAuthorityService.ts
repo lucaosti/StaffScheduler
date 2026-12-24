@@ -47,10 +47,10 @@
  * and leave role assignment to role administration.
  *
  * WHY THE DEFAULT ROLE PASSES THE SCOPE RULE AND NOT THE SUBSET RULE. An
- * account created without `roleIds` gets the default role (#1180). An
- * administrator chose it for everyone, so a scoped actor may create such an
- * account. The actor may also choose its password, so a default role with a
- * permission they do not hold is still refused.
+ * account created without `roleIds`, or from a vCard naming no known role, gets
+ * the default role (#1180). An administrator chose it for everyone, so a scoped
+ * actor may create such an account. The actor may also choose its password, so
+ * a default role with a permission they do not hold is still refused.
  *
  * NOT DECIDED HERE: whether a target's own scope is wider than the actor's. A
  * per-permission comparison is the only sound form of that rule, and under the
@@ -114,9 +114,9 @@ export class UserAuthorityService {
   }
 
   /**
-   * The same rule for imports, which name roles instead of referencing ids.
-   * Unknown names are left to the importer, which reports or ignores them;
-   * they grant nothing, so they cannot escalate.
+   * The same rule for the CSV import, which names roles instead of ids.
+   * Unknown names are left to the importer, which reports them; they grant
+   * nothing, so they cannot escalate.
    */
   async assertCanAssignRoleNames(actor: User, roleNames: string[]): Promise<void> {
     if ((actor.permissions ?? []).includes('role.manage')) return;

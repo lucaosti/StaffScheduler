@@ -15,6 +15,7 @@ import { usingConnection } from '../utils/transaction';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
 import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
+import { RbacService, grantRoles } from './RbacService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { User } from '../types';
 
@@ -170,12 +171,18 @@ export class UserDirectoryService {
     invitationLinks: InvitationLink[];
   }> {
     const cards = parseVcf(vcfText);
-    // X-ROLE grants roles by name: the whole file is held to the
-    // anti-escalation rule before any card is written (#809).
-    await new UserAuthorityService(this.pool, 'user.manage').assertCanAssignRoleNames(
-      options.actor,
-      cards.flatMap((card) => roleNamesOf(card))
-    );
+    // X-ROLE names the roles of a card; unknown names count as none. The whole
+    // file is held to the anti-escalation rule before any card is written (#809).
+    const rbac = new RbacService(this.pool);
+    const authority = new UserAuthorityService(this.pool, 'user.manage');
+    const roleIdsOf = new Map<VCard, number[] | undefined>();
+    for (const card of cards) {
+      const ids = await Promise.all(roleNamesOf(card).map((name) => rbac.getRoleIdByName(name)));
+      const known = ids.filter((id): id is number => id !== null);
+      const roleIds = known.length > 0 ? known : undefined;
+      await authority.assertCanAssignRoles(options.actor, roleIds);
+      roleIdsOf.set(card, roleIds);
+    }
     let inserted = 0;
     const skipped: Array<{ email: string; reason: string }> = [];
     const invitations = new PasswordTokenService(this.pool);
@@ -215,15 +222,7 @@ export class UserDirectoryService {
         );
         const userId = userRes.insertId;
 
-        // Assign roles referenced by name in the X-ROLE field (comma-separated).
-        // Unknown role names are ignored; the user is still created.
-        for (const roleName of roleNamesOf(card)) {
-          await conn.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id)
-             SELECT ?, id, NULL FROM roles WHERE name = ?`,
-            [userId, roleName]
-          );
-        }
+        await grantRoles(conn, userId, roleIdsOf.get(card));
         for (const [k, v] of Object.entries(card.extra ?? {})) {
           if (k === 'X-EMPLOYEE-ID' || k === 'X-ROLE') continue;
           const cleanKey = k.replace(/^X-/, '').toLowerCase();

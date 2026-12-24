@@ -30,6 +30,28 @@ import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { ValidationUtils } from '../utils';
 
+/**
+ * Gives an account these roles, organization-wide. Without `roleIds` nobody
+ * chose any, and the account gets the default role; an empty list gives none.
+ */
+export const grantRoles = async (
+  connection: PoolConnection,
+  userId: number,
+  roleIds: number[] | undefined
+): Promise<void> => {
+  if (roleIds === undefined) {
+    await connection.execute(
+      'INSERT INTO user_roles (user_id, role_id, scope_org_unit_id) SELECT ?, id, NULL FROM roles WHERE is_default',
+      [userId]
+    );
+  } else if (roleIds.length > 0) {
+    await connection.execute(
+      `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${roleIds.map(() => '(?, ?, NULL)').join(', ')}`,
+      roleIds.flatMap((roleId) => [userId, roleId])
+    );
+  }
+};
+
 export class RbacService {
   private audit: AuditLogService;
   constructor(private pool: Pool) {
@@ -281,13 +303,7 @@ export class RbacService {
           'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
           [userId]
         );
-        if (roleIds.length > 0) {
-          const placeholders = roleIds.map(() => '(?, ?, NULL)').join(', ');
-          await connection.execute(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${placeholders}`,
-            roleIds.flatMap(roleId => [userId, roleId])
-          );
-        }
+        await grantRoles(connection, userId, roleIds);
         await connection.commit();
       } catch (error) {
         await connection.rollback();
