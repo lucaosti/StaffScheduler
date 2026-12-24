@@ -9,6 +9,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { todayIso } from '../../utils/format';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
@@ -39,8 +40,8 @@ const formatDateTime = (value?: string | Date | null): string => {
 const Attendance: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const canApprove = (user?.permissions ?? []).includes('attendance.approve');
-  const canRead = (user?.permissions ?? []).includes('attendance.read');
+  const canApprove = can(user, 'attendance.approve');
+  const canRead = can(user, 'attendance.read');
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
