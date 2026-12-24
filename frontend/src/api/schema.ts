@@ -548,7 +548,10 @@ export interface paths {
         /** List a user's assignments */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    startDate?: string;
+                    endDate?: string;
+                };
                 header?: never;
                 path: {
                     userId: number;

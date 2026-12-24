@@ -691,6 +691,11 @@ export const assignmentsByDepartmentQuery = z.object({
   status: assignmentStatus.optional(),
 });
 
+export const assignmentsByUserQuery = z.object({
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 export const shiftSwapListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
