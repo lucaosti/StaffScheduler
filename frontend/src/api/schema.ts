@@ -5773,7 +5773,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`. */
+                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, and `maxHoursPerDay` when the contract in force sets it. */
                 200: {
                     headers: {
                         [name: string]: unknown;

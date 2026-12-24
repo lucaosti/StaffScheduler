@@ -1595,6 +1595,8 @@
   "settings.work.limitsNote": "Tus límites de jornada los fija tu responsable. Se muestran aquí porque determinan los turnos que se te pueden asignar.",
   "settings.work.maxHoursPerWeek": "Horas máximas por semana",
   "settings.work.maxConsecutiveDays": "Días consecutivos máximos",
+  "settings.work.maxHoursPerDay": "Horas máximas por día",
+  "settings.work.fromContract": "Lo fija tu contrato.",
   "settings.work.loading": "Cargando tus límites de jornada…",
   "settings.retention.title": "Conservación de datos",
   "settings.retention.intro": "Los registros más antiguos se eliminan automáticamente y no se pueden recuperar. 0 los conserva para siempre.",

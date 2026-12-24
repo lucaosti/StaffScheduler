@@ -1595,6 +1595,8 @@
   "settings.work.limitsNote": "I tuoi limiti di orario sono fissati dal tuo responsabile. Sono mostrati qui perché determinano i turni che ti possono essere assegnati.",
   "settings.work.maxHoursPerWeek": "Ore massime settimanali",
   "settings.work.maxConsecutiveDays": "Giorni consecutivi massimi",
+  "settings.work.maxHoursPerDay": "Ore massime giornaliere",
+  "settings.work.fromContract": "Stabilito dal tuo contratto.",
   "settings.work.loading": "Caricamento dei tuoi limiti di orario…",
   "settings.retention.title": "Conservazione dei dati",
   "settings.retention.intro": "I dati più vecchi vengono eliminati automaticamente e non si possono recuperare. 0 li conserva per sempre.",
