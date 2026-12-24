@@ -82,11 +82,14 @@
               },
               "details": {
                 "type": "array",
-                "description": "Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID).",
+                "description": "Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`).",
                 "items": {
                   "type": "object",
                   "properties": {
                     "field": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     },
                     "message": {
@@ -286,12 +289,6 @@
               "type": "string"
             }
           },
-          "organizationName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -299,6 +296,15 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "erasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "futureShifts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -649,13 +655,27 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "validFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "name",
           "description",
-          "proficiencyLevel"
+          "proficiencyLevel",
+          "validFrom",
+          "validUntil"
         ],
         "additionalProperties": false
       },
@@ -680,6 +700,18 @@
           },
           "endDate": {
             "type": "string"
+          },
+          "startTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endTime": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "type": "string",
@@ -716,6 +748,38 @@
                 "type": "null"
               }
             ]
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "entitlement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "taken": {
+                  "type": "number"
+                },
+                "requested": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "year",
+                "entitlement",
+                "taken",
+                "requested"
+              ],
+              "additionalProperties": false
+            }
           },
           "reviewerId": {
             "anyOf": [
@@ -806,6 +870,8 @@
           "userName",
           "startDate",
           "endDate",
+          "startTime",
+          "endTime",
           "type",
           "reason",
           "status",
@@ -1151,8 +1217,8 @@
             "enum": [
               "global",
               "org_unit",
-              "department",
-              "user"
+              "schedule",
+              "shift_template"
             ]
           },
           "scopeId": {
@@ -1167,10 +1233,22 @@
               }
             ]
           },
+          "scopeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "policyKey": {
             "type": "string"
           },
           "policyValue": {},
+          "skillNames": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -1181,6 +1259,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "imposedByName": {
+            "type": "string"
           },
           "isActive": {
             "type": "boolean"
@@ -1198,10 +1279,13 @@
           "id",
           "scopeType",
           "scopeId",
+          "scopeName",
           "policyKey",
           "policyValue",
+          "skillNames",
           "description",
           "imposedByUserId",
+          "imposedByName",
           "isActive",
           "createdAt",
           "updatedAt"
@@ -1393,9 +1477,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "organizationName": {
-            "type": "string"
-          },
           "url": {
             "type": "string"
           },
@@ -1420,7 +1501,6 @@
         },
         "required": [
           "id",
-          "organizationName",
           "url",
           "eventTypes",
           "isActive",
@@ -1930,6 +2010,50 @@
           "email"
         ],
         "additionalProperties": false
+      },
+      "SoftRuleBreach": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "consecutiveDaysOff",
+              "daysOff",
+              "restAfterNight",
+              "weekendsInARow",
+              "nightsInARow"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userName": {
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "type": "number"
+          },
+          "actual": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rule",
+          "userId",
+          "userName",
+          "date",
+          "required",
+          "actual"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -2064,7 +2188,7 @@
     },
     {
       "name": "Reports",
-      "description": "Hours-worked, cost-by-department, and fairness reports."
+      "description": "Scheduled hours, cost by department, and fairness reports."
     },
     {
       "name": "Audit Logs",
@@ -2084,7 +2208,7 @@
     },
     {
       "name": "Settings",
-      "description": "System-wide settings (currency, time-period, arbitrary key/value)."
+      "description": "System-wide settings (currency, working-time and attendance fallbacks)."
     },
     {
       "name": "Skill Gap",
@@ -2680,7 +2804,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Compliance or policy violation."
+            "description": "Compliance or policy violation: `COMPLIANCE_<rule>` or `POLICY_<key>`, with every violated rule in `error.details`."
           }
         }
       }
@@ -2825,7 +2949,7 @@
           "Assignments"
         ],
         "summary": "Available employees for shift",
-        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.",
+        "description": "Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.",
         "parameters": [
           {
             "name": "shiftId",
@@ -2885,14 +3009,41 @@
               "minimum": 1,
               "maximum": 2147483647
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "OK."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -2967,6 +3118,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           }
         }
       },
@@ -2994,7 +3148,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         },
         "requestBody": {
@@ -3066,7 +3220,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Assignment is neither confirmed nor completed."
+            "description": "Assignment is neither confirmed nor completed, or the schedule is archived."
           }
         }
       }
@@ -3097,7 +3251,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending status."
+            "description": "Not in pending status, or the schedule is archived."
           }
         }
       }
@@ -3125,7 +3279,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending or confirmed status."
+            "description": "Not in pending or confirmed status, or the schedule is archived."
           }
         }
       }
@@ -3858,6 +4012,56 @@
         }
       }
     },
+    "/auth/password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Change your own password",
+        "description": "Takes the current password. Ends every session of the account and drops an outstanding password link; the caller goes on with the new cookies set here. With `X-Client-Type: mobile`, `data` also carries `accessToken` and `refreshToken`.",
+        "responses": {
+          "200": {
+            "description": "Password changed."
+          },
+          "400": {
+            "description": "Invalid body, or the current password is not correct (`VALIDATION_ERROR`)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The account belongs to an identity provider and has no password (`CONFLICT`)."
+          },
+          "429": {
+            "description": "Throttled per client address."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/password-reset/request": {
       "post": {
         "tags": [
@@ -4065,17 +4269,7 @@
           "200": {
             "description": "Available providers."
           }
-        },
-        "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            }
-          }
-        ]
+        }
       }
     },
     "/auth/sso/{id}/login": {
@@ -4099,7 +4293,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the identity provider."
+            "description": "Redirect to the identity provider, or to `/login?ssoError=<code>` on the web app when the provider cannot be used."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4144,10 +4338,10 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the frontend, session established."
+            "description": "Redirect to the web app: signed in, or to `/login?ssoError=<code>` when the sign-in is refused."
           },
           "400": {
-            "description": "Missing or mismatched state — the login attempt expired or was not started here."
+            "description": "The id or a query value is malformed."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4399,7 +4593,7 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`."
+        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`. `monthlyCostByDepartment` lists the cost of each department and its target, the share of its cost plans that falls in the month (null without a plan); it is null in the same case as `monthlyCost`. `coverageRate` is the share of the shifts of the month, cancelled ones aside, that have at least their minimum staff."
       }
     },
     "/delegations": {
@@ -5185,7 +5379,7 @@
           "Directory"
         ],
         "summary": "Bulk import from vCard",
-        "description": "Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
+        "description": "Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5287,7 +5481,7 @@
           "Directory"
         ],
         "summary": "Bulk upsert custom fields",
-        "description": "Replaces all custom fields for a user. Manager only.",
+        "description": "Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5313,11 +5507,15 @@
                         "value": {
                           "type": "string",
                           "maxLength": 2000
+                        },
+                        "isPublic": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "key",
-                        "value"
+                        "value",
+                        "isPublic"
                       ]
                     }
                   }
@@ -5333,11 +5531,17 @@
           "200": {
             "description": "Updated profile."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5384,6 +5588,7 @@
           "Directory"
         ],
         "summary": "Single-user vCard 4.0",
+        "description": "One's own card, or with `user.read` that of a person in scope.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5405,6 +5610,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5734,10 +5942,6 @@
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
-                  "password": {
-                    "type": "string",
-                    "minLength": 8
-                  },
                   "firstName": {
                     "type": "string",
                     "minLength": 1,
@@ -5804,19 +6008,9 @@
                   },
                   "isActive": {
                     "type": "boolean"
-                  },
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -5875,7 +6069,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The skills the employee holds, with the level of each.",
+            "description": "The skills the employee holds, with the level of each and the days it is valid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5907,7 +6101,7 @@
         "tags": [
           "Employees"
         ],
-        "summary": "Give a skill to an employee, or change its level",
+        "summary": "Give a skill to an employee, or replace its level and the dates it is valid",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5929,6 +6123,30 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 5
+                  },
+                  "validFrom": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "validUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -6184,8 +6402,8 @@
         "tags": [
           "Modules"
         ],
-        "summary": "List the codes of the modules that are on for the caller",
-        "description": "Any signed-in user. The caller's organization override wins over the global switch.",
+        "summary": "List the codes of the modules that are on",
+        "description": "Any signed-in user.",
         "responses": {
           "200": {
             "description": "Module codes."
@@ -6248,151 +6466,6 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
-    "/modules/org/{org}": {
-      "get": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "List feature modules with per-org overrides applied",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Module list with org-specific overrides applied."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/modules/{code}/org/{org}": {
-      "put": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "Create or update a per-org module override",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "isEnabled": {
-                    "type": "boolean"
-                  },
-                  "justification": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "isEnabled"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Module override updated."
-          },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Modules"
-        ],
-        "summary": "Remove a per-org module override, reverting to the global default",
-        "description": "Requires `settings.manage`.",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "org",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Override removed."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6563,8 +6636,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 64
+              "enum": [
+                "open",
+                "assigned"
+              ]
             }
           },
           {
@@ -6643,7 +6718,7 @@
                   },
                   "minStaff": {
                     "type": "integer",
-                    "minimum": 0,
+                    "minimum": 1,
                     "maximum": 2147483647
                   },
                   "maxStaff": {
@@ -6734,7 +6809,7 @@
                   },
                   "minStaff": {
                     "type": "integer",
-                    "minimum": 0,
+                    "minimum": 1,
                     "maximum": 2147483647
                   },
                   "maxStaff": {
@@ -6751,14 +6826,6 @@
                       {
                         "type": "null"
                       }
-                    ]
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "open",
-                      "assigned",
-                      "cancelled"
                     ]
                   }
                 }
@@ -6781,6 +6848,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Someone on the period is absent on the new day or works a shift at the new time, or the maximum is below the minimum."
           }
         }
       },
@@ -6856,14 +6926,23 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Assigned."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Period at max capacity."
+            "description": "Period at max capacity, or the person is absent that day or works a shift at that time."
           }
         }
       }
@@ -7123,7 +7202,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The loan, now cancelled or ended."
+            "description": "The loan, now cancelled."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -7138,7 +7217,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The loan is already rejected, cancelled or ended."
+            "description": "The loan is already rejected or cancelled."
           }
         }
       }
@@ -7750,102 +7829,6 @@
         }
       }
     },
-    "/integrations/payroll/export": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "List payroll export jobs",
-        "responses": {
-          "200": {
-            "description": "Payroll export jobs, newest first."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Trigger a payroll export",
-        "description": "Queues an export of the hours in the attendance periods closed inside the range; PayrollExportWorker delivers it asynchronously to the provider, with retry.",
-        "responses": {
-          "202": {
-            "description": "The queued job."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "409": {
-            "description": "No closed attendance period with hours in this range."
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "startDate": {
-                    "type": "string",
-                    "format": "date",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                  },
-                  "endDate": {
-                    "type": "string",
-                    "format": "date",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                  },
-                  "provider": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 40
-                  }
-                },
-                "required": [
-                  "startDate",
-                  "endDate"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/integrations/payroll/export/{id}": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Get a payroll export job",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2147483647
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The job."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
     "/policies": {
       "get": {
         "tags": [
@@ -7915,10 +7898,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -7944,14 +7938,14 @@
           "201": {
             "description": "Policy created."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       }
@@ -8035,12 +8029,7 @@
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
                   },
-                  "targetType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "targetId": {
+                  "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
@@ -8064,8 +8053,7 @@
                 },
                 "required": [
                   "policyId",
-                  "targetType",
-                  "targetId",
+                  "shiftId",
                   "userId"
                 ]
               }
@@ -8086,7 +8074,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "No approver can be found."
+            "description": "The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them."
           }
         }
       }
@@ -8333,10 +8321,21 @@
                   },
                   "policyKey": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "enum": [
+                      "min_rest_hours",
+                      "max_hours_week",
+                      "max_consecutive_days",
+                      "manual_assignment_locked",
+                      "skill_required"
+                    ]
                   },
-                  "policyValue": {},
+                  "policyValue": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -8360,14 +8359,14 @@
           "200": {
             "description": "Updated."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId."
           }
         }
       },
@@ -8463,12 +8462,30 @@
         }
       }
     },
+    "/preferences/me/limits": {
+      "get": {
+        "tags": [
+          "Preferences"
+        ],
+        "summary": "Get the working-time limits that apply to the caller today",
+        "description": "Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.",
+        "responses": {
+          "200": {
+            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/preferences/{userId}": {
       "get": {
         "tags": [
           "Preferences"
         ],
         "summary": "Get a user's preferences",
+        "description": "`preferences` is what is stored for the person, or null. `limits` is what applies to them today: `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, each with its `value` and its `source` (`policy`, `contract`, `person` or `default`). Requires `preferences.manage`.",
         "parameters": [
           {
             "name": "userId",
@@ -8483,7 +8500,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK."
+            "description": "The stored preferences and the limits that apply today."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8636,7 +8653,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cost breakdown."
+            "description": "Cost breakdown. `withoutRate` counts the people whose hours add no cost, because their account has no hourly rate."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8796,7 +8813,8 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Hours worked report",
+        "summary": "Scheduled hours per person",
+        "description": "Confirmed and completed shifts in the range, future ones included. Punches are in `GET /attendance/timesheet`.",
         "parameters": [
           {
             "name": "startDate",
@@ -8998,6 +9016,26 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/responsibility-rules/options": {
+      "get": {
+        "tags": [
+          "Responsibility Rules"
+        ],
+        "summary": "List what a rule can name",
+        "description": "Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.",
+        "responses": {
+          "200": {
+            "description": "Object with permissionCodes, departments and roles."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9954,11 +9992,6 @@
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
-                  "departmentId": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 2147483647
-                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000
@@ -9998,7 +10031,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`)."
+            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`)."
           }
         }
       },
@@ -10038,7 +10071,7 @@
           "Schedules"
         ],
         "summary": "Archive schedule",
-        "description": "Transitions status to `archived`. Requires `schedule.manage`.",
+        "description": "Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -10058,7 +10091,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not a draft or published schedule, or some of its assignments are still pending."
+            "description": "Not a draft or published schedule, or its last day has not passed and some of its assignments are still open."
           }
         }
       }
@@ -10109,7 +10142,7 @@
         },
         "responses": {
           "201": {
-            "description": "Cloned schedule."
+            "description": "Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10199,7 +10232,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first.",
+            "description": "CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10210,6 +10243,16 @@
           },
           "500": {
             "description": "OPTIMIZATION_FAILED: no engine produced a schedule (the greedy fallback itself failed, or the explicitly selected greedy engine did), or an engine returned an assignment to a shift or person it was never given. Nothing was proposed or written; the reason is logged server-side, not returned. Through the job queue the same failure is the job's failedReason and an optimization.failed event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue stopped answering, and the run may or may not have been queued. Retry after `Retry-After` seconds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10233,6 +10276,52 @@
         "responses": {
           "200": {
             "description": "Candidate predecessors, newest first."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/schedules/{id}/soft-rule-breaches": {
+      "get": {
+        "summary": "List the soft rules a schedule breaks",
+        "description": "The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each breach, with the person, what the rule asks for and what the person has.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SoftRuleBreach"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10304,7 +10393,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, or the plan refers to shifts or people that have since changed."
+            "description": "Already decided, the schedule is archived, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
           }
         },
         "requestBody": {
@@ -10602,7 +10691,7 @@
             "$ref": "#/components/responses/Forbidden"
           }
         },
-        "description": "Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency and /settings/time-period instead."
+        "description": "Full settings catalog. Requires the `settings.manage` permission; regular users read /settings/currency instead."
       }
     },
     "/settings/category/{category}": {
@@ -10660,10 +10749,7 @@
                 "properties": {
                   "currency": {
                     "type": "string",
-                    "enum": [
-                      "EUR",
-                      "USD"
-                    ]
+                    "pattern": "^[A-Z]{3}$"
                   }
                 },
                 "required": [
@@ -10676,64 +10762,6 @@
         "responses": {
           "200": {
             "description": "Updated."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/settings/time-period": {
-      "get": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Get the time-period display setting",
-        "responses": {
-          "200": {
-            "description": "OK."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Update the time-period display setting",
-        "description": "Requires `settings.manage`.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "timePeriod": {
-                    "type": "string",
-                    "enum": [
-                      "daily",
-                      "weekly",
-                      "monthly",
-                      "yearly"
-                    ]
-                  }
-                },
-                "required": [
-                  "timePeriod"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Setting updated."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -10918,6 +10946,24 @@
               "minLength": 1,
               "maxLength": 64
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
           }
         ]
       },
@@ -10968,6 +11014,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved."
           }
         }
       }
@@ -11262,6 +11311,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The swap is not pending, a schedule is archived, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -12179,7 +12231,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The schedule is archived."
+            "description": "The schedule is archived, or PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -12210,7 +12262,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         }
       }
@@ -12279,8 +12331,8 @@
         "tags": [
           "I18n"
         ],
-        "summary": "Get the caller's own organization translation overrides",
-        "description": "Scoped to the caller's own organization (from the authenticated session), falling back to the platform-wide row when the organization has none. Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.",
+        "summary": "Get the translation overrides of a locale",
+        "description": "Any authenticated user may call this — it is what their own frontend uses to render itself, not an admin surface.",
         "responses": {
           "200": {
             "description": "The override map for the requested locale, possibly empty."
@@ -12330,7 +12382,7 @@
           "I18n"
         ],
         "summary": "Create or replace a translation override",
-        "description": "Upserts by (organizationName, locale). Requires settings.manage.",
+        "description": "Upserts by locale. Requires settings.manage.",
         "responses": {
           "201": {
             "description": "The saved override row."
@@ -12352,17 +12404,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "locale": {
                     "type": "string",
                     "minLength": 2,
@@ -12510,7 +12551,7 @@
           "SSO"
         ],
         "summary": "List SSO providers",
-        "description": "Every configured provider, including the client secret — administration only.",
+        "description": "Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.",
         "responses": {
           "200": {
             "description": "Configured providers."
@@ -12541,6 +12582,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12552,17 +12596,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12570,6 +12603,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12598,6 +12632,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {
@@ -12694,6 +12731,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "`SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`."
+          },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
           }
@@ -12705,17 +12745,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 255
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12723,6 +12752,7 @@
                   },
                   "issuer": {
                     "type": "string",
+                    "minLength": 1,
                     "maxLength": 255
                   },
                   "clientId": {
@@ -12751,6 +12781,9 @@
                     "format": "uri"
                   },
                   "jitProvisioningEnabled": {
+                    "type": "boolean"
+                  },
+                  "trustsEmails": {
                     "type": "boolean"
                   },
                   "defaultRoleId": {
@@ -12828,7 +12861,7 @@
           "Time Off"
         ],
         "summary": "List time-off requests",
-        "description": "Employees see their own requests; managers see all requests in their departments.",
+        "description": "Employees see their own requests; managers see all requests in their departments. A pending vacation request carries `leave`: per year, the days it uses, the days already taken and the entitlement.",
         "parameters": [
           {
             "name": "status",
@@ -12874,7 +12907,7 @@
           "Time Off"
         ],
         "summary": "Create time-off request",
-        "description": "Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.",
+        "description": "Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit. `startTime` and `endTime`, on a single day, ask for a part of it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12896,6 +12929,14 @@
                     "type": "string",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "startTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+                  },
+                  "endTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
                   },
                   "type": {
                     "type": "string",
@@ -13191,6 +13232,24 @@
             }
           },
           {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            }
+          },
+          {
             "name": "startDate",
             "in": "query",
             "schema": {
@@ -13220,6 +13279,71 @@
             }
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Add the attendance record of a person who forgot to punch",
+        "description": "Requires `attendance.approve`. The record is pending until it is approved; the reason is kept in the audit log.",
+        "responses": {
+          "201": {
+            "description": "Added."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The times overlap another record of the same person, or the day is in a closed period."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "clockIn": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "clockOut": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "userId",
+                  "clockIn",
+                  "clockOut",
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/attendance/cost-estimate": {
@@ -13446,6 +13570,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Attendance records of the period were deleted by a retention period."
           }
         }
       }
@@ -13979,7 +14106,7 @@
         ],
         "responses": {
           "200": {
-            "description": "User object."
+            "description": "User object, with `futureShifts`: the shifts ahead that deactivating the account would leave without the person."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -13994,7 +14121,7 @@
           "Users"
         ],
         "summary": "Update user",
-        "description": "Update email, name, role, or active status. Admins can update any user; regular users can update themselves (limited fields).",
+        "description": "Update email, name, role, or active status. A `password` is refused: only its owner sets it. Admins can update any user; regular users can update their own `firstName`, `lastName` and `phone`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -14012,10 +14139,6 @@
                     "maxLength": 255,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "password": {
-                    "type": "string",
-                    "minLength": 8
                   },
                   "firstName": {
                     "type": "string",
@@ -14083,19 +14206,9 @@
                   },
                   "isActive": {
                     "type": "boolean"
-                  },
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -14120,7 +14233,7 @@
           "Users"
         ],
         "summary": "Delete user",
-        "description": "Permanently deletes a user. Admin only.",
+        "description": "Deactivates the account and cancels its assignments on shifts that have not started. The row stays.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -14142,13 +14255,13 @@
         }
       }
     },
-    "/users/{id}/invitation": {
+    "/users/{id}/password-link": {
       "post": {
         "tags": [
           "Users"
         ],
-        "summary": "Invite a user to choose a password",
-        "description": "Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.",
+        "summary": "Send a user a link to set a password",
+        "description": "Sends an active account a one-time link, as an invitation until its owner has signed in and as a reset afterwards; any earlier link stops working. `data.passwordLink` is `null` when it was emailed, otherwise the link to hand over. Requires `user.manage`; refused for the caller's own account.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -14156,7 +14269,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Invitation sent, or link returned."
+            "description": "Link sent, or returned."
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
@@ -14171,7 +14284,92 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The account is deactivated or has already signed in (`CONFLICT`)."
+            "description": "The account is deactivated, or belongs to an identity provider and has no password (`CONFLICT`)."
+          }
+        }
+      }
+    },
+    "/users/{id}/export": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Export a person's data",
+        "description": "Downloads, as a JSON file, what is stored about a person: account, roles, contracts, assignments, attendance, time off, requests, notifications and the actions they took. Secrets are left out, and so is what names other people. Each export is audited. Requires `privacy.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The data."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/users/{id}/erase": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Erase a person's data",
+        "description": "Erases the personal data of someone else, for good. The account becomes anonymous and inactive, its sessions, roles, sign-in methods, notifications and free texts are removed, and its assignments, attendance and approvals stay. `name` must be the full name of the person. The audit trail is not changed. Requires `privacy.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Erased."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The data was already erased, or this is the last administrator (`CONFLICT`)."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 201
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
           }
         }
       }
@@ -14973,6 +15171,7 @@
                             "active",
                             "completed",
                             "failed",
+                            "cancelled",
                             "unknown"
                           ]
                         },
@@ -15007,6 +15206,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       },
@@ -15015,7 +15224,7 @@
           "Schedules"
         ],
         "summary": "Cancel optimization job",
-        "description": "Cancels the schedule's in-flight or retained optimization job. Requires schedule.optimize.",
+        "description": "Cancels the schedule's optimization job. A job that has not started is removed (200). A running job is asked to stop (202): the solver is stopped and nothing is written, and the job then reports state `cancelled`; a run whose solve had already finished completes. A job that already completed or failed cannot be cancelled (409 `OPTIMIZATION_NOT_CANCELLABLE`). Requires schedule.optimize.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -15023,7 +15232,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cancelled.",
+            "description": "The job had not started and was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15031,6 +15240,46 @@
                   "properties": {
                     "success": {
                       "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The job is running; it was asked to stop and ends in state `cancelled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "cancelling"
+                          ]
+                        }
+                      }
                     },
                     "message": {
                       "type": "string"
@@ -15051,6 +15300,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The job already completed or failed and cannot be cancelled (`OPTIMIZATION_NOT_CANCELLABLE`)."
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: the job queue did not answer in time. Retry after `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -15400,7 +15662,7 @@
       },
       "post": {
         "summary": "Assign a contract to a user for a period",
-        "description": "Overlapping periods are rejected: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.",
+        "description": "A contract with no end that starts before the new one is ended on the day before it. Any other overlap is refused: two contracts in force at once has no defined meaning. `effectiveTo` omitted or null means open-ended. Requires `preferences.manage`.",
         "parameters": [
           {
             "name": "userId",
@@ -15425,6 +15687,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The contract is not active."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -15466,6 +15731,124 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/employment-contracts/users/{userId}/{id}": {
+      "put": {
+        "summary": "End or correct a user's contract assignment",
+        "description": "Replaces the contract and the period of one assignment; an `effectiveTo` ends it. A period that overlaps another assignment is refused. Audited. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract assignment updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The contract is not active."
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contractId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "effectiveFrom": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "effectiveTo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "contractId",
+                  "effectiveFrom"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a user's contract assignment",
+        "description": "For an assignment that was a mistake: one that is over is ended with an `effectiveTo`, so that the past keeps its limits. Audited. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract assignment removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -15930,7 +16313,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Export the hours-worked report as CSV",
+        "summary": "Export the scheduled hours per person as CSV",
         "description": "Requires `report.read`. Same range and department filters as `GET /reports/hours-worked`, and the same underlying query — the file and the screen cannot disagree. Unpaginated. The export is recorded in the audit log with the filters that produced it.",
         "responses": {
           "200": {
@@ -16593,6 +16976,24 @@
             }
           },
           {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            }
+          },
+          {
             "name": "startDate",
             "in": "query",
             "schema": {
@@ -17023,7 +17424,7 @@
           "Settings"
         ],
         "summary": "Employee field policies in force",
-        "description": "Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. Defaults to the caller's own organization. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
+        "description": "Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -17035,27 +17436,13 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
-        },
-        "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120
-            }
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
@@ -17091,18 +17478,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "organizationName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "fieldKey": {
                     "type": "string",
                     "minLength": 1,
@@ -17237,7 +17612,7 @@
           "Settings"
         ],
         "summary": "Remove one field's policy",
-        "description": "Requires `settings.manage`. Removing an organization's row falls back to the global policy for that field, if one exists. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
+        "description": "Requires `settings.manage`. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.",
         "responses": {
           "200": {
             "description": "Success.",
@@ -17263,15 +17638,6 @@
           }
         },
         "parameters": [
-          {
-            "name": "organizationName",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120
-            }
-          },
           {
             "name": "fieldKey",
             "in": "query",
@@ -17830,10 +18196,10 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "List the caller's organization's webhook subscriptions",
+        "summary": "List the webhook subscriptions",
         "responses": {
           "200": {
-            "description": "Subscriptions for the caller's organization."
+            "description": "The subscriptions."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -17918,7 +18284,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [
@@ -17978,7 +18344,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [
@@ -18006,7 +18372,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Not found, or belongs to a different organization."
+            "description": "Not found."
           }
         },
         "parameters": [
@@ -18208,6 +18574,296 @@
         "responses": {
           "200": {
             "description": "Cost plan deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/time-off/leave": {
+      "get": {
+        "tags": [
+          "Time Off"
+        ],
+        "summary": "Count the leave a period uses",
+        "description": "For each year of the period: the entitlement (null when none is set), the days of approved vacation, and the days the period would use. Public holidays do not count and a part of a day counts half. One's own, or with `userId` someone else's, which requires `timeoff.approve` over their org unit.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "partOfDay",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per year."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/employment-contracts/users/{userId}/leave": {
+      "get": {
+        "summary": "List a user's yearly vacation entitlements",
+        "description": "Requires `employee.read`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entitlements, latest first. Each holds from its year until the next one."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "summary": "Set a user's vacation days from a year on",
+        "description": "Replaces the entitlement of the same year. Requires `preferences.manage`.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's entitlements."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 9999
+                  },
+                  "days": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 366,
+                    "multipleOf": 0.5
+                  }
+                },
+                "required": [
+                  "year",
+                  "days"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/org/units/{id}/holidays": {
+      "get": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "List the public holidays of an org unit",
+        "description": "Its own and those of the units above it. Requires `org_unit.read`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holidays, latest first."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "Add a public holiday to an org unit",
+        "description": "It also holds for every unit below. Requires `org_unit.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Holiday added."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The unit already has a holiday on that date."
+          },
+          "422": {
+            "$ref": "#/components/responses/ReferenceNotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "date",
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/org/holidays/{id}": {
+      "delete": {
+        "tags": [
+          "Org Units"
+        ],
+        "summary": "Remove a public holiday",
+        "description": "Requires `org_unit.manage`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holiday removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

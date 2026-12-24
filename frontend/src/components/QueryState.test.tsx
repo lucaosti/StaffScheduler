@@ -29,6 +29,32 @@ describe('QueryState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the content, and what is typed in it, when a refresh fails', () => {
+    const page = (failed: boolean) => (
+      <QueryState isLoading={false} isError={failed} error={new Error('boom')}>
+        <input aria-label="name" />
+      </QueryState>
+    );
+    const { rerender } = render(page(false));
+    fireEvent.change(screen.getByLabelText('name'), { target: { value: 'typed' } });
+    rerender(page(true));
+    expect(screen.getByRole('alert')).toHaveTextContent('boom');
+    expect(screen.getByLabelText('name')).toHaveValue('typed');
+  });
+
+  it('shows only the alert when another load fails', () => {
+    const page = (flags: { isLoading: boolean; isError?: boolean }) => (
+      <QueryState {...flags} error={new Error('boom')}>
+        <div>content</div>
+      </QueryState>
+    );
+    const { rerender } = render(page({ isLoading: false }));
+    rerender(page({ isLoading: true }));
+    rerender(page({ isLoading: false, isError: true }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('content')).not.toBeInTheDocument();
+  });
+
   it('renders the empty node when empty', () => {
     render(
       <QueryState isLoading={false} isEmpty empty={<div>nothing here</div>}>

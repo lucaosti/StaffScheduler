@@ -12,6 +12,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InitialCredential } from '../types';
 import {
+  DirectoryField,
   DirectoryProfile,
   getMyProfile,
   getProfile,
@@ -52,7 +53,7 @@ export function useDirectoryMutations() {
 
   return {
     saveFields: useMutation({
-      mutationFn: ({ id, fields }: { id: number; fields: Array<{ key: string; value: string }> }) =>
+      mutationFn: ({ id, fields }: { id: number; fields: DirectoryField[] }) =>
         saveProfileFields(id, fields),
       onSuccess: invalidate,
     }),

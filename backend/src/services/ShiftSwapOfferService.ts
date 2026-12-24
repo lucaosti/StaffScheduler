@@ -15,6 +15,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
@@ -181,9 +182,10 @@ export class ShiftSwapOfferService {
         WHERE o.status = 'open' AND ${board.sql}
           AND o.user_id ${mine ? '=' : '!='} ?
         ORDER BY s.date ASC, s.start_time ASC
-        LIMIT 200`,
+        ${UNPAGINATED_LIMIT}`,
       [...board.params, callerId]
     );
+    assertNotCut(rows, 'open shifts');
     return rows.map((row) => ({
       ...mapOfferRow(row),
       userName: row.user_name as string,
@@ -265,7 +267,7 @@ export class ShiftSwapOfferService {
       !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
       !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
     ) {
-      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill that it or a policy requires');
     }
 
     const workflow = await this.workflows.getWorkflowByChangeType('ShiftSwap.Request');

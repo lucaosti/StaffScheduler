@@ -27,12 +27,14 @@ jest.mock('../../contexts/AuthContext', () => ({
 const getTimeOffRequests = jest.fn();
 const createTimeOffRequest = jest.fn();
 const cancelTimeOff = jest.fn();
+const getLeaveUsage = jest.fn();
 
 jest.mock('../../services/timeOffService', () => ({
   __esModule: true,
   getTimeOffRequests: (...a: unknown[]) => getTimeOffRequests(...a),
   createTimeOffRequest: (...a: unknown[]) => createTimeOffRequest(...a),
   cancelTimeOff: (...a: unknown[]) => cancelTimeOff(...a),
+  getLeaveUsage: (...a: unknown[]) => getLeaveUsage(...a),
 }));
 
 const approvePendingItem = jest.fn();
@@ -61,6 +63,8 @@ const req = (over: Record<string, unknown> = {}) => ({
   userName: 'Olive Own',
   startDate: '2033-04-01',
   endDate: '2033-04-03',
+  startTime: null,
+  endTime: null,
   type: 'vacation',
   reason: 'Holiday',
   status: 'pending',
@@ -86,6 +90,7 @@ beforeEach(() => {
   approvePendingItem.mockReset().mockImplementation(() => okResponse(req({ status: 'approved' })));
   rejectPendingItem.mockReset().mockImplementation(() => okResponse(req({ status: 'rejected' })));
   cancelTimeOff.mockReset().mockImplementation(() => okResponse(req({ status: 'cancelled' })));
+  getLeaveUsage.mockReset().mockImplementation(() => okResponse([]));
 });
 
 describe('TimeOff', () => {
@@ -110,6 +115,84 @@ describe('TimeOff', () => {
         expect.objectContaining({ startDate: '2033-05-01', endDate: '2033-05-05', type: 'vacation' })
       )
     );
+  });
+
+  it('shows the leave the dates use before they are sent, year by year', async () => {
+    getLeaveUsage.mockImplementation(({ startDate }: { startDate: string }) =>
+      okResponse(
+        startDate === '2033-12-30'
+          ? [
+              { year: 2033, entitlement: 25, taken: 10, requested: 2 },
+              { year: 2034, entitlement: null, taken: 0, requested: 3 },
+            ]
+          : []
+      )
+    );
+    renderPage();
+    await userEvent.clear(screen.getByLabelText('To'));
+    await userEvent.type(screen.getByLabelText('To'), '2034-01-03');
+    await userEvent.clear(screen.getByLabelText('From'));
+    await userEvent.type(screen.getByLabelText('From'), '2033-12-30');
+
+    expect(
+      await screen.findByText(/2033: days used 2, left 13 of 25; 2034: days used 3, already taken 0/)
+    ).toBeInTheDocument();
+    expect(getLeaveUsage).toHaveBeenLastCalledWith({
+      userId: undefined, startDate: '2033-12-30', endDate: '2034-01-03', partOfDay: false,
+    });
+    expect(createTimeOffRequest).not.toHaveBeenCalled();
+
+    // Only a vacation uses leave.
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'sick');
+    expect(screen.queryByText(/days used/)).not.toBeInTheDocument();
+  });
+
+  it('asks for some hours of one day', async () => {
+    renderPage();
+    await userEvent.click(screen.getByLabelText('Part of a day'));
+    expect(screen.queryByLabelText('To')).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('From'));
+    await userEvent.type(screen.getByLabelText('From'), '2033-05-01');
+    await userEvent.type(screen.getByLabelText('From time'), '12:00');
+    await userEvent.type(screen.getByLabelText('To time'), '08:00');
+    await waitFor(() =>
+      expect(getLeaveUsage).toHaveBeenCalledWith(
+        expect.objectContaining({ startDate: '2033-05-01', endDate: '2033-05-01', partOfDay: true })
+      )
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Request' }));
+    expect(await screen.findByText('endTime must be after startTime')).toBeInTheDocument();
+    expect(createTimeOffRequest).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText('To time'));
+    await userEvent.type(screen.getByLabelText('To time'), '16:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Request' }));
+    await waitFor(() =>
+      expect(createTimeOffRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          startDate: '2033-05-01', endDate: '2033-05-01', startTime: '12:00', endTime: '16:00',
+        })
+      )
+    );
+  });
+
+  it('sends no hours once the part of a day is taken back', async () => {
+    renderPage();
+    await userEvent.click(screen.getByLabelText('Part of a day'));
+    await userEvent.type(screen.getByLabelText('From time'), '12:00');
+    await userEvent.click(screen.getByLabelText('Part of a day'));
+    await userEvent.click(screen.getByRole('button', { name: 'Request' }));
+    await waitFor(() => expect(createTimeOffRequest).toHaveBeenCalled());
+    expect(createTimeOffRequest.mock.calls[0][0].startTime).toBeUndefined();
+  });
+
+  it('shows the hours of a request for a part of a day', async () => {
+    getTimeOffRequests.mockImplementation(() =>
+      okResponse([req({ endDate: '2033-04-01', startTime: '08:00:00', endTime: '12:00:00' })])
+    );
+    renderPage();
+    expect(await screen.findByText('2033-04-01 08:00–12:00')).toBeInTheDocument();
   });
 
   it('omits an empty reason rather than sending an empty string', async () => {
@@ -209,6 +292,16 @@ describe('TimeOff', () => {
       const theirs = await screen.findByRole('row', { name: /Bob Stone/ });
       expect(within(theirs).queryByRole('button')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Reject — Ada Byron, 2033-04-01 → 2033-04-03' })).toBeInTheDocument();
+    });
+
+    it('shows what each vacation uses of the leave', async () => {
+      permissions = ['timeoff.approve'];
+      const leave = [{ year: 2033, entitlement: 25, taken: 24, requested: 3 }];
+      getTimeOffRequests.mockImplementation(({ userId }: { userId?: number }) =>
+        okResponse(userId ? [] : [req({ userId: 7, userName: 'Ada Byron', pendingApprovalId: 31, leave })])
+      );
+      renderPage();
+      expect(await screen.findByRole('cell', { name: '2033: days used 3, left -2 of 25' })).toBeInTheDocument();
     });
 
     it('approves and rejects, each with its note', async () => {

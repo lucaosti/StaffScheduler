@@ -17,7 +17,10 @@ interface Props {
   /** Sorted by `day`, the calendar day a shift is shown under. */
   weekShifts: { shift: ScheduleShift; day: string }[];
   formatDate: (date: Date) => string;
-  canAssign: boolean;
+  /** The names of the day's public holidays, or an empty text. */
+  holidayOn: (date: Date) => string;
+  /** Opens the staffing of a shift; absent for a caller who may not assign. */
+  onAssign?: (shift: ScheduleShift) => void;
 }
 
 const WeekView: React.FC<Props> = ({
@@ -25,7 +28,8 @@ const WeekView: React.FC<Props> = ({
   weekDates,
   weekShifts,
   formatDate,
-  canAssign,
+  holidayOn,
+  onAssign,
 }) => {
   const { t } = useTranslation();
 
@@ -41,7 +45,10 @@ const WeekView: React.FC<Props> = ({
         ) : (
           weekDates.map((date) => (
             <div className="card" key={date.toISOString()}>
-              <div className="card-header fw-semibold">{formatDate(date)}</div>
+              <div className="card-header fw-semibold">
+                {formatDate(date)}
+                <div className="small text-danger">{holidayOn(date)}</div>
+              </div>
               <ul className="list-group list-group-flush">
                 {weekShifts.filter(({ day }) => day === toLocalDateString(date)).map(({ shift }) => {
                   const shortBy = shift.minStaff - shift.assignments.length;
@@ -59,11 +66,11 @@ const WeekView: React.FC<Props> = ({
                             </span>
                           ))}
                         </div>
-                      ) : canAssign && (
-                        <div className="text-muted mt-2">
+                      ) : onAssign && (
+                        <button type="button" className="btn btn-link btn-sm p-0 mt-2" onClick={() => onAssign(shift)}>
                           <i className="bi bi-plus-circle" aria-hidden="true"></i>{' '}
-                          <small>{t('schedule.assignStaff')}</small>
-                        </div>
+                          {t('schedule.assignStaff')}
+                        </button>
                       )}
                       {shortBy > 0 && (
                         <div className="small text-danger mt-1">
@@ -92,6 +99,7 @@ const WeekView: React.FC<Props> = ({
                 {weekDates.map((date) => (
                   <th scope="col" key={date.toISOString()} className="text-center">
                     {formatDate(date)}
+                    <div className="small text-danger">{holidayOn(date)}</div>
                   </th>
                 ))}
               </tr>
@@ -134,12 +142,12 @@ const WeekView: React.FC<Props> = ({
                               </small>
                             )}
                           </div>
-                        ) : canAssign && (
-                          <div className="text-muted">
-                            <i className="bi bi-plus-circle"></i>
+                        ) : onAssign && (
+                          <button type="button" className="btn btn-link btn-sm" onClick={() => onAssign(shift)}>
+                            <i className="bi bi-plus-circle" aria-hidden="true"></i>
                             <br />
-                            <small>{t('schedule.assignStaff')}</small>
-                          </div>
+                            {t('schedule.assignStaff')}
+                          </button>
                         )}
                       </td>
                     ))}

@@ -31,6 +31,8 @@ interface Props {
   selectedMonth: Date;
   todayKey: string;
   formatDate: (date: Date) => string;
+  /** The names of the day's public holidays, or an empty text. */
+  holidayOn: (date: Date) => string;
 }
 
 const MonthView: React.FC<Props> = ({
@@ -41,6 +43,7 @@ const MonthView: React.FC<Props> = ({
   selectedMonth,
   todayKey,
   formatDate,
+  holidayOn,
 }) => {
   const { t } = useTranslation();
 
@@ -77,6 +80,7 @@ const MonthView: React.FC<Props> = ({
                           </span>
                         )}
                       </div>
+                      <div className="small text-danger">{holidayOn(date)}</div>
                       {dayShifts.length === 0 ? (
                         <div className="text-muted small">{t('schedule.noShifts')}</div>
                       ) : (
@@ -146,6 +150,7 @@ const MonthView: React.FC<Props> = ({
                             </span>
                           )}
                         </div>
+                        <div className="small text-danger">{holidayOn(date)}</div>
                         <div className="d-flex flex-column gap-1">
                           {dayShifts.slice(0, 3).map((shift) => (
                             <span

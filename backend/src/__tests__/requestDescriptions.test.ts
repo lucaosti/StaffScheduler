@@ -48,6 +48,14 @@ describe('describeRequests', () => {
     );
   });
 
+  it('gives the hours of an absence of part of a day', async () => {
+    const row = { id: 2, name: 'Ada Lovelace', type: 'vacation', start_date: '2033-04-01', end_date: '2033-04-01' };
+    const execute = poolWith({ ...row, start_time: '08:00:00', end_time: '12:00:00' });
+    expect(await describeRequest({ execute } as unknown as Pool, { timeOffRequestId: 2 })).toBe(
+      'Ada Lovelace asks for time off (vacation) from 2033-04-01 08:00 to 2033-04-01 12:00'
+    );
+  });
+
   it('names the person and the shift of an exception only when the row has them', async () => {
     const row = { id: 4, requester: 'Ada Lovelace', policy: 'max weekly hours', person: null, shift_date: null };
     const shift = {

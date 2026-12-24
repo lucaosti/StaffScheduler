@@ -20,6 +20,7 @@ import { ModuleService } from '../services/ModuleService';
 import { config } from '../config';
 import { logger } from '../config/logger';
 import { database } from '../config/database';
+import { isInfrastructureError, OUTAGE_RETRY_AFTER_SECONDS } from '../utils/infrastructureError';
 import {
   blacklistJti,
   isJtiBlacklisted,
@@ -137,6 +138,9 @@ export const revokePresentedAccessToken = async (req: Request): Promise<void> =>
   if (decoded.jti) await addToBlacklist(decoded.jti, decoded.exp ? decoded.exp * 1000 : undefined);
 };
 
+/** Whether the current outage has been logged; reset by the next successful authentication. */
+let outageLogged = false;
+
 /**
  * Main Authentication Middleware
  *
@@ -227,9 +231,30 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     req.user = user;
 
     logger.debug('User authenticated', { userId: user.id });
+    outageLogged = false;
 
     next();
   } catch (error) {
+    // An outage is not a broken session (#968). With MySQL unreachable every
+    // authenticated request answered 500 AUTH_ERROR, which a client cannot
+    // tell from a fault in its own credentials. A connectivity failure
+    // answers 503 with Retry-After — transient, try again — and is logged
+    // once per outage rather than once per request, since during one every
+    // request fails the same way. Only a token problem is ever a 401.
+    if (isInfrastructureError(error)) {
+      if (!outageLogged) {
+        logger.error('Authentication unavailable: a dependency cannot be reached', {
+          code: (error as { code?: unknown }).code,
+          message: (error as Error).message,
+        });
+        outageLogged = true;
+      }
+      res.setHeader('Retry-After', String(OUTAGE_RETRY_AFTER_SECONDS));
+      return res.status(503).json({
+        success: false,
+        error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable, please retry' },
+      });
+    }
     logger.error('Authentication error:', error);
     return res.status(500).json({
       success: false,
@@ -280,11 +305,11 @@ export const requirePermission = (code: string) => {
 };
 
 /**
- * Module-guard Middleware (global check)
+ * Module-guard Middleware
  *
- * Returns 404 when the specified module is disabled at the global level.
- * Call this BEFORE `authenticate` on routes where the entire module should
- * be invisible regardless of user context.
+ * Returns 404 when the module is off, so its routes are invisible. Apply it
+ * after `authenticate`, or before it where there is no user (the kiosk punch
+ * and the SSO sign-in).
  *
  * @param code - Module code to check (e.g. `on_call`, `kiosk`)
  */
@@ -302,44 +327,6 @@ export const requireModule = (code: string) => {
       next();
     } catch (err) {
       logger.error('requireModule check failed:', err);
-      return res.status(503).json({
-        success: false,
-        error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },
-      });
-    }
-  }, { requiredModule: code });
-};
-
-/**
- * Organization-aware Module-guard Middleware
- *
- * Must be called AFTER `authenticate`. Checks the module state against the
- * authenticated user's organization. If the user has no `organizationName`,
- * falls back to the global module state.
- *
- * Returns 404 when the module is disabled — either globally or by the user's
- * org-specific override — so the route is invisible to the caller.
- *
- * @param code - Module code to check (e.g. `on_call`, `kiosk`)
- */
-export const requireModuleForUser = (code: string) => {
-  return Object.assign(async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgName = req.user?.organizationName ?? null;
-      const svc = getModuleService();
-      const enabled = orgName
-        ? await svc.isEnabledForOrg(code, orgName)
-        : await svc.isEnabled(code);
-
-      if (!enabled) {
-        return res.status(404).json({
-          success: false,
-          error: { code: 'NOT_FOUND', message: 'Not Found' },
-        });
-      }
-      next();
-    } catch (err) {
-      logger.error('requireModuleForUser check failed:', err);
       return res.status(503).json({
         success: false,
         error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },

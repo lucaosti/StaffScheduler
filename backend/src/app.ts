@@ -53,7 +53,6 @@ import { createOnCallRouter } from './routes/onCall';
 import { createDirectoryRouter } from './routes/directory';
 import { createSkillGapRouter } from './routes/skillGap';
 import { createReportsRouter } from './routes/reports';
-import { createIntegrationsRouter } from './routes/integrations';
 import { createSsoRouter } from './routes/sso';
 import { createI18nOverridesRouter } from './routes/i18nOverrides';
 import { createNotificationsRouter } from './routes/notifications';
@@ -163,8 +162,9 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
       // X-Client-Type is how the mobile app opts into the token-in-body auth
       // responses (see routes/auth.ts). It is not a CORS-safelisted header, so
       // leaving it out made the browser fail every mobile login and refresh
-      // preflight before the request was ever sent.
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Type'],
+      // preflight before the request was ever sent. X-Kiosk-Token, the only
+      // credential of a shared tablet, needs the same.
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Type', 'X-Kiosk-Token'],
       // A cross-origin script can read only CORS-safelisted response headers
       // unless they are exposed. The SPA falls back to X-Request-Id to quote
       // the reference of a 5xx whose body carries none (#895).
@@ -243,7 +243,6 @@ export function buildApp(pool: Pool, options: BuildAppOptions = {}): express.Exp
     app.use(`${prefix}/directory`, createDirectoryRouter(pool));
     app.use(`${prefix}/skill-gap`, createSkillGapRouter(pool));
     app.use(`${prefix}/reports`, createReportsRouter(pool, readPool));
-    app.use(`${prefix}/integrations`, createIntegrationsRouter(pool));
     app.use(`${prefix}/sso`, createSsoRouter(pool));
     app.use(`${prefix}/i18n`, createI18nOverridesRouter(pool));
     app.use(`${prefix}/notifications`, createNotificationsRouter(pool));

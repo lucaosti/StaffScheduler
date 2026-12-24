@@ -2,12 +2,10 @@
  * Cost plans: the fixed labor-cost target an administrator sets for one
  * department over one period.
  *
- * WHY A PLAIN CRUD CLASS AND NOT A ROUTE-INLINE QUERY. The actual-cost figure
- * this compares against is a single aggregate query and stays inline in
- * `routes/dashboard.ts`, following that file's own precedent. A cost plan is
- * a full admin-managed entity — create, update, list, delete, one row per
- * department per period, uniqueness enforced — which is more surface than a
- * single query, the same reasoning that gave `EmployeeFieldPolicyService` its
+ * WHY A PLAIN CRUD CLASS. The comparison with the actual cost is one aggregate
+ * query in `DashboardService`. A cost plan is a
+ * full admin-managed entity (create, update, list, delete, one row per
+ * department per period, uniqueness enforced), which is more than one query, the same reasoning that gave `EmployeeFieldPolicyService` its
  * own class rather than living inline in its router.
  *
  * WHY UPSERT ON (departmentId, startDate, endDate). The table's unique key
@@ -90,45 +88,6 @@ export class CostPlanService {
     );
     if (rows.length === 0) throw new NotFoundError('Cost plan not found');
     return mapRow(rows[0]);
-  }
-
-  /**
-   * The plan covering this exact period for this department, if one exists —
-   * what `/dashboard/stats` reads for the current month's comparison.
-   */
-  async findForPeriod(
-    departmentId: number,
-    startDate: string,
-    endDate: string
-  ): Promise<CostPlan | null> {
-    const [rows] = await this.pool.query<RowDataPacket[]>(
-      'SELECT * FROM cost_plans WHERE department_id = ? AND start_date = ? AND end_date = ?',
-      [departmentId, startDate, endDate]
-    );
-    return rows.length > 0 ? mapRow(rows[0]) : null;
-  }
-
-  /**
-   * The total of every plan whose period overlaps the given window — the
-   * dashboard's monthly window rarely lines up exactly with a plan's own
-   * period, so "the target for this month" is the sum of whatever plans
-   * apply to any part of it, across all departments (or one, when scoped).
-   */
-  async sumTargetForWindow(
-    windowStart: string,
-    windowEnd: string,
-    departmentId?: number
-  ): Promise<number> {
-    const [rows] = await this.pool.query<RowDataPacket[]>(
-      `SELECT COALESCE(SUM(target_amount), 0) AS total
-         FROM cost_plans
-        WHERE start_date <= ? AND end_date >= ?
-          ${departmentId === undefined ? '' : 'AND department_id = ?'}`,
-      departmentId === undefined
-        ? [windowEnd, windowStart]
-        : [windowEnd, windowStart, departmentId]
-    );
-    return Number((rows[0] as RowDataPacket).total ?? 0);
   }
 
   async create(input: CostPlanInput): Promise<CostPlan> {

@@ -42,13 +42,18 @@ export interface ContractAssignment {
   effectiveTo: string | null;
 }
 
+/** Vacation days a year, from `year` until the next entry. */
+export type LeaveEntitlement = NonNullable<
+  paths['/employment-contracts/users/{userId}/leave']['put']['requestBody']
+>['content']['application/json'];
+
 type CreateBody = NonNullable<
   paths['/employment-contracts']['post']['requestBody']
 >['content']['application/json'];
 type UpdateBody = NonNullable<
   paths['/employment-contracts/{id}']['put']['requestBody']
 >['content']['application/json'];
-type AssignBody = NonNullable<
+export type AssignContractInput = NonNullable<
   paths['/employment-contracts/users/{userId}']['post']['requestBody']
 >['content']['application/json'];
 
@@ -76,12 +81,45 @@ export const getUserContracts = (
     { params: { userId } }
   );
 
+export const getLeaveEntitlements = (userId: number): Promise<ApiResponse<LeaveEntitlement[]>> =>
+  apiClient.get<LeaveEntitlement[], '/employment-contracts/users/{userId}/leave'>(
+    '/employment-contracts/users/{userId}/leave',
+    { params: { userId } }
+  );
+
+export const setLeaveEntitlement = (
+  userId: number,
+  body: LeaveEntitlement
+): Promise<ApiResponse<LeaveEntitlement[]>> =>
+  apiClient.put<LeaveEntitlement[], '/employment-contracts/users/{userId}/leave'>(
+    '/employment-contracts/users/{userId}/leave',
+    body,
+    { params: { userId } }
+  );
+
 export const assignContract = (
   userId: number,
-  body: AssignBody
+  body: AssignContractInput
 ): Promise<ApiResponse<ContractAssignment>> =>
   apiClient.post<ContractAssignment, '/employment-contracts/users/{userId}'>(
     '/employment-contracts/users/{userId}',
     body,
     { params: { userId } }
+  );
+
+export const correctUserContract = (
+  userId: number,
+  id: number,
+  body: AssignContractInput
+): Promise<ApiResponse<ContractAssignment>> =>
+  apiClient.put<ContractAssignment, '/employment-contracts/users/{userId}/{id}'>(
+    '/employment-contracts/users/{userId}/{id}',
+    body,
+    { params: { userId, id } }
+  );
+
+export const removeUserContract = (userId: number, id: number): Promise<ApiResponse<null>> =>
+  apiClient.delete<null, '/employment-contracts/users/{userId}/{id}'>(
+    '/employment-contracts/users/{userId}/{id}',
+    { params: { userId, id } }
   );

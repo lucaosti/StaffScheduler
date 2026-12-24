@@ -8,12 +8,6 @@
  * the server refuses, or hide one it accepts, and neither failure announces
  * itself.
  *
- * WHY THE GLOBAL ROW IS A DELIBERATE, LABELLED CHOICE. A policy with no
- * organization is the fallback for every organization; one naming yours
- * overrides it. Someone editing the first while meaning the second changes the
- * rules for everyone, so the scope is a control at the top with its consequence
- * spelled out, not an implicit default.
- *
  * WHY THE ALWAYS-REQUIRED FIELDS SHOW A DISABLED SWITCH RATHER THAN NO SWITCH.
  * The server forces `email`, `firstName` and `lastName` required whatever a
  * policy says. Offering a working-looking toggle that is silently ignored is the
@@ -42,22 +36,14 @@ import FieldPolicyTable from './FieldPolicyTable';
 import FieldPolicyForm from './FieldPolicyForm';
 import { type Draft, toDraft, fromDraft } from './fieldPolicyDraft';
 
-interface Props {
-  /** The signed-in administrator's organization, or null if they have none. */
-  organizationName: string | null;
-}
-
-const FieldPolicySection: React.FC<Props> = ({ organizationName }) => {
-  // null = the global fallback row; the administrator's own organization is the
-  // other choice. Starts on their own, which is the one they usually mean.
-  const [scope, setScope] = useState<string | null>(organizationName);
+const FieldPolicySection: React.FC = () => {
   const [editing, setEditing] = useState<Draft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const query = useFieldPoliciesQuery(scope);
-  const save = useSaveFieldPolicy(scope);
-  const remove = useDeleteFieldPolicy(scope);
+  const query = useFieldPoliciesQuery();
+  const save = useSaveFieldPolicy();
+  const remove = useDeleteFieldPolicy();
 
   const policies = useMemo(() => query.data?.policies ?? [], [query.data]);
   const fields = query.data?.governableCoreFields ?? [];
@@ -78,7 +64,7 @@ const FieldPolicySection: React.FC<Props> = ({ organizationName }) => {
     if (!editing) return;
     setError(null);
     try {
-      await save.mutateAsync({ ...fromDraft(editing), organizationName: scope });
+      await save.mutateAsync(fromDraft(editing));
       setMessage(`Saved the rule for ${editing.fieldKey}.`);
       setEditing(null);
     } catch (caught) {
@@ -87,15 +73,7 @@ const FieldPolicySection: React.FC<Props> = ({ organizationName }) => {
   };
 
   const handleDelete = async (fieldKey: string) => {
-    if (
-      !window.confirm(
-        scope === null
-          ? `Remove the GLOBAL rule for ${fieldKey}? Every organization without its own rule for this field is affected.`
-          : `Remove your organization's rule for ${fieldKey}? The global rule, if there is one, applies again.`
-      )
-    ) {
-      return;
-    }
+    if (!window.confirm(`Remove the rule for ${fieldKey}?`)) return;
     setError(null);
     try {
       await remove.mutateAsync(fieldKey);
@@ -107,26 +85,8 @@ const FieldPolicySection: React.FC<Props> = ({ organizationName }) => {
 
   return (
     <div className="card">
-      <div className="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div className="card-header">
         <h5 className="mb-0">Employee field rules</h5>
-        <div className="d-flex align-items-center gap-2">
-          <label className="form-label mb-0 small" htmlFor="policy-scope">
-            Applies to
-          </label>
-          <select
-            id="policy-scope"
-            className="form-select form-select-sm w-auto"
-            value={scope ?? ''}
-            onChange={(e) => {
-              setScope(e.target.value === '' ? null : e.target.value);
-              setEditing(null);
-              setMessage(null);
-            }}
-          >
-            {organizationName && <option value={organizationName}>{organizationName}</option>}
-            <option value="">Every organization (global)</option>
-          </select>
-        </div>
       </div>
 
       <div className="card-body">
@@ -135,12 +95,6 @@ const FieldPolicySection: React.FC<Props> = ({ organizationName }) => {
           never when one is read — turning a field on does not break the records that predate it.
         </p>
 
-        {scope === null && (
-          <div className="alert alert-warning py-2" role="note">
-            You are editing the <strong>global</strong> rules. They apply to every organization that
-            has no rule of its own for that field.
-          </div>
-        )}
         {message && (
           <div className="alert alert-success py-2" role="status">
             {message}

@@ -55,11 +55,29 @@ export const mapSwapParties = (row: RowDataPacket): SwapParties => ({
   targetShift: mapShift(row, 'target'),
 });
 
-const describePeriod = (row: RowDataPacket): string =>
-  `from ${DateUtils.toDateString(row.start_date)} to ${DateUtils.toDateString(row.end_date)}`;
-
 export const describeShift = (shift: SwapShift): string =>
   `${shift.date} ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)} ${shift.departmentName}`;
+
+interface Absence {
+  startDate: string;
+  endDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+/** "2026-12-24 to 2026-12-31", with the hours away when it takes a part of one day. */
+export const describeAbsence = (a: Absence): string => {
+  const at = (date: string, time?: string | null): string => (time ? `${date} ${time.slice(0, 5)}` : date);
+  return `${at(a.startDate, a.startTime)} to ${at(a.endDate, a.endTime)}`;
+};
+
+const describePeriod = (row: RowDataPacket): string =>
+  `from ${describeAbsence({
+    startDate: DateUtils.toDateString(row.start_date),
+    endDate: DateUtils.toDateString(row.end_date),
+    startTime: row.start_time,
+    endTime: row.end_time,
+  })}`;
 
 export const describeSwap = (swap: SwapParties): string =>
   `${swap.requesterName} gives ${describeShift(swap.requesterShift)} to ${swap.targetName} and takes ${describeShift(swap.targetShift)}`;
@@ -73,7 +91,7 @@ const REQUESTS: Record<keyof PendingApprovalEntityRef, { select: string; describ
     describe: (row) => describeSwap(mapSwapParties(row)),
   },
   timeOffRequestId: {
-    select: `SELECT r.id, r.type, r.start_date, r.end_date, ${fullName('u')} AS name
+    select: `SELECT r.id, r.type, r.start_date, r.end_date, r.start_time, r.end_time, ${fullName('u')} AS name
                FROM time_off_requests r JOIN users u ON u.id = r.user_id`,
     describe: (row) => `${row.name} asks for time off (${row.type}) ${describePeriod(row)}`,
   },

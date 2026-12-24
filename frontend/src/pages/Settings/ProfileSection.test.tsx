@@ -4,8 +4,8 @@
  * The tab used to offer an editable minimum-rest field and three preferred
  * shift checkboxes behind a "Save Work Settings" button that did nothing and
  * then reported "Work preferences saved successfully" (#843): neither value
- * has anywhere to be stored. What remains is what the server holds — the
- * working-time limits, read-only.
+ * has anywhere to be stored. What remains is the
+ * working-time limits that apply, read-only.
  *
  * @author Luca Ostinelli
  */
@@ -17,20 +17,20 @@ import { ApiError } from '../../services/apiUtils';
 
 jest.mock('../../services/preferencesService', () => ({
   __esModule: true,
-  getMyPreferences: jest.fn(),
+  getMyWorkingTimeLimits: jest.fn(),
 }));
 
-const getMyPreferences = preferencesService.getMyPreferences as jest.Mock;
+const getMyWorkingTimeLimits = preferencesService.getMyWorkingTimeLimits as jest.Mock;
 
 beforeEach(() => {
-  getMyPreferences.mockResolvedValue({
+  getMyWorkingTimeLimits.mockResolvedValue({
     success: true,
-    data: { userId: 1, maxHoursPerWeek: 36, minHoursPerWeek: 0, maxConsecutiveDays: 4, preferredShifts: [], avoidShifts: [], notes: null, updatedAt: 'x' },
+    data: { maxHoursPerWeek: 36, maxConsecutiveDays: 4, minRestHoursBetweenShifts: 11 },
   });
 });
 
 describe('<ProfileSection />', () => {
-  it('shows the limits the server holds for the caller', async () => {
+  it('shows the limits that apply to the caller', async () => {
     render(<ProfileSection />);
 
     expect(await screen.findByLabelText(/max hours per week/i)).toHaveValue(36);
@@ -69,20 +69,12 @@ describe('<ProfileSection />', () => {
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
   });
 
-  // Review of #843: a failed fetch read as "no limits on record", a false
-  // statement about the caller's contract.
-  it('shows the error, not "no limits", when the fetch fails', async () => {
+  it('shows the error when the fetch fails', async () => {
     // A 4xx: ErrorAlert replaces any 5xx text with its generic sentence.
-    getMyPreferences.mockRejectedValue(new ApiError('Preferences are unavailable', 403));
+    getMyWorkingTimeLimits.mockRejectedValue(new ApiError('Preferences are unavailable', 403));
     render(<ProfileSection />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Preferences are unavailable');
-    expect(screen.queryByText(/no working-time limits are on record/i)).not.toBeInTheDocument();
-  });
-
-  it('says so when the caller has no limits on record', async () => {
-    getMyPreferences.mockResolvedValue({ success: true, data: null });
-    render(<ProfileSection />);
-    expect(await screen.findByText(/no working-time limits are on record/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/max hours per week/i)).not.toBeInTheDocument();
   });
 });

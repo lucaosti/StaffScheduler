@@ -21,6 +21,7 @@ const getAssignments = jest.fn();
 const getAvailableEmployees = jest.fn();
 const createAssignment = jest.fn();
 const deleteAssignment = jest.fn();
+const confirmAssignment = jest.fn();
 
 jest.mock('../../services/assignmentService', () => ({
   __esModule: true,
@@ -28,7 +29,7 @@ jest.mock('../../services/assignmentService', () => ({
   getAvailableEmployees: (...a: unknown[]) => getAvailableEmployees(...a),
   createAssignment: (...a: unknown[]) => createAssignment(...a),
   deleteAssignment: (...a: unknown[]) => deleteAssignment(...a),
-  confirmAssignment: jest.fn(),
+  confirmAssignment: (...a: unknown[]) => confirmAssignment(...a),
   declineAssignment: jest.fn(),
   completeAssignment: jest.fn(),
 }));
@@ -103,6 +104,20 @@ describe('ShiftAssignmentPanel', () => {
     await screen.findByText(/Ada Lovelace/);
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(deleteAssignment).toHaveBeenCalledWith(1));
+  });
+
+  it('confirms an unanswered invitation for the person, and only that', async () => {
+    getAssignments.mockImplementation(() =>
+      okResponse([
+        { id: 1, shiftId: 10, userId: 5, userName: 'Ada Lovelace', status: 'confirmed' },
+        { id: 2, shiftId: 10, userId: 6, userName: 'Alan Turing', status: 'pending' },
+      ])
+    );
+    confirmAssignment.mockImplementation(() => okResponse({ id: 2, status: 'confirmed' }));
+    render(<ShiftAssignmentPanel shiftId={10} canManage />);
+    await screen.findByText(/Alan Turing/);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(confirmAssignment).toHaveBeenCalledWith(2));
   });
 
   it('shows no controls to a caller who may only look', async () => {

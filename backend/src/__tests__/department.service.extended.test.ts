@@ -8,7 +8,6 @@
  *   - deleteDepartment "not found" path
  *   - getDepartmentEmployees / removeEmployeeFromDepartment / addUser/removeUser
  *   - assignEmployeesToDepartment (missing dept, skipped invalid user, dedupe)
- *   - getDepartmentsByManager mapping
  *   - getDepartmentStatistics with zero active depts
  *   - getDepartmentStatsByDepartment
  *
@@ -204,18 +203,15 @@ describe('DepartmentService.assignEmployeesToDepartment branches', () => {
     await expect(svc.assignEmployeesToDepartment(1, [1])).rejects.toThrow(/Department not found/);
   });
 
-  it('skips invalid users and avoids duplicates', async () => {
+  it('skips invalid users and assigns the others', async () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ id: 1 }], null]) // dept exists
-      .mockResolvedValueOnce([[], null]) // user 1 invalid
-      .mockResolvedValueOnce([[{ id: 2 }], null]) // user 2 exists
-      .mockResolvedValueOnce([[{ id: 99 }], null]) // already assigned
-      .mockResolvedValueOnce([[{ id: 3 }], null]) // user 3 exists
-      .mockResolvedValueOnce([[], null]) // not assigned
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT
+      .mockResolvedValueOnce([[{ id: 2 }, { id: 3 }], null]) // user 1 is not active
+      .mockResolvedValueOnce([{ affectedRows: 2 }, null]); // INSERT
     const svc = new DepartmentService(pool);
-    await svc.assignEmployeesToDepartment(1, [1, 2, 3]);
+    await svc.assignEmployeesToDepartment(7, [1, 2, 3]);
+    expect(conn.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT IGNORE INTO user_departments'), [2, 7, 3, 7]);
     expect(conn.commit).toHaveBeenCalled();
   });
 });
@@ -226,10 +222,10 @@ describe('DepartmentService convenience helpers', () => {
     conn.execute
       .mockResolvedValueOnce([[{ id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 2 }], null])
-      .mockResolvedValueOnce([[], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     const svc = new DepartmentService(pool);
     await svc.addUserToDepartment(1, 2);
+    expect(conn.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT IGNORE INTO user_departments'), [2, 1]);
   });
 
   it('removeUserFromDepartment delegates to remove + bubbles errors', async () => {
@@ -240,16 +236,6 @@ describe('DepartmentService convenience helpers', () => {
     const svc = new DepartmentService(pool);
     await svc.removeUserFromDepartment(1, 2);
     await expect(svc.removeEmployeeFromDepartment(1, 2)).rejects.toThrow(/boom/);
-  });
-
-  it('getDepartmentsByManager maps rows + bubbles errors', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildDept()], null] as Tuple)
-      .mockRejectedValueOnce(new Error('boom'));
-    const svc = new DepartmentService(pool);
-    expect((await svc.getDepartmentsByManager(5)).length).toBe(1);
-    await expect(svc.getDepartmentsByManager(5)).rejects.toThrow(/boom/);
   });
 
   it('getDepartmentStatistics handles 0 active depts + bubbles errors', async () => {

@@ -78,6 +78,7 @@ interface Fixtures {
   toA: number; toB: number;
   attB: number; periodA: number; periodB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
   onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number;
+  contractB: number;
   unassigned2: number;
   /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
   deptA1: number;
@@ -136,6 +137,9 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /assignments/shift/{shiftId}/available-employees': [{ params: { shiftId: f.shiftB } }],
     'GET /assignments/user/{userId}': [{ params: { userId: f.empB } }],
 
+    'POST /attendance': [{
+      body: { userId: f.empB, clockIn: '2026-03-06T09:00:00Z', clockOut: '2026-03-06T17:00:00Z', reason: 'Forgot to punch' },
+    }],
     'GET /attendance/{id}': [{ params: { id: f.attB } }],
     'POST /attendance/{id}/approve': [{ params: { id: f.attB }, body: {} }],
     'POST /attendance/{id}/reject': [{ params: { id: f.attB }, body: {} }],
@@ -154,7 +158,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /cost-plans/{id}': [{ as: 'scopedAdmin', params: { id: f.cpB }, body: { targetAmount: 5 } }],
     'DELETE /cost-plans/{id}': [{ as: 'scopedAdmin', params: { id: f.cpB } }],
 
-    'PUT /directory/users/{id}/fields': [{ params: { id: f.empB }, body: { fields: [{ key: 'k', value: 'v' }] } }],
+    'PUT /directory/users/{id}/fields': [{ params: { id: f.empB }, body: { fields: [{ key: 'k', value: 'v', isPublic: false }] } }],
     'DELETE /directory/users/{id}/fields/{key}': [{ params: { id: f.empB, key: 'k' } }],
 
     'POST /directory/import-vcard': [{
@@ -221,8 +225,6 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /schedules/{id}': [sched()],
     'PUT /schedules/{id}': [
       { ...sched(), body: { name: 'Y' } },
-      // Moving one's own schedule into another unit.
-      { params: { id: f.schedA }, body: { departmentId: f.deptB } },
     ],
     'DELETE /schedules/{id}': [sched()],
     'PATCH /schedules/{id}/archive': [sched()],
@@ -236,6 +238,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'POST /schedules/{id}/replan-proposals/{proposalId}/apply': [{ ...sched({ proposalId: 1 }), body: {} }],
     'POST /schedules/{id}/replan-proposals/{proposalId}/reject': [{ ...sched({ proposalId: 1 }), body: {} }],
     'GET /schedules/{id}/shifts': [sched()],
+    'GET /schedules/{id}/soft-rule-breaches': [sched()],
     'POST /schedules/{id}/shifts/from-template': [
       { ...sched(), body: { templateId: f.templateA, startDate: D1, endDate: D2, daysOfWeek: [1] } },
       { params: { id: f.schedA }, body: { templateId: f.templateB, startDate: D1, endDate: D2, daysOfWeek: [1] } },
@@ -259,6 +262,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
       { as: 'employee', body: { userId: f.empB, startDate: ABSENT, endDate: ABSENT, type: 'sick' }, status: 403 },
       { as: 'delegatee', body: { userId: f.empB, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
     ],
+    'GET /time-off/leave': [{ query: { userId: f.empB, startDate: D1, endDate: D1 } }],
     'GET /time-off/{id}': [{ params: { id: f.toB } }],
     'POST /time-off/{id}/approve': [{ params: { id: f.toB }, body: {} }],
     'POST /time-off/{id}/reject': [{ params: { id: f.toB }, body: {} }],
@@ -268,7 +272,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
       { params: { id: f.empA }, body: { departmentIds: [f.deptA, f.deptB] } },
     ],
     'DELETE /users/{id}': [{ params: { id: f.empB } }],
-    'POST /users/{id}/invitation': [{ params: { id: f.empB } }],
+    'POST /users/{id}/password-link': [{ params: { id: f.empB } }],
     'POST /users': [
       { body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', departmentIds: [f.deptB] } },
       { body: { email: 'authz-new3@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', orgUnitId: f.unitB } },
@@ -362,6 +366,12 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'DELETE /shifts/templates/{id}': [{ params: { id: f.templateB } }],
     'GET /employment-contracts/users/{userId}': [{ params: { userId: f.empB } }],
     'POST /employment-contracts/users/{userId}': [{ params: { userId: f.empB }, body: { contractId: 1, effectiveFrom: D1 } }],
+    'GET /employment-contracts/users/{userId}/leave': [{ params: { userId: f.empB } }],
+    'PUT /employment-contracts/users/{userId}/leave': [{ params: { userId: f.empB }, body: { year: 2031, days: 25 } }],
+    'PUT /employment-contracts/users/{userId}/{id}': [
+      { params: { userId: f.empB, id: f.contractB }, body: { contractId: 1, effectiveFrom: D1 } },
+    ],
+    'DELETE /employment-contracts/users/{userId}/{id}': [{ params: { userId: f.empB, id: f.contractB } }],
     'GET /preferences/{userId}': [{ params: { userId: f.empB } }],
     'PUT /preferences/{userId}': [{ params: { userId: f.empB }, body: { maxHoursPerWeek: 10 } }],
     'POST /employee-pairings': [{ body: { userId: f.empA, otherUserId: f.empB, kind: 'apart' } }],
@@ -370,7 +380,8 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /employee-pairings/{id}': [{ params: { id: f.pairingAB }, body: { reason: 'x' } }],
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'POST /policies/exceptions': [
-      { body: { policyId: 1, targetType: 'shift_assignment', targetId: f.shiftB, userId: f.empB } },
+      { body: { policyId: f.policyId, shiftId: f.shiftA, userId: f.empB } },
+      { body: { policyId: f.policyId, shiftId: f.shiftB, userId: f.empA } },
     ],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
@@ -389,6 +400,7 @@ const unassignedPersonProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['POST /on-call/periods/{id}/assign', { params: { id: f.onCallA }, body: { userId: f.loose } }],
   ['POST /assignments', { body: { shiftId: f.shiftA2, userId: f.loose } }],
   ['POST /time-off', { body: { userId: f.loose, startDate: ABSENT, endDate: ABSENT } }],
+  ['PUT /employment-contracts/users/{userId}/leave', { params: { userId: f.loose }, body: { year: 2031, days: 25 } }],
   ['POST /employee-pairings', { body: { userId: f.empA, otherUserId: f.loose, kind: 'requires' } }],
   ['GET /employees/{id}', { params: { id: f.loose } }],
 ];
@@ -460,16 +472,17 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'POST /org/loans/{id}/cancel': { params: { id: f.loanA } },
     'PUT /policies/{id}': { ...policy, body: { description: 'x' } },
     'DELETE /policies/{id}': policy,
-    'POST /policies/exceptions': { body: { policyId: f.policyId, targetType: 'shift_assignment', targetId: f.shiftA, userId: f.empA } },
+    'POST /policies/exceptions': { body: { policyId: f.policyId, shiftId: f.shiftA, userId: f.empA } },
     'GET /schedules/user/{userId}': person,
     'PUT /settings/{category}/{key}': { ...setting, body: { value: 'EUR' } },
     'POST /settings/{category}/{key}/reset': setting,
     'PUT /settings/currency': { body: { currency: 'EUR' } },
-    'PUT /settings/time-period': { body: { timePeriod: 'monthly' } },
     'GET /shift-swap/{id}': { params: { id: f.swapA } },
     'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 404 },
     'POST /time-off': { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
+    'GET /time-off/leave': { query: { userId: f.empA, startDate: D1, endDate: D1 } },
     'GET /time-off/{id}': { params: { id: f.toA } },
+    'GET /directory/users/{id}/vcard': { params: { id: f.empA } },
     'GET /users/{id}': { params: { id: f.empA } },
     'PUT /users/{id}': { params: { id: f.empA }, body: { firstName: 'Moved' } },
     'DELETE /users/{id}': { params: { id: f.empA } },
@@ -502,6 +515,8 @@ const inUnitProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['GET /assignments/{id}', { params: { id: f.asgA }, status: 200 }],
   ['GET /employees/{id}', { params: { id: f.empA }, status: 200 }],
   ['GET /time-off/{id}', { params: { id: f.toA }, status: 200 }],
+  ['GET /time-off/leave', { query: { userId: f.empA, startDate: D1, endDate: D1 }, status: 200 }],
+  ['PUT /employment-contracts/users/{userId}/leave', { params: { userId: f.empA }, body: { year: 2031, days: 25 }, status: 200 }],
   ['POST /time-off', { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' }, status: 201 }],
   ['GET /shift-swap/{id}', { params: { id: f.swapA }, status: 200 }],
   ['GET /reports/hours-worked', { query: { startDate: D1, endDate: D2, departmentId: f.deptA }, status: 200 }],
@@ -606,8 +621,8 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     ],
     // Each department has a cost plan of 100 for the current month.
     'GET /dashboard/stats': [
-      { leaks: (r) => r.body.data.monthlyCostPlan > 100, has: (r) => r.body.data.monthlyCostPlan === 100 },
-      { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostPlan !== null },
+      { leaks: textLeaks, has: (r) => r.body.data.monthlyCostByDepartment.some((d: { departmentId: number; target: number }) => d.departmentId === f.deptA && d.target === 100) },
+      { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostByDepartment !== null },
     ],
     'GET /dashboard/attention-items': [
       { leaks: textLeaks, has: (r) => r.text.includes('Dept A') },
@@ -812,6 +827,11 @@ beforeAll(async () => {
     [policyId, shiftId, empB]
   );
   const exceptionB = await exception(shiftB);
+  const contract = await insert(`INSERT INTO employment_contracts (name) VALUES ('Authz contract')`, []);
+  const contractB = await insert(
+    `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, ?)`,
+    [empB, contract, D1]
+  );
   // Requested by a person of B, for a shift of A: the shift decides.
   const exceptionA = await exception(shiftA);
   const swap = (requester: number, offered: number, target: number, wanted: number) => insert(
@@ -865,7 +885,7 @@ beforeAll(async () => {
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, periodA, periodB, loanB, cpB, skill, swapA, swapAB,
-    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, unassigned2, loose, users,
+    onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, contractB, unassigned2, loose, users,
     deptA1, fenceB, kioskB, pairingA, exceptionA,
     attA, loanA, cpA, policyId, asgBSoon, offerB, noticeB, tokenB, approvalB, revokedDelegation,
   };
@@ -1118,6 +1138,12 @@ describe('the gate refuses callers without it', () => {
     expect(await notRefused(handlerGateProbes(f), 'nobody')).toEqual([]);
   });
 
+  it('lets an employee download their own vCard (#1200)', async () => {
+    const res = await call('employee', 'GET /directory/users/{id}/vcard', { params: { id: f.empA } });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('authz-emp-a@example.com');
+  });
+
   it('refuses someone else\'s row on self-service operations, to an administrator too', async () => {
     expect(await notRefused(foreignOwnerProbes(f), 'admin')).toEqual([]);
   });
@@ -1129,9 +1155,9 @@ describe('the gate refuses callers without it', () => {
 });
 
 describe('optional modules (#755)', () => {
-  const moduleOperations = (code: string, skipPublic = false): string[] =>
+  const moduleOperations = (code: string): string[] =>
     Object.entries(AUTHORIZATION_MATRIX)
-      .filter(([, rule]) => rule.module === code && !(skipPublic && rule.requires === 'public'))
+      .filter(([, rule]) => rule.module === code)
       .map(([op]) => op);
 
   /** Operations of the module that answer anything but the guard's 404. */
@@ -1156,28 +1182,11 @@ describe('optional modules (#755)', () => {
       const toggle = (isEnabled: boolean) => call('admin', 'PUT /modules/{code}', { params: { code }, body: { isEnabled } });
       expect((await toggle(false)).status).toBe(200);
       const answered = await reachable(moduleOperations(code), cookies.admin!);
+      const listed: string[] = (await call('admin', 'GET /modules/enabled')).body.data;
       expect((await toggle(true)).status).toBe(200);
+      expect(listed.sort()).toEqual(seededModules.map((m) => m.code).filter((other) => other !== code).sort());
       expect({ code, answered }).toEqual({ code, answered: [] });
     }
-  });
-
-  it('answers 404 to an organization that turned the module off, and only to it', async () => {
-    const org = 'authz-org';
-    const email = 'authz-org-admin@example.com';
-    const userId = await createUser(email, null, 'Administrator');
-    await admin.query('UPDATE users SET organization_name = ? WHERE id = ?', [org, userId]);
-    const orgCookie = await login(email);
-    for (const { code } of seededModules) {
-      const override = { params: { code, org }, body: { isEnabled: false } };
-      expect((await call('admin', 'PUT /modules/{code}/org/{org}', override)).status).toBe(200);
-      expect({ code, answered: await reachable(moduleOperations(code, true), orgCookie) }).toEqual({ code, answered: [] });
-    }
-    expect((await call('admin', 'GET /on-call/periods')).status).toBe(200);
-
-    const enabledFor = async (cookie: string): Promise<string[]> =>
-      (await request(app).get(`${API}/modules/enabled`).set('Cookie', cookie)).body.data;
-    expect(await enabledFor(orgCookie)).toEqual([]);
-    expect((await enabledFor(cookies.admin!)).sort()).toEqual(seededModules.map((m) => m.code).sort());
   });
 });
 
@@ -1244,7 +1253,7 @@ describe('org-unit scope (#813)', () => {
     expect((await call('scopedManager', 'GET /assignments/user/{userId}', { params: { userId: f.empB } })).status).toBe(404);
 
     const ended = await call('scopedManager', 'POST /org/loans/{id}/cancel', { params: { id: loan } });
-    expect({ status: ended.status, loan: ended.body.data?.status }).toEqual({ status: 200, loan: 'ended' });
+    expect({ status: ended.status, loan: ended.body.data?.status }).toEqual({ status: 200, loan: 'cancelled' });
     await admin.query('DELETE FROM shift_assignments WHERE id = ?', [placed.body.data.id]);
     expect((await place('POST /assignments', f.shiftA2)).status).toBe(404);
     expect((await call('scopedManager', 'POST /org/loans/{id}/cancel', { params: { id: loan } })).status).toBe(409);

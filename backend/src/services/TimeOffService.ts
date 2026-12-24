@@ -20,8 +20,9 @@
  * A planner can also record an absence for someone in their scope (a sick
  * call): nothing is left to decide, so it is approved as it is saved.
  *
- * Either way an approved absence takes the person off the shifts it covers,
- * which are then open, and tells whoever approved or recorded it.
+ * An absence is whole days, or some hours of one day. Either way an approved
+ * one takes the person off call and off the shifts it overlaps, which are then
+ * open, and tells whoever has to cover them.
  *
  * The service is the single writer to `time_off_requests`. Routes are thin.
  *
@@ -29,6 +30,7 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import type { LeaveYear } from '@staff-scheduler/shared';
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
@@ -36,11 +38,14 @@ import { AuditLogService } from './AuditLogService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
+import { LeaveService } from './LeaveService';
 import { NotificationService } from './NotificationService';
+import { OnCallService } from './OnCallService';
 import { DateUtils } from '../utils';
+import { UNAVAILABLE_FOR_SHIFT_SQL } from '../utils/sql';
 import { memberCondition } from './access/AccessPolicy';
 import { DecisionAuthority } from './access/DecisionAuthority';
-import { describeShift, withNote } from './requestDescriptions';
+import { describeAbsence, describeShift, withNote } from './requestDescriptions';
 
 type TimeOffType = 'vacation' | 'sick' | 'personal' | 'other';
 type TimeOffStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -59,11 +64,16 @@ interface TimeOffRequest {
   userName: string;
   startDate: string;
   endDate: string;
+  /** The hours away when it takes a part of one day, null for whole days. */
+  startTime: string | null;
+  endTime: string | null;
   type: TimeOffType;
   reason: string | null;
   status: TimeOffStatus;
   /** Only on lists: the step the caller may decide, null when it is not theirs. */
   pendingApprovalId?: number | null;
+  /** Only on lists, for a pending vacation request: what it uses of each year's leave. */
+  leave?: LeaveYear[];
   reviewerId: number | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
@@ -78,6 +88,8 @@ interface CreateTimeOffInput {
   userId: number;
   startDate: string;
   endDate: string;
+  startTime?: string;
+  endTime?: string;
   type?: TimeOffType;
   reason?: string;
 }
@@ -102,6 +114,8 @@ const mapRow = (row: RowDataPacket): TimeOffRequest => ({
     typeof row.start_date === 'string' ? row.start_date : DateUtils.fromMySQLDate(row.start_date),
   endDate:
     typeof row.end_date === 'string' ? row.end_date : DateUtils.fromMySQLDate(row.end_date),
+  startTime: (row.start_time as string | null) ?? null,
+  endTime: (row.end_time as string | null) ?? null,
   type: row.type as TimeOffType,
   reason: (row.reason as string) ?? null,
   status: row.status as TimeOffStatus,
@@ -119,7 +133,7 @@ const REQUEST_FROM = 'FROM time_off_requests r JOIN users u ON u.id = r.user_id'
 
 /** What the absent person needs to know about the shifts they had. */
 const offShifts = (uncovered: UncoveredShift[]): string =>
-  uncovered.length > 0 ? ' You no longer work the shifts you had on those days.' : '';
+  uncovered.length > 0 ? ' You no longer work the shifts you had in that time.' : '';
 
 export class TimeOffService {
   private audit: AuditLogService;
@@ -128,6 +142,8 @@ export class TimeOffService {
   private decisions: ApprovalDecisionService;
   private notifications: NotificationService;
   private authority: DecisionAuthority;
+  private leave: LeaveService;
+  private onCall: OnCallService;
   constructor(private pool: Pool) {
     this.audit = new AuditLogService(pool);
     this.workflows = new ApprovalWorkflowService(pool);
@@ -135,6 +151,8 @@ export class TimeOffService {
     this.decisions = new ApprovalDecisionService(pool);
     this.notifications = new NotificationService(pool);
     this.authority = new DecisionAuthority(pool);
+    this.leave = new LeaveService(pool);
+    this.onCall = new OnCallService(pool);
   }
 
   /** Creates a new pending request. Range is validated; reason is optional. */
@@ -171,7 +189,7 @@ export class TimeOffService {
       action: 'time_off.create',
       entityType: 'time_off_request',
       entityId: created.id,
-      description: `Time-off request created (${input.type ?? 'vacation'}) from ${input.startDate} to ${input.endDate}`,
+      description: `Time-off request created (${input.type ?? 'vacation'}) from ${describeAbsence(input)}`,
       justification: input.reason ?? null,
       after: { id: created.id, status: created.status, startDate: created.startDate, endDate: created.endDate },
     });
@@ -206,7 +224,14 @@ export class TimeOffService {
       );
       if (people.length === 0) throw new NotFoundError('User not found');
       const requestId = await this.insertRequest(conn, input);
-      const request = { ...input, id: requestId, type: input.type ?? 'vacation', reason: input.reason ?? null };
+      const request = {
+        ...input,
+        id: requestId,
+        startTime: input.startTime ?? null,
+        endTime: input.endTime ?? null,
+        type: input.type ?? 'vacation',
+        reason: input.reason ?? null,
+      };
       return { id: requestId, uncoveredShifts: await this.applyApproval(conn, request, recorderId, null) };
     });
     const recorded = await this.getById(id);
@@ -217,7 +242,7 @@ export class TimeOffService {
       action: 'time_off.record',
       entityType: 'time_off_request',
       entityId: id,
-      description: `Absence recorded for user ${input.userId} (${recorded.type}) from ${recorded.startDate} to ${recorded.endDate}`,
+      description: `Absence recorded for user ${input.userId} (${recorded.type}) from ${describeAbsence(recorded)}`,
       justification: recorded.reason,
       after: { status: 'approved', unavailabilityId: recorded.unavailabilityId, uncoveredShifts },
     });
@@ -225,7 +250,7 @@ export class TimeOffService {
       userId: recorded.userId,
       type: 'time_off.recorded',
       title: 'Absence recorded',
-      body: `An absence from ${recorded.startDate} to ${recorded.endDate} was recorded for you.${offShifts(uncoveredShifts)}`,
+      body: `An absence from ${describeAbsence(recorded)} was recorded for you.${offShifts(uncoveredShifts)}`,
       link: '/time-off',
     });
     return { ...recorded, uncoveredShifts };
@@ -233,9 +258,17 @@ export class TimeOffService {
 
   private async insertRequest(db: Pool | PoolConnection, input: CreateTimeOffInput): Promise<number> {
     const [result] = await db.execute<ResultSetHeader>(
-      `INSERT INTO time_off_requests (user_id, start_date, end_date, type, reason, status)
-       VALUES (?, ?, ?, ?, ?, 'pending')`,
-      [input.userId, input.startDate, input.endDate, input.type ?? 'vacation', input.reason ?? null]
+      `INSERT INTO time_off_requests (user_id, start_date, end_date, start_time, end_time, type, reason, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        input.userId,
+        input.startDate,
+        input.endDate,
+        input.startTime ?? null,
+        input.endTime ?? null,
+        input.type ?? 'vacation',
+        input.reason ?? null,
+      ]
     );
     return result.insertId;
   }
@@ -277,7 +310,12 @@ export class TimeOffService {
          ${REQUEST_FROM}${where} ORDER BY r.start_date DESC, r.id DESC LIMIT 500`,
       [...(step ? step.params : []), ...params]
     );
-    return rows.map(mapRow);
+    const requests = rows.map(mapRow);
+    if (!filters.callerId) return requests;
+    const toDecide = requests.filter((r) => r.status === 'pending' && r.type === 'vacation');
+    const usage = await this.leave.usage(toDecide.map((r) => ({ ...r, partOfDay: r.startTime !== null })));
+    toDecide.forEach((r, i) => { r.leave = usage[i]; });
+    return requests;
   }
 
   private async findPendingApprovalId(timeOffRequestId: number): Promise<number | null> {
@@ -309,22 +347,23 @@ export class TimeOffService {
 
   /**
    * Everything an approved absence does: blocks the days, approves the request
-   * and takes the person off the shifts they still had on them, which leaves
-   * those open. `reviewerId` is told which, since someone has to cover them.
+   * and takes the person off call and off the shifts they still had on them,
+   * which leaves those open. `reviewerId` is told which shifts, since someone has
+   * to cover them.
    */
   private async applyApproval(
     conn: PoolConnection,
-    request: Pick<TimeOffRequest, 'id' | 'userId' | 'startDate' | 'endDate' | 'type' | 'reason'>,
+    request: Pick<TimeOffRequest, 'id' | 'userId' | 'startDate' | 'endDate' | 'startTime' | 'endTime' | 'type' | 'reason'>,
     reviewerId: number,
     notes: string | null
   ): Promise<UncoveredShift[]> {
-    const { id, userId, startDate, endDate } = request;
+    const { id, userId, startDate, endDate, startTime, endTime } = request;
     await this.checkNoDuplicateUnavailability(conn, userId, startDate, endDate);
 
     const [unavailRes] = await conn.execute<ResultSetHeader>(
-      `INSERT INTO user_unavailability (user_id, start_date, end_date, reason)
-       VALUES (?, ?, ?, ?)`,
-      [userId, startDate, endDate, `[time-off-request:${id}] ${request.reason ?? request.type}`]
+      `INSERT INTO user_unavailability (user_id, start_date, end_date, start_time, end_time, reason)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [userId, startDate, endDate, startTime, endTime, `[time-off-request:${id}] ${request.reason ?? request.type}`]
     );
     await conn.execute(
       `UPDATE time_off_requests
@@ -336,6 +375,7 @@ export class TimeOffService {
         WHERE id = ?`,
       [reviewerId, notes, unavailRes.insertId, id]
     );
+    await this.onCall.takeOffForAbsence(conn, userId, unavailRes.insertId, reviewerId);
 
     const [rows] = await conn.execute<RowDataPacket[]>(
       `SELECT sa.id, s.id AS shift_id, s.date, s.start_time, s.end_time, d.name AS department_name,
@@ -344,11 +384,11 @@ export class TimeOffService {
          JOIN shifts s ON s.id = sa.shift_id
          JOIN departments d ON d.id = s.department_id
          JOIN users u ON u.id = sa.user_id
-        WHERE sa.user_id = ? AND sa.status IN ('pending', 'confirmed')
-          AND s.date BETWEEN ? AND ? AND s.date >= CURDATE()
+         JOIN user_unavailability un ON un.id = ? AND un.user_id = sa.user_id
+        WHERE sa.status IN ('pending', 'confirmed') AND ${UNAVAILABLE_FOR_SHIFT_SQL} AND s.date >= CURDATE()
         ORDER BY s.date, s.start_time
           FOR UPDATE OF sa`,
-      [userId, startDate, endDate]
+      [unavailRes.insertId]
     );
     if (rows.length === 0) return [];
     await conn.execute(
@@ -384,8 +424,7 @@ export class TimeOffService {
   async approve(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -411,8 +450,7 @@ export class TimeOffService {
         async (db) => {
           const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId, db);
           return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
-        },
-        organizationName
+        }
       );
       if (!result.isFinalStep) return result;
 
@@ -431,7 +469,7 @@ export class TimeOffService {
     if (!refreshed) throw new Error('Failed to retrieve approved request');
     if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existing.userId, note, organizationName)
+        this.approve(id, existing.userId, note)
       );
     }
     logger.info(`Time-off request approved: id=${id} reviewer=${reviewerId}`);
@@ -449,7 +487,7 @@ export class TimeOffService {
       type: 'time_off.approved',
       title: 'Time-off request approved',
       body: withNote(
-        `Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} has been approved.${offShifts(uncoveredShifts)}`,
+        `Your ${refreshed.type} request for ${describeAbsence(refreshed)} has been approved.${offShifts(uncoveredShifts)}`,
         notes
       ),
     });
@@ -459,8 +497,7 @@ export class TimeOffService {
   async reject(
     id: number,
     reviewerId: number,
-    notes: string | null = null,
-    organizationName: string | null = null
+    notes: string | null = null
   ): Promise<TimeOffRequest> {
     const existing = await this.getById(id);
     if (!existing) throw new NotFoundError('Time-off request not found');
@@ -480,8 +517,7 @@ export class TimeOffService {
         reviewerId,
         'rejected',
         notes,
-        async () => ({ actorUserId: existing.userId }),
-        organizationName
+        async () => ({ actorUserId: existing.userId })
       );
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE time_off_requests
@@ -512,7 +548,7 @@ export class TimeOffService {
       userId: refreshed.userId,
       type: 'time_off.rejected',
       title: 'Time-off request rejected',
-      body: withNote(`Your ${refreshed.type} request for ${refreshed.startDate} to ${refreshed.endDate} was rejected.`, notes),
+      body: withNote(`Your ${refreshed.type} request for ${describeAbsence(refreshed)} was rejected.`, notes),
     });
     return refreshed;
   }

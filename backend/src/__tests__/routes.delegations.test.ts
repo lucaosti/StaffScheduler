@@ -32,7 +32,6 @@ jest.mock('../middleware/auth', () => ({
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   userHasPermission: (user: any, code: string) =>
     Boolean(user && user.permissions && user.permissions.includes(code)),
 }));
@@ -117,6 +116,14 @@ describe('delegations router GET /', () => {
 
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('tells which permissions a delegation for one org unit may carry', async () => {
+    const res = await request(mountApp()).get('/api/delegations/delegable-for-unit');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.permissionCodes).toContain('schedule.manage');
+    expect(res.body.data.permissionCodes).not.toContain('role.manage');
   });
 
   it('passes the authenticated user id to listForUser', async () => {

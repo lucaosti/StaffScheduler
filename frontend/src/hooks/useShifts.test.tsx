@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useShiftsInRange, useShiftsPageData, useDeleteShift, useSaveShift } from './useShifts';
@@ -63,20 +63,21 @@ describe('useShiftsPageData', () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     (getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 2 }] });
     (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 3 }] });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({
       shifts: [{ id: 1 }],
       schedules: [{ id: 2 }],
       departments: [{ id: 3 }],
     });
+    expect(shiftService.getShifts).toHaveBeenCalledWith({ startDate: '2026-01-01' });
   });
 
   it('throws when the critical shifts call fails', async () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: false });
     (getSchedules as jest.Mock).mockResolvedValue({ success: true, data: [] });
     (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [] });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 
@@ -84,23 +85,9 @@ describe('useShiftsPageData', () => {
     (shiftService.getShifts as jest.Mock).mockResolvedValue({ success: true, data: [] });
     (getSchedules as jest.Mock).mockResolvedValue({ success: false });
     (getDepartments as jest.Mock).mockResolvedValue({ success: false });
-    const { result } = renderHook(() => useShiftsPageData(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useShiftsPageData({ startDate: '2026-01-01' }), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({ shifts: [], schedules: [], departments: [] });
-  });
-});
-
-describe('useDeleteShift', () => {
-  it('invalidates the shifts-page cache', async () => {
-    (shiftService.deleteShift as jest.Mock).mockResolvedValue({ success: true, data: undefined });
-    const client = makeClient();
-    const spy = jest.spyOn(client, 'invalidateQueries');
-    const { result } = renderHook(() => useDeleteShift(), { wrapper: makeWrapper(client) });
-
-    result.current.mutate(1);
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['shifts-page'] });
   });
 });
 
@@ -122,5 +109,27 @@ describe('useSaveShift', () => {
     result.current.mutate({ id: 1, data: { departmentId: 1 } as never });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(shiftService.updateShift).toHaveBeenCalledWith(1, { departmentId: 1 });
+  });
+});
+
+describe('saving or deleting a shift', () => {
+  it.each([
+    ['remove', 1],
+    ['save', { id: 1, data: { minStaff: 2 } }],
+  ] as const)('%s refreshes the Shifts page and the week and month of the Schedule page', async (action, input) => {
+    (shiftService.deleteShift as jest.Mock).mockResolvedValue({ success: true, data: undefined });
+    (shiftService.updateShift as jest.Mock).mockResolvedValue({ success: true, data: { id: 1 } });
+    const client = makeClient();
+    const views = [['shifts-page'], ['schedule-page', 'shifts', 1], ['shifts-range', '2026-01-01']];
+    views.forEach((key) => client.setQueryData(key, []));
+    const { result } = renderHook(() => ({ remove: useDeleteShift(), save: useSaveShift() }), {
+      wrapper: makeWrapper(client),
+    });
+
+    await act(async () => {
+      await result.current[action].mutateAsync(input as never);
+    });
+
+    expect(views.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
   });
 });

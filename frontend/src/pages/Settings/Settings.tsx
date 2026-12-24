@@ -8,11 +8,15 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useEnabledModules } from '../../hooks/useModules';
+import AccountSection from '../Settings/AccountSection';
+import ChangePasswordSection from '../Settings/ChangePasswordSection';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
+import RetentionSection from '../Settings/RetentionSection';
 import SystemSection from '../Settings/SystemSection';
 import ModulesSection from '../Settings/ModulesSection';
 import CalendarSection from '../Settings/CalendarSection';
@@ -21,19 +25,24 @@ import TwoFactorSection from '../Settings/TwoFactorSection';
 import GeofenceSection from '../Settings/GeofenceSection';
 import KioskDevicesSection from '../Settings/KioskDevicesSection';
 import CostPlansSection from '../Settings/CostPlansSection';
+import WebhooksSection from '../Settings/WebhooksSection';
 import TranslationOverridesSection from '../Settings/TranslationOverridesSection';
+import SsoProvidersSection from '../Settings/SsoProvidersSection';
 
 const Settings: React.FC = () => {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const { isModuleOn } = useEnabledModules();
   const isAdmin = can(user, 'settings.manage');
   const canManageKiosks = isAdmin && isModuleOn('kiosk');
+  const canManageSso = isAdmin && isModuleOn('sso');
   // Separate from `isAdmin`: deciding what the organization is measured
   // against is `report.manage`, not `settings.manage` — the same read/write
   // separation the backend draws for cost plans.
   const canManageCostPlans = can(user, 'report.manage') && isModuleOn('budgets');
+  const canManageWebhooks = isAdmin && isModuleOn('integrations');
 
-  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'translations'>('personal');
+  const [activeTab, setActiveTab] = useState<'personal' | 'work' | 'calendar' | 'security' | 'system' | 'modules' | 'fields' | 'geofences' | 'kiosks' | 'costPlans' | 'webhooks' | 'translations' | 'sso'>('personal');
 
   return (
     <div className="container-fluid py-4">
@@ -119,7 +128,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'geofences' ? 'active' : ''}`}
                   onClick={() => setActiveTab('geofences')}
                 >
-                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>Geofences
+                  <i className="bi bi-geo-alt me-2" aria-hidden="true"></i>{t('settings.kiosk.geofences')}
                 </button>
               </li>
             )}
@@ -129,7 +138,7 @@ const Settings: React.FC = () => {
                   className={`nav-link ${activeTab === 'kiosks' ? 'active' : ''}`}
                   onClick={() => setActiveTab('kiosks')}
                 >
-                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>Kiosk Devices
+                  <i className="bi bi-tablet me-2" aria-hidden="true"></i>{t('settings.kiosk.devices')}
                 </button>
               </li>
             )}
@@ -143,6 +152,16 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
+            {canManageWebhooks && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'webhooks' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('webhooks')}
+                >
+                  <i className="bi bi-broadcast me-2" aria-hidden="true"></i>Webhooks
+                </button>
+              </li>
+            )}
             {isAdmin && (
               <li className="nav-item">
                 <button
@@ -153,25 +172,48 @@ const Settings: React.FC = () => {
                 </button>
               </li>
             )}
+            {canManageSso && (
+              <li className="nav-item">
+                <button
+                  className={`nav-link ${activeTab === 'sso' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('sso')}
+                >
+                  <i className="bi bi-box-arrow-in-right me-2" aria-hidden="true"></i>Single Sign-On
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       </div>
 
-      {activeTab === 'personal' && <PreferencesSection />}
+      {activeTab === 'personal' && (
+        <>
+          {user && <AccountSection user={user} />}
+          <PreferencesSection />
+        </>
+      )}
 
       {activeTab === 'work' && <ProfileSection />}
 
       {activeTab === 'calendar' && <CalendarSection />}
 
-      {activeTab === 'security' && <TwoFactorSection />}
+      {activeTab === 'security' && (
+        <>
+          <ChangePasswordSection />
+          <TwoFactorSection />
+        </>
+      )}
 
-      {activeTab === 'system' && isAdmin && <SystemSection />}
+      {activeTab === 'system' && isAdmin && (
+        <>
+          <SystemSection />
+          <RetentionSection />
+        </>
+      )}
 
       {activeTab === 'modules' && isAdmin && <ModulesSection />}
 
-      {activeTab === 'fields' && isAdmin && (
-        <FieldPolicySection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'fields' && isAdmin && <FieldPolicySection />}
 
       {activeTab === 'geofences' && canManageKiosks && <GeofenceSection />}
 
@@ -179,9 +221,11 @@ const Settings: React.FC = () => {
 
       {activeTab === 'costPlans' && canManageCostPlans && <CostPlansSection />}
 
-      {activeTab === 'translations' && isAdmin && (
-        <TranslationOverridesSection organizationName={user?.organizationName ?? null} />
-      )}
+      {activeTab === 'webhooks' && canManageWebhooks && <WebhooksSection />}
+
+      {activeTab === 'translations' && isAdmin && <TranslationOverridesSection />}
+
+      {activeTab === 'sso' && canManageSso && <SsoProvidersSection />}
     </div>
   );
 };

@@ -183,6 +183,13 @@ export const APP_ROUTES: AppRoute[] = [
     anyOf: ['employee.read'],
   },
   {
+    path: '/admin/pairings',
+    icon: 'bi-people-fill',
+    label: 'Pairing rules',
+    page: lazy(() => import('./pages/Admin/Pairings')),
+    anyOf: ['employee.manage'],
+  },
+  {
     path: '/approvals/pending',
     icon: 'bi-inbox',
     label: 'Pending Approvals',

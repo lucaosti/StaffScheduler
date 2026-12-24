@@ -284,7 +284,7 @@ describe('BulkImportService.importEmployees', () => {
     ['the link of each person when it cannot be emailed', 'https://app.example/l', [{ email: 'a@x.com', link: 'https://app.example/l' }]],
     ['no link when the invitation was emailed', null, []],
   ])('without a default password invites everyone and returns %s', async (_label, link, invitationLinks) => {
-    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue(link);
+    const sendLink = jest.spyOn(PasswordTokenService.prototype, 'sendLink').mockResolvedValue(link);
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[], null])
@@ -294,7 +294,7 @@ describe('BulkImportService.importEmployees', () => {
 
     const out = await new BulkImportService(pool).importEmployees('email,firstName,lastName,role\na@x.com,A,A,Employee\n', 4, undefined, ADMIN_ACTOR);
 
-    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(sendLink).toHaveBeenCalledWith(1, 'invitation', conn);
     expect(out).toEqual({ inserted: 1, errors: [], invitationLinks });
   });
 });

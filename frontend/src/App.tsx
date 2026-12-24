@@ -60,6 +60,7 @@ import DirectionSync from './i18n/DirectionSync';
 // Chrome
 import DemoBanner from './components/DemoBanner';
 import LoadingSpinner from './components/LoadingSpinner';
+import PushClickNavigation from './components/PushClickNavigation';
 
 const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
 const SetPassword = lazy(() => import('./pages/Auth/SetPassword'));
@@ -80,6 +81,7 @@ const App: React.FC = () => {
     <QueryClientProvider client={queryClient}>
     <ThemeProvider>
       <DirectionSync />
+      <PushClickNavigation />
       <AuthProvider>
         <DemoBanner />
         <ErrorBoundary>

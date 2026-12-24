@@ -62,11 +62,11 @@ const accountOf = (card: VCard) => ({
   position: card.title,
 });
 
-/** The X- fields without a meaning of their own, as directory fields. */
-const customFieldsOf = (card: VCard): Array<{ key: string; value: string }> =>
+/** The X- fields without a meaning of their own, as private directory fields. */
+const customFieldsOf = (card: VCard): CustomField[] =>
   Object.entries(card.extra ?? {})
     .filter(([name]) => name !== 'X-EMPLOYEE-ID' && name !== 'X-ROLE')
-    .map(([name, value]) => ({ key: name.replace(/^X-/, '').toLowerCase(), value }));
+    .map(([name, value]) => ({ key: name.replace(/^X-/, '').toLowerCase(), value, isPublic: false }));
 
 /** Why the API would refuse this card's account or fields, if it would. */
 const problemOf = (card: VCard): string | undefined => {
@@ -118,7 +118,7 @@ export class UserDirectoryService {
   /** Bulk upserts fields for a user. Replaces values for keys that match. */
   async setFields(
     userId: number,
-    fields: Array<{ key: string; value: string; isPublic?: boolean }>
+    fields: CustomField[]
   ): Promise<void> {
     if (fields.length === 0) return;
     return usingConnection(this.pool, async (conn) => {
@@ -131,7 +131,7 @@ export class UserDirectoryService {
              ON DUPLICATE KEY UPDATE
                field_value = VALUES(field_value),
                is_public = VALUES(is_public)`,
-            [userId, f.key, f.value, f.isPublic ?? true ? 1 : 0]
+            [userId, f.key, f.value, f.isPublic ? 1 : 0]
           );
         }
         await conn.commit();
@@ -185,7 +185,7 @@ export class UserDirectoryService {
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
    * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
-   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
+   * with X- are stored as private user_custom_fields rows. With `sendInvitations`,
    * `invitationLinks` holds the links that could not be emailed.
    */
   async importVcf(
@@ -257,7 +257,7 @@ export class UserDirectoryService {
         for (const { key, value } of customFieldsOf(card)) {
           await conn.execute(
             `INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public)
-             VALUES (?, ?, ?, 1)`,
+             VALUES (?, ?, ?, 0)`,
             [userId, key, value]
           );
         }
@@ -265,7 +265,7 @@ export class UserDirectoryService {
           'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
           [userId, options.orgUnitId]
         );
-        const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
+        const link = options.sendInvitations ? await invitations.sendLink(userId, 'invitation', conn) : null;
         await conn.commit();
         inserted++;
         if (link) invitationLinks.push({ email: card.email, link });

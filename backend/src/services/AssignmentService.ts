@@ -1,16 +1,13 @@
 /**
  * Assignment service — the public API for putting a person on a shift.
  *
- * WHY THIS IS THREE CLASSES AND NOT ONE. `AssignmentService` had grown to hold
- * conflict checking, status-transition SQL and cross-cutting concerns in the
- * same file, which made every one of them harder to test in isolation. The
- * split is drawn along ONE line, and it is worth stating because the file names
- * alone do not reveal it:
+ * WHY THIS IS SPLIT. `AssignmentService` had grown to hold conflict checking,
+ * status-transition SQL and cross-cutting concerns in the same file, which made
+ * every one of them harder to test in isolation. The split is drawn along ONE
+ * line, and it is worth stating because the file names alone do not reveal it:
  *
- *   - {@link AssignmentValidator} answers read-only questions — does this
- *     person already work an overlapping shift, are they available that day.
- *     No writes, no transactions, so it can be exercised against a fixture
- *     database without setting anything up to tear down.
+ *   - `findUnplaceable` (placement.ts) decides whether a person fits a shift,
+ *     for a booking here as for every other writer that places people (#1225).
  *   - {@link AssignmentOrchestrator} owns the status-lifecycle SQL (confirm,
  *     cancel, decline, complete) and the read-only aggregates over
  *     `shift_assignments`. It is deliberately ACTOR-UNAWARE: its methods take
@@ -39,24 +36,23 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
-import { ACTIVE_ASSIGNMENT, limitOffsetClause } from '../utils/sql';
+import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { AssignmentRuleViolationError, ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
-import { evaluateAssignmentCompliance, recordComplianceViolations } from './ComplianceEngine';
+import { recordComplianceViolations, type ComplianceViolation } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
-import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
+import { lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { WebhookService } from './WebhookService';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
+import { findUnplaceable, lockPersons, type Refusal } from './placement';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
@@ -72,13 +68,6 @@ export interface AssignmentFilters {
   startDate?: string;
   endDate?: string;
 }
-
-/**
- * Rows an unpaginated listing may return before it refuses. Chosen to be large
- * enough for any plausible single-department, single-period view and far below
- * the point where the four-way join becomes a memory problem.
- */
-const MAX_UNPAGINATED_ROWS = 5000;
 
 /**
  * Builds the shared WHERE clause for the list and count queries.
@@ -112,127 +101,63 @@ const buildAssignmentFilters = (
   return { where: conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '', params };
 };
 
+/** A refused booking as the errors its clients read, by code. */
+const bookingError = ({ message, violations }: Refusal): Error => {
+  const [first] = violations;
+  if (first.code === 'SHIFT_GONE') return new NotFoundError('Shift not found');
+  if (first.code === 'NOT_ACTIVE') return new NotFoundError('User not found or inactive');
+  if (first.code === 'SKILL_POLICY') {
+    return new AssignmentRuleViolationError(`Policy violation: ${message}`, 'POLICY_SKILL_REQUIRED', violations);
+  }
+  if (!('details' in first)) return new ConflictError(message);
+  return new AssignmentRuleViolationError(`Compliance violation: ${first.message}`, `COMPLIANCE_${first.code}`, violations);
+};
+
 export class AssignmentService {
   private policyValidator: PolicyValidator;
-  private validator: AssignmentValidator;
   private orchestrator: AssignmentOrchestrator;
   private audit: AuditLogService;
   private webhooks: WebhookService;
 
   constructor(private pool: Pool) {
     this.policyValidator = new PolicyValidator(pool);
-    this.validator = new AssignmentValidator(pool);
     this.orchestrator = new AssignmentOrchestrator(pool);
     this.audit = new AuditLogService(pool);
     this.webhooks = new WebhookService(pool);
   }
 
-  /** See ScheduleService.resolveOrganization — same best-effort lookup, same reasoning. */
-  private async resolveOrganization(actorId?: number | null): Promise<string | null> {
-    if (!actorId) return null;
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT organization_name FROM users WHERE id = ? LIMIT 1`,
-      [actorId]
-    );
-    return (rows[0]?.organization_name as string | null) ?? null;
-  }
-
   async createAssignment(assignmentData: CreateAssignmentRequest): Promise<ShiftAssignment> {
-    return usingConnection(this.pool, async (connection) => {
+    let refused: ComplianceViolation[] = [];
+    try {
+      const assignmentId = await withTransaction(this.pool, async (connection) => {
+        // The locks keep what the check reads true until the commit (#829); their
+        // order and why they come before any read: placement.ts. Every read uses
+        // this connection: a second one may never come when the waiting bookings
+        // hold them all.
+        await lockOpenShifts(connection, [assignmentData.shiftId]);
+        await lockPersons(connection, [assignmentData.userId]);
+        const [refusal] = await findUnplaceable(connection, [
+          { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
+        ]);
+        if (refusal) {
+          // Working-time rules come last, so when one is first they are all there is.
+          if ('details' in refusal.violations[0]) refused = refusal.violations as ComplianceViolation[];
+          throw bookingError(refusal);
+        }
 
-      try {
-        await connection.beginTransaction();
-
-        // Lock the shift row for the duration of the transaction so two
-        // concurrent assignment requests for the same shift serialize on the
-        // capacity check instead of both reading the same pre-insert count.
-        const [shiftRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM shifts WHERE id = ? FOR UPDATE',
-          [assignmentData.shiftId]
-        );
-
-        if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
-
-        const shift = shiftRows[0];
-
-        const [countRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT COUNT(*) AS current_assignments
-             FROM shift_assignments sa
-            WHERE sa.shift_id = ? AND ${ACTIVE_ASSIGNMENT}`,
-          [assignmentData.shiftId]
-        );
-        const currentAssignments = Number((countRows[0] as any).current_assignments);
-
-        if (currentAssignments >= shift.max_staff) throw new ConflictError('Shift is already at maximum capacity');
-
-        const [userRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM users WHERE id = ? AND is_active = 1 LIMIT 1',
-          [assignmentData.userId]
-        );
-
-        if (userRows.length === 0) throw new NotFoundError('User not found or inactive');
-
-        const conflicts = await this.validator.checkConflicts(
-          assignmentData.userId,
-          shift.date,
-          shift.start_time,
-          shift.end_time,
+        // Only a lock on manual assignments can still refuse here: the check above holds the skill policies.
+        const policyValidation = await this.policyValidator.validateAssignment(
+          { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
           connection
         );
-
-        if (conflicts.length > 0) {
-          throw new ConflictError(`User has conflicting assignment: ${conflicts[0].shiftDate} ${conflicts[0].startTime}-${conflicts[0].endTime}`);
-        }
-
-        const isAvailable = await this.validator.checkUserAvailability(
-          assignmentData.userId,
-          shift.date,
-          connection
-        );
-
-        if (!isAvailable) throw new ConflictError('User is not available during this time');
-
-        const [lacking] = await connection.execute<RowDataPacket[]>(
-          `SELECT 1 FROM users u WHERE u.id = ? AND ${LACKS_REQUIRED_SKILL_SQL}`,
-          [assignmentData.userId, assignmentData.shiftId]
-        );
-        if (lacking.length > 0) {
-          throw new ConflictError('User does not have all required skills for this shift at the required level');
-        }
-
-        // Block the assignment if it would exceed configured compliance limits.
-        const compliance = await evaluateAssignmentCompliance(this.pool, assignmentData.userId, {
-          date:
-            typeof shift.date === 'string' ? shift.date : DateUtils.fromMySQLDate(shift.date),
-          startTime: shift.start_time,
-          endTime: shift.end_time,
-        });
-        if (!compliance.ok) {
-          await recordComplianceViolations(this.pool, assignmentData.userId, compliance.violations);
-          const head = compliance.violations[0];
-          const err = new Error(`Compliance violation: ${head.message}`) as Error & {
-            code?: string;
-            violations?: typeof compliance.violations;
-          };
-          err.code = `COMPLIANCE_${head.code}`;
-          err.violations = compliance.violations;
-          throw err;
-        }
-
-        const policyValidation = await this.policyValidator.validateAssignment({
-          userId: assignmentData.userId,
-          shiftId: assignmentData.shiftId,
-        });
         if (!policyValidation.ok) {
           const blocking = policyValidation.violations.filter((v) => !v.hasApprovedException);
           const head = blocking[0];
-          const err = new Error(`Policy violation: ${head?.message ?? 'Blocked by policy'}`) as Error & {
-            code?: string;
-            violations?: typeof policyValidation.violations;
-          };
-          err.code = `POLICY_${head?.policyKey ?? 'VIOLATION'}`.toUpperCase();
-          err.violations = policyValidation.violations;
-          throw err;
+          throw new AssignmentRuleViolationError(
+            `Policy violation: ${head?.message ?? 'Blocked by policy'}`,
+            `POLICY_${head?.policyKey ?? 'VIOLATION'}`.toUpperCase(),
+            policyValidation.violations
+          );
         }
 
         // Pinned when, and only when, the schedule is already published.
@@ -267,28 +192,27 @@ export class AssignmentService {
         });
         if (written.affectedRows === 0) throw new ConflictError('User has already completed this shift');
 
-        const assignmentId = written.insertId;
-        await connection.commit();
-        logger.info(`Assignment created successfully: ${assignmentId}`);
+        return written.insertId;
+      });
+      logger.info(`Assignment created successfully: ${assignmentId}`);
 
-        const newAssignment = await this.getAssignmentById(assignmentId);
-        if (!newAssignment) throw new Error('Failed to retrieve created assignment');
-        await this.audit.write({
-          actorId: assignmentData.actorId ?? null,
-          action: 'assignment.create',
-          entityType: 'shift_assignment',
-          entityId: assignmentId,
-          description: `Assignment created: user ${assignmentData.userId} on shift ${assignmentData.shiftId}`,
-          justification: assignmentData.reason ?? null,
-          after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status: 'pending' },
-        });
-        return newAssignment;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to create assignment:', error);
-        throw error;
-      }
-    });
+      const newAssignment = await this.getAssignmentById(assignmentId);
+      if (!newAssignment) throw new NotFoundError('The shift was deleted while it was being booked');
+      await this.audit.write({
+        actorId: assignmentData.actorId ?? null,
+        action: 'assignment.create',
+        entityType: 'shift_assignment',
+        entityId: assignmentId,
+        description: `Assignment created: user ${assignmentData.userId} on shift ${assignmentData.shiftId}`,
+        justification: assignmentData.reason ?? null,
+        after: { shiftId: assignmentData.shiftId, userId: assignmentData.userId, status: 'pending' },
+      });
+      return newAssignment;
+    } catch (error) {
+      if (refused.length > 0) await recordComplianceViolations(this.pool, assignmentData.userId, refused);
+      logger.error('Failed to create assignment:', error);
+      throw error;
+    }
   }
 
   async getAssignmentById(id: number): Promise<ShiftAssignment | null> {
@@ -340,7 +264,7 @@ export class AssignmentService {
    * in the system — it gains a row per person per shift, forever — and this
    * query joins it four ways. An unbounded `SELECT` here loads the entire
    * operational history into memory on a single request. Callers that need
-   * more than `MAX_UNPAGINATED_ROWS` must either narrow the filters or use
+   * more than the unpaginated limit must either narrow the filters or use
    * `?page`/`?pageSize`.
    *
    * WHY IT REFUSES INSTEAD OF TRUNCATING: silently returning the first N rows
@@ -375,19 +299,12 @@ export class AssignmentService {
       if (pagination) {
         query += ` ${limitOffsetClause(pagination)}`;
       } else {
-        // Fetch one row beyond the cap so an overflow is detectable rather
-        // than indistinguishable from an exactly-full page.
-        query += ` LIMIT ${MAX_UNPAGINATED_ROWS + 1}`;
+        query += ` ${UNPAGINATED_LIMIT}`;
       }
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
 
-      if (!pagination && rows.length > MAX_UNPAGINATED_ROWS) {
-        throw new ValidationError(
-          `Too many assignments match this query (more than ${MAX_UNPAGINATED_ROWS}). ` +
-            'Narrow the filters or request a page with ?page and ?pageSize.'
-        );
-      }
+      if (!pagination) assertNotCut(rows, 'assignments');
 
       return rows.map((row: any) => ({
         id: row.id,
@@ -433,12 +350,13 @@ export class AssignmentService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        if (snapshot) await lockOpenShifts(connection, [snapshot.shiftId]);
         await assertNoRecords(connection, 'sa.id', id);
         const [result] = await withShiftNotices(this.pool, connection, snapshot ? [snapshot.shiftId] : [], actorId, () =>
           connection.execute<ResultSetHeader>('DELETE FROM shift_assignments WHERE id = ?', [id])
         );
         if (result.affectedRows === 0) throw new NotFoundError('Assignment not found');
-        await connection.commit();
+        await commit(connection);
         logger.info(`Assignment deleted successfully: ${id}`);
         await this.audit.write({
           actorId: actorId ?? null,
@@ -465,7 +383,11 @@ export class AssignmentService {
 
       if (updateData.notes === undefined) return existing;
 
-      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
+      const { notes } = updateData;
+      await withTransaction(this.pool, async (conn) => {
+        await lockOpenShifts(conn, [existing.shiftId]);
+        await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
+      });
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');
@@ -487,8 +409,8 @@ export class AssignmentService {
     }
   }
 
-  async getAssignmentsByUser(userId: number, status?: string, draftUnitIds?: number[]): Promise<ShiftAssignment[]> {
-    return this.getAllAssignments({ userId, status, draftUnitIds });
+  async getAssignmentsByUser(userId: number, filters?: AssignmentFilters): Promise<ShiftAssignment[]> {
+    return this.getAllAssignments({ ...filters, userId });
   }
 
   async getAssignmentsByShift(shiftId: number, status?: string): Promise<ShiftAssignment[]> {
@@ -525,16 +447,6 @@ export class AssignmentService {
     return created;
   }
 
-  // ── Delegated to AssignmentValidator ──────────────────────────────────────
-
-  async checkConflicts(userId: number, date: string | Date, startTime: string, endTime: string): Promise<any[]> {
-    return this.validator.checkConflicts(userId, date, startTime, endTime);
-  }
-
-  async checkUserAvailability(userId: number, date: string): Promise<boolean> {
-    return this.validator.checkUserAvailability(userId, date);
-  }
-
   // ── Delegated to AssignmentOrchestrator ───────────────────────────────────
 
   async confirmAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
@@ -547,16 +459,13 @@ export class AssignmentService {
       description: `Assignment confirmed by user`,
       after: { status: 'confirmed' },
     });
-    const organizationName = await this.resolveOrganization(actorId);
-    if (organizationName) {
-      this.webhooks
-        .dispatch(organizationName, 'assignment.confirmed', {
-          assignmentId: id,
-          shiftId: result.shiftId,
-          userId: result.userId,
-        })
-        .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
-    }
+    this.webhooks
+      .dispatch('assignment.confirmed', {
+        assignmentId: id,
+        shiftId: result.shiftId,
+        userId: result.userId,
+      })
+      .catch((err) => logger.warn('Webhook dispatch failed for assignment.confirmed', { error: err }));
     return result;
   }
 

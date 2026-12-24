@@ -18,7 +18,9 @@ import { invalidateScheduleDependents } from './useSchedulePage';
 import {
   cancelTimeOff,
   createTimeOffRequest,
+  getLeaveUsage,
   getTimeOffRequests,
+  LeaveUsageQuery,
   TimeOffFilters,
 } from '../services/timeOffService';
 
@@ -32,6 +34,15 @@ export function useTimeOffQuery(filters: TimeOffFilters = {}, enabled = true) {
     queryKey: timeOffKeys.list(filters),
     queryFn: async (): Promise<TimeOffRequest[]> =>
       (await getTimeOffRequests(filters)).data ?? [],
+    enabled,
+  });
+}
+
+/** What a period would use of the leave of each year it touches. */
+export function useLeaveUsageQuery(query: LeaveUsageQuery, enabled: boolean) {
+  return useQuery({
+    queryKey: ['time-off', 'leave', query],
+    queryFn: async () => (await getLeaveUsage(query)).data ?? [],
     enabled,
   });
 }
