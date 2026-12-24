@@ -25,7 +25,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import type { ScheduleWithShifts } from '-scheduler/shared';
+import type { ScheduleWithShifts } from '@staff-scheduler/shared';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
