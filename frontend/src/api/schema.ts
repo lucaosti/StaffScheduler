@@ -1025,7 +1025,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        methodType: "totp" | "webauthn" | "email" | "sms";
+                        methodType: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1078,7 +1078,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1125,7 +1125,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1226,7 +1226,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1279,7 +1279,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1328,7 +1328,7 @@ export interface paths {
                         password: string;
                         code?: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1398,7 +1398,7 @@ export interface paths {
                         email: string;
                         password: string;
                         /** @enum {string} */
-                        methodType: "totp" | "webauthn" | "email" | "sms";
+                        methodType: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -3493,9 +3493,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -10048,9 +10049,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };

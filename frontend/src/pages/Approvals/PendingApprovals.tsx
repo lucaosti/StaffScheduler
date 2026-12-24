@@ -153,13 +153,16 @@ const PendingApprovals: React.FC = () => {
         </div>
       </div>
 
-      <DecisionModal
-        target={decisionTarget}
-        mode={decisionMode}
-        deciding={deciding}
-        onClose={() => setDecisionTarget(null)}
-        onConfirm={handleDecisionConfirm}
-      />
+      {decisionTarget && (
+        <DecisionModal
+          key={decisionTarget.id}
+          target={decisionTarget}
+          mode={decisionMode}
+          deciding={deciding}
+          onClose={() => setDecisionTarget(null)}
+          onConfirm={handleDecisionConfirm}
+        />
+      )}
     </div>
   );
 };

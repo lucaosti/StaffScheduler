@@ -226,9 +226,10 @@ Step-by-step recipes for adding an endpoint, a page or a migration are in
 | Frontend unit | jsdom, React Testing Library, mocked services or MSW | `cd frontend && npm test` | Frontend |
 | End to end | Playwright, real backend, seeded MySQL and Redis | `cd frontend && npm run test:e2e` | e2e |
 | Backup and restore | real dump, drop, restore | `backup-restore` workflow | weekly and on change |
+| Production stack | `docker-compose.yml` as deployed, in its own Compose project | `./scripts/smoke-deploy.sh` | Production stack |
 | Repository scripts | the audit gate's decision, the mobile build's API-URL check and native-plugin list, the resolved compose configuration (needs the Docker CLI, no daemon) | `npm run test:scripts` (root) | Backend |
-| Simulation harness | a seeded MySQL; not part of CI | `cd backend && npm run sim:run` | — |
 | Load, race and chaos | the demo-seeded stack behind the load balancer, k6 sessions, outages injected mid-load, invariants in MySQL; not part of CI | `backend/benchmarks/load/run.sh load\|race\|chaos` | — |
+| Simulation harness | a seeded MySQL and Redis; every actor over the real HTTP API; not part of CI | `cd backend && NODE_ENV=test npm run sim:run` | — |
 
 Details of the integration suite, the dead-code tools and the simulation
 harness are in
@@ -330,7 +331,8 @@ container's `node_modules` and build output stay in volumes. It runs, in order:
 madge, builds, OpenAPI and client drift), `backend` (coverage gate,
 `REQUIRE_ORTOOLS=1`), `frontend`, `timezones`, `migrations` (up, roll back
 every migration, reapply), `integration` (real MySQL), `seed` (twice) and
-`e2e` (Playwright, backend on Redis).
+`e2e` (Playwright, backend on Redis). The production stack is
+checked separately, on a host with Docker: `./scripts/smoke-deploy.sh`.
 
 The same steps on a host toolchain, for reference:
 
@@ -381,6 +383,7 @@ the gate is run on a host toolchain (the Docker gate runs both):
 | Backend | ruff on the solver, dependency audit, ESLint, knip, madge, type-check, build, OpenAPI drift, Jest with the coverage gate and `REQUIRE_ORTOOLS=1`, timezone matrix |
 | Frontend | dependency audit, ESLint, knip, `tsc --noEmit`, generated-client drift, Jest with coverage, timezone matrix, production build |
 | Frontend e2e (Playwright) [required] | MySQL and Redis services, migrations applied then rolled back and re-applied, backend integration suite, demo seed, Playwright against the running stack |
+| Production stack | `scripts/smoke-deploy.sh`: builds the production images from a clean clone |
 
 [`backup-restore.yml`](./workflows/backup-restore.yml) proves weekly that a
 backup restores. [`mobile-android-build.yml`](./workflows/mobile-android-build.yml)

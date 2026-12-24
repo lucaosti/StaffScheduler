@@ -2770,8 +2770,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -2807,8 +2806,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -2855,8 +2853,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -2932,8 +2929,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 }
@@ -2977,8 +2973,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3065,8 +3060,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -3122,8 +3116,7 @@
                     "enum": [
                       "totp",
                       "webauthn",
-                      "email",
-                      "sms"
+                      "email"
                     ]
                   }
                 },
@@ -5296,14 +5289,35 @@
                     "type": "string"
                   },
                   "phone": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "position": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "hourlyRate": {
-                    "type": "number",
-                    "minimum": 0
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "departmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
                   },
                   "isActive": {
                     "type": "boolean"
@@ -12711,14 +12725,35 @@
                     "type": "string"
                   },
                   "phone": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "position": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "hourlyRate": {
-                    "type": "number",
-                    "minimum": 0
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "departmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
                   },
                   "isActive": {
                     "type": "boolean"

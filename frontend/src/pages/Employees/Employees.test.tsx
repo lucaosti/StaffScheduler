@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
-import { createUserBody } from '@staff-scheduler/shared';
+import { createUserBody, updateUserBody } from '@staff-scheduler/shared';
 
 const mockGetEmployees = jest.fn();
 const mockCreateEmployee = jest.fn();
@@ -44,6 +44,8 @@ describe('<Employees />', () => {
           lastName: 'Lovelace',
           email: 'ada@example.com',
           department: 'Emergency Medicine',
+          departmentIds: [1, 3],
+          phone: '555-0100',
           position: 'Senior Physician',
           employeeType: 'full-time',
           hourlyRate: 55.5,
@@ -146,6 +148,46 @@ describe('<Employees />', () => {
     expect(confirmModal).toBeInTheDocument();
     await userEvent.click(within(confirmModal).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteEmployee).toHaveBeenCalled();
+  });
+
+  describe('editing', () => {
+    /** Edits Ada and returns what the page sent, after checking the server's schema accepts and keeps all of it. */
+    const editAda = async (change: () => Promise<void>) => {
+      render(<Employees />);
+      const row = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+      await userEvent.click(within(row).getByTitle(/edit employee/i));
+      await change();
+      await userEvent.click(screen.getByRole('button', { name: /update employee/i }));
+      const sent = JSON.parse(JSON.stringify(mockUpdateEmployee.mock.calls[0][1]));
+      expect(updateUserBody.parse(sent)).toEqual(sent);
+      return sent;
+    };
+
+    beforeEach(() => mockUpdateEmployee.mockClear());
+
+    it('sends the new primary department, keeping the others, and null for cleared fields', async () => {
+      const sent = await editAda(async () => {
+        await userEvent.selectOptions(screen.getByLabelText(/^department$/i), '2');
+        await userEvent.clear(screen.getByLabelText(/^phone$/i));
+        await userEvent.clear(screen.getByLabelText(/^position$/i));
+        await userEvent.clear(screen.getByLabelText(/^hourly rate/i));
+      });
+      expect(sent).toEqual({
+        employeeId: 'E-001',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        phone: null,
+        position: null,
+        hourlyRate: null,
+        departmentIds: [2, 3],
+      });
+    });
+
+    it('leaves the departments out when they were not changed', async () => {
+      const sent = await editAda(() => userEvent.type(screen.getByLabelText(/first name/i), '2'));
+      expect(sent).not.toHaveProperty('departmentIds');
+    });
   });
 
   it('shows the empty-state CTA when no employees exist', async () => {

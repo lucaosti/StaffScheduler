@@ -70,7 +70,7 @@ interface Fixtures {
   asgA: number; asgB: number;
   empA: number; empB: number; unassigned: number;
   toA: number; toB: number;
-  attB: number; loanB: number; cpB: number; skill: number; swapAB: number;
+  attB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
   onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number; changeB: number;
   unassigned2: number;
   /** A person in no org unit whom no probe ever places. */
@@ -140,7 +140,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
       ...failedRow,
     }],
     'GET /employees/{id}': [{ params: { id: f.empB } }],
-    'PUT /employees/{id}': [{ params: { id: f.empB }, body: { firstName: 'Moved' } }],
+    'PUT /employees/{id}': [
+      { params: { id: f.empB }, body: { firstName: 'Moved' } },
+      { params: { id: f.empA }, body: { departmentIds: [f.deptA, f.deptB] } },
+    ],
     'DELETE /employees/{id}': [{ params: { id: f.empB } }],
     'GET /employees/{id}/skills': [{ params: { id: f.empB } }],
     'POST /employees/{id}/skills': [{ params: { id: f.empB }, body: { skillId: f.skill, proficiencyLevel: 3 } }],
@@ -212,6 +215,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
 
     'PUT /users/{id}': [
       { params: { id: f.empB }, body: { firstName: 'Moved' } },
+      { params: { id: f.empA }, body: { departmentIds: [f.deptA, f.deptB] } },
     ],
     'DELETE /users/{id}': [{ params: { id: f.empB } }],
     'POST /users': [{
@@ -242,6 +246,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     ],
     'DELETE /departments/{id}/users/{userId}': [{ as: 'scopedAdmin', params: { id: f.deptB, userId: f.empB } }],
 
+    'GET /shift-swap/{id}': [{ params: { id: f.swapAB } }],
     // Approving a swap rewrites both assignments, so both must be the approver's.
     'POST /shift-swap/{id}/approve': [{ params: { id: f.swapAB }, body: {} }],
     'POST /shift-swap/{id}/decline': [{ params: { id: f.swapAB }, body: {} }],
@@ -325,6 +330,7 @@ const inUnitProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['GET /assignments/{id}', { params: { id: f.asgA }, status: 200 }],
   ['GET /employees/{id}', { params: { id: f.empA }, status: 200 }],
   ['GET /time-off/{id}', { params: { id: f.toA }, status: 200 }],
+  ['GET /shift-swap/{id}', { params: { id: f.swapA }, status: 200 }],
   ['GET /reports/hours-worked', { query: { startDate: D1, endDate: D2, departmentId: f.deptA }, status: 200 }],
   // A person who belongs nowhere may be placed in one's own unit.
   ['POST /org/units/{id}/members', { params: { id: f.unitA1 }, body: { userId: f.unassigned }, status: 201 }],
@@ -371,6 +377,11 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     'GET /employees': [{ leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) }],
     'GET /employees/export': [{ leaks: textLeaks }],
     'GET /time-off': [{ leaks: (r) => idsOf(r).includes(f.toB), has: (r) => idsOf(r).includes(f.toA) }],
+    'GET /shift-swap': [
+      { leaks: (r) => idsOf(r).includes(f.swapAB), has: (r) => idsOf(r).includes(f.swapA) },
+      // A party keeps seeing their own swap across units.
+      { as: 'employee', leaks: () => false, has: (r) => idsOf(r).includes(f.swapAB) },
+    ],
     'GET /time-off/export': [{ leaks: textLeaks }],
     'GET /attendance': [{ leaks: (r) => idsOf(r).includes(f.attB) }],
     'GET /attendance/export': [{ leaks: textLeaks }],
@@ -510,7 +521,7 @@ beforeAll(async () => {
      VALUES (?, ?, CURDATE() + INTERVAL 2 DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
     [schedA, deptA]
   );
-  await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shiftASoon, empA]);
+  const asgASoon = await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shiftASoon, empA]);
   const toA = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empA, D1, D1]);
   const toB = await insert(`INSERT INTO time_off_requests (user_id, start_date, end_date, type) VALUES (?, ?, ?, 'vacation')`, [empB, D1, D1]);
   const attB = await insert(`INSERT INTO attendance_records (user_id, clock_in, status) VALUES (?, '2031-03-05 09:00:00', 'pending')`, [empB]);
@@ -551,17 +562,19 @@ beforeAll(async () => {
      VALUES ('authz', ?, 'user', ?, '{}', 'approved')`,
     [empB, empB]
   );
-  const swapAB = await insert(
+  const swap = (requester: number, offered: number, target: number, wanted: number) => insert(
     `INSERT INTO shift_swap_requests (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
      VALUES (?, ?, ?, ?, 'pending')`,
-    [empA, asgA, empB, asgB]
+    [requester, offered, target, wanted]
   );
+  const swapA = await swap(empA, asgA, empA, asgASoon);
+  const swapAB = await swap(empA, asgA, empB, asgB);
   await insert(`INSERT INTO compliance_violations (user_id, code, message, detected_at) VALUES (?, 'AUTHZ_B', 'b', '2031-03-05 10:00:00')`, [empB]);
   await admin.query('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 3)', [empB, skill]);
 
   f = {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
-    empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapAB,
+    empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
     onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, changeB, unassigned2, loose, users,
   };
 
