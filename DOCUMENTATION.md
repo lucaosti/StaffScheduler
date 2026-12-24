@@ -1896,7 +1896,7 @@ Other assignments, attendance times, absences, approvals, contracts, unit member
 |---|---|
 | `privacy.notifications_months` | notifications, and emails, push messages and webhook deliveries that were sent or failed |
 | `privacy.attendance_months` | approved and rejected attendance records, by clock-in, only on days in an attendance period closed for the person, so hours nobody has closed are never deleted; the hours of the period stay |
-| `privacy.time_off_months` | decided or cancelled requests, by last day, with their approvals and the absence they created |
+| `privacy.time_off_months` | decided or cancelled requests that ended before this year, by last day, with their approvals and the absence they created |
 
 The audit trail has no period: its rows are immutable (`trg_audit_logs_no_delete`).
 

@@ -18,7 +18,7 @@ import { currencyCode, retentionMonths } from '../schemas';
 
 /** Settings are stored as text. */
 const numeric = (min: number, max: number) =>
-  z.string().trim().min(1, 'A number is required').pipe(z.coerce.number().min(min).max(max));
+  z.string().trim().min(1, 'A number is required').pipe(z.coerce.number<string>().min(min).max(max));
 
 interface Setting {
   schema: z.ZodType;

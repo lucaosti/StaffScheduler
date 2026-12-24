@@ -5963,6 +5963,13 @@ describe('personal data requests (#1036)', () => {
     expect(await deleteExpiredOnce(database.getPool())).toBe(0);
     expect((await setPeriod('time_off_months', '-1')).status).toBe(400);
 
+    // The leave of this year is still counted, however short the period is.
+    await admin.query('UPDATE time_off_requests SET start_date = MAKEDATE(YEAR(CURRENT_DATE), 1), end_date = MAKEDATE(YEAR(CURRENT_DATE), 1) WHERE id = ?', [timeOff]);
+    expect((await setPeriod('time_off_months', '1')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(1);
+    await admin.query("UPDATE time_off_requests SET start_date = '2020-03-09', end_date = '2020-03-10' WHERE id = ?", [timeOff]);
+
     expect((await setPeriod('time_off_months', '12')).status).toBe(200);
     await deleteExpiredOnce(database.getPool());
     expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(0);

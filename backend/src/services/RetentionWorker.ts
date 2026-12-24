@@ -48,12 +48,15 @@ const deleteAttendance = (pool: Pool, months: number): Promise<number> =>
     months
   );
 
-/** With the absence it created and its approvals, whose foreign keys refuse a plain delete. */
+/**
+ * With the absence it created and its approvals, whose foreign keys refuse a
+ * plain delete. The current year stays: the leave taken in it is counted from here.
+ */
 const deleteTimeOff = (pool: Pool, months: number): Promise<number> =>
   withTransaction(pool, async (conn) => {
     const [requests] = await conn.execute<RowDataPacket[]>(
       `SELECT id, unavailability_id FROM time_off_requests
-        WHERE status <> 'pending' AND end_date < CURRENT_DATE - INTERVAL ? MONTH
+        WHERE status <> 'pending' AND end_date < CURRENT_DATE - INTERVAL ? MONTH AND YEAR(end_date) < YEAR(CURRENT_DATE)
         LIMIT ${BATCH} FOR UPDATE SKIP LOCKED`,
       [months]
     );
