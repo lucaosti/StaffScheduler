@@ -1906,6 +1906,9 @@ logged in as the application's database user.
   the shared `backend_logs` volume and ships it to Loki, so logs are queryable in
   Grafana alongside the metrics.
 
+The backend also writes its log to the console, one JSON object per line, so
+`docker compose logs backend` works without this profile.
+
 The bundled profile leaves `METRICS_TOKEN` unset and relies on network isolation.
 To require a token, set `METRICS_TOKEN` and add a matching `authorization` block
 to `ops/prometheus/prometheus.yml`.
@@ -1970,8 +1973,17 @@ failures is visible only there and in the age of the newest dump.
    curl -fsS http://localhost:3001/api/v1/health
    ```
 
-To validate a backup **without** touching production data, point `DB_NAME` at a
-scratch database before running `restore.sh`.
+To validate a backup **without** touching production data, restore one of the
+dumps listed in step 1 into a scratch database. Name the file: `--latest` looks
+for dumps of the database it restores into. Connect as root, because the
+application user has no rights on any other database:
+
+```bash
+docker compose exec -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD=<MYSQL_ROOT_PASSWORD> \
+  backup /scripts/restore.sh /backups/staff_scheduler_YYYYMMDDTHHMMSSZ.sql.gz
+```
+
+Drop `restore_check` when done.
 
 **Restores are tested, not assumed.** The `.github/workflows/backup-restore.yml`
 job runs weekly (and whenever the backup scripts or migrations change): it applies
@@ -2048,6 +2060,32 @@ nginx configurations overwrote that header with their own `http`, so in
 production every API call was redirected, with or without TLS in front (#924).
 The backend cannot tell whether a deployment has TLS at all, so the redirect
 belongs to the proxy that does.
+
+### Time zone
+
+`TZ` in the root `.env` is the time zone of the organization, by its IANA name
+(`Europe/Rome`). MySQL, the backend and the seed all run in it. Without it, or
+with a name that does not exist, they run in UTC and report no error. To check:
+
+```bash
+docker compose exec mysql date
+docker compose exec backend node -p "new Date().toString()"
+```
+
+Shifts are stored as clock times and punches as moments. The day of a punch,
+late arrivals and "today" come from reading both in this zone, so set it before
+the first use.
+
+To change it later, edit `.env` and run `docker compose up --detach`. Shifts keep
+their clock times, so an 08:00 shift is still at 08:00, in the new zone. Punches
+keep their moment, so their clock time moves, and reports on past periods can
+change. Open sessions can expire earlier or later by the difference between the
+two zones.
+
+When summer time ends, one hour repeats. The database driver reads and writes
+clock times, so a punch within that hour can be off by one hour.
+
+A read replica must run in the same zone.
 
 ### Hardware-aware defaults
 

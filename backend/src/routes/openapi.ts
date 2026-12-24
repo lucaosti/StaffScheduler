@@ -37,7 +37,7 @@ const SPEC_PATH = path.join(__dirname, '..', '..', 'openapi', 'openapi.json');
  */
 const SWAGGER_INIT_JS = `window.onload = function () {
   window.ui = SwaggerUIBundle({
-    url: '../openapi.json',
+    url: 'openapi.json',
     dom_id: '#swagger-ui',
     deepLinking: true,
     layout: 'BaseLayout',
