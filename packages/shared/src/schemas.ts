@@ -840,17 +840,33 @@ export const updateShiftTemplateBody = z.object({
   requiredSkills,
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+const approverScope = z.enum([
+  'policy_owner',
+  'unit_manager',
+  'unit_manager_chain',
+  'unit_structure',
+  'company_role',
+  'company_user',
+  'responsibility_rule',
+]);
+export type ApproverScope = z.infer<typeof approverScope>;
+
 const approvalStepBody = z.object({
   stepOrder: z.number().int().min(1).max(127), // TINYINT
-  approverScope: z.enum(['policy_owner', 'unit_manager', 'unit_manager_chain', 'company_role', 'company_user']),
+  approverScope,
   approverRoleId: id.nullable().optional(),
   approverUserId: id.nullable().optional(),
+  approverPermissionCode: z.string().max(80).nullable().optional(),
   autoApproveForOwner: z.boolean().optional(),
   escalateAfterHours: count.min(1).nullable().optional(),
 });
 
+/** The request types that go through a workflow, one workflow each. */
+export const approvalChangeType = z.enum(['TimeOff.Request', 'Loan.Request', 'ShiftSwap.Request', 'Policy.Exception']);
+export type ApprovalChangeType = z.infer<typeof approvalChangeType>;
+
 export const createApprovalWorkflowBody = z.object({
-  changeType: z.string().min(1, 'changeType is required').max(80),
+  changeType: approvalChangeType,
   description: note.optional(),
   steps: z.array(approvalStepBody).min(1, 'At least one step is required'),
 });

@@ -431,6 +431,39 @@ describe('every fixture-free GET runs against the real schema', () => {
   );
 });
 
+describe('approval workflows', () => {
+  it('can each be saved back unchanged, whatever scope the seeds use (#1004)', async () => {
+    const cookie = await authCookie();
+    const list = async () => (await request(app).get('/api/v1/approval-workflows').set('Cookie', cookie)).body.data;
+    const comparable = (workflows: Array<{ changeType: string; steps: Array<Record<string, unknown>> }>) =>
+      workflows.map(({ changeType, steps }) => ({ changeType, steps: steps.map((s) => ({ ...s, id: null })) }));
+
+    const before = await list();
+    expect(before.length).toBeGreaterThan(0);
+    for (const { id, steps } of before) {
+      await request(app).put(`/api/v1/approval-workflows/${id}`).set('Cookie', cookie).send({ steps }).expect(200);
+    }
+    expect(comparable(await list())).toEqual(comparable(before));
+  });
+
+  it('can be deleted and created again, keeping the permission a responsibility rule is looked up by', async () => {
+    const cookie = await authCookie();
+    const { body } = await request(app).get('/api/v1/approval-workflows/Policy.Exception').set('Cookie', cookie).expect(200);
+    const { id, changeType, steps } = body.data;
+    const recreate = async (previousId: number, newSteps: unknown[]) => {
+      await request(app).delete(`/api/v1/approval-workflows/${previousId}`).set('Cookie', cookie).expect(200);
+      const res = await request(app).post('/api/v1/approval-workflows').set('Cookie', cookie).send({ changeType, steps: newSteps });
+      expect(res.status).toBe(201);
+      return res.body.data;
+    };
+
+    const step = { stepOrder: 1, approverScope: 'responsibility_rule', approverPermissionCode: 'policy.approve' };
+    const created = await recreate(id, [step]);
+    expect(created.steps).toEqual([expect.objectContaining(step)]);
+    await recreate(created.id, steps);
+  });
+});
+
 /**
  * Mutations, executed against the real schema.
  *
@@ -563,15 +596,6 @@ describe('mutations run against the real schema', () => {
         subjectType: 'department',
         permissionCode: 'schedule.read',
         responsibleOrgUnitId: orgUnitId,
-      }),
-    },
-    {
-      name: 'POST /approval-workflows',
-      method: 'post',
-      path: '/approval-workflows',
-      body: () => ({
-        changeType: unique('change_type').slice(0, 40),
-        steps: [{ stepOrder: 1, approverScope: 'unit_manager' }],
       }),
     },
     {

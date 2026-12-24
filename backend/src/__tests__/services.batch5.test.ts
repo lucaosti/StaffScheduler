@@ -198,7 +198,7 @@ describe('ApproverResolutionService.resolveFirstStep — unknown approver scope 
     const { pool, execute } = makePool();
     const workflowRow = {
       id: 1,
-      change_type: 'Test.Change',
+      change_type: 'Loan.Request',
       description: null,
       created_at: 't',
       updated_at: 't',
@@ -217,7 +217,7 @@ describe('ApproverResolutionService.resolveFirstStep — unknown approver scope 
       .mockResolvedValueOnce([[workflowRow], null] as Tuple) // getWorkflowByChangeType
       .mockResolvedValueOnce([[stepRow], null] as Tuple);    // hydrateWorkflow steps
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Test.Change', { actorUserId: 1 });
+    const result = await svc.resolveFirstStep('Loan.Request', { actorUserId: 1 });
     expect(result.approverUserId).toBeNull();
   });
 });
@@ -231,7 +231,7 @@ describe('ApproverResolutionService.resolveFirstStep — unit_manager_chain empt
     const { pool, execute } = makePool();
     const workflowRow = {
       id: 2,
-      change_type: 'Chain.Test',
+      change_type: 'Loan.Request',
       description: null,
       created_at: 't',
       updated_at: 't',
@@ -251,7 +251,7 @@ describe('ApproverResolutionService.resolveFirstStep — unit_manager_chain empt
       .mockResolvedValueOnce([[stepRow], null] as Tuple)     // hydrateWorkflow steps
       .mockResolvedValueOnce([[], null] as Tuple);           // findUnitManagerChain SELECT → empty
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Chain.Test', { actorUserId: 1, orgUnitId: 42 });
+    const result = await svc.resolveFirstStep('Loan.Request', { actorUserId: 1, orgUnitId: 42 });
     expect(result.approverUserId).toBeNull();
   });
 });

@@ -46,14 +46,16 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        changeType: string;
+                        /** @enum {string} */
+                        changeType: "TimeOff.Request" | "Loan.Request" | "ShiftSwap.Request" | "Policy.Exception";
                         description?: string;
                         steps: {
                             stepOrder: number;
                             /** @enum {string} */
-                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
+                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "unit_structure" | "company_role" | "company_user" | "responsibility_rule";
                             approverRoleId?: number | null;
                             approverUserId?: number | null;
+                            approverPermissionCode?: string | null;
                             autoApproveForOwner?: boolean;
                             escalateAfterHours?: number | null;
                         }[];
@@ -142,9 +144,10 @@ export interface paths {
                         steps?: {
                             stepOrder: number;
                             /** @enum {string} */
-                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
+                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "unit_structure" | "company_role" | "company_user" | "responsibility_rule";
                             approverRoleId?: number | null;
                             approverUserId?: number | null;
+                            approverPermissionCode?: string | null;
                             autoApproveForOwner?: boolean;
                             escalateAfterHours?: number | null;
                         }[];

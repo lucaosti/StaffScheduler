@@ -138,17 +138,15 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: 'skill_required', policyValue: { skillIds: [] } });
   if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
-  // Approval routing: a custom workflow.
+  // Approval routing: each type has one workflow, so this one is replaced by
+  // its equal, before anyone files a request that uses it.
   ok(await c.get('/approval-workflows'), 'workflow.list');
-  ok(await c.get('/approval-workflows/TimeOff.Request'), 'workflow.get');
-  const wf = await c.post<{ id: number }>('/approval-workflows', {
-    changeType: `Sim.Request.${tag}`,
-    description: '[SIM] custom workflow',
-    steps: [{ stepOrder: 1, approverScope: 'unit_manager', escalateAfterHours: 48 }],
-  });
-  if (ok(wf, 'workflow.create')) {
-    ok(await c.put(`/approval-workflows/${wf.body.data.id}`, { description: '[SIM] edited' }), 'workflow.update');
-    state.disposable.push(['DELETE', `/approval-workflows/${wf.body.data.id}`]);
+  const wf = await c.get<{ id: number; changeType: string; steps: unknown[] }>('/approval-workflows/Policy.Exception');
+  if (ok(wf, 'workflow.get')) {
+    const { id, changeType, steps } = wf.body.data;
+    ok(await c.delete(`/approval-workflows/${id}`), 'workflow.delete');
+    const again = await c.post<{ id: number }>('/approval-workflows', { changeType, steps });
+    if (ok(again, 'workflow.create')) ok(await c.put(`/approval-workflows/${again.body.data.id}`, { description: '[SIM] edited' }), 'workflow.update');
   }
 
   // Responsibility rules.
