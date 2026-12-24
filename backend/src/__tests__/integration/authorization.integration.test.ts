@@ -286,6 +286,7 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     // Approving a swap rewrites both assignments, so both must be the approver's.
     'POST /shift-swap/{id}/approve': [{ params: { id: f.swapAB }, body: {} }],
     'POST /shift-swap/{id}/decline': [{ params: { id: f.swapAB }, body: {} }],
+    'POST /shift-swap/open/{id}/claim': [{ params: { id: f.offerB }, body: { assignmentId: f.asgB } }],
 
     'GET /directory/users/{id}': [{ params: { id: f.empB } }],
     'GET /directory/users/{id}/vcard': [{ params: { id: f.empB } }],
@@ -375,7 +376,6 @@ const foreignOwnerProbes = (f: Fixtures): Record<string, Probe> => {
     'POST /shift-swap/{id}/respond': { params: { id: f.swapAB }, body: { accepted: true } },
     'POST /shift-swap/open': { body: { assignmentId: f.asgB }, status: 409 },
     'POST /shift-swap/open/{id}/cancel': { params: { id: f.offerB } },
-    'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 409 },
     'POST /time-off/{id}/cancel': { params: { id: f.toB } },
   };
 };
@@ -422,6 +422,7 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'PUT /settings/currency': { body: { currency: 'EUR' } },
     'PUT /settings/time-period': { body: { timePeriod: 'monthly' } },
     'GET /shift-swap/{id}': { params: { id: f.swapA } },
+    'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 404 },
     'GET /time-off/{id}': { params: { id: f.toA } },
     'GET /users/{id}': { params: { id: f.empA } },
     'PUT /users/{id}': { params: { id: f.empA }, body: { firstName: 'Moved' } },
@@ -1392,5 +1393,12 @@ describe('drafts are hidden from employees (#999)', () => {
     expect(await shiftsToday('employee')).toBe(shiftsBefore + 1);
     const confirmed = await call('employee', 'PATCH /assignments/{id}/confirm', { params: { id: draft.mine } });
     expect(confirmed.status).toBe(200);
+  });
+
+  it('lets a colleague of the unit claim an open offer, with their own shift only (#1171)', async () => {
+    const claim = (assignmentId: number) =>
+      call('employee', 'POST /shift-swap/open/{id}/claim', { params: { id: live.offer }, body: { assignmentId } });
+    expect((await claim(draft.theirs)).status).toBe(409);
+    expect((await claim(live.mine)).status).toBe(201);
   });
 });

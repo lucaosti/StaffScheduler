@@ -140,12 +140,11 @@ describe('ShiftSwapOfferService.createOpenOffer', () => {
 });
 
 describe('ShiftSwapOfferService.listOpenOffers', () => {
-  it('returns an empty list without querying when the caller has no visible org units', async () => {
+  it('matches no offer when the caller has no visible org units', async () => {
     const { pool, execute } = makePool();
     const svc = makeOfferService(pool);
-    const offers = await svc.listOpenOffers(7, []);
-    expect(offers).toEqual([]);
-    expect(execute).not.toHaveBeenCalled();
+    expect(await svc.listOpenOffers(7, [])).toEqual([]);
+    expect(execute.mock.calls[0][0]).toMatch(/1 = 0/);
   });
 
   it('scopes the query to the caller org units and excludes their own offers', async () => {
@@ -168,8 +167,8 @@ describe('ShiftSwapOfferService.listOpenOffers', () => {
     expect(offers[0].userName).toBe('Jane Doe');
     const [sql, params] = execute.mock.calls[0];
     expect(sql).toMatch(/o\.user_id != \?/);
-    expect(sql).toMatch(/org_unit_id IN \(1,2\)/);
-    expect(params).toEqual([7]);
+    expect(sql).toMatch(/org_unit_id IN \(\?, \?\)/);
+    expect(params).toEqual([1, 2, 7]);
   });
 
   it('restricts to the caller own offers when mine is true', async () => {
@@ -179,15 +178,6 @@ describe('ShiftSwapOfferService.listOpenOffers', () => {
     await svc.listOpenOffers(7, [], true);
     const [sql] = execute.mock.calls[0];
     expect(sql).toMatch(/o\.user_id = \?/);
-  });
-
-  it('does not scope by org unit when unrestricted', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const svc = makeOfferService(pool);
-    await svc.listOpenOffers(7, null);
-    const [sql] = execute.mock.calls[0];
-    expect(sql).toMatch(/o\.user_id != \?/);
     expect(sql).not.toMatch(/org_unit_id/);
   });
 });
@@ -256,21 +246,21 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = makeOfferService(pool);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow('Open shift offer not found');
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow('Open shift offer not found');
   });
 
   it('throws when the offer is not open', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[offerRow({ status: 'claimed' })], null] as Tuple);
     const svc = makeOfferService(pool);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow(/Cannot claim offer in status/);
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/Cannot claim offer in status/);
   });
 
   it('refuses a caller claiming their own offer', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[offerRow({ user_id: 9 })], null] as Tuple);
     const svc = makeOfferService(pool);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow('cannot claim your own open offer');
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow('cannot claim your own open offer');
   });
 
   it('throws when the claimer assignment does not exist', async () => {
@@ -279,7 +269,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       .mockResolvedValueOnce([[offerRow()], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
     const svc = makeOfferService(pool);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow('Claimer assignment not found');
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow('Claimer assignment not found');
   });
 
   it('throws when the claimer does not own the offered assignment', async () => {
@@ -288,7 +278,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       .mockResolvedValueOnce([[offerRow()], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 200, user_id: 999 }], null] as Tuple);
     const svc = makeOfferService(pool);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow('Claimer does not own the offered assignment');
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow('Claimer does not own the offered assignment');
   });
 
   it('refuses upfront when no approver can be resolved for the offer owner', async () => {
@@ -298,7 +288,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
       .mockResolvedValueOnce([[{ id: 200, user_id: 9 }], null] as Tuple);
     const svc = makeOfferService(pool);
     spyWorkflowResolution(svc, false);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow(/No approver could be resolved/);
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/No approver could be resolved/);
   });
 
   it('diagnoses a concurrent claim on the same offer', async () => {
@@ -309,7 +299,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     conn.execute.mockResolvedValueOnce([[{ status: 'claimed' }], null]); // locked re-check
     const svc = makeOfferService(pool);
     spyWorkflowResolution(svc);
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow(/Cannot claim offer in status/);
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/Cannot claim offer in status/);
     expect(conn.rollback).toHaveBeenCalled();
   });
 
@@ -327,7 +317,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     const internals = spyWorkflowResolution(svc);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
-    await expect(svc.claimOpenOffer(1, 9, 200)).rejects.toThrow(/approver resolution changed/);
+    await expect(svc.claimOpenOffer(1, 9, 200, [3])).rejects.toThrow(/approver resolution changed/);
 
     const revertOffer = execute.mock.calls.find((c) =>
       String(c[0]).includes("UPDATE shift_swap_offers SET status = 'open'")
@@ -351,7 +341,7 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 900, autoApprove: true } as never);
     const approve = jest.spyOn(swaps, 'approve').mockResolvedValue({ id: 501, status: 'approved' } as never);
 
-    expect((await svc.claimOpenOffer(1, 9, 200)).status).toBe('approved');
+    expect((await svc.claimOpenOffer(1, 9, 200, [3])).status).toBe('approved');
     expect(approve).toHaveBeenCalledWith(501, offerRow().user_id, expect.stringContaining('auto-approved'));
   });
 
@@ -369,9 +359,11 @@ describe('ShiftSwapOfferService.claimOpenOffer', () => {
     const internals = spyWorkflowResolution(svc);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 900 } as never);
 
-    const created = await svc.claimOpenOffer(1, 9, 200, 'happy to take this one');
+    const created = await svc.claimOpenOffer(1, 9, 200, [3], 'happy to take this one');
     expect(created.id).toBe(501);
     expect(created.status).toBe('pending');
+    expect(execute.mock.calls[0][0]).toMatch(/d\.org_unit_id IN \(\?\)/);
+    expect(execute.mock.calls[0][1]).toEqual([1, 3]);
     expect(conn.commit).toHaveBeenCalled();
   });
 });

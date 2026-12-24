@@ -383,7 +383,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /shift-swap/open': self('offers within the caller\'s units'),
   'POST /shift-swap/open': self('the caller must own the offered assignment'),
   'POST /shift-swap/open/{id}/cancel': self('the offerer only'),
-  'POST /shift-swap/open/{id}/claim': self('the caller must own the assignment they give in exchange'),
+  'POST /shift-swap/open/{id}/claim': owned('someone in the units that see the offer, giving an assignment of their own'),
 
   'GET /shifts': filtered('schedule.read'),
   'GET /shifts/export': filtered('schedule.read'),
