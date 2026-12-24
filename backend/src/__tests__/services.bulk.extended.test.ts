@@ -444,9 +444,8 @@ describe('ShiftSwapService', () => {
   };
 
   it('create rejects when requester assignment missing', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute.mockResolvedValueOnce([[], null]);
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null]);
     const svc = new ShiftSwapService(pool, noopNotifications);
     await expect(
       svc.create({ requesterUserId: 1, requesterAssignmentId: 10, targetAssignmentId: 20 })
@@ -454,9 +453,8 @@ describe('ShiftSwapService', () => {
   });
 
   it('create rejects when requester does not own the assignment', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found
-    conn.execute.mockResolvedValueOnce([[{ id: 10, user_id: 99 }], null]);
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ id: 10, user_id: 99 }], null]);
     const svc = new ShiftSwapService(pool, noopNotifications);
     await expect(
       svc.create({ requesterUserId: 1, requesterAssignmentId: 10, targetAssignmentId: 20 })
@@ -464,9 +462,8 @@ describe('ShiftSwapService', () => {
   });
 
   it('create rejects when target assignment missing or same user', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found
-    conn.execute
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[], null]);
     const svc = new ShiftSwapService(pool, noopNotifications);
@@ -474,8 +471,7 @@ describe('ShiftSwapService', () => {
       svc.create({ requesterUserId: 1, requesterAssignmentId: 10, targetAssignmentId: 20 })
     ).rejects.toThrow(/Target assignment not found/);
 
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found
-    conn.execute
+    execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 1 }], null]);
     await expect(
@@ -484,13 +480,12 @@ describe('ShiftSwapService', () => {
   });
 
   it('create happy path', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([{ insertId: 1 }, null]);
-    execute
+      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
+      .mockResolvedValueOnce([{ insertId: 1 }, null])
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null] as Tuple); // audit.write
     const svc = new ShiftSwapService(pool, noopNotifications);
@@ -503,14 +498,14 @@ describe('ShiftSwapService', () => {
     expect(out.id).toBe(1);
   });
 
-  it('create throws when post-commit fetch is empty', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute
+  it('create throws when the created row cannot be read back', async () => {
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 10, user_id: 1 }], null])
       .mockResolvedValueOnce([[{ id: 20, user_id: 2 }], null])
-      .mockResolvedValueOnce([{ insertId: 1 }, null]);
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
+      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
+      .mockResolvedValueOnce([{ insertId: 1 }, null])
+      .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new ShiftSwapService(pool, noopNotifications);
     await expect(
       svc.create({ requesterUserId: 1, requesterAssignmentId: 10, targetAssignmentId: 20 })
