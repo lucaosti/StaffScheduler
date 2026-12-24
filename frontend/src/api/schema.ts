@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires at the level it asks of everyone.
+         * @description Returns the active members of the shift's department and the people on loan to its org unit that day, apart from those already on the shift. The people an assignment would accept come first, with a null `unavailableReason`. The others follow, with the reason the assignment would be refused for: an absence, a missing skill, an overlapping shift, a shift already full or a working-time limit.
          */
         get: {
             parameters: {
@@ -516,7 +516,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description List of available employees. */
+                /** @description The people to choose from, those who fit first. */
                 200: {
                     headers: {
                         [name: string]: unknown;
