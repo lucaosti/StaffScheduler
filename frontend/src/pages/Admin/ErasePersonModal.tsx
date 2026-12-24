@@ -11,7 +11,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { eraseUserBody } from '@staff-scheduler/shared';
 import FormModal from '../../components/FormModal';
-import { useUserAccountMutations } from '../../hooks/useUserAccounts';
+import { useFreedShiftsText, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import type { UserAccount } from '../../services/userAccountService';
 
 interface Props {
@@ -22,6 +22,7 @@ interface Props {
 const ErasePersonModal: React.FC<Props> = ({ account, onClose }) => {
   const { t } = useTranslation();
   const { erase } = useUserAccountMutations();
+  const freedShifts = useFreedShiftsText(account.id);
   const fullName = `${account.firstName} ${account.lastName}`.trim();
   const {
     register,
@@ -47,6 +48,7 @@ const ErasePersonModal: React.FC<Props> = ({ account, onClose }) => {
       onClose={onClose}
     >
       <p>{t('admin.userAccounts.erase.warning')}</p>
+      <p>{freedShifts}</p>
       <label htmlFor="erase-name" className="form-label">{t('admin.userAccounts.erase.name', { name: fullName })}</label>
       <input
         id="erase-name"

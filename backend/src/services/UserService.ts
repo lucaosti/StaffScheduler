@@ -9,7 +9,7 @@
  * `deleteUser` is a soft delete (`is_active = 0`): users are referenced by
  * assignments, audit entries and approval history, so a real DELETE would
  * either cascade through data that must stay for the record or leave
- * orphaned foreign keys.
+ * orphaned foreign keys. A deactivation cancels the assignments still ahead.
  *
  * Every mutation writes an `AuditLogService` entry — this service owns user
  * accounts, so create/update/delete here always change something worth being
@@ -30,6 +30,7 @@ import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } fro
 import { logger } from '../config/logger';
 import { config } from '../config';
 import { AuditLogService } from './AuditLogService';
+import { cancelFutureAssignments, countFutureShifts } from './futureShifts';
 import { memberCondition } from './access/AccessPolicy';
 import { PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { RefreshTokenService } from './RefreshTokenService';
@@ -350,6 +351,8 @@ export class UserService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        const cancelledAssignments =
+          userData.isActive === false ? await cancelFutureAssignments(connection, id) : undefined;
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -461,7 +464,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User updated: ${updatedUser.email}`,
-          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive },
+          after: { email: updatedUser.email, firstName: updatedUser.firstName, lastName: updatedUser.lastName, isActive: updatedUser.isActive, cancelledAssignments },
         });
         return updatedUser;
       } catch (error) {
@@ -502,6 +505,7 @@ export class UserService {
         await connection.beginTransaction();
         const [exists] = await connection.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ? LIMIT 1', [id]);
         if ((exists as RowDataPacket[]).length === 0) throw new NotFoundError('User not found');
+        const cancelledAssignments = await cancelFutureAssignments(connection, id);
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
@@ -515,6 +519,7 @@ export class UserService {
           entityType: 'user',
           entityId: id,
           description: `User deactivated: ${id}`,
+          after: { cancelledAssignments },
         });
         return true;
       } catch (error) {
@@ -523,6 +528,11 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** How many shifts deactivating or erasing the person would leave without them. */
+  countFutureShifts(id: number): Promise<number> {
+    return countFutureShifts(this.pool, id);
   }
 
   /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */

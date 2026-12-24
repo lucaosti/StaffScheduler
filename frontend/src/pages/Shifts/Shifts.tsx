@@ -78,6 +78,8 @@ const Shifts: React.FC = () => {
   const shifts = useMemo(() => shiftsQuery.data?.shifts ?? [], [shiftsQuery.data]);
   const staffingShift = canAssign && shifts.find((shift) => String(shift.id) === searchParams.get('staff'));
   const schedules = shiftsQuery.data?.schedules ?? [];
+  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
+  const archivedIds = new Set(schedules.filter((schedule) => schedule.status === 'archived').map((schedule) => schedule.id));
   const departments = useMemo(() => shiftsQuery.data?.departments ?? [], [shiftsQuery.data]);
   const submitting = saveShift.isPending;
 
@@ -128,6 +130,7 @@ const Shifts: React.FC = () => {
 
     const scheduleIdRaw = formData.get('scheduleId') as string;
     const departmentIdRaw = formData.get('departmentId') as string;
+    const templateIdRaw = formData.get('templateId') as string;
     const date = formData.get('date') as string;
     const startTime = formData.get('startTime') as string;
     const endTime = formData.get('endTime') as string;
@@ -165,6 +168,7 @@ const Shifts: React.FC = () => {
                 ...fields,
                 scheduleId: Number(scheduleIdRaw),
                 departmentId: Number(departmentIdRaw),
+                templateId: Number(templateIdRaw) || undefined,
                 notes: notes || undefined,
               },
             }
@@ -199,7 +203,7 @@ const Shifts: React.FC = () => {
             <button
               className="btn btn-primary"
               type="button"
-              disabled={schedules.length === 0 || departments.length === 0}
+              disabled={openSchedules.length === 0}
               onClick={() => {
                 setFormError(null);
                 setEditingShift(null);
@@ -272,6 +276,7 @@ const Shifts: React.FC = () => {
           shifts={filteredShifts}
           departmentNameById={departmentNameById}
           searchTerm={searchTerm}
+          archivedScheduleIds={archivedIds}
           onEdit={(shift) => {
             setFormError(null);
             setEditingShift(shift);
@@ -284,7 +289,7 @@ const Shifts: React.FC = () => {
             setEditingShift(null);
             setShowAddModal(true);
           }}
-          hasSchedules={schedules.length > 0}
+          hasSchedules={openSchedules.length > 0}
         />
       </QueryState>
 
@@ -292,8 +297,7 @@ const Shifts: React.FC = () => {
         <ShiftModal
           key={editingShift?.id}
           editingShift={editingShift}
-          schedules={schedules}
-          departments={departments}
+          schedules={openSchedules}
           submitting={submitting}
           formError={formError}
           onClose={() => {
@@ -329,7 +333,10 @@ const Shifts: React.FC = () => {
                 />
               </div>
               <div className="modal-body">
-                <ShiftAssignmentPanel shiftId={Number(staffingShift.id)} canManage={canAssign} />
+                <ShiftAssignmentPanel
+                  shiftId={Number(staffingShift.id)}
+                  canManage={canAssign && !archivedIds.has(Number(staffingShift.scheduleId))}
+                />
               </div>
             </div>
           </div>

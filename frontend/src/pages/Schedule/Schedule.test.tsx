@@ -1,6 +1,8 @@
 import { cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { createShiftsFromTemplateBody } from '@staff-scheduler/shared';
+import { ApiError } from '../../services/apiUtils';
 import { toLocalDateString } from '../../utils/format';
 import type { ScheduleWithShifts } from '../../types';
 
@@ -17,6 +19,8 @@ const mockArchive = jest.fn();
 const mockGetEmployees = jest.fn();
 const mockGetShifts = jest.fn();
 const mockGetDepartments = jest.fn();
+const mockGetShiftTemplates = jest.fn();
+const mockCreateShiftsFromTemplate = jest.fn();
 
 jest.mock('../../services/scheduleService', () => ({
   __esModule: true,
@@ -39,6 +43,8 @@ jest.mock('../../services/employeeService', () => ({
 jest.mock('../../services/shiftService', () => ({
   __esModule: true,
   getShifts: (...args: unknown[]) => mockGetShifts(...args),
+  getShiftTemplates: (...args: unknown[]) => mockGetShiftTemplates(...args),
+  createShiftsFromTemplate: (...args: unknown[]) => mockCreateShiftsFromTemplate(...args),
 }));
 
 jest.mock('../../services/departmentService', () => ({
@@ -51,7 +57,7 @@ jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
 }));
 
-const ALL_CODES = ['schedule.read', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
+const ALL_CODES = ['schedule.read', 'shift.manage', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
 
 const Schedule = require('./Schedule').default;
 
@@ -259,7 +265,8 @@ describe('<Schedule />', () => {
       expect(await within(screen.getByRole('dialog')).findByText('Period taken')).toBeInTheDocument();
     });
 
-    it('copies it to a period the planner chooses', async () => {
+    it('copies it to a period the planner chooses, and says which shifts were left out', async () => {
+      mockDuplicateSchedule.mockResolvedValue(ok({ id: 2, skippedShifts: 3 }));
       await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
       expect(screen.getByLabelText('Start Date *')).toHaveValue('');
 
@@ -272,6 +279,7 @@ describe('<Schedule />', () => {
           name: 'May', startDate: '2026-06-01', endDate: '2026-06-30',
         })
       );
+      expect(await screen.findByText(/Shifts not copied because their day is outside the new period: 3\./)).toBeInTheDocument();
     });
 
     it('deletes it only once confirmed', async () => {
@@ -337,6 +345,86 @@ describe('<Schedule />', () => {
     const cells = within(shiftRow).getAllByRole('cell');
     expect(within(cells[thursdayIndex]).getByText('Grace Hopper')).toBeInTheDocument();
     expect(within(cells[sundayIndex]).queryByText('Grace Hopper')).not.toBeInTheDocument();
+  });
+
+  describe('filling a schedule from a template (#753)', () => {
+    beforeEach(() => {
+      mockGetSchedules.mockResolvedValue(
+        ok([{ id: 1, name: 'May', startDate: '2026-05-04', endDate: '2026-05-17', status: 'draft', departmentId: 10 }])
+      );
+      mockGetShiftTemplates.mockResolvedValue(
+        ok([
+          { id: 3, name: 'Morning', departmentId: 10, startTime: '07:00:00', endTime: '15:00:00' },
+          { id: 4, name: 'Elsewhere', departmentId: 20, startTime: '07:00:00', endTime: '15:00:00' },
+        ])
+      );
+      mockCreateShiftsFromTemplate.mockReset();
+    });
+
+    const openModal = async () => {
+      render(<Schedule />);
+      await userEvent.click(await screen.findByRole('button', { name: /from template/i }));
+      const modal = within(screen.getByRole('dialog', { name: /fill "may"/i }));
+      await modal.findByRole('option', { name: 'Morning (07:00 - 15:00)' });
+      return modal;
+    };
+
+    it('sends the chosen days within the period and reports what was created and skipped', async () => {
+      mockCreateShiftsFromTemplate.mockResolvedValue(ok({ shiftIds: [1, 2, 3], skippedDates: ['2026-05-06'] }));
+      const modal = await openModal();
+      expect(modal.queryByRole('option', { name: /elsewhere/i })).not.toBeInTheDocument();
+      // Two weeks of the preselected Monday to Friday, then one without Fridays.
+      expect(modal.getByText(/shifts to create: 10\./i)).toBeInTheDocument();
+      fireEvent.change(modal.getByLabelText(/end date/i), { target: { value: '2026-05-10' } });
+      await userEvent.click(modal.getByLabelText('Fri'));
+      expect(modal.getByText(/shifts to create: 4\./i)).toBeInTheDocument();
+
+      await userEvent.selectOptions(modal.getByLabelText(/template/i), '3');
+      await userEvent.click(modal.getByRole('button', { name: /create shifts/i }));
+
+      expect(await screen.findByText(/shifts created: 3\. .*: 1\./i)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const [scheduleId, body] = mockCreateShiftsFromTemplate.mock.calls[0];
+      expect(scheduleId).toBe(1);
+      expect(createShiftsFromTemplateBody.parse(body)).toEqual({
+        templateId: 3,
+        startDate: '2026-05-04',
+        endDate: '2026-05-10',
+        daysOfWeek: [1, 2, 3, 4],
+      });
+    });
+
+    it('sends nothing without a template, outside the period or without a weekday', async () => {
+      const modal = await openModal();
+      const submit = () => userEvent.click(modal.getByRole('button', { name: /create shifts/i }));
+      await submit();
+
+      await userEvent.selectOptions(modal.getByLabelText(/template/i), '3');
+      fireEvent.change(modal.getByLabelText(/end date/i), { target: { value: '2026-05-18' } });
+      await submit();
+
+      fireEvent.change(modal.getByLabelText(/end date/i), { target: { value: '2026-05-17' } });
+      for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await userEvent.click(modal.getByLabelText(day));
+      await submit();
+
+      expect(await modal.findByText(/choose at least one weekday/i)).toBeInTheDocument();
+      expect(mockCreateShiftsFromTemplate).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's refusal and keeps the form open", async () => {
+      mockCreateShiftsFromTemplate.mockRejectedValue(new ApiError('Only a draft can be filled'));
+      const modal = await openModal();
+      await userEvent.selectOptions(modal.getByLabelText(/template/i), '3');
+      await userEvent.click(modal.getByRole('button', { name: /create shifts/i }));
+      expect(await modal.findByText('Only a draft can be filled')).toBeInTheDocument();
+    });
+
+    it('is not offered without shift.manage', async () => {
+      mockPermissions = ['schedule.read'];
+      render(<Schedule />);
+      expect(await screen.findByText('May')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /from template/i })).not.toBeInTheDocument();
+    });
   });
 
   // #844: only `schedules[0]`'s assignments were loaded, so a week staffed

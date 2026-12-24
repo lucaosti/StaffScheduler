@@ -25,6 +25,7 @@ import { useSchedulePageData, useScheduleShifts } from '../../hooks/useScheduleP
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
+import FillFromTemplateModal from '../Schedule/FillFromTemplateModal';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
 import ReplanReviewModal from '../Schedule/ReplanReviewModal';
@@ -51,6 +52,7 @@ const Schedule: React.FC = () => {
   const canManage = can(user, 'schedule.manage');
   const canGenerate = can(user, 'schedule.optimize');
   const canPublish = can(user, 'schedule.publish');
+  const canFill = can(user, 'shift.manage');
   const canAssign = can(user, 'assignment.manage');
   // The review lists the proposals (optimize) and the live assignments, and ends in a decision (publish).
   const canReviewReplan = canGenerate && canPublish && canAssign;
@@ -162,6 +164,7 @@ const Schedule: React.FC = () => {
   }, [monthShifts]);
 
   const todayKey = toLocalDateString(new Date());
+  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
 
   return (
     <div className="container-fluid py-4 schedule-page">
@@ -195,8 +198,8 @@ const Schedule: React.FC = () => {
                 <button
                   className="btn btn-success"
                   type="button"
-                  disabled={schedules.length === 0}
-                  onClick={() => actions.openGenerateModal(schedules[0]?.id ?? null)}
+                  disabled={openSchedules.length === 0}
+                  onClick={() => actions.openGenerateModal(openSchedules[0]?.id ?? null)}
                 >
                   <i className="bi bi-magic me-2" aria-hidden="true"></i>
                   {t('schedule.generate')}
@@ -311,6 +314,7 @@ const Schedule: React.FC = () => {
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
           <ScheduleList
             schedules={schedules}
+            onFillFromTemplate={canFill ? actions.openFillModal : undefined}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}
@@ -333,9 +337,19 @@ const Schedule: React.FC = () => {
         onSubmit={actions.handleSaveSchedule}
       />
 
+      {actions.scheduleToFill && (
+        <FillFromTemplateModal
+          schedule={actions.scheduleToFill}
+          isFilling={actions.isFilling}
+          fillError={actions.fillError}
+          onClose={actions.closeFillModal}
+          onSubmit={actions.handleFillFromTemplate}
+        />
+      )}
+
       <GenerateScheduleModal
         show={actions.showGenerateModal}
-        schedules={schedules}
+        schedules={openSchedules}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
         generateError={actions.generateError}

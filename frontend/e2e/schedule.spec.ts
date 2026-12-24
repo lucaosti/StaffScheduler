@@ -82,3 +82,42 @@ test('the week grid names the people on a shift', async ({ page }) => {
   await page.goto('/schedule');
   await expect(page.getByRole('table').locator('.badge.bg-success').first()).toHaveText(/\S+ \S+/);
 });
+
+// A department of its own keeps the period free in every project and retry.
+test('a planner fills a week from a template and sees the shifts in the grid', async ({ page }) => {
+  const name = `E2E template ${Date.now().toString(36)}`;
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() - date.getDay() + offset);
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  };
+  const department = await page.request.post('/api/v1/departments', { data: { name } });
+  expect(department.status()).toBe(201);
+  const departmentId = (await department.json()).data.id;
+  const template = await page.request.post('/api/v1/shifts/templates', {
+    data: { name, departmentId, startTime: '07:00', endTime: '15:00', minStaff: 1, maxStaff: 2 },
+  });
+  expect(template.status()).toBe(201);
+
+  await page.goto('/schedule');
+  await page.getByTestId('open-create-schedule').click();
+  const create = page.getByRole('dialog', { name: /create schedule/i });
+  await create.getByLabel(/^name/i).fill(name);
+  await create.getByLabel(/start date/i).fill(day(0));
+  await create.getByLabel(/end date/i).fill(day(6));
+  await create.getByLabel(/^department/i).selectOption({ label: name });
+  await create.getByRole('button', { name: /create schedule/i }).click();
+  await expect(create).toBeHidden();
+
+  await page.locator('.card', { hasText: name }).getByRole('button', { name: /from template/i }).click();
+  const fill = page.getByRole('dialog', { name: /from a template/i });
+  await fill.getByLabel(/^template/i).selectOption({ label: `${name} (07:00 - 15:00)` });
+  await fill.getByRole('button', { name: /create shifts/i }).click();
+  await expect(page.getByText(/shifts created: 5\./i)).toBeVisible();
+
+  await page.locator('select').selectOption({ label: name });
+  const rows = page.getByRole('table').locator('tbody tr');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText(day(1));
+  await expect(rows.first()).toContainText('07:00 - 15:00');
+});

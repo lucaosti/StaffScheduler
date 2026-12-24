@@ -94,12 +94,12 @@ export function useDepartmentsQuery() {
   });
 }
 
-/** Delete an employee, then refresh every employees list. */
+/** Delete an employee, then refresh everything: the freed shifts show on many pages. */
 export function useDeleteEmployee() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number | string) => employeeService.deleteEmployee(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: employeeKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 }
 

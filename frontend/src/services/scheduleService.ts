@@ -61,7 +61,7 @@ export const createSchedule = (params: CreateScheduleParams): Promise<ApiRespons
 
 export const updateSchedule = (
   id: string | number,
-  params: Partial<CreateScheduleParams>
+  params: Partial<Omit<CreateScheduleParams, 'departmentId'>>
 ): Promise<ApiResponse<Schedule>> =>
   apiClient.put<Schedule, '/schedules/{id}'>(
     '/schedules/{id}',
@@ -69,7 +69,6 @@ export const updateSchedule = (
       name: params.name,
       startDate: params.startDate,
       endDate: params.endDate,
-      departmentId: params.departmentId !== undefined ? Number(params.departmentId) : undefined,
       notes: resolveNotes(params),
     },
     { params: { id: Number(id) } }
@@ -79,8 +78,8 @@ export const updateSchedule = (
 export const duplicateSchedule = (
   id: string | number,
   body: { name: string; startDate: string; endDate: string }
-): Promise<ApiResponse<Schedule>> =>
-  apiClient.post<Schedule, '/schedules/{id}/duplicate'>('/schedules/{id}/duplicate', body, {
+): Promise<ApiResponse<Schedule & { skippedShifts: number }>> =>
+  apiClient.post<Schedule & { skippedShifts: number }, '/schedules/{id}/duplicate'>('/schedules/{id}/duplicate', body, {
     params: { id: Number(id) },
   });
 

@@ -38,7 +38,6 @@ test('a manager plans a week and the assigned person sees the shift', async ({ b
     await page.getByRole('button', { name: 'Add New Shift' }).click();
     const shiftModal = page.getByRole('dialog', { name: 'Add New Shift' });
     await shiftModal.getByLabel('Schedule *').selectOption({ label: name });
-    await shiftModal.getByLabel('Department *').selectOption({ label: 'Emergency' });
     await shiftModal.getByLabel('Date *').fill(day);
     await shiftModal.getByLabel('Start Time *').fill('08:30');
     await shiftModal.getByLabel('End Time *').fill('16:30');

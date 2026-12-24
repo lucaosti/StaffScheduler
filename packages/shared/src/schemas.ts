@@ -386,7 +386,6 @@ export const updateScheduleBody = z.strictObject({
   name: name.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-  departmentId: id.optional(),
   notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);

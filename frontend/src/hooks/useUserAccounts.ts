@@ -9,10 +9,12 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import {
   createUserAccount,
   deactivateUserAccount,
   erasePersonalData,
+  getUserAccount,
   getUserAccounts,
   inviteUserAccount,
   UserAccount,
@@ -33,9 +35,25 @@ export function useUserAccountsQuery(filters: UserFilters = {}, enabled = true) 
   });
 }
 
+/** What ending an account does to the shifts ahead of its person, for the confirmation. */
+export function useFreedShiftsText(id: number | undefined): string {
+  const { t } = useTranslation();
+  const { data: shifts } = useQuery({
+    queryKey: [...accountKeys.all, id, 'future-shifts'],
+    queryFn: async () => (await getUserAccount(id!)).data!.futureShifts,
+    enabled: id !== undefined,
+    staleTime: 0,
+  });
+  return shifts === undefined
+    ? t('admin.userAccounts.freedShiftsUnknown')
+    : t('admin.userAccounts.freedShifts', { shifts });
+}
+
 export function useUserAccountMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: accountKeys.all });
+  // The freed shifts show on the schedule, the shifts, the dashboard and more.
+  const invalidateEverything = () => queryClient.invalidateQueries();
 
   return {
     create: useMutation({
@@ -50,11 +68,11 @@ export function useUserAccountMutations() {
     invite: useMutation({ mutationFn: inviteUserAccount }),
     deactivate: useMutation({
       mutationFn: (id: number) => deactivateUserAccount(id),
-      onSuccess: invalidate,
+      onSuccess: invalidateEverything,
     }),
     erase: useMutation({
       mutationFn: ({ id, name }: { id: number; name: string }) => erasePersonalData(id, name),
-      onSuccess: invalidate,
+      onSuccess: invalidateEverything,
     }),
   };
 }

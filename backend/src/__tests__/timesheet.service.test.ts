@@ -141,7 +141,7 @@ describe('TimesheetService.reopen', () => {
   it('deletes the period and keeps its hours in the audit entry', async () => {
     const { service, conn, execute } = setup([
       ['WHERE p.id = ?', [periodRow]],
-      ['DELETE FROM attendance_periods', { affectedRows: 1 }],
+      ['WHERE id = ? FOR UPDATE', [{ id: 5 }]],
     ]);
     await service.reopen(5, 9);
     const audit = execute.mock.calls.find(([, params]) => params?.includes('attendance.period_reopen'))!;
@@ -149,12 +149,35 @@ describe('TimesheetService.reopen', () => {
     expect(conn.commit).toHaveBeenCalled();
   });
 
+  const line = { user_id: 7, full_name: 'Anna Demo', total_hours: '16.00', overtime_hours: '0', night_hours: '0', sunday_hours: '0' };
+  const day = (date: number) => ({ user_id: 7, clock_in: new Date(2026, 6, date, 8), clock_out: new Date(2026, 6, date, 16) });
+  const reopenWith = (records: object[]) =>
+    setup([
+      ['WHERE p.id = ?', [periodRow]],
+      ['JOIN attendance_records', records],
+      ['FROM attendance_period_lines', [line]],
+      ['WHERE id = ? FOR UPDATE', [{ id: 5 }]],
+    ]);
+
+  it('reopens while every hour stored still has its record', async () => {
+    const { service, conn } = reopenWith([day(6), day(7)]);
+    await service.reopen(5, 9);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['all', []],
+    ['some', [day(7)]],
+  ])('refuses once %s records of a person were deleted', async (_how, records) => {
+    const { service, conn, execute } = reopenWith(records);
+    await expect(service.reopen(5, 9)).rejects.toThrow(/records were deleted/);
+    expect(execute.mock.calls.some(([sql]) => sql.startsWith('DELETE'))).toBe(false);
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('answers 404 for a missing period, also when it disappears meanwhile', async () => {
     await expect(setup([]).service.reopen(5, 9)).rejects.toThrow(NotFoundError);
-    const { service } = setup([
-      ['WHERE p.id = ?', [periodRow]],
-      ['DELETE FROM attendance_periods', { affectedRows: 0 }],
-    ]);
+    const { service } = setup([['WHERE p.id = ?', [periodRow]]]);
     await expect(service.reopen(5, 9)).rejects.toThrow(NotFoundError);
   });
 });

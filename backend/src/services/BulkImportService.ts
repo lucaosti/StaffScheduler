@@ -23,6 +23,8 @@ import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
+import { assertFitsSchedule } from './shiftPlacement';
+import { AppError } from '../errors';
 import { User } from '../types';
 
 interface ImportRowError {
@@ -311,17 +313,26 @@ export class BulkImportService {
     return usingConnection(this.pool, async (conn) => {
       try {
         await conn.beginTransaction();
-        let inserted = 0;
-        for (const r of rows) {
+        for (const [i, r] of rows.entries()) {
+          try {
+            await assertFitsSchedule(conn, r.scheduleId, r);
+          } catch (err) {
+            if (!(err instanceof AppError)) throw err;
+            errors.push({ row: i + 2, message: err.message });
+            continue;
+          }
           await conn.execute<ResultSetHeader>(
             `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
             [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.minStaff, r.maxStaff]
           );
-          inserted++;
+        }
+        if (errors.length > 0) {
+          await conn.rollback();
+          return { inserted: 0, errors };
         }
         await conn.commit();
-        return { inserted, errors: [] };
+        return { inserted: rows.length, errors };
       } catch (err) {
         await conn.rollback();
         throw err;

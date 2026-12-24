@@ -102,7 +102,7 @@ export const createUsersRouter = (pool: Pool) => {
       });
     }
 
-    res.json({ success: true, data: targetUser });
+    res.json({ success: true, data: { ...targetUser, futureShifts: await userService.countFutureShifts(targetUser.id) } });
   });
 
   // Update user

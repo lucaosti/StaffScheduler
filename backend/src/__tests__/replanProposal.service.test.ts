@@ -16,6 +16,9 @@ import { AuditLogService } from '../services/AuditLogService';
 import { ConflictError, NotFoundError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenSchedule: async () => undefined }));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),

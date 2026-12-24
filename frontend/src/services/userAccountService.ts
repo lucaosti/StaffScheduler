@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, Invited } from '../types';
+import { ApiResponse, Invited, User } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -42,6 +42,10 @@ export const getUserAccounts = (
   filters: UserFilters = {}
 ): Promise<ApiResponse<UserAccount[]>> =>
   apiClient.get<UserAccount[], '/users'>('/users', { query: filters });
+
+/** One account, with `futureShifts`: what deactivating or erasing it would leave open. */
+export const getUserAccount = (id: number): Promise<ApiResponse<User>> =>
+  apiClient.get<User, '/users/{id}'>('/users/{id}', { params: { id } });
 
 export const createUserAccount = (body: CreateUserBody): Promise<ApiResponse<UserAccount & Invited>> =>
   apiClient.post<UserAccount & Invited, '/users'>('/users', body);
