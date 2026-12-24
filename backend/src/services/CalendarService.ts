@@ -27,6 +27,7 @@
 
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { DateUtils } from '../utils';
 import { ACTIVE_ASSIGNMENT, inClause, liveShift } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
