@@ -187,15 +187,14 @@ export class CalendarService {
   }
 
   /**
-   * The owner of a live token, or null.
-   *
-   * `revoked_at IS NULL` is the entire point of revocation: without it the row
-   * still exists and the feed still works.
+   * The owner of a live token, or null. A revoked token and one whose owner
+   * was deactivated are both dead.
    */
   async resolveToken(token: string): Promise<number | null> {
     const [rows] = await this.readPool.execute<RowDataPacket[]>(
-      `SELECT user_id FROM calendar_tokens
-        WHERE token_hash = ? AND revoked_at IS NULL LIMIT 1`,
+      `SELECT t.user_id FROM calendar_tokens t
+         JOIN users u ON u.id = t.user_id AND u.is_active = TRUE
+        WHERE t.token_hash = ? AND t.revoked_at IS NULL LIMIT 1`,
       [this.sha256(token)]
     );
     return rows.length === 0 ? null : (rows[0].user_id as number);

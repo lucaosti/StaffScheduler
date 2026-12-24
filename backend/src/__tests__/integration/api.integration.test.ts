@@ -2966,6 +2966,66 @@ describe('session lifecycle (#816, #818, #820)', () => {
       expect(await liveTokens(user.id)).toBe(0);
     });
 
+    it.each([
+      ['deactivating', (id: number) => request(app).put(`/api/v1/users/${id}`).send({ isActive: false })],
+      ['deleting', (id: number) => request(app).delete(`/api/v1/users/${id}`)],
+    ])('%s the account ends its calendar feed and its delegations for good (#819)', async (_label, deactivate) => {
+      const [gone, delegate] = [await makeUser(), await makeUser()];
+      await admin.query(
+        `INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`,
+        [gone.id]
+      );
+      const { agent } = await browserLogin(gone.email);
+      const feed = await agent.post('/api/v1/calendar/tokens').send({ label: 'Phone' });
+      const readFeed = async () =>
+        (await request(app).get('/api/v1/calendar/feed.ics').query({ token: feed.body.data.token })).status;
+      await admin.query(
+        `INSERT INTO delegations (delegator_id, delegatee_id, permission_codes, expires_at)
+         VALUES (?, ?, '["schedule.manage"]', NOW() + INTERVAL 1 DAY)`,
+        [gone.id, delegate.id]
+      );
+      const { agent: delegateAgent } = await browserLogin(delegate.email);
+      const delegated = async () => {
+        const { permissions, delegationScopes } = (await delegateAgent.get('/api/v1/auth/verify')).body.data;
+        return { held: permissions.includes('schedule.manage'), scopes: delegationScopes.length };
+      };
+      expect(await readFeed()).toBe(200);
+      expect(await delegated()).toEqual({ held: true, scopes: 1 });
+
+      expect((await deactivate(gone.id).set('Cookie', await authCookie())).status).toBe(200);
+
+      expect(await readFeed()).toBe(401);
+      expect(await delegated()).toEqual({ held: false, scopes: 0 });
+      await admin.query('UPDATE users SET is_active = 1 WHERE id = ?', [gone.id]);
+      expect(await readFeed()).toBe(401);
+      expect(await delegated()).toEqual({ held: false, scopes: 0 });
+    });
+
+    it('an inactive owner or delegator counts for nothing even when nothing was revoked (#819)', async () => {
+      // The state left behind by accounts deactivated before revocation existed.
+      const [gone, delegate] = [await makeUser(), await makeUser()];
+      const { database } = require('../../config/database');
+      const { CalendarService } = require('../../services/CalendarService');
+      const { RbacService } = require('../../services/RbacService');
+      const calendar = new CalendarService(database.getPool());
+      const rbac = new RbacService(database.getPool());
+      const { token } = await calendar.createToken(gone.id, 'Phone');
+      await admin.query(
+        `INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`,
+        [gone.id]
+      );
+      await admin.query(
+        `INSERT INTO delegations (delegator_id, delegatee_id, permission_codes, expires_at)
+         VALUES (?, ?, '["schedule.manage"]', NOW() + INTERVAL 1 DAY)`,
+        [gone.id, delegate.id]
+      );
+      await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [gone.id]);
+
+      expect(await calendar.resolveToken(token)).toBeNull();
+      expect(await rbac.getEffectivePermissions(delegate.id)).not.toContain('schedule.manage');
+      expect(await rbac.getEffectiveDelegationScopes(delegate.id, null)).toEqual([]);
+    });
+
     it('leaves sessions alone on an edit that changes neither', async () => {
       const user = await makeUser();
       const { agent } = await browserLogin(user.email);
