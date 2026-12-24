@@ -23,7 +23,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
-import { inClause, limitOffsetClause } from '../utils/sql';
+import { assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import bcrypt from 'bcrypt';
 import { User, CreatedUser, CreateUserRequest, UpdateUserRequest, SqlParam } from '../types';
@@ -152,8 +152,8 @@ export class UserService {
       if (userRows.length === 0) return null;
       const row = userRows[0];
       const [[dRows], [sRows]] = await Promise.all([
-        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ? LIMIT 1000', [id]),
-        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ? LIMIT 1000', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ?', [id]),
+        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ?', [id]),
       ]);
       const deptRows = dRows;
       const skillRows = sRows;
@@ -261,12 +261,9 @@ export class UserService {
       // `u.id` breaks name ties: without a total order MySQL may return the
       // same row on two pages and skip another.
       query += ' ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'users');
       return rows.map((row: any) => ({
         id: row.id,
         email: row.email,

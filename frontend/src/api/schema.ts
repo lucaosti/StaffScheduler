@@ -7895,6 +7895,8 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    startDate?: string;
+                    endDate?: string;
                 };
                 header?: never;
                 path?: never;
@@ -9688,6 +9690,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -12294,6 +12297,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";

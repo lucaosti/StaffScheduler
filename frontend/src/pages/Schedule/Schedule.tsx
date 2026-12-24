@@ -331,7 +331,13 @@ const Schedule: React.FC = () => {
         </div>
       </div>
 
-      {staffingShift && <ShiftStaffingModal shift={staffingShift} onClose={() => setStaffingShift(null)} />}
+      {staffingShift && (
+        <ShiftStaffingModal
+          shift={staffingShift}
+          canManage={openSchedules.some((schedule) => schedule.id === staffingShift.scheduleId)}
+          onClose={() => setStaffingShift(null)}
+        />
+      )}
 
       <CreateScheduleModal
         show={actions.showCreateModal}

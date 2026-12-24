@@ -42,6 +42,7 @@ import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import ErrorAlert from '../../components/ErrorAlert';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
 import type { InitialCredential } from '../../types';
@@ -141,6 +142,7 @@ const Directory: React.FC = () => {
               </option>
             ))}
           </select>
+          {others.isError && <ErrorAlert error={others.error} onRetry={others.refetch} />}
         </div>
       )}
 

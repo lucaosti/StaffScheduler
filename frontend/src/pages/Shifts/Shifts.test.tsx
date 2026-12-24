@@ -121,7 +121,7 @@ describe('<Shifts />', () => {
         },
       ])
     );
-    mockGetShift.mockResolvedValue(ok({ id: 5, date: '2026-04-02', startTime: '22:00', endTime: '06:00', requiredSkills: [] }));
+    mockGetShift.mockResolvedValue(ok({ id: 5, scheduleId: 1, date: '2026-04-02', startTime: '22:00', endTime: '06:00', requiredSkills: [] }));
     mockCreateShift.mockResolvedValue(ok({ id: 99 }));
     mockUpdateShift.mockResolvedValue(ok({ id: 5 }));
     mockDeleteShift.mockResolvedValue(ok(undefined));

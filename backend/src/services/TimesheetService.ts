@@ -16,6 +16,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { withTransaction } from '../utils/transaction';
 import { Punch, WorkedHours, workedHours } from '../utils/workedHours';
@@ -152,9 +153,10 @@ export class TimesheetService {
   async listPeriods(orgUnitIds?: number[]): Promise<AttendancePeriod[]> {
     const units = unitCondition('p.org_unit_id', orgUnitIds);
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC LIMIT 200`,
+      `${PERIOD_SQL}${units ? ` WHERE ${units.sql}` : ''} ORDER BY p.start_date DESC, p.id DESC ${UNPAGINATED_LIMIT}`,
       units?.params ?? []
     );
+    assertNotCut(rows, 'closed periods');
     return rows.map(mapPeriod);
   }
 

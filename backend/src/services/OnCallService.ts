@@ -13,6 +13,7 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
@@ -198,9 +199,10 @@ export class OnCallService {
          ${where}
         GROUP BY p.id
         ORDER BY p.date ASC, p.start_time ASC
-        LIMIT 500`,
+        ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'on-call periods');
     return rows.map(mapPeriod);
   }
 
@@ -368,9 +370,10 @@ export class OnCallService {
         WHERE ${conditions.join(' AND ')}
         GROUP BY p.id, a.status
         ORDER BY p.date ASC, p.start_time ASC
-        LIMIT 500`,
+        ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'on-call periods');
     return rows.map((r) => ({
       ...mapPeriod(r),
       assignmentStatus: r.a_status as OnCallAssignmentStatus,

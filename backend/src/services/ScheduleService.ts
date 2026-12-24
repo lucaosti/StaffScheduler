@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, inClause, limitOffsetClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -235,13 +235,10 @@ export class ScheduleService {
       // `s.id` breaks start-date ties, so a page boundary never repeats or
       // skips a schedule.
       query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
-      if (pagination) {
-        query += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        query += ' LIMIT 1000';
-      }
+      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+      if (!pagination) assertNotCut(rows, 'schedules');
 
       return rows.map((row: any) => ({
         id: row.id,

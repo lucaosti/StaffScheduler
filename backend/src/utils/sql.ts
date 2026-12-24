@@ -119,8 +119,7 @@ export const UNPAGINATED_LIMIT = `LIMIT ${MAX_UNPAGINATED_ROWS + 1}`;
 export const assertNotCut = (rows: unknown[], what: string): void => {
   if (rows.length > MAX_UNPAGINATED_ROWS) {
     throw new ValidationError(
-      `Too many ${what} match this query (more than ${MAX_UNPAGINATED_ROWS}). ` +
-        'Narrow the filters or request a page with ?page and ?pageSize.'
+      `Too many ${what} match this query (more than ${MAX_UNPAGINATED_ROWS}). Narrow the filters.`
     );
   }
 };

@@ -337,11 +337,13 @@ backend `Date` objects, while the wire form is always a string. The shared
 `timestamp` schema is tagged so the generator emits
 `{ type: 'string', format: 'date-time' }` for it.
 
-`GET /api/assignments` and `GET /api/shifts` additionally refuse — with `400`, rather than
-truncating — an unpaginated request matching more than 5000 rows.
-`shift_assignments` grows by one row per person per shift indefinitely, and a
-short list that looks complete hides missing assignments; narrow the filters
-or request a page.
+An unpaginated list of a resource never comes back cut. More than 5000 matching
+rows are refused with `400` (`assertNotCut` in `backend/src/utils/sql.ts`),
+exports included, because a short list that looks complete hides what is missing
+from it: narrow the filters, or request a page where the endpoint has pages. The
+lists that grow without end take a `startDate` and an `endDate`, and their pages
+open on the current period. `GET /api/time-off` does not follow this yet: it stops
+at the 500 requests that start last.
 
 ### Core endpoints (summary)
 
@@ -1174,7 +1176,7 @@ Clock-in/clock-out punches, independent of shift assignment (an employee may pun
 ```text
 POST /api/attendance/clock-in            clock in (self)
 POST /api/attendance/:id/clock-out       clock out an open record (self, ownership-checked)
-GET  /api/attendance                     list (own for employees, all for holders of attendance.approve)
+GET  /api/attendance                     list (own for employees, all for holders of attendance.approve); optional startDate, endDate, and open=true for a record without a clock-out
 GET  /api/attendance/:id                 read one (own or approver)
 POST /api/attendance/:id/approve         requires attendance.approve
 POST /api/attendance/:id/reject          requires attendance.approve
@@ -1798,7 +1800,7 @@ Every keep/delegate/open-to-structure action appends one row to `decision_reassi
 ## 9c. Shift swaps
 
 ```text
-GET    /api/shift-swap                    list the caller's requests; shiftswap.approve also lists those inside its scope (authenticated)
+GET    /api/shift-swap                    list the caller's requests; shiftswap.approve also lists those inside its scope; optional startDate and endDate, the days of the two shifts (authenticated)
 POST   /api/shift-swap                    propose a swap (authenticated)
 GET    /api/assignments/:id/swap-candidates  eligible target assignments for one of the caller's own assignments (authenticated)
 POST   /api/shift-swap/:id/respond        the target accepts or declines (identity-gated: target only)

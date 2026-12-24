@@ -163,6 +163,13 @@ describe('other people', () => {
     expect(getProfile).not.toHaveBeenCalled();
   });
 
+  it('says so when the list of people is refused', async () => {
+    permissions = ['user.read'];
+    getEmployees.mockRejectedValue(new Error('Too many users match this query'));
+    render(<Directory />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many users');
+  });
+
   it('shows the chosen person instead of oneself', async () => {
     permissions = ['user.read'];
     render(<Directory />);

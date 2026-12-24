@@ -13,10 +13,12 @@ import ShiftAssignmentPanel from './ShiftAssignmentPanel';
 
 interface Props {
   shift: Pick<Shift, 'id' | 'date' | 'startTime' | 'endTime'>;
+  /** False for a shift of an archived schedule, whose people can only be looked at. */
+  canManage: boolean;
   onClose: () => void;
 }
 
-const ShiftStaffingModal: React.FC<Props> = ({ shift, onClose }) => {
+const ShiftStaffingModal: React.FC<Props> = ({ shift, canManage, onClose }) => {
   const { t } = useTranslation();
   return (
     <div
@@ -38,7 +40,7 @@ const ShiftStaffingModal: React.FC<Props> = ({ shift, onClose }) => {
             <button type="button" className="btn-close" aria-label={t('common.close')} onClick={onClose} />
           </div>
           <div className="modal-body">
-            <ShiftAssignmentPanel shiftId={Number(shift.id)} canManage />
+            <ShiftAssignmentPanel shiftId={Number(shift.id)} canManage={canManage} />
           </div>
         </div>
       </div>
