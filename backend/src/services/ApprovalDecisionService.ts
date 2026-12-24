@@ -100,7 +100,7 @@ export class ApprovalDecisionService {
     ctx: ResolveContext,
     db: Pool | PoolConnection = this.pool
   ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
-    const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx);
+    const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx, db);
     if (assignedToUserId === null) return null;
 
     const id = await this.insertPendingApproval(db, entityRef, {
@@ -157,10 +157,10 @@ export class ApprovalDecisionService {
     }
   }
 
-  private async isAuthorizedToDecide(pa: PendingApproval, userId: number): Promise<boolean> {
+  private async isAuthorizedToDecide(pa: PendingApproval, userId: number, db: PoolConnection): Promise<boolean> {
     if (pa.assignedToUserId === userId) return true;
     if (pa.openToStructure && pa.assignedToOrgUnitId !== null) {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
+      const [rows] = await db.execute<RowDataPacket[]>(
         `SELECT 1 FROM user_org_units WHERE user_id = ? AND org_unit_id = ? LIMIT 1`,
         [userId, pa.assignedToOrgUnitId]
       );
@@ -224,7 +224,9 @@ export class ApprovalDecisionService {
    * Runs in the caller's transaction, so a side effect or a next step that
    * cannot be applied takes the decision back with it. The row is locked: of
    * two people deciding at once, the second waits and is refused. Callers lock
-   * their entity row only after this call, always in that order.
+   * their entity row only after this call, always in that order. Every read here
+   * uses `conn`: one that took a second connection from the pool would let as
+   * many decisions as the pool has connections wait for each other forever.
    *
    * `resolveNextStepCtx` supplies the ResolveContext for the next step, if
    * any — entity-specific (e.g. re-deriving the proposer's org unit).
@@ -244,7 +246,7 @@ export class ApprovalDecisionService {
     userId: number,
     decision: 'approved' | 'rejected',
     note: string | null,
-    resolveNextStepCtx: (pa: PendingApproval) => Promise<ResolveContext>,
+    resolveNextStepCtx: (conn: PoolConnection) => Promise<ResolveContext>,
     organizationName?: string | null
   ): Promise<DecidePendingApprovalResult> {
     const [locked] = await conn.execute<RowDataPacket[]>(
@@ -254,7 +256,7 @@ export class ApprovalDecisionService {
     if (locked.length === 0) throw new NotFoundError('Pending approval not found');
     const pa = mapPendingApprovalRow(locked[0]);
 
-    const authorized = await this.isAuthorizedToDecide(pa, userId);
+    const authorized = await this.isAuthorizedToDecide(pa, userId, conn);
     if (!authorized) throw new ForbiddenError('Not authorized to act on this pending approval');
     if (pa.status !== 'pending') throw new ConflictError(`Pending approval is already ${pa.status}`);
 
@@ -311,7 +313,7 @@ export class ApprovalDecisionService {
       autoApproveForOwner: Boolean(r.auto_approve_for_owner),
       escalateAfterHours: r.escalate_after_hours ?? null,
     };
-    const nextCtx = await resolveNextStepCtx(pa);
+    const nextCtx = await resolveNextStepCtx(conn);
     const next = await this.createPendingApprovalForStep(
       pa.workflowId,
       nextStep,

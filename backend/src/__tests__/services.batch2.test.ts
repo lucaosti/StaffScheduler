@@ -169,6 +169,7 @@ const queueDecideApproved = (execute: jest.Mock, conn: { execute: jest.Mock }) =
     .mockResolvedValueOnce([[swapRow], null] as Tuple) // getById
     .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
   conn.execute
+    .mockResolvedValueOnce([[], null] as Tuple) // lock both users' current assignments
     .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
     .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
     .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
@@ -188,7 +189,6 @@ describe('ShiftSwapService.approve — error paths', () => {
     queueDecideApproved(execute, conn);
     conn.execute
       .mockResolvedValueOnce([[swapRow], null]) // SELECT swap → pending
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([[                 // pair query: 2 rows but neither matches
         { assignment_id: 999, user_id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
         { assignment_id: 888, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },
@@ -203,7 +203,6 @@ describe('ShiftSwapService.approve — error paths', () => {
     queueDecideApproved(execute, conn);
     conn.execute
       .mockResolvedValueOnce([[swapRow], null]) // SELECT swap
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([[                 // pair query: correct IDs
         { assignment_id: 100, user_id: 10, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
         { assignment_id: 200, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },

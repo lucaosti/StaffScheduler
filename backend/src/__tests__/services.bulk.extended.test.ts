@@ -23,6 +23,7 @@ jest.mock('../services/UserService', () => {
 
 jest.mock('../services/ComplianceEngine', () => ({
   evaluateAssignmentCompliance: jest.fn(),
+  recordComplianceViolations: jest.fn(),
 }));
 
 const { evaluateAssignmentCompliance } = jest.requireMock('../services/ComplianceEngine');
@@ -409,12 +410,14 @@ describe('ShiftSwapService', () => {
   });
 
   /** Queues what `approve()` runs up to the final decision: the two reads
-   *  before the transaction, then decidePendingApproval on its connection. */
+   *  before the transaction, then the assignments lock and
+   *  decidePendingApproval on its connection. */
   const queueDecideApproved = (conn: { execute: jest.Mock }, execute: jest.Mock) => {
     execute
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
     conn.execute
+      .mockResolvedValueOnce([[], null] as Tuple) // lock both users' current assignments
       .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
@@ -422,7 +425,7 @@ describe('ShiftSwapService', () => {
   };
 
   /** Queues the conn.execute calls the transaction makes for the swap-row
-   *  lock, the assignment lock, and checkSwapCompliance's pair read — for
+   *  lock and checkSwapCompliance's pair read — for
    *  tests where a bad pair (gone/reassigned) throws right after, so the
    *  duplicate-assignment check and beyond are never reached. Pass
    *  `includeDupCheck: true` when the pair itself is fine and the test
@@ -434,7 +437,6 @@ describe('ShiftSwapService', () => {
   ) => {
     conn.execute
       .mockResolvedValueOnce([[swap], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
       .mockResolvedValueOnce([pairRows, null]); // checkSwapCompliance: pair read
     if (includeDupCheck) {
       conn.execute.mockResolvedValueOnce([[], null]); // checkSwapCompliance: duplicate-assignment check -> none
