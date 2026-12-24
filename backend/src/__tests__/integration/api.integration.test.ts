@@ -4565,7 +4565,12 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   /** A per-person contract, so no global policy leaks into the rest of the suite. */
   const contract = async (
     personId: number,
-    limits: { max_hours_per_week?: number; max_consecutive_days?: number; min_hours_between_shifts?: number }
+    limits: {
+      max_hours_per_week?: number;
+      max_hours_per_day?: number;
+      max_consecutive_days?: number;
+      min_hours_between_shifts?: number;
+    }
   ): Promise<void> => {
     const columns = Object.keys(limits);
     const [row] = await admin.query<mysql.ResultSetHeader>(
@@ -4762,6 +4767,25 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+
+  it('refuses a shift longer than the daily hours of the contract, by hand and by generation (#1202)', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    await contract(a, { max_hours_per_day: 8 });
+    const id = await draft(dept.id, 340, 341);
+    const long = await shift(id, dept.id, 340, '08:00:00', '20:00:00');
+    const allowed = await shift(id, dept.id, 341, '09:00:00', '17:00:00');
+    const cookie = await authCookie();
+    const assign = (shiftId: number) =>
+      request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: a });
+
+    const refused = await assign(long);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/12h .* maximum of 8h a day/);
+
+    expect((await assign(allowed)).status).toBe(201);
+    expect((await generate(id)).assignmentsCreated).toBe(0);
   });
 
   describe('completed shifts still count (#1062)', () => {

@@ -47,6 +47,8 @@ import { exceedsHours, formatHours, shiftBoundsMs, shiftHours, shiftMinutes } fr
 import type { ContractTerms, OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { allFixtures, fairnessBystanderFixture, feasibleFixtures } from './fixtures/optimizerFixtures';
 import { buildOptimizationProblem } from '../services/autoScheduleProblem';
+import { checkCompliance } from '../services/ComplianceEngine';
+import { DEFAULT_WORKING_TIME_LIMITS } from '../services/WorkingTimeLimitsService';
 
 const toValidated = (
   assignments: Array<{ employeeId: string; shiftId: string }>
@@ -2466,6 +2468,18 @@ describe('a contract binds only while it is in force', () => {
   it('the greedy engine staffs the days after it ends', async () => {
     const assignments = toValidated(await new ScheduleOptimizer().generateGreedySchedule(capped));
     expect(assignments.map((a) => a.shiftId).sort()).toEqual(DAYS.slice(2, 4));
+  });
+
+  it('the check of a manual assignment refuses the days the engines leave empty (#1202)', () => {
+    const allowed = capped.shifts.filter(
+      ({ date }) =>
+        checkCompliance({
+          candidate: { date, startTime: '09:00', endTime: '17:00' },
+          existing: [],
+          policy: { ...DEFAULT_WORKING_TIME_LIMITS, maxHoursPerDay: date <= DAYS[1] ? 6 : undefined },
+        }).ok
+    );
+    expect(allowed.map((s) => s.id)).toEqual(DAYS.slice(2, 4));
   });
 
   it('work held elsewhere is over the cap only while it is in force', () => {

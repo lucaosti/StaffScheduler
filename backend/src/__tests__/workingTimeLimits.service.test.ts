@@ -112,6 +112,12 @@ describe('the global policy is a ceiling', () => {
   });
 });
 
+it('takes the daily hours from the contract, the lowest when there are two (#1202)', async () => {
+  const contracts = [contract({ max_hours_per_day: 10 }), contract({ max_hours_per_day: 8 }), contract({})];
+  expect((await resolve({ contracts })).maxHoursPerDay).toBe(8);
+  expect((await resolve({ contracts: [contract({})] })).maxHoursPerDay).toBeUndefined();
+});
+
 describe('a contract covering only part of the period', () => {
   it('cannot loosen the days it does not cover', async () => {
     // A 48 h contract that ends mid-month, with the setting at 30 h for the
