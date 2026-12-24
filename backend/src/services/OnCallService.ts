@@ -5,18 +5,21 @@
  * active duty; an on-call period means "be reachable, come in if paged".
  * Each period needs `min_staff..max_staff` users available; assignments
  * are tracked separately so a user can be on-call for one window while
- * actively working a different shift in another, as long as the F19
- * compliance engine accepts the combined load.
+ * actively working a different shift in another. Nobody is put on call on a day
+ * they are absent or during their own shift. On-call hours are not working
+ * time: no working-time limit counts them (#1058).
  *
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '../utils/transaction';
+import { inClause } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
+import { AssignmentValidator } from './AssignmentValidator';
 import { NotificationService } from './NotificationService';
 
 /** `assigned` once `minStaff` people are on the period. */
@@ -68,6 +71,33 @@ interface OnCallAssignment {
   notes: string | null;
 }
 
+interface Person {
+  id: number;
+  name: string;
+}
+
+interface Times {
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
+const timesOf = (row: RowDataPacket): Times => ({
+  date: DateUtils.toDateString(row.date),
+  startTime: row.start_time,
+  endTime: row.end_time,
+});
+
+const boundsOf = ({ date, startTime, endTime }: Times) => DateUtils.shiftBounds(date, startTime, endTime);
+
+const hoursOf = ({ startTime, endTime }: Pick<Times, 'startTime' | 'endTime'>): string =>
+  `${startTime.slice(0, 5)}–${endTime.slice(0, 5)}`;
+
+const assertStaffRange = (minStaff: number, maxStaff: number): void => {
+  if (minStaff < 1) throw new ConflictError('minStaff must be >= 1');
+  if (maxStaff < minStaff) throw new ConflictError('maxStaff must be >= minStaff');
+};
+
 const mapPeriod = (row: RowDataPacket): OnCallPeriod => ({
   id: row.id as number,
   scheduleId: (row.schedule_id as number | null) ?? null,
@@ -104,8 +134,10 @@ const PERIOD_SELECT_SQL = `
 
 export class OnCallService {
   private notifications: NotificationService;
+  private validator: AssignmentValidator;
 
   constructor(private pool: Pool) {
+    this.validator = new AssignmentValidator(pool);
     this.notifications = new NotificationService(pool);
   }
 
@@ -117,8 +149,7 @@ export class OnCallService {
   async createPeriod(input: CreateOnCallPeriodInput): Promise<OnCallPeriod> {
     const minStaff = input.minStaff ?? 1;
     const maxStaff = input.maxStaff ?? Math.max(2, minStaff);
-    if (minStaff < 1) throw new ConflictError('minStaff must be >= 1');
-    if (maxStaff < minStaff) throw new ConflictError('maxStaff must be >= minStaff');
+    assertStaffRange(minStaff, maxStaff);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new ValidationError('Invalid date');
     if (!/^\d{2}:\d{2}(:\d{2})?$/.test(input.startTime)) throw new ValidationError('Invalid startTime');
     if (!/^\d{2}:\d{2}(:\d{2})?$/.test(input.endTime)) throw new ValidationError('Invalid endTime');
@@ -194,27 +225,43 @@ export class OnCallService {
     return rows.map(mapPeriod);
   }
 
+  /** Moving a period is refused when one of its people is not free at the new time. */
   async updatePeriod(id: number, input: UpdateOnCallPeriodInput): Promise<OnCallPeriod> {
-    const updates: string[] = [];
-    const values: Array<string | number | null> = [];
-    if (input.date !== undefined) { updates.push('date = ?'); values.push(input.date); }
-    if (input.startTime !== undefined) { updates.push('start_time = ?'); values.push(input.startTime); }
-    if (input.endTime !== undefined) { updates.push('end_time = ?'); values.push(input.endTime); }
-    if (input.minStaff !== undefined) { updates.push('min_staff = ?'); values.push(input.minStaff); }
-    if (input.maxStaff !== undefined) { updates.push('max_staff = ?'); values.push(input.maxStaff); }
-    if (input.notes !== undefined) { updates.push('notes = ?'); values.push(input.notes); }
+    await withTransaction(this.pool, async (conn) => {
+      const period = await this.lockPeriod(conn, id);
+      const before = timesOf(period);
+      const after = {
+        date: input.date ?? before.date,
+        startTime: input.startTime ?? before.startTime,
+        endTime: input.endTime ?? before.endTime,
+      };
+      const minStaff = input.minStaff ?? (period.min_staff as number);
+      const maxStaff = input.maxStaff ?? (period.max_staff as number);
+      assertStaffRange(minStaff, maxStaff);
+      if (String(boundsOf(after)) !== String(boundsOf(before))) {
+        const [assigned] = await conn.execute<RowDataPacket[]>(
+          `SELECT user_id FROM on_call_assignments WHERE period_id = ? FOR UPDATE`,
+          [id]
+        );
+        const people = await this.lockPeople(conn, assigned.map((a) => a.user_id as number));
+        await this.assertFree(conn, people, after);
+      }
 
-    if (updates.length === 0) {
-      const existing = await this.getPeriodById(id);
-      if (!existing) throw new NotFoundError('On-call period not found');
-      return existing;
-    }
-    values.push(id);
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE on_call_periods SET ${updates.join(', ')} WHERE id = ?`,
-      values
-    );
-    if (res.affectedRows === 0) throw new NotFoundError('On-call period not found');
+      await conn.execute(
+        `UPDATE on_call_periods
+            SET date = ?, start_time = ?, end_time = ?, min_staff = ?, max_staff = ?, notes = ?
+          WHERE id = ?`,
+        [
+          after.date,
+          after.startTime,
+          after.endTime,
+          minStaff,
+          maxStaff,
+          input.notes === undefined ? period.notes : input.notes,
+          id,
+        ]
+      );
+    });
     const updated = await this.getPeriodById(id);
     if (!updated) throw new NotFoundError('On-call period not found after update');
     return updated;
@@ -229,68 +276,95 @@ export class OnCallService {
     return true;
   }
 
+  private async lockPeriod(conn: PoolConnection, id: number): Promise<RowDataPacket> {
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT * FROM on_call_periods WHERE id = ? FOR UPDATE`,
+      [id]
+    );
+    if (rows.length === 0) throw new NotFoundError('On-call period not found');
+    return rows[0];
+  }
+
+  /**
+   * Locks the active people among `userIds`, after the period and before any
+   * plain read, so that no shift is booked for them between the checks and the
+   * commit (see AssignmentService.createAssignment).
+   */
+  private async lockPeople(conn: PoolConnection, userIds: number[]): Promise<Person[]> {
+    if (userIds.length === 0) return [];
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT id, CONCAT(first_name, ' ', last_name) AS name
+         FROM users WHERE id IN (${inClause(userIds)}) AND is_active = 1 ORDER BY id FOR UPDATE`
+    );
+    return rows as Person[];
+  }
+
+  /** Refuses to have people on call on a day they are absent, or while they work a shift. */
+  private async assertFree(conn: PoolConnection, people: Person[], { date, startTime, endTime }: Times): Promise<void> {
+    for (const { id, name } of people) {
+      if (!(await this.validator.checkUserAvailability(id, date, conn))) {
+        throw new ConflictError(`${name} is absent on ${date}`);
+      }
+      const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
+      if (shift) {
+        throw new ConflictError(
+          `${name} works a shift at that time: ${DateUtils.toDateString(shift.shiftDate)} ${hoursOf(shift)}`
+        );
+      }
+    }
+  }
+
   async assign(
     periodId: number,
     userId: number,
     assignedBy: number,
     notes: string | null = null
   ): Promise<OnCallAssignment> {
-    return usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
+    await withTransaction(this.pool, async (conn) => {
+      const period = await this.lockPeriod(conn, periodId);
+      const people = await this.lockPeople(conn, [userId]);
+      if (people.length === 0) throw new NotFoundError('User not found or inactive');
 
-        const [periodRows] = await conn.execute<RowDataPacket[]>(
-          `SELECT id, max_staff, date, start_time, end_time,
-                  (SELECT status FROM schedules WHERE id = on_call_periods.schedule_id) AS schedule_status,
-                  (SELECT COUNT(*) FROM on_call_assignments
-                    WHERE period_id = on_call_periods.id) AS assigned_count
-             FROM on_call_periods WHERE id = ? FOR UPDATE`,
-          [periodId]
-        );
-        if (periodRows.length === 0) throw new NotFoundError('On-call period not found');
-        const period = periodRows[0];
-        if ((period.assigned_count as number) >= (period.max_staff as number)) {
-          throw new ConflictError('On-call period is already at max capacity');
-        }
-
-        // Read before the write: the upsert reports the same affectedRows for a new row and an unchanged one.
-        const [alreadyAssigned] = await conn.execute<RowDataPacket[]>(
-          `SELECT id FROM on_call_assignments WHERE period_id = ? AND user_id = ? FOR UPDATE`,
-          [periodId, userId]
-        );
-
-        const [insRes] = await conn.execute<ResultSetHeader>(
-          `INSERT INTO on_call_assignments (period_id, user_id, assigned_by, notes)
-           VALUES (?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE notes = VALUES(notes)`,
-          [periodId, userId, assignedBy, notes]
-        );
-
-        if (alreadyAssigned.length === 0 && userId !== assignedBy && period.schedule_status !== 'draft') {
-          const hours = `${String(period.start_time).slice(0, 5)}–${String(period.end_time).slice(0, 5)}`;
-          await this.notifications.notifyWithin(conn, {
-            userId,
-            type: 'on_call.assigned',
-            title: 'You are on call',
-            body: `Assigned to you: on call ${DateUtils.toDateString(period.date)} ${hours}.`,
-            link: '/on-call',
-          });
-        }
-
-        await conn.commit();
-
-        const [out] = await this.pool.execute<RowDataPacket[]>(
-          `SELECT * FROM on_call_assignments WHERE id = ? OR (period_id = ? AND user_id = ?)
-            ORDER BY id DESC LIMIT 1`,
-          [insRes.insertId, periodId, userId]
-        );
-        logger.info(`On-call assignment: period=${periodId} user=${userId}`);
-        return mapAssignment(out[0]);
-      } catch (err) {
-        await conn.rollback();
-        throw err;
+      const [assigned] = await conn.execute<RowDataPacket[]>(
+        `SELECT user_id FROM on_call_assignments WHERE period_id = ?`,
+        [periodId]
+      );
+      if (assigned.length >= period.max_staff) {
+        throw new ConflictError('On-call period is already at max capacity');
       }
+      const times = timesOf(period);
+      await this.assertFree(conn, people, times);
+
+      await conn.execute(
+        `INSERT INTO on_call_assignments (period_id, user_id, assigned_by, notes)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE notes = VALUES(notes)`,
+        [periodId, userId, assignedBy, notes]
+      );
+
+      const alreadyAssigned = assigned.some((a) => a.user_id === userId);
+      if (alreadyAssigned || userId === assignedBy || (await this.isDraft(conn, period.schedule_id))) return;
+      await this.notifications.notifyWithin(conn, {
+        userId,
+        type: 'on_call.assigned',
+        title: 'You are on call',
+        body: `Assigned to you: on call ${times.date} ${hoursOf(times)}.`,
+        link: '/on-call',
+      });
     });
+    logger.info(`On-call assignment: period=${periodId} user=${userId}`);
+    const assignment = (await this.listAssignments(periodId)).find((a) => a.userId === userId);
+    if (!assignment) throw new NotFoundError('On-call assignment not found after saving');
+    return assignment;
+  }
+
+  private async isDraft(conn: PoolConnection, scheduleId: number | null): Promise<boolean> {
+    if (scheduleId === null) return false;
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT 1 FROM schedules WHERE id = ? AND status = 'draft'`,
+      [scheduleId]
+    );
+    return rows.length > 0;
   }
 
   async unassign(periodId: number, userId: number): Promise<boolean> {

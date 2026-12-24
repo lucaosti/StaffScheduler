@@ -5174,7 +5174,7 @@ describe('notices about published shifts (#1031)', () => {
   });
 });
 
-describe('on-call periods of a unit, run by its manager (#1012)', () => {
+describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
   let cookie: string;
   let department: number;
   let person: number;
@@ -5224,6 +5224,37 @@ describe('on-call periods of a unit, run by its manager (#1012)', () => {
     expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['assigned', 0, 1]);
     expect((await send('delete', `${period}/assign/${person}`)).status).toBe(200);
     expect([await status(), await listed('open'), await listed('assigned')]).toEqual(['open', 1, 0]);
+  });
+
+  it('nobody is on call while absent or on shift, nor moved there', async () => {
+    const absence = { userId: person, startDate: '2046-04-02', endDate: '2046-04-02', type: 'vacation' };
+    expect((await send('post', '/time-off', absence)).status).toBe(201);
+    const schedule = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status) VALUES ('On-call shifts', '2046-04-01', '2046-04-30', ?, 'published')`,
+      [department]
+    );
+    const shift = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, '2046-04-09', '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [schedule, department]
+    );
+    await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, person]);
+
+    const absentDay = await makePeriod('2046-04-02', '18:00', '22:00');
+    const intoTheShift = await makePeriod('2046-04-08', '20:00', '10:00');
+    const afterTheShift = await makePeriod('2046-04-09', '17:00', '23:00');
+    const assign = async (period: string) => {
+      const res = await send('post', `${period}/assign`, { userId: person });
+      return [res.status, res.body.error?.message];
+    };
+    expect(await assign(absentDay)).toEqual([409, 'Oncall Person is absent on 2046-04-02']);
+    expect(await assign(intoTheShift)).toEqual([409, 'Oncall Person works a shift at that time: 2046-04-09 09:00–17:00']);
+    expect(await assign(afterTheShift)).toEqual([201, undefined]);
+
+    expect((await send('put', afterTheShift, { startTime: '16:00' })).status).toBe(409);
+    expect((await send('put', afterTheShift, { date: '2046-04-02' })).status).toBe(409);
+    expect((await send('put', afterTheShift, { startTime: '18:00' })).status).toBe(200);
+    expect((await send('get', afterTheShift)).body.data).toMatchObject({ date: '2046-04-09', startTime: '18:00:00' });
   });
 });
 

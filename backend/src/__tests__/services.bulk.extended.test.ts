@@ -252,43 +252,6 @@ describe('OnCallService', () => {
     expect(await svc.getPeriodById(99)).toBeNull();
   });
 
-  it('updatePeriod no-fields returns existing or throws', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[periodRow], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new OnCallService(pool);
-    expect((await svc.updatePeriod(1, {})).id).toBe(1);
-    await expect(svc.updatePeriod(1, {})).rejects.toThrow(/On-call period not found/);
-  });
-
-  it('updatePeriod runs UPDATE and refetches; throws on missing rows', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[periodRow], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
-    const svc = new OnCallService(pool);
-    expect(
-      (
-        await svc.updatePeriod(1, {
-          date: 'd',
-          startTime: 's',
-          endTime: 'e',
-          minStaff: 1,
-          maxStaff: 2,
-          notes: 'n',
-        })
-      ).id
-    ).toBe(1);
-    await expect(svc.updatePeriod(1, { date: 'd' })).rejects.toThrow(/On-call period not found/);
-    await expect(svc.updatePeriod(1, { date: 'd' })).rejects.toThrow(
-      /On-call period not found after update/
-    );
-  });
-
   it('deletePeriod returns true / throws when missing', async () => {
     const { pool, execute } = makePool();
     execute
@@ -297,36 +260,6 @@ describe('OnCallService', () => {
     const svc = new OnCallService(pool);
     expect(await svc.deletePeriod(1)).toBe(true);
     await expect(svc.deletePeriod(1)).rejects.toThrow(/not found/);
-  });
-
-  it('assign throws when missing period, full capacity, and runs happy path', async () => {
-    const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([[], null]);
-    const svc = new OnCallService(pool);
-    await expect(svc.assign(1, 2, 3)).rejects.toThrow(/On-call period not found/);
-
-    conn.execute.mockResolvedValueOnce([[{ id: 1, max_staff: 0, assigned_count: 0 }], null]);
-    await expect(svc.assign(1, 2, 3)).rejects.toThrow(/max capacity/);
-
-    conn.execute
-      .mockResolvedValueOnce([[{ id: 1, max_staff: 5, assigned_count: 0 }], null])
-      .mockResolvedValueOnce([[{ id: 9 }], null]) // already assigned
-      .mockResolvedValueOnce([{ insertId: 9 }, null]);
-    execute.mockResolvedValueOnce([
-      [
-        {
-          id: 9,
-          period_id: 1,
-          user_id: 2,
-          assigned_at: 't',
-          assigned_by: 3,
-          notes: null,
-        },
-      ],
-      null,
-    ] as Tuple);
-    const out = await svc.assign(1, 2, 3, null);
-    expect(out.id).toBe(9);
   });
 
   it('unassign returns boolean based on affected rows', async () => {
