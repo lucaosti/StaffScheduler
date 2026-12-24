@@ -1,5 +1,5 @@
 /**
- * Per-organization employee field rules.
+ * Employee field rules.
  *
  * Two of these cases are the whole feature's safety:
  *
@@ -222,7 +222,6 @@ describe('storing a policy', () => {
   };
 
   const input = (over: Record<string, unknown> = {}) => ({
-    organizationName: null,
     fieldKey: 'phone',
     isRequired: true,
     visiblePermission: null,
@@ -265,20 +264,20 @@ describe('storing a policy', () => {
     // Corrected rather than refused: someone may legitimately want a row here
     // for its validation or visibility rule, and a stored `isRequired: false`
     // would be configuration claiming something the system does not do.
-    expect(execute.mock.calls[0][1][2]).toBe(true);
+    expect(execute.mock.calls[0][1][1]).toBe(true);
   });
 
   it('leaves an ordinary field as the policy asked', async () => {
     const { pool, execute } = makePool();
     await new EmployeeFieldPolicyService(pool).upsert(input({ fieldKey: 'phone', isRequired: false }));
-    expect(execute.mock.calls[0][1][2]).toBe(false);
+    expect(execute.mock.calls[0][1][1]).toBe(false);
   });
 
   it('reads a JSON vocabulary the driver already parsed', async () => {
     const { pool, query } = makePool();
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: ['Nurse'] }], []]);
 
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toEqual(['Nurse']);
   });
 
@@ -286,7 +285,7 @@ describe('storing a policy', () => {
     const { pool, query } = makePool();
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: '["Nurse"]' }], []]);
 
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toEqual(['Nurse']);
   });
 
@@ -295,7 +294,7 @@ describe('storing a policy', () => {
     query.mockResolvedValue([[{ field_key: 'position', allowed_values: '{}' }], []]);
 
     // Better than crashing the whole policy list over one malformed row.
-    const [policy] = await new EmployeeFieldPolicyService(pool).listForOrganization(null);
+    const [policy] = await new EmployeeFieldPolicyService(pool).list();
     expect(policy.allowedValues).toBeNull();
   });
 
@@ -303,9 +302,9 @@ describe('storing a policy', () => {
     const { pool, execute } = makePool();
     const service = new EmployeeFieldPolicyService(pool);
 
-    expect(await service.remove('Acme', 'phone')).toBe(true);
+    expect(await service.remove('phone')).toBe(true);
     execute.mockResolvedValue([{ affectedRows: 0 }]);
-    expect(await service.remove('Acme', 'phone')).toBe(false);
+    expect(await service.remove('phone')).toBe(false);
   });
 
   it('stores a valid one', async () => {

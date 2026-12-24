@@ -45,7 +45,6 @@ jest.mock('jwks-rsa', () =>
 
 const provider: SsoProvider = {
   id: 1,
-  organizationName: null,
   name: 'Test IdP',
   issuer: 'https://idp.example.com',
   clientId: 'client-123',
@@ -328,7 +327,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     return { pool: { execute } as never, execute };
   };
   const profile = { sub: 'idp-subject-1', email: 'anna@example.com', emailVerified: true, givenName: 'Anna', familyName: 'Demo' };
-  const anna = { id: 7, email: 'anna@example.com', isActive: true, organizationName: null };
+  const anna = { id: 7, email: 'anna@example.com', isActive: true };
   let hasAnyEnabled: jest.SpyInstance;
 
   beforeEach(() => {
@@ -429,7 +428,7 @@ describe('SsoAuthService.findOrCreateUser', () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it('JIT-provisions a new account, with the default role and organization, when enabled', async () => {
+  it('JIT-provisions a new account, with the default role, when enabled', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[], null] as [RowDataPacket[], null]) // no existing link
@@ -438,9 +437,8 @@ describe('SsoAuthService.findOrCreateUser', () => {
     const createUser = jest
       .spyOn(UserService.prototype, 'createUser')
       .mockResolvedValueOnce({ id: 99, isActive: true } as never);
-    const updateUser = jest.spyOn(UserService.prototype, 'updateUser').mockResolvedValueOnce({} as never);
 
-    const jitProvider = { ...provider, jitProvisioningEnabled: true, defaultRoleId: 3, organizationName: 'Acme Inc' };
+    const jitProvider = { ...provider, jitProvisioningEnabled: true, defaultRoleId: 3 };
     const user = await new SsoAuthService(pool).findOrCreateUser(jitProvider, profile);
 
     expect(user).toMatchObject({ id: 99 });
@@ -449,7 +447,6 @@ describe('SsoAuthService.findOrCreateUser', () => {
     );
     // createUser then stores a password nobody knows.
     expect(createUser.mock.calls[0][0].password).toBeUndefined();
-    expect(updateUser).toHaveBeenCalledWith(99, { organizationName: 'Acme Inc' });
     expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub, JSON.stringify(profile)]);
   });
 

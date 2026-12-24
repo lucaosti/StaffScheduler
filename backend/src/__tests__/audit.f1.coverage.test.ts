@@ -16,6 +16,12 @@ import { ShiftSwapService } from '../services/ShiftSwapService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
 import * as Compliance from '../services/ComplianceEngine';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({

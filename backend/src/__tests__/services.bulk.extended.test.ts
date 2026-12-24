@@ -14,6 +14,12 @@ import { OnCallService } from '../services/OnCallService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { NotificationService } from '../services/NotificationService';
 import { driverDate } from './helpers/driverDate';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 const noopNotifications = { notifyAsync: () => {} } as unknown as NotificationService;
 

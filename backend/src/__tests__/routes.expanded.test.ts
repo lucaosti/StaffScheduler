@@ -27,7 +27,6 @@ jest.mock('../middleware/auth', () => ({
       ? next()
       : res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient privileges' } }),
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   revokePresentedAccessToken: jest.fn(),
   userHasPermission: (user: any, code: string) =>
     Boolean(user && user.permissions && user.permissions.includes(code)),

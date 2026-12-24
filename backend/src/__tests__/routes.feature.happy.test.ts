@@ -16,7 +16,6 @@ jest.mock('../middleware/auth', () => ({
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   userHasPermission: (user: any, code: string) =>
     Boolean(user && user.permissions && user.permissions.includes(code)),
   // The 2FA routes drop the cached auth context after a transition, because

@@ -241,15 +241,10 @@ describe('ModuleService.isEnabled', () => {
 });
 
 describe('ModuleService.listEnabled', () => {
-  it.each([
-    ['acme', []],
-    [null, ['delegation']],
-  ])('for organization %p returns %p', async (org, expected) => {
+  it('returns the codes of the modules that are on', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[enabledRow], null])
-      .mockResolvedValueOnce([org ? [{ module_code: 'delegation', is_enabled: 0 }] : [], null]);
+    execute.mockResolvedValueOnce([[enabledRow, { ...enabledRow, code: 'kiosk', is_enabled: 0 }], null]);
 
-    expect(await new ModuleService(pool).listEnabled(org)).toEqual(expected);
+    expect(await new ModuleService(pool).listEnabled()).toEqual(['delegation']);
   });
 });

@@ -14,7 +14,6 @@ const makePool = () => {
 
 const providerRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
-  organization_name: null,
   name: 'Company Google Workspace',
   issuer: 'https://accounts.google.com',
   client_id: 'client-123',
@@ -45,7 +44,7 @@ describe('SsoProviderService.listPublic', () => {
   it('returns only id and name, never the secret', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ id: 1, name: 'Company Google Workspace' }], null] as Tuple);
-    const providers = await new SsoProviderService(pool).listPublic(null);
+    const providers = await new SsoProviderService(pool).listPublic();
     expect(providers).toEqual([{ id: 1, name: 'Company Google Workspace' }]);
     expect(providers[0]).not.toHaveProperty('clientSecret');
   });
@@ -79,7 +78,7 @@ describe('SsoProviderService.create', () => {
     expect(created.id).toBe(5);
     // jitProvisioningEnabled defaults to false, never assumed true.
     const [, params] = execute.mock.calls[0];
-    expect(params[8]).toBe(false);
+    expect(params[7]).toBe(false);
   });
 
   it('throws if the row cannot be re-read right after insert (defensive guard)', async () => {

@@ -8,7 +8,7 @@
  *
  * Endpoints covered:
  *   GET  /api/modules           — list all modules (requires settings.manage)
- *   GET  /api/modules/enabled   — codes of the modules on for the caller (any signed-in user)
+ *   GET  /api/modules/enabled   — codes of the modules that are on (any signed-in user)
  *   PUT  /api/modules/:code     — enable / disable a module (requires settings.manage)
  *
  * @author Luca Ostinelli
@@ -46,7 +46,6 @@ jest.mock('../middleware/auth', () => ({
     next();
   },
   requireModule: () => (_req: any, _res: any, next: any) => next(),
-  requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),
   userHasPermission: (user: any, code: string) =>
     Boolean(user && user.permissions && user.permissions.includes(code)),
   // routes/modules.ts uses the shared singleton so its ModuleService.prototype
@@ -255,6 +254,5 @@ describe('GET /api/modules/enabled', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual(['loans']);
-    expect(ModuleService.prototype.listEnabled).toHaveBeenCalledWith(null);
   });
 });

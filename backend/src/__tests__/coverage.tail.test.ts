@@ -19,6 +19,12 @@ import { TwoFactorService } from '../services/TwoFactorService';
 import { UserService } from '../services/UserService';
 import { ValidationUtils } from '../utils';
 import { logger } from '../config/logger';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 const makePool = () => {
   const execute = jest.fn().mockResolvedValue([[], null]);

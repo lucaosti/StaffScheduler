@@ -13,6 +13,12 @@
 import { stubCancel } from './helpers/stubCancel';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import * as Compliance from '../services/ComplianceEngine';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 jest.mock('../services/ComplianceEngine', () => ({
   ...jest.requireActual('../services/ComplianceEngine'),

@@ -15,7 +15,7 @@ import request from 'supertest';
 
 export {};
 
-const listForOrganization = jest.fn();
+const list = jest.fn();
 const upsert = jest.fn();
 const remove = jest.fn();
 jest.mock('../services/EmployeeFieldPolicyService', () => {
@@ -23,7 +23,7 @@ jest.mock('../services/EmployeeFieldPolicyService', () => {
   return {
     ...actual,
     EmployeeFieldPolicyService: jest.fn().mockImplementation(() => ({
-      listForOrganization,
+      list,
       upsert,
       remove,
     })),
@@ -31,14 +31,12 @@ jest.mock('../services/EmployeeFieldPolicyService', () => {
 });
 
 let heldCodes: string[] = [];
-let organizationName: string | null = null;
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     (req as unknown as { user: unknown }).user = {
       id: 7,
       permissions: heldCodes,
-      organizationName,
     };
     next();
   },
@@ -71,8 +69,7 @@ const body = { fieldKey: 'phone', isRequired: true };
 beforeEach(() => {
   jest.clearAllMocks();
   heldCodes = ['settings.manage'];
-  organizationName = 'Acme';
-  listForOrganization.mockResolvedValue([]);
+  list.mockResolvedValue([]);
   upsert.mockResolvedValue(undefined);
   remove.mockResolvedValue(true);
 });
@@ -145,13 +142,11 @@ describe('removing a policy', () => {
     expect(res.status).toBe(404);
   });
 
-  it('removes an organization row', async () => {
-    const res = await request(mount()).delete(
-      '/api/employee-field-policies?fieldKey=phone&organizationName=Acme'
-    );
+  it('removes the rule of a field', async () => {
+    const res = await request(mount()).delete('/api/employee-field-policies?fieldKey=phone');
 
     expect(res.status).toBe(200);
-    expect(remove).toHaveBeenCalledWith('Acme', 'phone');
+    expect(remove).toHaveBeenCalledWith('phone');
   });
 
   it('requires the field key', async () => {

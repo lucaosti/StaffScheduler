@@ -8,7 +8,7 @@ import request from 'supertest';
 let currentPermissions: string[] = ['settings.manage'];
 
 jest.mock('../middleware/auth', () => ({
-  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  requireModule: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = { id: 1, email: 'admin@example', isActive: true, permissions: currentPermissions };
     next();

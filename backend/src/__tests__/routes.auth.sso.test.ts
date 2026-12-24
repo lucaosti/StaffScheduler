@@ -45,7 +45,6 @@ const buildApp = (prefix = '/api/v1/auth') => {
 
 const activeProvider = {
   id: 1,
-  organizationName: null,
   name: 'Test IdP',
   issuer: 'https://idp.example.com',
   clientId: 'client-123',

@@ -15,6 +15,12 @@
 
 import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
