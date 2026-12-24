@@ -55,33 +55,23 @@ export class ShiftTemplateService {
   async getAllShiftTemplates(orgUnitIds?: number[]): Promise<ShiftTemplate[]> {
     const scope = unitCondition('org_unit_id', orgUnitIds);
     const where = scope ? ` AND department_id IN (SELECT id FROM departments WHERE ${scope.sql})` : '';
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC ${UNPAGINATED_LIMIT}`,
-        scope?.params ?? []
-      );
-      assertNotCut(rows, 'shift templates');
-      const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
-      return rows.map((row) => mapTemplate(row, skills.get(row.id)));
-    } catch (error) {
-      logger.error('Failed to get shift templates:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC ${UNPAGINATED_LIMIT}`,
+      scope?.params ?? []
+    );
+    assertNotCut(rows, 'shift templates');
+    const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
+    return rows.map((row) => mapTemplate(row, skills.get(row.id)));
   }
 
   async getShiftTemplateById(id: number): Promise<ShiftTemplate | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT * FROM shift_templates WHERE id = ? LIMIT 1',
-        [id]
-      );
-      if (rows.length === 0) return null;
-      const skills = await readRequiredSkills(this.pool, 'template', [id]);
-      return mapTemplate(rows[0], skills.get(id));
-    } catch (error) {
-      logger.error('Failed to get shift template:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT * FROM shift_templates WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) return null;
+    const skills = await readRequiredSkills(this.pool, 'template', [id]);
+    return mapTemplate(rows[0], skills.get(id));
   }
 
   async createShiftTemplate(templateData: CreateShiftTemplateRequest, actorId?: number): Promise<ShiftTemplate> {
@@ -112,7 +102,6 @@ export class ShiftTemplateService {
         return created;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to create shift template:', error);
         throw error;
       }
     });
@@ -181,7 +170,6 @@ export class ShiftTemplateService {
         return this.getShiftTemplateById(id);
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to update shift template:', error);
         throw error;
       }
     });
@@ -225,7 +213,6 @@ export class ShiftTemplateService {
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete shift template:', error);
         throw error;
       }
     });

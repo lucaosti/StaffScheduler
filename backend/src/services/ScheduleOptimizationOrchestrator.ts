@@ -82,97 +82,87 @@ export class ScheduleOptimizationOrchestrator {
     totalStaffAssigned: number;
     coveragePercentage: number;
   }> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          COUNT(DISTINCT s.id) as total_shifts,
-          COALESCE(SUM(s.min_staff), 0) as total_staff_needed,
-          COUNT(DISTINCT sa.id) as total_assignments,
-          SUM(CASE WHEN assigned_count >= s.min_staff THEN 1 ELSE 0 END) as fully_staffed,
-          SUM(CASE WHEN assigned_count < s.min_staff AND assigned_count > 0 THEN 1 ELSE 0 END) as understaffed,
-          SUM(CASE WHEN assigned_count > s.max_staff THEN 1 ELSE 0 END) as overstaffed,
-          SUM(CASE WHEN assigned_count = 0 THEN 1 ELSE 0 END) as empty_shifts
-        FROM shifts s
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-        LEFT JOIN (
-          SELECT shift_id, COUNT(*) as assigned_count
-          FROM shift_assignments sa
-          WHERE ${ACTIVE_ASSIGNMENT}
-          GROUP BY shift_id
-        ) ac ON s.id = ac.shift_id
-        WHERE s.schedule_id = ? AND ${liveShift()}`,
-        [id]
-      );
-      const stats = rows[0];
-      const totalStaffNeeded = stats.total_staff_needed || 0;
-      const totalAssignments = stats.total_assignments || 0;
-      return {
-        totalShifts: stats.total_shifts || 0,
-        totalAssignments,
-        fullyStaffedShifts: stats.fully_staffed || 0,
-        understaffedShifts: stats.understaffed || 0,
-        overstaffedShifts: stats.overstaffed || 0,
-        emptyShifts: stats.empty_shifts || 0,
-        totalStaffNeeded,
-        totalStaffAssigned: totalAssignments,
-        coveragePercentage: totalStaffNeeded > 0 ? Math.round((totalAssignments / totalStaffNeeded) * 100) : 0
-      };
-    } catch (error) {
-      logger.error('Failed to get schedule statistics:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        COUNT(DISTINCT s.id) as total_shifts,
+        COALESCE(SUM(s.min_staff), 0) as total_staff_needed,
+        COUNT(DISTINCT sa.id) as total_assignments,
+        SUM(CASE WHEN assigned_count >= s.min_staff THEN 1 ELSE 0 END) as fully_staffed,
+        SUM(CASE WHEN assigned_count < s.min_staff AND assigned_count > 0 THEN 1 ELSE 0 END) as understaffed,
+        SUM(CASE WHEN assigned_count > s.max_staff THEN 1 ELSE 0 END) as overstaffed,
+        SUM(CASE WHEN assigned_count = 0 THEN 1 ELSE 0 END) as empty_shifts
+      FROM shifts s
+      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+      LEFT JOIN (
+        SELECT shift_id, COUNT(*) as assigned_count
+        FROM shift_assignments sa
+        WHERE ${ACTIVE_ASSIGNMENT}
+        GROUP BY shift_id
+      ) ac ON s.id = ac.shift_id
+      WHERE s.schedule_id = ? AND ${liveShift()}`,
+      [id]
+    );
+    const stats = rows[0];
+    const totalStaffNeeded = stats.total_staff_needed || 0;
+    const totalAssignments = stats.total_assignments || 0;
+    return {
+      totalShifts: stats.total_shifts || 0,
+      totalAssignments,
+      fullyStaffedShifts: stats.fully_staffed || 0,
+      understaffedShifts: stats.understaffed || 0,
+      overstaffedShifts: stats.overstaffed || 0,
+      emptyShifts: stats.empty_shifts || 0,
+      totalStaffNeeded,
+      totalStaffAssigned: totalAssignments,
+      coveragePercentage: totalStaffNeeded > 0 ? Math.round((totalAssignments / totalStaffNeeded) * 100) : 0
+    };
   }
 
   /** The shifts of a schedule with the people on each. */
   async getScheduleShifts(scheduleId: number): Promise<ScheduleShift[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          s.id, s.schedule_id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff, s.status,
-          s.department_id, d.name as department_name,
-          sa.id as assignment_id, sa.user_id, sa.status as assignment_status,
-          u.first_name, u.last_name
-        FROM shifts s
-        JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-        LEFT JOIN users u ON u.id = sa.user_id
-        WHERE s.schedule_id = ?
-        ORDER BY s.date ASC, s.start_time ASC, s.id ASC, u.last_name ASC, u.first_name ASC`,
-        [scheduleId]
-      );
-      const shifts = new Map<number, ScheduleShift>();
-      for (const row of rows) {
-        const shift: ScheduleShift = shifts.get(row.id) ?? {
-          id: row.id,
-          scheduleId: row.schedule_id,
-          date: row.date,
-          startTime: row.start_time,
-          endTime: row.end_time,
-          minStaff: row.min_staff,
-          maxStaff: row.max_staff,
-          assignedStaff: 0,
-          status: row.status,
-          departmentId: row.department_id,
-          departmentName: row.department_name,
-          assignments: []
-        };
-        shifts.set(shift.id, shift);
-        if (row.assignment_id === null) continue;
-        shift.assignedStaff += 1;
-        shift.assignments.push({
-          id: row.assignment_id,
-          shiftId: shift.id,
-          userId: row.user_id,
-          userName: `${row.first_name} ${row.last_name}`,
-          shiftDate: shift.date,
-          status: row.assignment_status
-        });
-      }
-      return [...shifts.values()];
-    } catch (error) {
-      logger.error('Failed to get schedule shifts:', error);
-      throw error;
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        s.id, s.schedule_id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff, s.status,
+        s.department_id, d.name as department_name,
+        sa.id as assignment_id, sa.user_id, sa.status as assignment_status,
+        u.first_name, u.last_name
+      FROM shifts s
+      JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+      LEFT JOIN users u ON u.id = sa.user_id
+      WHERE s.schedule_id = ?
+      ORDER BY s.date ASC, s.start_time ASC, s.id ASC, u.last_name ASC, u.first_name ASC`,
+      [scheduleId]
+    );
+    const shifts = new Map<number, ScheduleShift>();
+    for (const row of rows) {
+      const shift: ScheduleShift = shifts.get(row.id) ?? {
+        id: row.id,
+        scheduleId: row.schedule_id,
+        date: row.date,
+        startTime: row.start_time,
+        endTime: row.end_time,
+        minStaff: row.min_staff,
+        maxStaff: row.max_staff,
+        assignedStaff: 0,
+        status: row.status,
+        departmentId: row.department_id,
+        departmentName: row.department_name,
+        assignments: []
+      };
+      shifts.set(shift.id, shift);
+      if (row.assignment_id === null) continue;
+      shift.assignedStaff += 1;
+      shift.assignments.push({
+        id: row.assignment_id,
+        shiftId: shift.id,
+        userId: row.user_id,
+        userName: `${row.first_name} ${row.last_name}`,
+        shiftDate: shift.date,
+        status: row.assignment_status
+      });
     }
+    return [...shifts.values()];
   }
 
   /**
@@ -183,59 +173,49 @@ export class ScheduleOptimizationOrchestrator {
    */
   async getSchedulesByUser(userId: number, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<Schedule[]> {
     const scope = unitCondition('d.org_unit_id', orgUnitIds);
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          s.id, s.name, s.department_id, s.start_date, s.end_date,
-          s.status, s.published_at, s.notes, s.created_at, s.updated_at,
-          d.name as department_name,
-          COUNT(DISTINCT sh2.id) as total_shifts,
-          COUNT(DISTINCT sa.id) as total_assignments
-        FROM schedules s
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id AND ${liveShift('sh2')}
-        LEFT JOIN shift_assignments sa ON sh2.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-        WHERE s.id IN (
-          SELECT DISTINCT sh.schedule_id
-          FROM shifts sh
-          JOIN shift_assignments sa ON sh.id = sa.shift_id
-          WHERE sa.user_id = ?
-        ) AND ${visibleSchedule(draftUnitIds, 's.id')}${scope ? ` AND ${scope.sql}` : ''}
-        GROUP BY s.id
-        ORDER BY s.start_date DESC`,
-        [userId, ...(scope?.params ?? [])]
-      );
-      return rows.map((row: any) => ({
-        id: row.id,
-        name: row.name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        startDate: row.start_date,
-        endDate: row.end_date,
-        status: row.status,
-        publishedAt: row.published_at,
-        totalShifts: row.total_shifts || 0,
-        totalAssignments: row.total_assignments || 0,
-        notes: row.notes,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-    } catch (error) {
-      logger.error('Failed to get schedules by user:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        s.id, s.name, s.department_id, s.start_date, s.end_date,
+        s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+        d.name as department_name,
+        COUNT(DISTINCT sh2.id) as total_shifts,
+        COUNT(DISTINCT sa.id) as total_assignments
+      FROM schedules s
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id AND ${liveShift('sh2')}
+      LEFT JOIN shift_assignments sa ON sh2.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+      WHERE s.id IN (
+        SELECT DISTINCT sh.schedule_id
+        FROM shifts sh
+        JOIN shift_assignments sa ON sh.id = sa.shift_id
+        WHERE sa.user_id = ?
+      ) AND ${visibleSchedule(draftUnitIds, 's.id')}${scope ? ` AND ${scope.sql}` : ''}
+      GROUP BY s.id
+      ORDER BY s.start_date DESC`,
+      [userId, ...(scope?.params ?? [])]
+    );
+    return rows.map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      status: row.status,
+      publishedAt: row.published_at,
+      totalShifts: row.total_shifts || 0,
+      totalAssignments: row.total_assignments || 0,
+      notes: row.notes,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   async getScheduleWithShifts(scheduleId: number): Promise<ScheduleWithShifts | null> {
-    try {
-      const schedule = await this.fetchScheduleById(scheduleId);
-      if (!schedule) return null;
-      const shifts = await this.getScheduleShifts(scheduleId);
-      return { ...schedule, shifts };
-    } catch (error) {
-      logger.error('Failed to get schedule with shifts:', error);
-      throw error;
-    }
+    const schedule = await this.fetchScheduleById(scheduleId);
+    if (!schedule) return null;
+    const shifts = await this.getScheduleShifts(scheduleId);
+    return { ...schedule, shifts };
   }
 
   async generateOptimizedSchedule(

@@ -134,7 +134,6 @@ export class ShiftService {
         return newShift;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to create shift:', error);
         throw error;
       }
     });
@@ -153,82 +152,77 @@ export class ShiftService {
    * @returns Promise resolving to Shift object or null if not found
    */
   async getShiftById(id: number): Promise<Shift | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          s.id, s.schedule_id, s.department_id, s.template_id, s.date,
-          s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
-          s.created_at, s.updated_at,
-          sch.name as schedule_name,
-          d.name as department_name,
-          st.name as template_name,
-          COUNT(DISTINCT sa.id) as assigned_staff
-        FROM shifts s
-        LEFT JOIN schedules sch ON s.schedule_id = sch.id
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_templates st ON s.template_id = st.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-        WHERE s.id = ?
-        GROUP BY s.id`,
-        [id]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 
+        s.id, s.schedule_id, s.department_id, s.template_id, s.date,
+        s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
+        s.created_at, s.updated_at,
+        sch.name as schedule_name,
+        d.name as department_name,
+        st.name as template_name,
+        COUNT(DISTINCT sa.id) as assigned_staff
+      FROM shifts s
+      LEFT JOIN schedules sch ON s.schedule_id = sch.id
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shift_templates st ON s.template_id = st.id
+      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+      WHERE s.id = ?
+      GROUP BY s.id`,
+      [id]
+    );
 
-      if (rows.length === 0) {
-        return null;
-      }
-
-      const row = rows[0];
-
-      const requiredSkills = await readRequiredSkills(this.pool, 'shift', [id]);
-
-      const [assignmentRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          sa.id, sa.shift_id, sa.user_id, sa.status, sa.assigned_at, sa.confirmed_at, sa.notes,
-          u.first_name, u.last_name, u.email
-        FROM shift_assignments sa
-        JOIN users u ON sa.user_id = u.id
-        WHERE sa.shift_id = ?
-        ORDER BY sa.assigned_at DESC`,
-        [id]
-      );
-
-      const shift: Shift = {
-        id: row.id,
-        scheduleId: row.schedule_id,
-        scheduleName: row.schedule_name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        templateId: row.template_id,
-        templateName: row.template_name ?? undefined,
-        date: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        assignedStaff: row.assigned_staff || 0,
-        requiredSkills: requiredSkills.get(id) ?? [],
-        assignments: assignmentRows.map((ar: any) => ({
-          id: ar.id,
-          shiftId: ar.shift_id,
-          userId: ar.user_id,
-          userName: `${ar.first_name} ${ar.last_name}`,
-          userEmail: ar.email,
-          status: ar.status,
-          assignedAt: ar.assigned_at,
-          confirmedAt: ar.confirmed_at,
-          notes: ar.notes
-        })),
-        status: row.status,
-        notes: row.notes,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      };
-
-      return shift;
-    } catch (error) {
-      logger.error('Failed to get shift by ID:', error);
-      throw error;
+    if (rows.length === 0) {
+      return null;
     }
+
+    const row = rows[0];
+
+    const requiredSkills = await readRequiredSkills(this.pool, 'shift', [id]);
+
+    const [assignmentRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 
+        sa.id, sa.shift_id, sa.user_id, sa.status, sa.assigned_at, sa.confirmed_at, sa.notes,
+        u.first_name, u.last_name, u.email
+      FROM shift_assignments sa
+      JOIN users u ON sa.user_id = u.id
+      WHERE sa.shift_id = ?
+      ORDER BY sa.assigned_at DESC`,
+      [id]
+    );
+
+    const shift: Shift = {
+      id: row.id,
+      scheduleId: row.schedule_id,
+      scheduleName: row.schedule_name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      templateId: row.template_id,
+      templateName: row.template_name ?? undefined,
+      date: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      minStaff: row.min_staff,
+      maxStaff: row.max_staff,
+      assignedStaff: row.assigned_staff || 0,
+      requiredSkills: requiredSkills.get(id) ?? [],
+      assignments: assignmentRows.map((ar: any) => ({
+        id: ar.id,
+        shiftId: ar.shift_id,
+        userId: ar.user_id,
+        userName: `${ar.first_name} ${ar.last_name}`,
+        userEmail: ar.email,
+        status: ar.status,
+        assignedAt: ar.assigned_at,
+        confirmedAt: ar.confirmed_at,
+        notes: ar.notes
+      })),
+      status: row.status,
+      notes: row.notes,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+
+    return shift;
   }
 
   /**
@@ -246,93 +240,88 @@ export class ShiftService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<Shift[]> {
-    try {
-      let query = `
-        SELECT 
-          s.id, s.schedule_id, s.department_id, s.template_id, s.date,
-          s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
-          s.created_at, s.updated_at,
-          sch.name as schedule_name,
-          d.name as department_name,
-          st.name as template_name,
-          COUNT(DISTINCT sa.id) as assigned_staff
-        FROM shifts s
-        LEFT JOIN schedules sch ON s.schedule_id = sch.id
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_templates st ON s.template_id = st.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      `;
+    let query = `
+      SELECT 
+        s.id, s.schedule_id, s.department_id, s.template_id, s.date,
+        s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
+        s.created_at, s.updated_at,
+        sch.name as schedule_name,
+        d.name as department_name,
+        st.name as template_name,
+        COUNT(DISTINCT sa.id) as assigned_staff
+      FROM shifts s
+      LEFT JOIN schedules sch ON s.schedule_id = sch.id
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shift_templates st ON s.template_id = st.id
+      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+    `;
 
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
 
-      if (filters?.scheduleId) {
-        conditions.push('s.schedule_id = ?');
-        params.push(filters.scheduleId);
-      }
-
-      if (filters?.departmentId) {
-        conditions.push('s.department_id = ?');
-        params.push(filters.departmentId);
-      }
-
-      if (filters?.startDate) {
-        conditions.push('s.date >= ?');
-        params.push(filters.startDate);
-      }
-
-      if (filters?.endDate) {
-        conditions.push('s.date <= ?');
-        params.push(filters.endDate);
-      }
-
-      if (filters?.status) {
-        conditions.push('s.status = ?');
-        params.push(filters.status);
-      }
-
-      // An empty scope matches nothing — never everything (see AccessPolicy).
-      const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
-
-      if (conditions.length > 0) {
-        query += ' WHERE ' + conditions.join(' AND ');
-      }
-
-      // `s.id` breaks ties between shifts in the same slot, so a page boundary
-      // never repeats or skips a shift.
-      query += ' GROUP BY s.id ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
-      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      if (!pagination) assertNotCut(rows, 'shifts');
-
-      const shifts: Shift[] = rows.map((row: any) => ({
-        id: row.id,
-        scheduleId: row.schedule_id,
-        scheduleName: row.schedule_name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        templateId: row.template_id,
-        templateName: row.template_name ?? undefined,
-        date: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        assignedStaff: row.assigned_staff || 0,
-        status: row.status,
-        notes: row.notes,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-
-      return shifts;
-    } catch (error) {
-      logger.error('Failed to get all shifts:', error);
-      throw error;
+    if (filters?.scheduleId) {
+      conditions.push('s.schedule_id = ?');
+      params.push(filters.scheduleId);
     }
+
+    if (filters?.departmentId) {
+      conditions.push('s.department_id = ?');
+      params.push(filters.departmentId);
+    }
+
+    if (filters?.startDate) {
+      conditions.push('s.date >= ?');
+      params.push(filters.startDate);
+    }
+
+    if (filters?.endDate) {
+      conditions.push('s.date <= ?');
+      params.push(filters.endDate);
+    }
+
+    if (filters?.status) {
+      conditions.push('s.status = ?');
+      params.push(filters.status);
+    }
+
+    // An empty scope matches nothing — never everything (see AccessPolicy).
+    const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
+
+    if (conditions.length > 0) {
+      query += ' WHERE ' + conditions.join(' AND ');
+    }
+
+    // `s.id` breaks ties between shifts in the same slot, so a page boundary
+    // never repeats or skips a shift.
+    query += ' GROUP BY s.id ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
+    query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
+
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    if (!pagination) assertNotCut(rows, 'shifts');
+
+    const shifts: Shift[] = rows.map((row: any) => ({
+      id: row.id,
+      scheduleId: row.schedule_id,
+      scheduleName: row.schedule_name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      templateId: row.template_id,
+      templateName: row.template_name ?? undefined,
+      date: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      minStaff: row.min_staff,
+      maxStaff: row.max_staff,
+      assignedStaff: row.assigned_staff || 0,
+      status: row.status,
+      notes: row.notes,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+
+    return shifts;
   }
 
   async countShifts(filters?: {
@@ -344,29 +333,24 @@ export class ShiftService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }): Promise<number> {
-    try {
-      let query = `SELECT COUNT(DISTINCT s.id) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
+    let query = `SELECT COUNT(DISTINCT s.id) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
 
-      if (filters?.scheduleId) { conditions.push('s.schedule_id = ?'); params.push(filters.scheduleId); }
-      if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
-      if (filters?.startDate) { conditions.push('s.date >= ?'); params.push(filters.startDate); }
-      if (filters?.endDate) { conditions.push('s.date <= ?'); params.push(filters.endDate); }
-      if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
-      // An empty scope matches nothing — never everything (see AccessPolicy).
-      const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
+    if (filters?.scheduleId) { conditions.push('s.schedule_id = ?'); params.push(filters.scheduleId); }
+    if (filters?.departmentId) { conditions.push('s.department_id = ?'); params.push(filters.departmentId); }
+    if (filters?.startDate) { conditions.push('s.date >= ?'); params.push(filters.startDate); }
+    if (filters?.endDate) { conditions.push('s.date <= ?'); params.push(filters.endDate); }
+    if (filters?.status) { conditions.push('s.status = ?'); params.push(filters.status); }
+    // An empty scope matches nothing — never everything (see AccessPolicy).
+    const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds));
 
-      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
 
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      return Number(rows[0]?.total ?? 0);
-    } catch (error) {
-      logger.error('Failed to count shifts:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    return Number(rows[0]?.total ?? 0);
   }
 
   /**
@@ -377,96 +361,91 @@ export class ShiftService {
    * @returns Promise resolving to updated shift
    */
   async updateShift(id: number, shiftData: UpdateShiftRequest, actorId?: number): Promise<Shift> {
-    try {
-      await withTransaction(this.pool, async (connection) => {
-        const cancels = shiftData.status === 'cancelled';
-        const assigned = await this.lockForMove(connection, id, shiftData);
-        const shift = await this.readForAudit(connection, id);
-        const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
-        const moving = assigned.map((a) => a.id as number);
-        const before = await findUnplaceable(connection, placements, { moving });
+    await withTransaction(this.pool, async (connection) => {
+      const cancels = shiftData.status === 'cancelled';
+      const assigned = await this.lockForMove(connection, id, shiftData);
+      const shift = await this.readForAudit(connection, id);
+      const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
+      const moving = assigned.map((a) => a.id as number);
+      const before = await findUnplaceable(connection, placements, { moving });
 
-        // Every fragment pushed below is a hardcoded string literal, never derived from
-        // user-controlled input.  The UPDATE template is therefore not susceptible to
-        // SQL injection through column-name interpolation.
-        const updates: string[] = [];
-        const values: SqlParam[] = [];
+      // Every fragment pushed below is a hardcoded string literal, never derived from
+      // user-controlled input.  The UPDATE template is therefore not susceptible to
+      // SQL injection through column-name interpolation.
+      const updates: string[] = [];
+      const values: SqlParam[] = [];
 
-        if (shiftData.date !== undefined) {
-          updates.push('date = ?');
-          values.push(shiftData.date);
-        }
-
-        if (shiftData.startTime !== undefined) {
-          updates.push('start_time = ?');
-          values.push(shiftData.startTime);
-        }
-
-        if (shiftData.endTime !== undefined) {
-          updates.push('end_time = ?');
-          values.push(shiftData.endTime);
-        }
-
-        if (shiftData.minStaff !== undefined) {
-          updates.push('min_staff = ?');
-          values.push(shiftData.minStaff);
-        }
-
-        if (shiftData.maxStaff !== undefined) {
-          updates.push('max_staff = ?');
-          values.push(shiftData.maxStaff);
-        }
-
-        if (shiftData.status !== undefined) {
-          updates.push('status = ?');
-          values.push(shiftData.status);
-        }
-
-        if (shiftData.notes !== undefined) {
-          updates.push('notes = ?');
-          values.push(shiftData.notes);
-        }
-
-        if (updates.length > 0) {
-          values.push(id);
-          await withShiftNotices(this.pool, connection, [id], actorId, async () => {
-            if (cancels) await this.releasePeople(connection, id);
-            await connection.execute(
-              `UPDATE shifts SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-              values
-            );
-          });
-        }
-
-        await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
-        if (!cancels) await assertPlaceable(connection, placements, { moving, before });
-        await this.audit.write(
-          {
-            actorId: actorId ?? null,
-            action: 'shift.update',
-            entityType: 'shift',
-            entityId: id,
-            description: `Shift on ${shift.date} updated`,
-            before: shift,
-            after: { ...shift, ...shiftData },
-            throwOnFailure: true,
-          },
-          connection
-        );
-      });
-
-      logger.info(`Shift updated successfully: ${id}`);
-
-      const updatedShift = await this.getShiftById(id);
-      if (!updatedShift) {
-        throw new NotFoundError('Shift not found after update');
+      if (shiftData.date !== undefined) {
+        updates.push('date = ?');
+        values.push(shiftData.date);
       }
 
-      return updatedShift;
-    } catch (error) {
-      logger.error('Failed to update shift:', error);
-      throw error;
+      if (shiftData.startTime !== undefined) {
+        updates.push('start_time = ?');
+        values.push(shiftData.startTime);
+      }
+
+      if (shiftData.endTime !== undefined) {
+        updates.push('end_time = ?');
+        values.push(shiftData.endTime);
+      }
+
+      if (shiftData.minStaff !== undefined) {
+        updates.push('min_staff = ?');
+        values.push(shiftData.minStaff);
+      }
+
+      if (shiftData.maxStaff !== undefined) {
+        updates.push('max_staff = ?');
+        values.push(shiftData.maxStaff);
+      }
+
+      if (shiftData.status !== undefined) {
+        updates.push('status = ?');
+        values.push(shiftData.status);
+      }
+
+      if (shiftData.notes !== undefined) {
+        updates.push('notes = ?');
+        values.push(shiftData.notes);
+      }
+
+      if (updates.length > 0) {
+        values.push(id);
+        await withShiftNotices(this.pool, connection, [id], actorId, async () => {
+          if (cancels) await this.releasePeople(connection, id);
+          await connection.execute(
+            `UPDATE shifts SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            values
+          );
+        });
+      }
+
+      await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
+      if (!cancels) await assertPlaceable(connection, placements, { moving, before });
+      await this.audit.write(
+        {
+          actorId: actorId ?? null,
+          action: 'shift.update',
+          entityType: 'shift',
+          entityId: id,
+          description: `Shift on ${shift.date} updated`,
+          before: shift,
+          after: { ...shift, ...shiftData },
+          throwOnFailure: true,
+        },
+        connection
+      );
+    });
+
+    logger.info(`Shift updated successfully: ${id}`);
+
+    const updatedShift = await this.getShiftById(id);
+    if (!updatedShift) {
+      throw new NotFoundError('Shift not found after update');
     }
+
+    return updatedShift;
   }
 
   /** Takes everyone off a shift that is cancelled, unless somebody has already worked it. */
@@ -565,7 +544,6 @@ export class ShiftService {
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete shift:', error);
         throw error;
       }
     });
@@ -695,7 +673,6 @@ export class ShiftService {
         return { shiftIds, skippedDates: dates.filter((day) => taken.has(day)) };
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to create shifts from template:', error);
         throw error;
       }
     });
@@ -708,52 +685,47 @@ export class ShiftService {
    * @returns Promise resolving to array of shifts
    */
   async getUnassignedShifts(scheduleId?: number): Promise<Shift[]> {
-    try {
-      let query = `
-        SELECT 
-          s.id, s.schedule_id, s.department_id, s.date, s.start_time, s.end_time,
-          s.min_staff, s.max_staff, s.status, s.created_at, s.updated_at,
-          COUNT(DISTINCT sa.id) as assigned_staff,
-          sch.name as schedule_name,
-          d.name as department_name
-        FROM shifts s
-        LEFT JOIN schedules sch ON s.schedule_id = sch.id
-        LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      `;
+    let query = `
+      SELECT 
+        s.id, s.schedule_id, s.department_id, s.date, s.start_time, s.end_time,
+        s.min_staff, s.max_staff, s.status, s.created_at, s.updated_at,
+        COUNT(DISTINCT sa.id) as assigned_staff,
+        sch.name as schedule_name,
+        d.name as department_name
+      FROM shifts s
+      LEFT JOIN schedules sch ON s.schedule_id = sch.id
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+    `;
 
-      const params: SqlParam[] = [];
+    const params: SqlParam[] = [];
 
-      query += ` WHERE ${liveShift()}`;
-      if (scheduleId) {
-        query += ' AND s.schedule_id = ?';
-        params.push(scheduleId);
-      }
-
-      query += ' GROUP BY s.id HAVING assigned_staff < s.min_staff ORDER BY s.date ASC, s.start_time ASC';
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-
-      return rows.map((row: any) => ({
-        id: row.id,
-        scheduleId: row.schedule_id,
-        scheduleName: row.schedule_name,
-        departmentId: row.department_id,
-        departmentName: row.department_name,
-        date: row.date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        minStaff: row.min_staff,
-        maxStaff: row.max_staff,
-        assignedStaff: row.assigned_staff || 0,
-        status: row.status,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-    } catch (error) {
-      logger.error('Failed to get unassigned shifts:', error);
-      throw error;
+    query += ` WHERE ${liveShift()}`;
+    if (scheduleId) {
+      query += ' AND s.schedule_id = ?';
+      params.push(scheduleId);
     }
+
+    query += ' GROUP BY s.id HAVING assigned_staff < s.min_staff ORDER BY s.date ASC, s.start_time ASC';
+
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+
+    return rows.map((row: any) => ({
+      id: row.id,
+      scheduleId: row.schedule_id,
+      scheduleName: row.schedule_name,
+      departmentId: row.department_id,
+      departmentName: row.department_name,
+      date: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      minStaff: row.min_staff,
+      maxStaff: row.max_staff,
+      assignedStaff: row.assigned_staff || 0,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   /**
@@ -790,48 +762,43 @@ export class ShiftService {
     understaffed: number;
     overstaffed: number;
   }> {
-    try {
-      const params: SqlParam[] = [];
-      let whereClause = ` WHERE ${liveShift()}`;
+    const params: SqlParam[] = [];
+    let whereClause = ` WHERE ${liveShift()}`;
 
-      if (scheduleId) {
-        whereClause += ' AND s.schedule_id = ?';
-        params.push(scheduleId);
-      }
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          COUNT(*) as total,
-          SUM(CASE WHEN assigned_staff >= min_staff THEN 1 ELSE 0 END) as fully_staffed,
-          SUM(CASE WHEN assigned_staff < min_staff THEN 1 ELSE 0 END) as understaffed,
-          SUM(CASE WHEN assigned_staff > max_staff THEN 1 ELSE 0 END) as overstaffed,
-          SUM(CASE WHEN assigned_staff > 0 THEN 1 ELSE 0 END) as assigned
-        FROM (
-          SELECT 
-            s.id, s.min_staff, s.max_staff,
-            COUNT(DISTINCT sa.id) as assigned_staff
-          FROM shifts s
-          LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-          ${whereClause}
-          GROUP BY s.id
-        ) as shift_stats`,
-        params
-      );
-
-      const stats = rows[0];
-
-      return {
-        total: stats.total || 0,
-        assigned: stats.assigned || 0,
-        unassigned: (stats.total || 0) - (stats.assigned || 0),
-        fullyStaffed: stats.fully_staffed || 0,
-        understaffed: stats.understaffed || 0,
-        overstaffed: stats.overstaffed || 0
-      };
-    } catch (error) {
-      logger.error('Failed to get shift statistics:', error);
-      throw error;
+    if (scheduleId) {
+      whereClause += ' AND s.schedule_id = ?';
+      params.push(scheduleId);
     }
+
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 
+        COUNT(*) as total,
+        SUM(CASE WHEN assigned_staff >= min_staff THEN 1 ELSE 0 END) as fully_staffed,
+        SUM(CASE WHEN assigned_staff < min_staff THEN 1 ELSE 0 END) as understaffed,
+        SUM(CASE WHEN assigned_staff > max_staff THEN 1 ELSE 0 END) as overstaffed,
+        SUM(CASE WHEN assigned_staff > 0 THEN 1 ELSE 0 END) as assigned
+      FROM (
+        SELECT 
+          s.id, s.min_staff, s.max_staff,
+          COUNT(DISTINCT sa.id) as assigned_staff
+        FROM shifts s
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
+        ${whereClause}
+        GROUP BY s.id
+      ) as shift_stats`,
+      params
+    );
+
+    const stats = rows[0];
+
+    return {
+      total: stats.total || 0,
+      assigned: stats.assigned || 0,
+      unassigned: (stats.total || 0) - (stats.assigned || 0),
+      fullyStaffed: stats.fully_staffed || 0,
+      understaffed: stats.understaffed || 0,
+      overstaffed: stats.overstaffed || 0
+    };
   }
 
   async getShiftsBySchedule(scheduleId: number): Promise<Shift[]> {

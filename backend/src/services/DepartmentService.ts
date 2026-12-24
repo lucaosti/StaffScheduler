@@ -103,7 +103,6 @@ export class DepartmentService {
         return newDepartment;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to create department:', error);
         throw error;
       }
     });
@@ -121,48 +120,43 @@ export class DepartmentService {
    * @returns Promise resolving to Department object or null if not found
    */
   async getDepartmentById(id: number): Promise<Department | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          d.id, d.name, d.description, d.manager_id, d.org_unit_id, d.is_active,
-          d.created_at, d.updated_at,
-          u.first_name as manager_first_name,
-          u.last_name as manager_last_name,
-          COUNT(DISTINCT ud.user_id) as employee_count
-        FROM departments d
-        LEFT JOIN users u ON d.manager_id = u.id
-        LEFT JOIN user_departments ud ON d.id = ud.department_id
-        WHERE d.id = ?
-        GROUP BY d.id`,
-        [id]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        d.id, d.name, d.description, d.manager_id, d.org_unit_id, d.is_active,
+        d.created_at, d.updated_at,
+        u.first_name as manager_first_name,
+        u.last_name as manager_last_name,
+        COUNT(DISTINCT ud.user_id) as employee_count
+      FROM departments d
+      LEFT JOIN users u ON d.manager_id = u.id
+      LEFT JOIN user_departments ud ON d.id = ud.department_id
+      WHERE d.id = ?
+      GROUP BY d.id`,
+      [id]
+    );
 
-      if (rows.length === 0) {
-        return null;
-      }
-
-      const row = rows[0];
-
-      const department: Department = {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        managerId: row.manager_id,
-        managerName: row.manager_first_name && row.manager_last_name
-          ? `${row.manager_first_name} ${row.manager_last_name}`
-          : undefined,
-        orgUnitId: row.org_unit_id ?? undefined,
-        isActive: Boolean(row.is_active),
-        employeeCount: row.employee_count || 0,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      };
-
-      return department;
-    } catch (error) {
-      logger.error('Failed to get department by ID:', error);
-      throw error;
+    if (rows.length === 0) {
+      return null;
     }
+
+    const row = rows[0];
+
+    const department: Department = {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      managerId: row.manager_id,
+      managerName: row.manager_first_name && row.manager_last_name
+        ? `${row.manager_first_name} ${row.manager_last_name}`
+        : undefined,
+      orgUnitId: row.org_unit_id ?? undefined,
+      isActive: Boolean(row.is_active),
+      employeeCount: row.employee_count || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+
+    return department;
   }
 
   /**
@@ -178,74 +172,69 @@ export class DepartmentService {
     isActive?: boolean;
     search?: string;
   }): Promise<Department[]> {
-    try {
-      let query = `
-        SELECT
-          d.id, d.name, d.description, d.manager_id, d.org_unit_id, d.is_active,
-          d.created_at, d.updated_at,
-          u.first_name as manager_first_name,
-          u.last_name as manager_last_name,
-          COUNT(DISTINCT ud.user_id) as employee_count
-        FROM departments d
-        LEFT JOIN users u ON d.manager_id = u.id
-        LEFT JOIN user_departments ud ON d.id = ud.department_id
-      `;
+    let query = `
+      SELECT
+        d.id, d.name, d.description, d.manager_id, d.org_unit_id, d.is_active,
+        d.created_at, d.updated_at,
+        u.first_name as manager_first_name,
+        u.last_name as manager_last_name,
+        COUNT(DISTINCT ud.user_id) as employee_count
+      FROM departments d
+      LEFT JOIN users u ON d.manager_id = u.id
+      LEFT JOIN user_departments ud ON d.id = ud.department_id
+    `;
 
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
 
-      if (filters?.id !== undefined) {
-        conditions.push('d.id = ?');
-        params.push(filters.id);
-      }
-
-      if (filters?.visibleTo) {
-        const { userId, orgUnitIds } = filters.visibleTo;
-        const units = unitCondition('d.org_unit_id', orgUnitIds)!;
-        conditions.push(`(${units.sql} OR d.manager_id = ? OR d.id IN (SELECT department_id FROM user_departments WHERE user_id = ?))`);
-        params.push(...units.params, userId, userId);
-      }
-
-      if (filters?.isActive !== undefined) {
-        conditions.push('d.is_active = ?');
-        params.push(filters.isActive ? 1 : 0);
-      }
-
-      if (filters?.search) {
-        conditions.push('(d.name LIKE ? OR d.description LIKE ?)');
-        const searchTerm = `%${filters.search}%`;
-        params.push(searchTerm, searchTerm);
-      }
-
-      if (conditions.length > 0) {
-        query += ' WHERE ' + conditions.join(' AND ');
-      }
-
-      query += ' GROUP BY d.id ORDER BY d.name ASC ' + UNPAGINATED_LIMIT;
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      assertNotCut(rows, 'departments');
-
-      const departments: Department[] = rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        managerId: row.manager_id,
-        managerName: row.manager_first_name && row.manager_last_name
-          ? `${row.manager_first_name} ${row.manager_last_name}`
-          : undefined,
-        orgUnitId: row.org_unit_id ?? undefined,
-        isActive: Boolean(row.is_active),
-        employeeCount: row.employee_count || 0,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at
-      }));
-
-      return departments;
-    } catch (error) {
-      logger.error('Failed to get all departments:', error);
-      throw error;
+    if (filters?.id !== undefined) {
+      conditions.push('d.id = ?');
+      params.push(filters.id);
     }
+
+    if (filters?.visibleTo) {
+      const { userId, orgUnitIds } = filters.visibleTo;
+      const units = unitCondition('d.org_unit_id', orgUnitIds)!;
+      conditions.push(`(${units.sql} OR d.manager_id = ? OR d.id IN (SELECT department_id FROM user_departments WHERE user_id = ?))`);
+      params.push(...units.params, userId, userId);
+    }
+
+    if (filters?.isActive !== undefined) {
+      conditions.push('d.is_active = ?');
+      params.push(filters.isActive ? 1 : 0);
+    }
+
+    if (filters?.search) {
+      conditions.push('(d.name LIKE ? OR d.description LIKE ?)');
+      const searchTerm = `%${filters.search}%`;
+      params.push(searchTerm, searchTerm);
+    }
+
+    if (conditions.length > 0) {
+      query += ' WHERE ' + conditions.join(' AND ');
+    }
+
+    query += ' GROUP BY d.id ORDER BY d.name ASC ' + UNPAGINATED_LIMIT;
+
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    assertNotCut(rows, 'departments');
+
+    const departments: Department[] = rows.map(row => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      managerId: row.manager_id,
+      managerName: row.manager_first_name && row.manager_last_name
+        ? `${row.manager_first_name} ${row.manager_last_name}`
+        : undefined,
+      orgUnitId: row.org_unit_id ?? undefined,
+      isActive: Boolean(row.is_active),
+      employeeCount: row.employee_count || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+
+    return departments;
   }
 
   /**
@@ -328,7 +317,6 @@ export class DepartmentService {
         return updatedDepartment;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to update department:', error);
         throw error;
       }
     });
@@ -371,7 +359,6 @@ export class DepartmentService {
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete department:', error);
         throw error;
       }
     });
@@ -390,27 +377,22 @@ export class DepartmentService {
     lastName: string;
     employeeId?: string;
   }>> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT u.id, u.email, u.first_name, u.last_name, u.employee_id
-        FROM users u
-        JOIN user_departments ud ON u.id = ud.user_id
-        WHERE ud.department_id = ? AND u.is_active = 1
-        ORDER BY u.last_name, u.first_name`,
-        [departmentId]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.employee_id
+      FROM users u
+      JOIN user_departments ud ON u.id = ud.user_id
+      WHERE ud.department_id = ? AND u.is_active = 1
+      ORDER BY u.last_name, u.first_name`,
+      [departmentId]
+    );
 
-      return rows.map(row => ({
-        id: row.id,
-        email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        employeeId: row.employee_id
-      }));
-    } catch (error) {
-      logger.error('Failed to get department employees:', error);
-      throw error;
-    }
+    return rows.map(row => ({
+      id: row.id,
+      email: row.email,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      employeeId: row.employee_id
+    }));
   }
 
   /**
@@ -464,7 +446,6 @@ export class DepartmentService {
         logger.info(`Employees assigned to department: ${departmentId}`, { userIds });
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to assign employees to department:', error);
         throw error;
       }
     });
@@ -478,17 +459,12 @@ export class DepartmentService {
    * @returns Promise resolving when complete
    */
   async removeEmployeeFromDepartment(departmentId: number, userId: number): Promise<void> {
-    try {
-      await this.pool.execute(
-        'DELETE FROM user_departments WHERE user_id = ? AND department_id = ?',
-        [userId, departmentId]
-      );
+    await this.pool.execute(
+      'DELETE FROM user_departments WHERE user_id = ? AND department_id = ?',
+      [userId, departmentId]
+    );
 
-      logger.info(`Employee removed from department: ${userId} from ${departmentId}`);
-    } catch (error) {
-      logger.error('Failed to remove employee from department:', error);
-      throw error;
-    }
+    logger.info(`Employee removed from department: ${userId} from ${departmentId}`);
   }
 
   /**
@@ -503,34 +479,29 @@ export class DepartmentService {
     totalEmployees: number;
     averageEmployeesPerDepartment: number;
   }> {
-    try {
-      const [totalRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) as count FROM departments'
-      );
+    const [totalRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) as count FROM departments'
+    );
 
-      const [activeRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) as count FROM departments WHERE is_active = 1'
-      );
+    const [activeRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) as count FROM departments WHERE is_active = 1'
+    );
 
-      const [employeeRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(DISTINCT user_id) as count FROM user_departments'
-      );
+    const [employeeRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(DISTINCT user_id) as count FROM user_departments'
+    );
 
-      const total = totalRows[0].count;
-      const active = activeRows[0].count;
-      const totalEmployees = employeeRows[0].count;
+    const total = totalRows[0].count;
+    const active = activeRows[0].count;
+    const totalEmployees = employeeRows[0].count;
 
-      return {
-        total,
-        active,
-        inactive: total - active,
-        totalEmployees,
-        averageEmployeesPerDepartment: active > 0 ? Math.round(totalEmployees / active) : 0
-      };
-    } catch (error) {
-      logger.error('Failed to get department statistics:', error);
-      throw error;
-    }
+    return {
+      total,
+      active,
+      inactive: total - active,
+      totalEmployees,
+      averageEmployeesPerDepartment: active > 0 ? Math.round(totalEmployees / active) : 0
+    };
   }
 
   /**
@@ -567,31 +538,26 @@ export class DepartmentService {
     shiftCount: number;
     activeScheduleCount: number;
   }> {
-    try {
-      const [employeeRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(DISTINCT user_id) as count FROM user_departments WHERE department_id = ?',
-        [departmentId]
-      );
+    const [employeeRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(DISTINCT user_id) as count FROM user_departments WHERE department_id = ?',
+      [departmentId]
+    );
 
-      const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${liveShift()} AND ${visibleSchedule([])}`,
-        [departmentId]
-      );
+    const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${liveShift()} AND ${visibleSchedule([])}`,
+      [departmentId]
+    );
 
-      const [scheduleRows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT COUNT(*) as count FROM schedules WHERE department_id = ? AND status = "published"',
-        [departmentId]
-      );
+    const [scheduleRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) as count FROM schedules WHERE department_id = ? AND status = "published"',
+      [departmentId]
+    );
 
-      return {
-        departmentId,
-        employeeCount: Number(employeeRows[0].count),
-        shiftCount: Number(shiftRows[0].count),
-        activeScheduleCount: Number(scheduleRows[0].count),
-      };
-    } catch (error) {
-      logger.error('Failed to get per-department statistics:', error);
-      throw error;
-    }
+    return {
+      departmentId,
+      employeeCount: Number(employeeRows[0].count),
+      shiftCount: Number(shiftRows[0].count),
+      activeScheduleCount: Number(scheduleRows[0].count),
+    };
   }
 }

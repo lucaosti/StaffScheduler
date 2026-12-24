@@ -35,7 +35,7 @@ beforeEach(() => {
 describe('requestLogger', () => {
   it('logs userId and requestId as null when neither is present', () => {
     getRequestIdMock.mockReturnValue(undefined);
-    const req = { method: 'GET', path: '/health', user: undefined } as unknown as Request;
+    const req = { method: 'GET', originalUrl: '/api/v1/calendar/feed.ics?token=secret', user: undefined } as unknown as Request;
     const { res, finish } = makeRes();
 
     requestLogger(req, res, jest.fn());
@@ -43,13 +43,13 @@ describe('requestLogger', () => {
 
     expect(infoMock).toHaveBeenCalledWith(
       'http',
-      expect.objectContaining({ userId: null, requestId: null })
+      expect.objectContaining({ path: '/api/v1/calendar/feed.ics', userId: null, requestId: null })
     );
   });
 
   it('logs the authenticated user id and the active request id when present', () => {
     getRequestIdMock.mockReturnValue('req-123');
-    const req = { method: 'GET', path: '/health', user: { id: 42 } } as unknown as Request;
+    const req = { method: 'GET', originalUrl: '/api/v1/calendar/feed.ics?token=secret', user: { id: 42 } } as unknown as Request;
     const { res, finish } = makeRes();
 
     requestLogger(req, res, jest.fn());
@@ -63,7 +63,7 @@ describe('requestLogger', () => {
 
   it('calls next synchronously', () => {
     const next = jest.fn();
-    const req = { method: 'GET', path: '/health' } as unknown as Request;
+    const req = { method: 'GET', originalUrl: '/api/v1/calendar/feed.ics?token=secret' } as unknown as Request;
     const { res } = makeRes();
     requestLogger(req, res, next);
     expect(next).toHaveBeenCalled();

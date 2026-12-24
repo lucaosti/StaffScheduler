@@ -140,59 +140,49 @@ export class AssignmentOrchestrator {
     uniqueEmployees: number;
     averageAssignmentsPerEmployee: number;
   }> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          COUNT(*) as total,
-          COUNT(DISTINCT user_id) as unique_employees,
-          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-          SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) as confirmed,
-          SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        WHERE s.schedule_id = ?`,
-        [scheduleId]
-      );
-      const stats = rows[0];
-      const total = stats.total || 0;
-      const uniqueEmployees = stats.unique_employees || 0;
-      return {
-        totalAssignments: total,
-        pendingAssignments: stats.pending || 0,
-        confirmedAssignments: stats.confirmed || 0,
-        cancelledAssignments: stats.cancelled || 0,
-        uniqueEmployees,
-        averageAssignmentsPerEmployee: uniqueEmployees > 0 ? Math.round((total / uniqueEmployees) * 10) / 10 : 0
-      };
-    } catch (error) {
-      logger.error('Failed to get assignment statistics:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        COUNT(*) as total,
+        COUNT(DISTINCT user_id) as unique_employees,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) as confirmed,
+        SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled
+      FROM shift_assignments sa
+      JOIN shifts s ON sa.shift_id = s.id
+      WHERE s.schedule_id = ?`,
+      [scheduleId]
+    );
+    const stats = rows[0];
+    const total = stats.total || 0;
+    const uniqueEmployees = stats.unique_employees || 0;
+    return {
+      totalAssignments: total,
+      pendingAssignments: stats.pending || 0,
+      confirmedAssignments: stats.confirmed || 0,
+      cancelledAssignments: stats.cancelled || 0,
+      uniqueEmployees,
+      averageAssignmentsPerEmployee: uniqueEmployees > 0 ? Math.round((total / uniqueEmployees) * 10) / 10 : 0
+    };
   }
 
   async getAssignmentsByDepartment(departmentId: number, status?: string): Promise<ShiftAssignment[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT
-          sa.id, sa.shift_id AS shiftId, sa.user_id AS userId,
-          sa.status, sa.assigned_by AS assignedBy, sa.notes,
-          sa.created_at AS createdAt, sa.updated_at AS updatedAt,
-          s.date AS shiftDate, s.start_time AS startTime, s.end_time AS endTime,
-          s.department_id AS departmentId,
-          u.first_name AS userFirstName, u.last_name AS userLastName
-        FROM shift_assignments sa
-        INNER JOIN shifts s ON sa.shift_id = s.id
-        INNER JOIN users u ON sa.user_id = u.id
-        WHERE s.department_id = ?
-        ${status ? 'AND sa.status = ?' : ''}
-        ORDER BY s.date DESC, s.start_time`,
-        status ? [departmentId, status] : [departmentId]
-      );
-      return rows as ShiftAssignment[];
-    } catch (error) {
-      logger.error('Error getting assignments by department:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT
+        sa.id, sa.shift_id AS shiftId, sa.user_id AS userId,
+        sa.status, sa.assigned_by AS assignedBy, sa.notes,
+        sa.created_at AS createdAt, sa.updated_at AS updatedAt,
+        s.date AS shiftDate, s.start_time AS startTime, s.end_time AS endTime,
+        s.department_id AS departmentId,
+        u.first_name AS userFirstName, u.last_name AS userLastName
+      FROM shift_assignments sa
+      INNER JOIN shifts s ON sa.shift_id = s.id
+      INNER JOIN users u ON sa.user_id = u.id
+      WHERE s.department_id = ?
+      ${status ? 'AND sa.status = ?' : ''}
+      ORDER BY s.date DESC, s.start_time`,
+      status ? [departmentId, status] : [departmentId]
+    );
+    return rows as ShiftAssignment[];
   }
 
   /**
@@ -202,61 +192,56 @@ export class AssignmentOrchestrator {
    */
   async getAvailableEmployeesForShift(shiftId: number): Promise<AvailableEmployee[]> {
     return usingConnection(this.pool, async (connection) => {
-      try {
-        const [shiftRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT s.date, s.department_id, d.org_unit_id
-             FROM shifts s
-             JOIN departments d ON d.id = s.department_id
-            WHERE s.id = ?`,
-          [shiftId]
-        );
-        if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
-        const shift = shiftRows[0];
-        const shiftDate = shift.date as string;
+      const [shiftRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT s.date, s.department_id, d.org_unit_id
+           FROM shifts s
+           JOIN departments d ON d.id = s.department_id
+          WHERE s.id = ?`,
+        [shiftId]
+      );
+      if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
+      const shift = shiftRows[0];
+      const shiftDate = shift.date as string;
 
-        // Department members, PLUS anyone on an approved loan into the
-        // department's org unit for this shift's date — see EmployeeLoanService.
-        // A department with no `org_unit_id` bridge has no loan pool to add.
-        const orgUnitId = shift.org_unit_id as number | null;
-        const loanedInUserIds = orgUnitId
-          ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
-          : [];
-        const loanedInCondition =
-          loanedInUserIds.length > 0
-            ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loanedInUserIds)}))`
-            : `ud.department_id IS NOT NULL`;
+      // Department members, PLUS anyone on an approved loan into the
+      // department's org unit for this shift's date — see EmployeeLoanService.
+      // A department with no `org_unit_id` bridge has no loan pool to add.
+      const orgUnitId = shift.org_unit_id as number | null;
+      const loanedInUserIds = orgUnitId
+        ? (await this.loans.listLoansInto(orgUnitId, shiftDate)).map((loan) => loan.userId)
+        : [];
+      const loanedInCondition =
+        loanedInUserIds.length > 0
+          ? `(ud.department_id IS NOT NULL OR u.id IN (${inClause(loanedInUserIds)}))`
+          : `ud.department_id IS NOT NULL`;
 
-        const [userRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT DISTINCT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.email
-          FROM users u
-          LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
-          WHERE u.is_active = 1
-          AND ${loanedInCondition}
-          AND NOT EXISTS (
-            SELECT 1 FROM shift_assignments sa
-            WHERE sa.shift_id = ? AND sa.user_id = u.id AND ${ACTIVE_ASSIGNMENT}
-          )
-          ORDER BY u.last_name, u.first_name, u.id`,
-          [shift.department_id, shiftId]
-        );
+      const [userRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT DISTINCT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.email
+        FROM users u
+        LEFT JOIN user_departments ud ON u.id = ud.user_id AND ud.department_id = ?
+        WHERE u.is_active = 1
+        AND ${loanedInCondition}
+        AND NOT EXISTS (
+          SELECT 1 FROM shift_assignments sa
+          WHERE sa.shift_id = ? AND sa.user_id = u.id AND ${ACTIVE_ASSIGNMENT}
+        )
+        ORDER BY u.last_name, u.first_name, u.id`,
+        [shift.department_id, shiftId]
+      );
 
-        const refusals = await findUnplaceable(
-          connection,
-          userRows.map((person) => ({ userId: person.userId, shiftId })),
-          { choices: true }
-        );
-        const reasons = new Map(refusals.map((refusal) => [refusal.userId, refusal.violations[0].message]));
-        const people = userRows.map(
-          (person) => ({ ...person, unavailableReason: reasons.get(person.userId) ?? null }) as AvailableEmployee
-        );
-        return [
-          ...people.filter((person) => person.unavailableReason === null),
-          ...people.filter((person) => person.unavailableReason !== null),
-        ];
-      } catch (error) {
-        logger.error('Error getting available employees for shift:', error);
-        throw error;
-      }
+      const refusals = await findUnplaceable(
+        connection,
+        userRows.map((person) => ({ userId: person.userId, shiftId })),
+        { choices: true }
+      );
+      const reasons = new Map(refusals.map((refusal) => [refusal.userId, refusal.violations[0].message]));
+      const people = userRows.map(
+        (person) => ({ ...person, unavailableReason: reasons.get(person.userId) ?? null }) as AvailableEmployee
+      );
+      return [
+        ...people.filter((person) => person.unavailableReason === null),
+        ...people.filter((person) => person.unavailableReason !== null),
+      ];
     });
   }
 }

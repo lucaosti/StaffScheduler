@@ -46,28 +46,23 @@ export class SystemSettingsService {
    * @returns Promise resolving to array of all settings
    */
   async getAllSettings(): Promise<SystemSetting[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          id,
-          category,
-          \`key\`,
-          value,
-          type,
-          default_value AS defaultValue,
-          description,
-          is_editable AS isEditable,
-          created_at AS createdAt,
-          updated_at AS updatedAt
-        FROM system_settings
-        ORDER BY category, \`key\``
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 
+        id,
+        category,
+        \`key\`,
+        value,
+        type,
+        default_value AS defaultValue,
+        description,
+        is_editable AS isEditable,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM system_settings
+      ORDER BY category, \`key\``
+    );
 
-      return rows as SystemSetting[];
-    } catch (error) {
-      logger.error('Error getting all settings:', error);
-      throw error;
-    }
+    return rows as SystemSetting[];
   }
 
   /**
@@ -77,30 +72,25 @@ export class SystemSettingsService {
    * @returns Promise resolving to array of settings in the category
    */
   async getSettingsByCategory(category: string): Promise<SystemSetting[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          id,
-          category,
-          \`key\`,
-          value,
-          type,
-          default_value AS defaultValue,
-          description,
-          is_editable AS isEditable,
-          created_at AS createdAt,
-          updated_at AS updatedAt
-        FROM system_settings
-        WHERE category = ?
-        ORDER BY \`key\``,
-        [category]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 
+        id,
+        category,
+        \`key\`,
+        value,
+        type,
+        default_value AS defaultValue,
+        description,
+        is_editable AS isEditable,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM system_settings
+      WHERE category = ?
+      ORDER BY \`key\``,
+      [category]
+    );
 
-      return rows as SystemSetting[];
-    } catch (error) {
-      logger.error('Error getting settings by category:', error);
-      throw error;
-    }
+    return rows as SystemSetting[];
   }
 
   /**
@@ -111,21 +101,16 @@ export class SystemSettingsService {
    * @returns Promise resolving to the setting value or default value
    */
   async getSetting(category: string, key: string): Promise<string> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT value, default_value AS defaultValue FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
-        [category, key]
-      );
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT value, default_value AS defaultValue FROM system_settings WHERE category = ? AND `key` = ? LIMIT 1',
+      [category, key]
+    );
 
-      if (rows.length === 0) {
-        throw new NotFoundError(`Setting not found: ${category}.${key}`);
-      }
-
-      return rows[0].value || rows[0].defaultValue;
-    } catch (error) {
-      logger.error('Error getting setting:', error);
-      throw error;
+    if (rows.length === 0) {
+      throw new NotFoundError(`Setting not found: ${category}.${key}`);
     }
+
+    return rows[0].value || rows[0].defaultValue;
   }
 
   /**
@@ -189,7 +174,6 @@ export class SystemSettingsService {
         return updatedRows[0] as SystemSetting;
       } catch (error) {
         await connection.rollback();
-        logger.error('Error updating setting:', error);
         throw error;
       }
     });
@@ -252,7 +236,6 @@ export class SystemSettingsService {
         return updatedRows[0] as SystemSetting;
       } catch (error) {
         await connection.rollback();
-        logger.error('Error resetting setting:', error);
         throw error;
       }
     });
@@ -279,11 +262,6 @@ export class SystemSettingsService {
    * @returns Promise resolving when complete
    */
   async setCurrency(currency: string): Promise<void> {
-    try {
-      await this.updateSetting('general', 'currency', currency);
-    } catch (error) {
-      logger.error('Error setting currency:', error);
-      throw error;
-    }
+    await this.updateSetting('general', 'currency', currency);
   }
 }
