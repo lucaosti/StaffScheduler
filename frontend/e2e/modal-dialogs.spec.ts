@@ -11,11 +11,7 @@
  * dialog's primary button and see the action complete.
  *
  * The steps form one serial chain because a type has one workflow, so it can
- * be created only after the delete confirm removed the seeded one. Both roles
- * reuse the sessions global-setup.ts signs in once per run: the login limiter
- * allows ten attempts per address per fifteen minutes, and the suite runs one
- * chain per browser project from one address, so per-spec logins exhausted it
- * on the WebKit pass.
+ * be created only after the delete confirm removed the seeded one.
  *
  * @author Luca Ostinelli
  */
