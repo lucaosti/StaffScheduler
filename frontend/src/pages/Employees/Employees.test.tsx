@@ -291,6 +291,31 @@ describe('<Employees />', () => {
     });
   });
 
+  it('keeps the form open with the reason of a refused save, and drops it on closing', async () => {
+    mockUpdateEmployee.mockRejectedValueOnce(new Error('Field policy: phone — Include the area code'));
+    render(<Employees />);
+    const edit = async () => {
+      const row = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+      await userEvent.click(within(row).getByTitle(/edit employee/i));
+    };
+    await edit();
+    await userEvent.click(screen.getByRole('button', { name: /update employee/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Include the area code');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await edit();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows why a deletion was refused', async () => {
+    mockDeleteEmployee.mockRejectedValueOnce(new Error('You cannot delete yourself'));
+    render(<Employees />);
+    const row = (await screen.findByText(/Ada Lovelace/)).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByTitle(/delete employee/i));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^delete$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('You cannot delete yourself');
+  });
+
   // #943: only the first 50 people were ever reachable, and the count and the
   // department filter were built from them.
   it('pages through everyone and counts them all', async () => {

@@ -674,7 +674,6 @@
   "employees.loading": "Loading employees...",
   "employees.loadFailed": "Failed to load employees. Please ensure the backend is running and database is populated.",
   "employees.deleteFailed": "Failed to delete employee",
-  "employees.saveFailed": "Failed to save employee",
   "employees.missingIdError": "Cannot update employee: missing ID",
   "employees.searchPlaceholder": "Search employees...",
   "employees.searchAriaLabel": "Search employees",

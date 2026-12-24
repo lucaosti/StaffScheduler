@@ -674,7 +674,6 @@
   "employees.loading": "Cargando empleados...",
   "employees.loadFailed": "No se pudieron cargar los empleados. Comprueba que el backend esté en ejecución y que la base de datos tenga datos.",
   "employees.deleteFailed": "No se pudo eliminar el empleado",
-  "employees.saveFailed": "No se pudo guardar el empleado",
   "employees.missingIdError": "No se puede actualizar el empleado: falta el ID",
   "employees.searchPlaceholder": "Buscar empleados...",
   "employees.searchAriaLabel": "Buscar empleados",
