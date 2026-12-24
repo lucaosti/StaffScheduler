@@ -4,6 +4,7 @@
  * @author Luca Ostinelli
  */
 
+import { randomInt } from 'crypto';
 import os from 'os';
 import path from 'path';
 import type { APIRequestContext, APIResponse, Browser, Page } from '@playwright/test';
@@ -64,11 +65,13 @@ export async function employeePage(browser: Browser, options: PageOptions = {}):
 type Account = { email: string; password: string };
 
 /**
- * Signs in without the form. The forwarded address (the e2e backend trusts one
- * proxy) gives these logins their own limit of ten, apart from the browser's.
+ * Signs in without the form. The backend allows ten logins per address in 15
+ * minutes; it trusts one proxy here, so a random forwarded address keeps these
+ * logins out of the limit the browser's logins share.
  */
 export async function apiLogin(request: APIRequestContext, data: Account & { code?: string }): Promise<APIResponse> {
-  return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': '192.0.2.1' } });
+  const address = `10.0.${randomInt(256)}.${randomInt(256)}`;
+  return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': address } });
 }
 
 /** The rows of an API list, as the signed-in page may see them. */

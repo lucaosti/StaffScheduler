@@ -188,7 +188,7 @@ Every endpoint returns:
 
 The `code` field is always present in error responses. `message` is safe for display in production.
 
-An internal fault (anything that is not a typed `AppError`) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
+An internal fault (anything that is not a typed `AppError` or a database constraint violation, which `toAppError` turns into one) is always rendered as `500 { "code": "INTERNAL_ERROR", "message": "An internal error occurred", "requestId": "<uuid>" }`, in every `NODE_ENV` (#895): the driver/library message and any driver `code` (`ER_…`) are logged, never sent. `requestId` is the same value as the `X-Request-Id` header and the `requestId` on the server's log entry, so a user can quote it and support can find the cause; CORS exposes `X-Request-Id` so a cross-origin client can read it too. No route renders a caught fault's message itself — routes re-render only typed errors. A malformed JSON body or an oversized payload (body-parser's exposed 4xx errors) answers with its own status and `code: "BAD_REQUEST"`. The frontend never shows a 5xx's text: `handleResponse` and `ErrorAlert` render a translated "something went wrong on our side" sentence with the request id instead.
 
 ### Authoritative contract
 
@@ -344,7 +344,7 @@ or request a page.
 | Prefix | Description | Permission guard |
 |---|---|---|
 | `/api/users` | User CRUD, role assignment | `user.manage` / `user.read` |
-| `/api/employees` | Staff roster (scoped by org unit) | `employee.read` / `employee.manage` |
+| `/api/employees` | Staff roster (scoped by org unit) and the skills each person holds, with a level from 1 to 5 | `employee.read` / `employee.manage` |
 | `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive) | `schedule.manage` |
 | `/api/shifts` | Shift CRUD, templates | `shift.manage` |
@@ -405,7 +405,10 @@ or request a page.
 | `FORBIDDEN` | 403 | Permission not held |
 | `NOT_FOUND` | 404 | Resource missing or module disabled |
 | `CONFLICT` | 409 | Duplicate resource |
+| `IN_USE` | 409 | The record is still referenced by others |
+| `REFERENCE_NOT_FOUND` | 422 | A record named in the request does not exist |
 | `VALIDATION_ERROR` | 400 | Invalid request body |
+| `CONSTRAINT_VIOLATION` | 400 | The values contradict each other or the stored record |
 | `TOO_MANY_REQUESTS` | 429 | Login rate limit exceeded |
 
 ---
@@ -575,7 +578,8 @@ The authorization model is **permission-based**. Application code checks permiss
 permissions  — fixed catalog of capability codes (cannot be added at runtime)
 roles        — configurable named bundles (Administrator, Manager, Employee + any custom)
 role_permissions — M:N, which permissions a role grants
-user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound
+user_roles   — user ↔ role grant, optionally scoped to an org-unit subtree, optionally time-bound;
+               one per user, role and scope, so granting again replaces the expiry
 ```
 
 `RbacService` owns all queries against these tables and is the only place where permission resolution logic lives.
@@ -1054,7 +1058,7 @@ as lexicographic stages.
 - **Labour cost (soft, CP-SAT only) — a tie-breaker, never a reason to short coverage or unbalance the team.** `users.hourly_rate` exists and feeds the dashboard's monthly-cost figure, but the optimizer never saw it, so two schedules with identical coverage and fairness but very different total cost were indistinguishable to the solver. It doesn't fit the `constraintValidator.ts` checker shape: every other item there measures a *finished* solution, while cost is a preference the search should be steered by *while* solving — for CP-SAT that means a term in the objective function; the greedy engine has no objective to add a term to, so it is not steered by cost at all, the same asymmetry that already exists for workload fairness. It sits at the LOWEST lexicographic level, strictly below SOFT: always assigning the cheapest eligible person would defeat the equity goals SOFT already protects, so cost may only choose BETWEEN solutions already tied on coverage, commitments and fairness. Getting the scaling right needed care beyond the usual "bound the level above": every level ABOVE cost must exceed **both** the rescaled level below it **and** cost's own bound, since cost is summed into the objective independently rather than folded into another level's terms — missing the `+ cost_bound` term reintroduced the exact failure this mechanism exists to prevent, a real fixture leaving a shift unstaffed because covering it cost more than the solver's safety margin allowed. `hourly_rate` never reaches a log line, the solver's stdout, or any API response — it exists only inside the objective function.
 - **Pairing: who may share a shift (hard).** `apart` — two people must not be on the same shift (conflict separation, or a control requirement). `requires` — one may only work a shift the other also works, for a trainee who must not work unsupervised. **`requires` is directional on purpose**: "they must work together" reads as symmetric and almost never is, since the supervisor works perfectly well alone, and a symmetric rule would forbid them from taking any shift the trainee is not on. Symmetric pairing is two rows. **Both can be hard only because coverage became a shortfall** — before that, "the trainee may only work with their supervisor" could make a period infeasible; now an unsatisfiable pairing leaves that person unassigned and the shift short, which is reported. Unlike skills and availability these cannot be folded into eligibility, because whether a pairing is legal depends on who *else* is assigned. The greedy enforces them but places a dependent only if the person they depend on is **already** on the shift: with no lookahead it may leave the shift short where CP-SAT would pair them — conservative, never illegal, and the same class of limitation as its inability to balance workload. Rules are managed through `/api/employee-pairings` (list, create, edit the reason, delete) behind `employee.manage` — see the decisions table for why that permission and not `employee.read`.
 - **"At least N people at level L" per shift (medium).** The rule regulated settings actually run on — one senior per night shift, one first-aider per site. **Not the same as the proficiency filter**: that says *everyone* assigned must be at least this good, while this is a **count** over the shift, and it cannot be expressed by narrowing eligibility since requiring everyone to be senior would make most rotas unstaffable. They are independent requirements over the same shift, hence separate columns. Modelled as a minimised **shortfall at MEDIUM**, beside coverage — made hard, a period with no available senior would produce no schedule at all, which is exactly the failure that made `min_staff` a target. A shift can be fully staffed and still have nobody qualified: a different problem with a different fix, so it is reported separately. An **unrecorded** proficiency does not count toward the requirement — the reverse of the eligibility filter, where unknown means "no reason to exclude"; here it would assert a competence nobody recorded, on the one rule that exists to guarantee it.
-- **Skill proficiency is enforced, not just stored (hard).** `user_skills.proficiency_level` (1–5) has existed since the initial schema and is settable through the API, but the optimizer received skills as bare names — so someone at level 1 and someone at level 5 were interchangeable to it, and the data was captured, displayed, then discarded at exactly the point it would matter. `shift_skills.min_proficiency` now says what a shift needs, and both engines compare. **Absent means unconstrained** on the shift and **unknown** on the employee, so a problem carrying no levels behaves exactly as before — without those defaults, adding the field would have silently re-qualified everyone. Note this expresses "*everyone* assigned must be at least this good", a predicate over each assignment; "*at least one* senior on this shift" is a counting constraint over the shift and a different mechanism, tracked separately.
+- **Skill proficiency is enforced, not just stored (hard).** `user_skills.proficiency_level` (1–5) has existed since the initial schema and is set per person on the Employees page, but the optimizer received skills as bare names — so someone at level 1 and someone at level 5 were interchangeable to it, and the data was captured, displayed, then discarded at exactly the point it would matter. `shift_skills.min_proficiency` now says what a shift needs, and both engines compare. **Absent means unconstrained** on the shift and **unknown** on the employee, so a problem carrying no levels behaves exactly as before — without those defaults, adding the field would have silently re-qualified everyone. Note this expresses "*everyone* assigned must be at least this good", a predicate over each assignment; "*at least one* senior on this shift" is a counting constraint over the shift and a different mechanism, tracked separately.
 - **Unsocial-hours equity (soft), one mechanism for two categories.** The hours fairness balances *how many* hours; these balance *which* hours. Weekend equity and night equity ask the same question of different shifts — who loses which days — so they are one contributor parameterised by a shift predicate rather than two copies. The unit is **days**, not hours: a four-hour Sunday shift costs the day either way, two matching shifts on one date cost one day, and work held on other schedules counts because the day is gone regardless of which schedule took it. Both definitions are configurable (`constraints.weekend_days`, `constraints.night_window`), since what counts as unsocial is sector-specific. Night is decided by **overlap** with the window, not by start time: 22:00–06:00 and 02:00–10:00 are both night work but only the first starts late — and the occurrence that catches the second is the window that began the *previous* day.
 - **Minimum consecutive days off (soft).** `max_consecutive_days` caps how long someone works without a break and says nothing about the break: five-on, one-off, five-on, one-off satisfies it completely while the person never gets two days together — the difference between "not overworked" and "rested". A contract may ask for a run of N free days **at least once per rolling 7-day window**. That quantifier is deliberate: requiring *every* rest run to reach N would forbid a single day off outright, and requiring one per schedule *period* is meaningless over a month; one per rolling week is the formulation working-time regulations use. Soft rather than hard, because a hard rule makes an understaffed period unsolvable — the same reasoning that made coverage a target. The greedy engine does not optimise it (no global view, as with fairness), so `restShortfalls` in `constraintValidator.ts` measures both engines and neither is required to reach zero.
 - **Adjacency to an approved absence (soft, reported).** Working the day immediately before or after an employee's own approved time off erodes the point of the absence, even though neither shift falls on the covered date itself — a different question from `unavailability`, which only rejects a shift ON the covered date. Soft for the same reason coverage and rest blocks are: forbidding it outright can make an already-tight period infeasible. `timeOffAdjacencies` in `constraintValidator.ts` reads the same `unavailable_dates` the hard check already loads, so it needs no new input; it is a pure checker over a finished solution, not an objective term, and neither engine is required to drive it to zero.
@@ -1839,12 +1843,10 @@ the compose project, so the `docker compose down -v` that deletes `mysql_data`
 used to delete the backups in the same command. A host directory survives
 `down -v`; for backups that also survive the machine, point `BACKUP_HOST_DIR` at
 another disk or a mount that is synced off-host. The same incident shaped the
-two scripts that remove things: `scripts/demo.sh` runs as its own compose
-project (`staffscheduler-demo`), so `demo.sh down` can delete only the demo's
-volumes, and `./stop.sh -c` removes containers and networks but keeps volumes —
-only `./stop.sh -p` deletes volumes, and only after `DELETE` is typed.
-`scripts/stack-scripts.test.mjs` runs both scripts against a recording `docker`
-stub to pin this.
+demo: `scripts/demo.sh` runs as its own compose project (`staffscheduler-demo`),
+so `demo.sh down` can delete only the demo's volumes.
+`scripts/stack-scripts.test.mjs` runs it against a recording `docker` stub to pin
+this.
 
 A dump is kept only once it is proven complete. Each run writes to a
 `*.sql.gz.tmp` file under `pipefail`, so a `mysqldump` that dies mid-stream fails
@@ -2177,8 +2179,8 @@ npm start                # starts on http://localhost:3000, proxies /api/* to 30
 Docker alternative:
 
 ```bash
-./start-dev.sh           # spins up MySQL + backend + frontend in dev mode
-./stop.sh                # tear down
+./scripts/verify-in-docker.sh serve   # MySQL, Redis, backend and frontend with hot reload and demo data
+./scripts/verify-in-docker.sh down    # tear down, volumes included
 ```
 
 ### Language and code style
@@ -2386,7 +2388,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 
 | Spec | Flow |
 |---|---|
-| `auth.spec.ts` | Invalid credentials show an error (`global-setup.ts` signs in as each demo role before any spec runs) |
+| `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found |

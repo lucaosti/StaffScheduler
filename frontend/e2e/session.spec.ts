@@ -1,8 +1,7 @@
 /**
  * Smoke: one person's session, from an expired access token to signing out and
- * signing in again with a second factor. One journey on a new account, because
- * the backend allows ten logins per address and the seeded accounts must stay
- * as they are.
+ * signing in again with a second factor. It uses a new account, because the
+ * seeded ones must stay as they are.
  *
  * @author Luca Ostinelli
  */
