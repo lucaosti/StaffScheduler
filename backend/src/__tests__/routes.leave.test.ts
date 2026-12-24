@@ -32,7 +32,7 @@ jest.mock('../middleware/auth', () => {
       next();
     },
     requirePermission: pass,
-    requireModuleForUser: pass,
+    requireModule: pass,
     userHasPermission: () => true,
   };
 });
