@@ -38,6 +38,8 @@
  *   must be declared, `[]` included, for every signed-in operation that is
  *   neither `self` nor owner-decided with an empty `requires`, so the suite's
  *   derivation of unit-boundable codes sees every code an operation uses.
+ * `module` — the optional module whose guard the route carries; with the module off
+ *   the operation answers 404. Core operations have none.
  * `shared` is read-only by definition: the suite refuses it on anything but
  *   GET, since a write to organization-wide data is organization-wide authority.
  *
@@ -52,6 +54,7 @@ export interface AuthzRule {
   scope: ScopeRule;
   note?: string;
   handler?: string[];
+  module?: string;
 }
 
 const pub = (note: string): AuthzRule => ({ requires: 'public', scope: 'org', note });
@@ -65,6 +68,8 @@ const filtered = (...requires: string[]): AuthzRule => ({ requires, scope: 'filt
 const gap = (requires: string[], note: string): AuthzRule => ({ requires, scope: 'gap', note: `${note} (#926)` });
 /** The same rule, declaring the codes its handler checks. */
 const h = (rule: AuthzRule, ...handler: string[]): AuthzRule => ({ ...rule, handler });
+/** The same rule on a route that exists only while its optional module is on. */
+const mod = (module: string, rule: AuthzRule): AuthzRule => ({ ...rule, module });
 
 const CONFIG = 'organization-wide configuration; no unit owns it';
 const APPROVAL_CONFIG = 'approval workflows and routing are configured for the whole organization';
@@ -109,8 +114,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /attendance/{id}/reject': unit('attendance.approve'),
   'POST /attendance/{id}/clock-out': self('the caller\'s own open punch'),
   'POST /attendance/clock-in': self('the caller\'s own punch'),
-  'GET /attendance/cost-estimate': unit('attendance.read'),
-  'POST /attendance/kiosk/punch': pub('kiosk device credential, bound to one department'),
+  'GET /attendance/cost-estimate': mod('budgets', unit('attendance.read')),
+  'POST /attendance/kiosk/punch': mod('kiosk', pub('kiosk device credential, bound to one department')),
 
   'GET /audit-logs': org(AUDIT, 'audit.read'),
   'GET /audit-logs/{id}': org(AUDIT, 'audit.read'),
@@ -128,9 +133,9 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /auth/password-reset/request': pub(PUBLIC),
   'POST /auth/refresh': pub('refresh-token cookie'),
   'POST /auth/refresh/logout': pub('revokes whatever session it is presented with'),
-  'GET /auth/sso/{id}/callback': pub(PUBLIC),
-  'GET /auth/sso/{id}/login': pub(PUBLIC),
-  'GET /auth/sso/providers': pub(PUBLIC),
+  'GET /auth/sso/{id}/callback': mod('sso', pub(PUBLIC)),
+  'GET /auth/sso/{id}/login': mod('sso', pub(PUBLIC)),
+  'GET /auth/sso/providers': mod('sso', pub(PUBLIC)),
   'GET /auth/verify': self('the caller\'s own session and account'),
 
   'GET /calendar/aggregate.ics': pub('feed token; visibility recomputed from its owner, delegation scopes included'),
@@ -140,19 +145,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /calendar/tokens': self('the caller\'s own feed tokens'),
   'DELETE /calendar/tokens/{id}': self('the caller\'s own feed tokens'),
 
-  'GET /change-requests': gap(['change_request.review'], 'reviewers see every unit'),
-  'POST /change-requests': gap(['change_request.create'], 'target ids are not scope-checked'),
-  'GET /change-requests/{id}': h(gap([], 'proposer or reviewer, any unit'), 'change_request.review'),
-  'POST /change-requests/{id}/apply': unit('change_request.review'),
-  'POST /change-requests/{id}/approve': unit('change_request.review'),
-  'POST /change-requests/{id}/cancel': self('proposer only'),
-  'POST /change-requests/{id}/reject': unit('change_request.review'),
-
-  'GET /cost-plans': filtered('report.read'),
-  'POST /cost-plans': unit('report.manage'),
-  'GET /cost-plans/{id}': unit('report.read'),
-  'PUT /cost-plans/{id}': unit('report.manage'),
-  'DELETE /cost-plans/{id}': unit('report.manage'),
+  'GET /cost-plans': mod('budgets', filtered('report.read')),
+  'POST /cost-plans': mod('budgets', unit('report.manage')),
+  'GET /cost-plans/{id}': mod('budgets', unit('report.read')),
+  'PUT /cost-plans/{id}': mod('budgets', unit('report.manage')),
+  'DELETE /cost-plans/{id}': mod('budgets', unit('report.manage')),
 
   'GET /dashboard/attention-items': h(gap([], 'organization-wide counts behind in-handler permission checks'), 'report.read'),
   'GET /dashboard/stats': h(gap([], 'organization-wide counts behind in-handler permission checks'), 'report.read'),
@@ -170,13 +167,13 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /departments/{id}': h(gap([], DEPARTMENTS), 'settings.manage'),
   'PUT /departments/{id}': h(owned('settings.manage, or department.manage as its manager; the department and any new unit must be in scope'), 'department.manage', 'settings.manage'),
   'DELETE /departments/{id}': h(owned('settings.manage over its unit'), 'settings.manage'),
-  'GET /departments/{id}/geofences': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'POST /departments/{id}/geofences': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'PUT /departments/{id}/geofences/{geofenceId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
-  'DELETE /departments/{id}/geofences/{geofenceId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
-  'GET /departments/{id}/kiosks': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'POST /departments/{id}/kiosks': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'DELETE /departments/{id}/kiosks/{kioskId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
+  'GET /departments/{id}/geofences': mod('kiosk', h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage')),
+  'POST /departments/{id}/geofences': mod('kiosk', h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage')),
+  'PUT /departments/{id}/geofences/{geofenceId}': mod('kiosk', h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage')),
+  'DELETE /departments/{id}/geofences/{geofenceId}': mod('kiosk', h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage')),
+  'GET /departments/{id}/kiosks': mod('kiosk', h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage')),
+  'POST /departments/{id}/kiosks': mod('kiosk', h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage')),
+  'DELETE /departments/{id}/kiosks/{kioskId}': mod('kiosk', h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage')),
   'GET /departments/{id}/stats': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
   'POST /departments/{id}/users': h(owned('settings.manage, or department.manage as its manager; department and person in scope'), 'department.manage', 'settings.manage'),
   'DELETE /departments/{id}/users/{userId}': h(owned('settings.manage, or department.manage as its manager; department and person in scope'), 'department.manage', 'settings.manage'),
@@ -238,9 +235,9 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /import/employees': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'employee.manage'),
   'POST /import/shifts': unit('shift.manage'),
 
-  'GET /integrations/payroll/export': org(PAYROLL, 'payroll.manage'),
-  'POST /integrations/payroll/export': org(PAYROLL, 'payroll.manage'),
-  'GET /integrations/payroll/export/{id}': org(PAYROLL, 'payroll.manage'),
+  'GET /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
+  'POST /integrations/payroll/export': mod('integrations', org(PAYROLL, 'payroll.manage')),
+  'GET /integrations/payroll/export/{id}': mod('integrations', org(PAYROLL, 'payroll.manage')),
 
   'GET /modules': org(CONFIG, 'settings.manage'),
   'PUT /modules/{code}': org(CONFIG, 'settings.manage'),
@@ -250,35 +247,35 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   'GET /notifications': self('the caller\'s own notifications'),
   'PATCH /notifications/{id}/read': self('the caller\'s own notifications'),
-  'POST /notifications/push/device-token': self('the caller\'s own devices'),
-  'DELETE /notifications/push/device-token': self('the caller\'s own devices'),
+  'POST /notifications/push/device-token': mod('integrations', self('the caller\'s own devices')),
+  'DELETE /notifications/push/device-token': mod('integrations', self('the caller\'s own devices')),
   'GET /notifications/push/public-key': self('the caller\'s own push subscription (the server\'s public key)'),
   'POST /notifications/push/subscribe': self('the caller\'s own push subscriptions'),
   'DELETE /notifications/push/subscribe': self('the caller\'s own push subscriptions'),
   'PATCH /notifications/read-all': self('the caller\'s own notifications'),
   'GET /notifications/unread-count': self('the caller\'s own notifications'),
 
-  'GET /on-call/me': self('the caller\'s own on-call duties'),
-  'GET /on-call/periods': filtered('schedule.read'),
-  'POST /on-call/periods': unit('oncall.manage'),
-  'GET /on-call/periods/{id}': unit('schedule.read'),
-  'PUT /on-call/periods/{id}': unit('oncall.manage'),
-  'DELETE /on-call/periods/{id}': unit('oncall.manage'),
-  'POST /on-call/periods/{id}/assign': unit('oncall.manage'),
-  'DELETE /on-call/periods/{id}/assign/{userId}': unit('oncall.manage'),
-  'GET /on-call/periods/{id}/assignments': unit('schedule.read'),
+  'GET /on-call/me': mod('on_call', self('the caller\'s own on-call duties')),
+  'GET /on-call/periods': mod('on_call', filtered('schedule.read')),
+  'POST /on-call/periods': mod('on_call', unit('oncall.manage')),
+  'GET /on-call/periods/{id}': mod('on_call', unit('schedule.read')),
+  'PUT /on-call/periods/{id}': mod('on_call', unit('oncall.manage')),
+  'DELETE /on-call/periods/{id}': mod('on_call', unit('oncall.manage')),
+  'POST /on-call/periods/{id}/assign': mod('on_call', unit('oncall.manage')),
+  'DELETE /on-call/periods/{id}/assign/{userId}': mod('on_call', unit('oncall.manage')),
+  'GET /on-call/periods/{id}/assignments': mod('on_call', unit('schedule.read')),
 
-  'GET /org/authority': self('who has authority over the caller'),
-  'GET /org/authority/{userId}': h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read'),
-  'GET /org/history': self('the caller\'s own history'),
-  'GET /org/history/{userId}': h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read'),
+  'GET /org/authority': mod('governance', self('who has authority over the caller')),
+  'GET /org/authority/{userId}': mod('governance', h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read')),
+  'GET /org/history': mod('governance', self('the caller\'s own history')),
+  'GET /org/history/{userId}': mod('governance', h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read')),
   'GET /org/manager-chain': self('the caller\'s own superiors'),
   'GET /org/manager-chain/{userId}': h(gap([], 'no permission check (#850)')),
-  'GET /org/loans': h({ requires: [], owner: 'own loans; loan.approve sees loans touching their scope', scope: 'filtered' }, 'loan.approve'),
-  'POST /org/loans': unit('loan.request'),
-  'POST /org/loans/{id}/approve': unit('loan.approve'),
-  'POST /org/loans/{id}/reject': unit('loan.approve'),
-  'POST /org/loans/{id}/cancel': self('the requester only'),
+  'GET /org/loans': mod('loans', h({ requires: [], owner: 'own loans; loan.approve sees loans touching their scope', scope: 'filtered' }, 'loan.approve')),
+  'POST /org/loans': mod('loans', unit('loan.request')),
+  'POST /org/loans/{id}/approve': mod('loans', unit('loan.approve')),
+  'POST /org/loans/{id}/reject': mod('loans', unit('loan.approve')),
+  'POST /org/loans/{id}/cancel': mod('loans', self('the requester only')),
   'GET /org/units': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
   'POST /org/units': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
   'GET /org/units/tree': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
@@ -306,13 +303,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /policies/{id}': org(POLICY, 'policy.read'),
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
-  'GET /policies/approval-matrix': h(org(APPROVAL_CONFIG)),
-  'PUT /policies/approval-matrix/{changeType}': org(APPROVAL_CONFIG, 'approval.manage'),
-  'GET /policies/exceptions': h(gap([], 'exceptions of any unit'), 'policy.approve'),
-  'POST /policies/exceptions': h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped')),
-  'POST /policies/exceptions/{id}/approve': unit('policy.approve'),
-  'POST /policies/exceptions/{id}/cancel': self('the requester only'),
-  'POST /policies/exceptions/{id}/reject': unit('policy.approve'),
+  'GET /policies/exceptions': mod('policy_exceptions', h(gap([], 'exceptions of any unit'), 'policy.approve')),
+  'POST /policies/exceptions': mod('policy_exceptions', h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped'))),
+  'POST /policies/exceptions/{id}/approve': mod('policy_exceptions', unit('policy.approve')),
+  'POST /policies/exceptions/{id}/cancel': mod('policy_exceptions', self('the requester only')),
+  'POST /policies/exceptions/{id}/reject': mod('policy_exceptions', unit('policy.approve')),
   'GET /policies/presets': org(POLICY, 'policy.read'),
   'POST /policies/presets/{code}/apply': org(POLICY, 'policy.manage'),
   'POST /policies/validate/assignment': h(gap([], 'any signed-in caller evaluates the policies for any person and shift')),
@@ -331,28 +326,28 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /reports/hours-worked': unit('report.read'),
   'GET /reports/hours-worked/export': unit('report.read'),
 
-  'GET /responsibility-rules': org(RESPONSIBILITY, 'responsibility.read'),
-  'POST /responsibility-rules': org(RESPONSIBILITY, 'responsibility.manage'),
-  'GET /responsibility-rules/{id}': org(RESPONSIBILITY, 'responsibility.read'),
-  'PUT /responsibility-rules/{id}': org(RESPONSIBILITY, 'responsibility.manage'),
-  'DELETE /responsibility-rules/{id}': org(RESPONSIBILITY, 'responsibility.manage'),
-  'GET /responsibility-rules/{id}/conflicts': org(RESPONSIBILITY, 'responsibility.read'),
-  'POST /responsibility-rules/bulk': org(RESPONSIBILITY, 'responsibility.manage'),
-  'GET /responsibility-rules/matrix': org(RESPONSIBILITY, 'responsibility.read'),
-  'GET /responsibility-rules/my-responsibilities': self('the caller\'s own responsibilities'),
-  'GET /responsibility-rules/resolve': org(RESPONSIBILITY, 'responsibility.read'),
+  'GET /responsibility-rules': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
+  'POST /responsibility-rules': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
+  'GET /responsibility-rules/{id}': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
+  'PUT /responsibility-rules/{id}': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
+  'DELETE /responsibility-rules/{id}': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
+  'GET /responsibility-rules/{id}/conflicts': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
+  'POST /responsibility-rules/bulk': mod('governance', org(RESPONSIBILITY, 'responsibility.manage')),
+  'GET /responsibility-rules/matrix': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
+  'GET /responsibility-rules/my-responsibilities': mod('governance', self('the caller\'s own responsibilities')),
+  'GET /responsibility-rules/resolve': mod('governance', org(RESPONSIBILITY, 'responsibility.read')),
 
   'GET /roles': org(RBAC, 'role.manage'),
   'POST /roles': org(RBAC, 'role.manage'),
   'GET /roles/{id}': org(RBAC, 'role.manage'),
   'PUT /roles/{id}': org(RBAC, 'role.manage'),
   'DELETE /roles/{id}': org(RBAC, 'role.manage'),
-  'GET /roles/{id}/timeline': org(RBAC, 'role.manage'),
+  'GET /roles/{id}/timeline': mod('governance', org(RBAC, 'role.manage')),
   'POST /roles/bulk-assign': org(RBAC, 'role.manage'),
   'GET /roles/users/{userId}': org(RBAC, 'role.manage'),
   'POST /roles/users/{userId}': org(RBAC, 'role.manage'),
   'DELETE /roles/users/{userId}/{roleId}': org(RBAC, 'role.manage'),
-  'GET /roles/users/{userId}/timeline': org(RBAC, 'role.manage'),
+  'GET /roles/users/{userId}/timeline': mod('governance', org(RBAC, 'role.manage')),
 
   'GET /schedules': filtered('schedule.read'),
   'POST /schedules': unit('schedule.manage'),
@@ -403,7 +398,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /shifts/{id}': unit('shift.manage'),
   'GET /shifts/department/{departmentId}': unit('schedule.read'),
   'GET /shifts/schedule/{scheduleId}': unit('schedule.read'),
-  'GET /shifts/staffing-suggestion': unit('schedule.read'),
+  'GET /shifts/staffing-suggestion': mod('budgets', unit('schedule.read')),
   'GET /shifts/templates': filtered('schedule.read'),
   'POST /shifts/templates': unit('shift.manage'),
   'GET /shifts/templates/{id}': unit('schedule.read'),
@@ -417,11 +412,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /skills/{id}': org('the skills catalog is organization-wide; writing it changes every unit\'s vocabulary', 'employee.manage'),
   'DELETE /skills/{id}': org('the skills catalog is organization-wide; writing it changes every unit\'s vocabulary', 'employee.manage'),
 
-  'GET /sso/providers': org(CONFIG, 'settings.manage'),
-  'POST /sso/providers': org(CONFIG, 'settings.manage'),
-  'GET /sso/providers/{id}': org(CONFIG, 'settings.manage'),
-  'PUT /sso/providers/{id}': org(CONFIG, 'settings.manage'),
-  'DELETE /sso/providers/{id}': org(CONFIG, 'settings.manage'),
+  'GET /sso/providers': mod('sso', org(CONFIG, 'settings.manage')),
+  'POST /sso/providers': mod('sso', org(CONFIG, 'settings.manage')),
+  'GET /sso/providers/{id}': mod('sso', org(CONFIG, 'settings.manage')),
+  'PUT /sso/providers/{id}': mod('sso', org(CONFIG, 'settings.manage')),
+  'DELETE /sso/providers/{id}': mod('sso', org(CONFIG, 'settings.manage')),
   'GET /system/info': pub('version information'),
 
   'GET /time-off': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
@@ -443,11 +438,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /users/{id}': h(unit(), 'user.manage'),
   'POST /users/{id}/invitation': unit('user.manage'),
 
-  'GET /webhooks': org(CONFIG, 'settings.manage'),
-  'POST /webhooks': org(CONFIG, 'settings.manage'),
-  'PUT /webhooks/{id}': org(CONFIG, 'settings.manage'),
-  'DELETE /webhooks/{id}': org(CONFIG, 'settings.manage'),
-  'GET /webhooks/{id}/deliveries': org(CONFIG, 'settings.manage'),
+  'GET /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),
+  'POST /webhooks': mod('integrations', org(CONFIG, 'settings.manage')),
+  'PUT /webhooks/{id}': mod('integrations', org(CONFIG, 'settings.manage')),
+  'DELETE /webhooks/{id}': mod('integrations', org(CONFIG, 'settings.manage')),
+  'GET /webhooks/{id}/deliveries': mod('integrations', org(CONFIG, 'settings.manage')),
 };
 
 /** Mounted routes outside the versioned API (not in openapi.json), by full path. */

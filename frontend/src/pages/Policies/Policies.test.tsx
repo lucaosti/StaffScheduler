@@ -11,9 +11,6 @@ const mockCreateException = jest.fn();
 const mockApproveException = jest.fn();
 const mockRejectException = jest.fn();
 const mockCancelException = jest.fn();
-const mockListMatrix = jest.fn();
-const mockUpdateMatrix = jest.fn();
-const mockListRoles = jest.fn();
 const mockListPresets = jest.fn();
 const mockApplyPreset = jest.fn();
 
@@ -28,26 +25,14 @@ jest.mock('../../services/policyService', () => ({
   approveException: (...args: unknown[]) => mockApproveException(...args),
   rejectException: (...args: unknown[]) => mockRejectException(...args),
   cancelException: (...args: unknown[]) => mockCancelException(...args),
-  listMatrix: (...args: unknown[]) => mockListMatrix(...args),
-  updateMatrix: (...args: unknown[]) => mockUpdateMatrix(...args),
   listPresets: (...args: unknown[]) => mockListPresets(...args),
   applyPreset: (...args: unknown[]) => mockApplyPreset(...args),
 }));
 
-jest.mock('../../services/rbacService', () => ({
-  __esModule: true,
-  listRoles: (...args: unknown[]) => mockListRoles(...args),
-}));
-
+const ALL_CODES = ['policy.read', 'policy.manage', 'policy.approve'];
+let mockPermissions = ALL_CODES;
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: {
-      id: 1,
-      email: 'admin@x',
-      role: 'admin',
-      permissions: ['policy.manage', 'policy.read'],
-    },
-  }),
+  useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
 }));
 
 const Policies = require('./Policies').default;
@@ -56,6 +41,7 @@ const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
 describe('<Policies />', () => {
   beforeEach(() => {
+    mockPermissions = ALL_CODES;
     mockListPolicies.mockResolvedValue(
       ok([
         {
@@ -84,18 +70,6 @@ describe('<Policies />', () => {
         },
       ])
     );
-    mockListMatrix.mockResolvedValue(
-      ok([
-        {
-          changeType: 'policy_update',
-          approverScope: 'global',
-          approverRoleId: 7,
-          approverUserId: null,
-          autoApproveForOwner: false,
-          description: 'desc',
-        },
-      ])
-    );
 
     mockCreatePolicy.mockResolvedValue(ok({ id: 2 }));
     mockUpdatePolicy.mockResolvedValue(ok({ id: 1 }));
@@ -104,10 +78,6 @@ describe('<Policies />', () => {
     mockApproveException.mockResolvedValue(ok({ id: 10 }));
     mockRejectException.mockResolvedValue(ok({ id: 10 }));
     mockCancelException.mockResolvedValue(ok({ id: 10 }));
-    mockUpdateMatrix.mockResolvedValue(ok({ id: 1 }));
-    mockListRoles.mockResolvedValue(
-      ok([{ id: 7, name: 'Administrator', isSystem: true }])
-    );
     mockListPresets.mockResolvedValue(
       ok([
         {
@@ -125,7 +95,7 @@ describe('<Policies />', () => {
     jest.restoreAllMocks();
   });
 
-  it('creates policy (string payload path), toggles active, deletes, creates & acts on exceptions, and edits matrix', async () => {
+  it('creates policy (string payload path), toggles active, deletes, and creates & acts on exceptions', async () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
@@ -164,13 +134,30 @@ describe('<Policies />', () => {
     expect(mockRejectException).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelException).toHaveBeenCalled();
+  });
 
-    // Matrix tab
-    await userEvent.click(screen.getByRole('button', { name: /approval matrix/i }));
-    const boxes = await screen.findAllByRole('checkbox');
-    expect(boxes.length).toBeGreaterThan(0);
-    await userEvent.click(boxes[0]);
-    expect(mockUpdateMatrix).toHaveBeenCalled();
+  it.each([
+    ['Policies', 'Add', 'policy.manage'],
+    ['Policies', 'Load', 'policy.manage'],
+    ['Policies', 'Deactivate', 'policy.manage'],
+    ['Policies', 'Delete', 'policy.manage'],
+    ['Exceptions', 'Approve', 'policy.approve'],
+    ['Exceptions', 'Reject', 'policy.approve'],
+  ])('on the %s tab offers "%s" only to holders of %s', async (tab, button, code) => {
+    const openTab = async (permissions: string[]) => {
+      mockPermissions = permissions;
+      const view = render(<Policies />);
+      await userEvent.click(await screen.findByRole('button', { name: tab }));
+      await screen.findByRole('table');
+      return view;
+    };
+
+    const { unmount } = await openTab(ALL_CODES.filter((c) => c !== code));
+    expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument();
+    unmount();
+
+    await openTab(['policy.read', code]);
+    expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
   });
 
   it('loads a compliance preset after confirmation', async () => {

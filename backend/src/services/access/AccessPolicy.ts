@@ -63,6 +63,7 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { ForbiddenError, NotFoundError } from '../../errors';
 import { User } from '../../types';
+import { inClause, UNPUBLISHED_SQL } from '../../utils/sql';
 
 /** Org units a caller may reach; `null` means unrestricted. */
 export type Scope = number[] | null;
@@ -83,7 +84,6 @@ export type ScopedKind =
   | 'onCallPeriod'
   | 'shiftTemplate'
   | 'pairing'
-  | 'changeRequest'
   | 'policyException'
   | 'placeableUser';
 
@@ -160,6 +160,29 @@ export const memberCondition = (userColumn: string, orgUnitIds: number[] | undef
   return { sql: `${userColumn} IN (SELECT user_id FROM user_org_units WHERE ${units.sql})`, params: units.params };
 };
 
+/** Codes whose holders work on a schedule before it is published. */
+const PLANNING_PERMISSIONS = ['schedule.manage', 'schedule.publish', 'schedule.optimize', 'shift.manage', 'assignment.manage'];
+
+/**
+ * The org units whose drafts the caller may see: `undefined` for all of them,
+ * `[]` for none. `schedule.read` is not enough: every employee holds it (#999).
+ */
+export const draftUnits = (user: User): number[] | undefined => scopeFilter(user, PLANNING_PERMISSIONS);
+
+/**
+ * SQL for "this schedule was published, or is a draft of `draftUnitIds`", for a
+ * query whose `shifts` (or `schedules`) row is aliased `s`. Self-service queries
+ * pass `[]`: a draft is no commitment, whoever holds the shift.
+ */
+export const visibleSchedule = (
+  draftUnitIds: number[] | undefined,
+  scheduleColumn: 's.schedule_id' | 's.id' = 's.schedule_id'
+): string => {
+  if (draftUnitIds === undefined) return '1 = 1';
+  const published = `${scheduleColumn} IN (SELECT sc.id FROM schedules sc WHERE NOT ${UNPUBLISHED_SQL})`;
+  if (draftUnitIds.length === 0) return published;
+  return `(${published} OR s.department_id IN (SELECT id FROM departments WHERE org_unit_id IN (${inClause(draftUnitIds)})))`;
+};
 
 /**
  * The codes a unit scope can bound: every operation they admit touches a
@@ -201,6 +224,8 @@ interface Resolver {
   sql: (ids: string) => string;
   /** How many times the id list appears in `sql` (a UNION repeats it). */
   repeat?: number;
+  /** The row belongs to a schedule, and `sql` also selects `draft`: true when that was never published. */
+  drafts?: boolean;
   /**
    * The row spans several parties (`party`), and is reachable only when EVERY
    * party is: approving a swap rewrites both assignments, and a pairing binds
@@ -221,18 +246,23 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
   department: { label: 'Department', sql: (ids) => `SELECT id, org_unit_id AS unit, NULL AS owner, NULL AS party FROM departments WHERE id IN (${ids})` },
   schedule: {
     label: 'Schedule',
-    sql: (ids) => `SELECT s.id, d.org_unit_id AS unit, NULL AS owner, NULL AS party FROM schedules s
-            LEFT JOIN departments d ON d.id = s.department_id WHERE s.id IN (${ids})`,
+    drafts: true,
+    sql: (ids) => `SELECT sc.id, d.org_unit_id AS unit, NULL AS owner, NULL AS party, ${UNPUBLISHED_SQL} AS draft FROM schedules sc
+            LEFT JOIN departments d ON d.id = sc.department_id WHERE sc.id IN (${ids})`,
   },
   shift: {
     label: 'Shift',
-    sql: (ids) => `SELECT s.id, d.org_unit_id AS unit, NULL AS owner, NULL AS party FROM shifts s
+    drafts: true,
+    sql: (ids) => `SELECT s.id, d.org_unit_id AS unit, NULL AS owner, NULL AS party, ${UNPUBLISHED_SQL} AS draft FROM shifts s
+            JOIN schedules sc ON sc.id = s.schedule_id
             LEFT JOIN departments d ON d.id = s.department_id WHERE s.id IN (${ids})`,
   },
   assignment: {
     label: 'Assignment',
-    sql: (ids) => `SELECT sa.id, d.org_unit_id AS unit, sa.user_id AS owner, NULL AS party FROM shift_assignments sa
+    drafts: true,
+    sql: (ids) => `SELECT sa.id, d.org_unit_id AS unit, sa.user_id AS owner, NULL AS party, ${UNPUBLISHED_SQL} AS draft FROM shift_assignments sa
             JOIN shifts s ON s.id = sa.shift_id
+            JOIN schedules sc ON sc.id = s.schedule_id
             LEFT JOIN departments d ON d.id = s.department_id WHERE sa.id IN (${ids})`,
   },
   costPlan: {
@@ -293,13 +323,6 @@ const RESOLVERS: Record<ScopedKind, Resolver> = {
           SELECT p.id, uou.org_unit_id AS unit, NULL AS owner, p.other_user_id AS party FROM employee_pairings p
             LEFT JOIN user_org_units uou ON uou.user_id = p.other_user_id WHERE p.id IN (${ids})`,
   },
-  // A change request is about its proposer's own situation — the same subject
-  // the approval routing resolves (resolveSubjectContext).
-  changeRequest: {
-    label: 'Change request',
-    sql: (ids) => `SELECT c.id, uou.org_unit_id AS unit, NULL AS owner, NULL AS party FROM change_requests c
-            LEFT JOIN user_org_units uou ON uou.user_id = c.proposer_user_id WHERE c.id IN (${ids})`,
-  },
   // An exception to a policy for a shift lives in that shift's unit; any other
   // target is judged by the requester's units.
   policyException: {
@@ -327,6 +350,7 @@ interface ResolvedRow {
   /** Org units per party (one party, `''`, for single-party kinds). */
   parties: Map<string, Array<number | null>>;
   owner: number | null;
+  draft: boolean;
 }
 
 /** Whether a row of `kind` lies inside `scope`. */
@@ -338,6 +362,13 @@ const rowInScope = (kind: ScopedKind, scope: Scope, row: ResolvedRow): boolean =
   const parties = [...row.parties.values()];
   return all ? parties.every(partyIn) : partyIn(parties.flat());
 };
+
+/** Whether some draft of `kind` is hidden from the caller, so that even an unrestricted one needs the row read. */
+const mayHideDrafts = (kind: ScopedKind, user: User): boolean =>
+  RESOLVERS[kind].drafts === true && draftUnits(user) !== undefined;
+
+const isHiddenDraft = (kind: ScopedKind, user: User, row: ResolvedRow): boolean =>
+  row.draft && !rowInScope(kind, draftUnits(user) ?? null, row);
 
 export class AccessPolicy {
   constructor(private readonly pool: Pool) {}
@@ -353,7 +384,7 @@ export class AccessPolicy {
       const [rows] = await this.pool.execute<RowDataPacket[]>(resolver.sql(chunk.map(() => '?').join(', ')), params);
       for (const r of rows) {
         const id = r.id as number;
-        const row = found.get(id) ?? { parties: new Map(), owner: (r.owner ?? null) as number | null };
+        const row = found.get(id) ?? { parties: new Map(), owner: (r.owner ?? null) as number | null, draft: Boolean(r.draft) };
         const party = String(r.party ?? '');
         row.parties.set(party, [...(row.parties.get(party) ?? []), (r.unit ?? null) as number | null]);
         found.set(id, row);
@@ -371,18 +402,20 @@ export class AccessPolicy {
    */
   async reachChecker(user: User, permissions: string | string[], kind: ScopedKind, ids: number[]): Promise<(id: number) => void> {
     const scopes = heldScopes(user, permissions);
-    if (scopes.some((s) => s === null)) return () => undefined;
+    if (scopes.some((s) => s === null) && !mayHideDrafts(kind, user)) return () => undefined;
     const rows = await this.resolve(kind, ids);
     return (id: number) => {
       const row = rows.get(id);
-      if (!row || !scopes.some((s) => rowInScope(kind, s, row))) throw new NotFoundError(`${RESOLVERS[kind].label} not found`);
+      if (!row || isHiddenDraft(kind, user, row) || !scopes.some((s) => rowInScope(kind, s, row))) {
+        throw new NotFoundError(`${RESOLVERS[kind].label} not found`);
+      }
     };
   }
 
   /**
-   * Refuses (404) any of `ids` of `kind` that is missing or outside the
-   * caller's scope for one of `permissions`. Unrestricted callers pass without
-   * a query; any number of ids costs one.
+   * Refuses (404) any of `ids` of `kind` that is missing, outside the caller's
+   * scope for one of `permissions`, or a draft hidden from them. Unrestricted
+   * planners pass without a query; any number of ids costs one.
    */
   async assertReach(user: User, permissions: string | string[], kind: ScopedKind, ids: number | number[]): Promise<void> {
     const list = Array.isArray(ids) ? ids : [ids];
@@ -398,9 +431,9 @@ export class AccessPolicy {
    */
   async assertOwnerOrReach(user: User, permissions: string | string[], kind: ScopedKind, id: number): Promise<void> {
     const scopes = heldScopes(user, permissions);
-    if (scopes.some((s) => s === null)) return;
+    if (scopes.some((s) => s === null) && !mayHideDrafts(kind, user)) return;
     const row = (await this.resolve(kind, [id])).get(id);
-    if (!row) throw new NotFoundError(`${RESOLVERS[kind].label} not found`);
+    if (!row || isHiddenDraft(kind, user, row)) throw new NotFoundError(`${RESOLVERS[kind].label} not found`);
     if (assertOwnerOr(user, row.owner, permissions)) return;
     if (!scopes.some((s) => rowInScope(kind, s, row))) {
       throw new NotFoundError(`${RESOLVERS[kind].label} not found`);

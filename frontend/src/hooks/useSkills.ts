@@ -1,10 +1,12 @@
 /**
- * Skills catalogue server-state hooks (TanStack Query).
+ * Server-state hooks for the skills catalogue and the skills people hold
+ * (TanStack Query).
  *
  * Every mutation invalidates the whole catalogue key rather than patching the
  * cached row: creating or retiring a skill changes what the *other* rows mean
  * to a reader (which are still offered, which are usable), and a surgical
- * update would leave the list telling a half-true story.
+ * update would leave the list telling a half-true story. An employee's skills
+ * sit under the same key because the catalogue counts who holds each skill.
  *
  * @author Luca Ostinelli
  */
@@ -18,10 +20,13 @@ import {
   Skill,
   SkillFilters,
 } from '../services/skillService';
+import { getEmployeeSkills, removeEmployeeSkill, saveEmployeeSkill } from '../services/employeeService';
+import type { EmployeeSkill } from '../types';
 
 const skillKeys = {
   all: ['skills'] as const,
   list: (filters: SkillFilters) => ['skills', filters] as const,
+  ofEmployee: (employeeId: number) => ['skills', 'employee', employeeId] as const,
 };
 
 export function useSkillsQuery(filters: SkillFilters = {}) {
@@ -51,6 +56,30 @@ export function useSkillMutations() {
     remove: useMutation({
       mutationFn: (id: number) => deleteSkill(id),
       onSuccess: invalidate,
+    }),
+  };
+}
+
+export function useEmployeeSkillsQuery(employeeId: number) {
+  return useQuery({
+    queryKey: skillKeys.ofEmployee(employeeId),
+    queryFn: async (): Promise<EmployeeSkill[]> => (await getEmployeeSkills(employeeId)).data ?? [],
+  });
+}
+
+export function useEmployeeSkillMutations(employeeId: number) {
+  const queryClient = useQueryClient();
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: skillKeys.all });
+
+  return {
+    save: useMutation({
+      mutationFn: ({ skillId, level }: { skillId: number; level: number }) =>
+        saveEmployeeSkill(employeeId, skillId, level),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (skillId: number) => removeEmployeeSkill(employeeId, skillId),
+      onSuccess,
     }),
   };
 }

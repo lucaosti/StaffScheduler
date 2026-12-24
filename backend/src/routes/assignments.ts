@@ -42,7 +42,7 @@ import { ExportService } from '../services/ExportService';
 import { assignmentColumns } from '../services/exportColumns';
 import { SwapCandidateService } from '../services/SwapCandidateService';
 import { RbacService } from '../services/RbacService';
-import { scopeFilter, scopeFor } from '../services/access/AccessPolicy';
+import { draftUnits, scopeFilter, scopeFor } from '../services/access/AccessPolicy';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
@@ -161,8 +161,8 @@ router.delete('/:id', authenticate, requirePermission('assignment.manage'), vali
 
 // Allowed when: the caller is requesting their own assignments, or holds
 // assignment.manage over a unit the person belongs to.
-router.get('/user/:userId', authenticate, validateParams(userIdParam), scope.ownerOr('assignment.manage', 'user', 'params.userId'), async (_req: Request, res: Response) => {
-  const assignments = await assignmentService.getAssignmentsByUser(res.locals.params.userId);
+router.get('/user/:userId', authenticate, validateParams(userIdParam), scope.ownerOr('assignment.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+  const assignments = await assignmentService.getAssignmentsByUser(res.locals.params.userId, undefined, draftUnits(req.user!));
   res.json({ success: true, data: assignments });
 });
 

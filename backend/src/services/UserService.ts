@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
@@ -119,7 +119,7 @@ export class UserService {
   async getUserById(id: number): Promise<User | null> {
     try {
       const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at,
+        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at, token_version,
                 EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
            FROM users WHERE id = ?`,
         [id]
@@ -149,6 +149,7 @@ export class UserService {
         twoFactorEnabled: Boolean(row.two_factor_enabled),
         lastLogin: row.last_login,
         organizationName: (row.organization_name as string | null) ?? null,
+        tokenVersion: row.token_version,
         departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
         skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
         createdAt: row.created_at,
@@ -412,6 +413,7 @@ export class UserService {
         // credential and the sessions it vouched for never disagree.
         const endsSessions = userData.password !== undefined || userData.isActive === false;
         if (endsSessions) await this.refreshTokens.revokeAllForUser(id, connection);
+        if (userData.isActive === false) await this.revokeFeedsAndDelegations(id, connection);
         // A link sent to the old address, or before this password, must not work.
         if (userData.password !== undefined || emailChanges) await this.passwordTokens.revoke(id, connection);
         await connection.commit();
@@ -471,6 +473,7 @@ export class UserService {
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
+        await this.revokeFeedsAndDelegations(id, connection);
         await connection.commit();
         await invalidateAuthContext(id);
         logger.info('User deleted: ' + id);
@@ -488,6 +491,18 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */
+  private async revokeFeedsAndDelegations(id: number, connection: PoolConnection): Promise<void> {
+    await connection.execute(
+      'UPDATE calendar_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL',
+      [id]
+    );
+    await connection.execute(
+      'UPDATE delegations SET is_active = FALSE WHERE (delegator_id = ? OR delegatee_id = ?) AND is_active = TRUE',
+      [id, id]
+    );
   }
 
   async updateUserSkills(userId: number, skillIds: number[]): Promise<boolean> {

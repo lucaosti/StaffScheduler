@@ -30,9 +30,9 @@ import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
 import { shiftColumns } from '../services/exportColumns';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
-import { scopeFilter } from '../services/access/AccessPolicy';
+import { draftUnits, scopeFilter } from '../services/access/AccessPolicy';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import {
@@ -69,6 +69,7 @@ const listFilters = (req: Request, query: z.infer<typeof shiftListQuery>) => {
   // if both are supplied.
   return {
     orgUnitIds: scopeFilter(req.user!, 'schedule.read'),
+    draftUnitIds: draftUnits(req.user!),
     ...rest,
     ...(date ? { startDate: date, endDate: date } : {}),
     ...(startDate ? { startDate } : {}),
@@ -173,7 +174,7 @@ router.get('/export', authenticate, requirePermission('schedule.read'), validate
 });
 
 // Before `/:id`, so "staffing-suggestion" is not read as a shift id.
-router.get('/staffing-suggestion', authenticate, requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
+router.get('/staffing-suggestion', authenticate, requireModuleForUser('budgets'), requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
   const suggestion = await forecastService.suggestMinStaff(res.locals.query);
   res.json({ success: true, data: suggestion });
 });
@@ -236,10 +237,10 @@ router.get('/schedule/:scheduleId', authenticate, requirePermission('schedule.re
   res.json({ success: true, data: shifts });
 });
 
-router.get('/department/:departmentId', authenticate, requirePermission('schedule.read'), validateParams(departmentIdParam), scope.reach('schedule.read', 'department', 'params.departmentId'), async (_req: Request, res: Response) => {
+router.get('/department/:departmentId', authenticate, requirePermission('schedule.read'), validateParams(departmentIdParam), scope.reach('schedule.read', 'department', 'params.departmentId'), async (req: Request, res: Response) => {
   const { departmentId } = res.locals.params;
 
-  const shifts = await shiftService.getShiftsByDepartment(departmentId);
+  const shifts = await shiftService.getShiftsByDepartment(departmentId, draftUnits(req.user!));
   res.json({ success: true, data: shifts });
 });
 

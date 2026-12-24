@@ -2,7 +2,7 @@
  * usePolicyActions — create/toggle/delete handlers, the create-policy form
  * state, and the compliance-preset apply flow. Extracted out of Policies.tsx;
  * the shared error banner and confirm modal stay owned by the page since
- * they are visible across all three tabs.
+ * they are visible across both tabs.
  *
  * @author Luca Ostinelli
  */
@@ -28,8 +28,6 @@ const EMPTY_POLICY_FORM = {
 };
 
 export function usePolicyActions(
-  isManager: boolean,
-  isAdmin: boolean,
   presets: CompliancePreset[],
   refresh: () => void,
   setError: (message: string | null) => void,
@@ -72,7 +70,6 @@ export function usePolicyActions(
 
   const handleCreatePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isManager) return;
     setBusy(true);
     setError(null);
     try {
@@ -132,34 +129,6 @@ export function usePolicyActions(
     });
   };
 
-  const handleMatrixChange = async (
-    row: policyService.ApprovalMatrixRow,
-    patch: Partial<policyService.ApprovalMatrixRow>
-  ) => {
-    if (!isAdmin) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await policyService.updateMatrix(row.changeType, {
-        approverScope: patch.approverScope ?? row.approverScope,
-        approverRoleId:
-          patch.approverRoleId !== undefined ? patch.approverRoleId : row.approverRoleId,
-        approverUserId:
-          patch.approverUserId !== undefined ? patch.approverUserId : row.approverUserId,
-        autoApproveForOwner:
-          patch.autoApproveForOwner !== undefined
-            ? patch.autoApproveForOwner
-            : row.autoApproveForOwner,
-        description: patch.description !== undefined ? patch.description : row.description,
-      });
-      await refresh();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return {
     policyForm,
     setPolicyForm,
@@ -170,6 +139,5 @@ export function usePolicyActions(
     handleCreatePolicy,
     handleTogglePolicyActive,
     handleDeletePolicy,
-    handleMatrixChange,
   };
 }

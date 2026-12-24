@@ -150,7 +150,7 @@ const PolicyList: React.FC<Props> = ({
                   </span>
                 </td>
                 <td className="text-end">
-                  {(p.imposedByUserId === currentUserId || isAdmin) && (
+                  {canManage && (p.imposedByUserId === currentUserId || isAdmin) && (
                     <>
                       <button
                         className="btn btn-sm btn-outline-secondary me-1"

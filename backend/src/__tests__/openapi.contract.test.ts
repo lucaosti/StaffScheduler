@@ -325,11 +325,13 @@ describe('domain components match the shared schemas', () => {
     ShiftSwapRequest: sharedSchemas.shiftSwapRequestSchema,
     AuditLogEntry: sharedSchemas.auditLogEntrySchema,
     Assignment: sharedSchemas.shiftAssignmentSchema,
+    EmployeeSkill: sharedSchemas.employeeSkillSchema,
     PaginationMeta: sharedSchemas.paginationMetaSchema,
     Geofence: sharedSchemas.geofenceSchema,
     KioskDevice: sharedSchemas.kioskDeviceSchema,
     WebhookSubscription: sharedSchemas.webhookSubscriptionSchema,
     CostPlan: sharedSchemas.costPlanSchema,
+    ScheduleWithShifts: sharedSchemas.scheduleWithShiftsSchema,
   } as const;
 
   const componentProps = (name: string): string[] =>

@@ -12,8 +12,8 @@
  *     Fully self-contained in LoansTab.
  *
  * The error banner and the remove confirm modal of the members tab stay here.
- * Auto-approval is enforced server-side via `approval_matrix` — the UI just
- * shows whatever `status` the backend returns.
+ * Auto-approval is decided server-side by the `Loan.Request` workflow — the UI
+ * just shows whatever `status` the backend returns.
  *
  * @author Luca Ostinelli
  */
@@ -22,6 +22,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import {
   orgKeys,
   useOrgUnitsQuery,
@@ -55,10 +56,8 @@ const EMPTY_CONFIRM: ConfirmState = { show: false, title: '', message: '', onCon
 const OrgManagement: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isAdmin = user?.permissions?.includes('org_unit.manage');
-  const isManager =
-    user?.permissions?.includes('org_unit.manage') ||
-    user?.permissions?.includes('org_unit.read');
+  const canManageUnits = can(user, 'org_unit.manage');
+  const canManageMembers = can(user, 'employee.manage');
 
   const [activeTab, setActiveTab] = useState<Tab>('tree');
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +84,7 @@ const OrgManagement: React.FC = () => {
   const refreshMembers = () =>
     queryClient.invalidateQueries({ queryKey: ['org', 'unit-members'] });
 
-  const memberActions = useOrgMembersActions(!!isManager, selectedUnitId, refreshMembers, setError, setConfirm);
+  const memberActions = useOrgMembersActions(selectedUnitId, refreshMembers, setError, setConfirm);
 
   return (
     <div className="container-fluid py-3">
@@ -149,7 +148,7 @@ const OrgManagement: React.FC = () => {
         <OrgTree
           units={units}
           tree={tree}
-          canAdmin={!!isAdmin}
+          canAdmin={canManageUnits}
           onViewMembers={(id) => {
             setSelectedUnitId(id);
             setActiveTab(MEMBERS_TAB);
@@ -165,7 +164,7 @@ const OrgManagement: React.FC = () => {
           selectedUnitId={selectedUnitId}
           members={members}
           busy={memberActions.busy}
-          canManage={!!isManager}
+          canManage={canManageMembers}
           memberForm={memberActions.memberForm}
           onUnitSelect={setSelectedUnitId}
           onMemberFormChange={memberActions.setMemberForm}
@@ -179,7 +178,6 @@ const OrgManagement: React.FC = () => {
         <LoansTab
           units={units}
           loans={loans}
-          isManager={!!isManager}
           refreshLoans={refreshLoans}
           setError={setError}
         />

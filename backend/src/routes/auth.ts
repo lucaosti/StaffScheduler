@@ -156,9 +156,9 @@ router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request
 
     // Issue the short-lived access token (JTI-tagged so it can be revoked) and
     // a rotating refresh token that carries the session's real longevity.
-    // Only the user id is embedded in the access token; permissions are
-    // resolved from the database on every request by the auth middleware.
-    const accessToken = setAccessCookie(res, user.id);
+    // The access token carries no permissions: the auth middleware resolves
+    // them from the database on every request.
+    const accessToken = setAccessCookie(res, user);
     const refreshToken = await setRefreshCookie(req, res, user.id);
     res.json({
       success: true,
@@ -364,7 +364,7 @@ router.post('/refresh', validateBody(refreshBody), async (req: Request, res: Res
     rbacService.getUserRoles(user.id),
   ]);
 
-  const accessToken = setAccessCookie(res, user.id);
+  const accessToken = setAccessCookie(res, user);
   res.cookie(REFRESH_COOKIE_NAME, rotated.issued.token, refreshCookieOptions(req));
   res.json({
     success: true,

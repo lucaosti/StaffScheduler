@@ -82,6 +82,21 @@ describe('authenticate — auth-context cache', () => {
   });
 });
 
+describe('authenticate — token version (#911)', () => {
+  it.each([{ tokenVersion: 0 }, {}])('rejects a token issued before the last credential change: %j', async (claims) => {
+    (UserService.prototype.getUserById as jest.Mock).mockResolvedValue({ ...fakeUser, tokenVersion: 1 });
+    const call = (payload: object) =>
+      request(mountApp()).get('/protected').set('Authorization', `Bearer ${signToken({ userId: 42, ...payload })}`);
+
+    // The current token fills the cache, which must not admit the old one.
+    expect((await call({ tokenVersion: 1 })).status).toBe(200);
+    const res = await call(claims);
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('TOKEN_REVOKED');
+  });
+});
+
 describe('authenticate — cache expiry and eviction', () => {
   it('re-resolves after the TTL elapses (bounded staleness window)', async () => {
     const app = mountApp();

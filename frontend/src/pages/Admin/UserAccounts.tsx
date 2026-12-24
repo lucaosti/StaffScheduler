@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import CredentialChoice from '../../components/CredentialChoice';
 import InvitationNotice from '../../components/InvitationNotice';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
@@ -37,9 +38,8 @@ const UserAccounts: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canRead = permissions.includes('user.read') || permissions.includes('user.read_all');
-  const canManage = permissions.includes('user.manage');
+  const canRead = can(user, 'user.read', 'user.read_all');
+  const canManage = can(user, 'user.manage');
 
   const [search, setSearch] = useState('');
   const [email, setEmail] = useState('');

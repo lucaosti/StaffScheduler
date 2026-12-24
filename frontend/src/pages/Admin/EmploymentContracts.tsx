@@ -25,9 +25,10 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { todayIso } from '../../utils/format';
 
@@ -55,7 +56,7 @@ const EmploymentContracts: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const canManage = (user?.permissions ?? []).includes('preferences.manage');
+  const canManage = can(user, 'preferences.manage');
 
   const LIMITS = LIMIT_KEYS.map(({ key, labelKey }) => ({ key, label: t(labelKey) }));
 
@@ -67,7 +68,7 @@ const EmploymentContracts: React.FC = () => {
   const [effectiveTo, setEffectiveTo] = useState('');
 
   const contracts = useContractsQuery();
-  const employees = useEmployeesQuery('', '', canManage);
+  const employees = usePeopleQuery({ enabled: canManage });
   const history = useUserContractsQuery(personId ? Number(personId) : null);
   const { create, assign } = useContractMutations();
 

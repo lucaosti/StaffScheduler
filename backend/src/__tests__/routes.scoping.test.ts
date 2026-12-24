@@ -75,7 +75,7 @@ const withScope = (allowedOrgUnitIds: number[] | null) => {
       firstName: 'M',
       lastName: 'N',
       isActive: true,
-      permissions: ['schedule.read', 'employee.read', 'shift.read'],
+      permissions: ['schedule.read', 'schedule.manage', 'employee.read'],
       roles: [],
       allowedOrgUnitIds,
     };
@@ -136,7 +136,7 @@ describe('GET /api/schedules — scope filtering', () => {
 
     expect(res.status).toBe(200);
     const callArg = (ScheduleService.prototype.getAllSchedules as jest.Mock).mock.calls[0][0];
-    expect(callArg).toEqual({ orgUnitIds: [2, 5] });
+    expect(callArg).toEqual({ orgUnitIds: [2, 5], draftUnitIds: [2, 5] });
   });
 
   it('scoped manager with empty scope sees nothing (service returns [])', async () => {
@@ -151,7 +151,7 @@ describe('GET /api/schedules — scope filtering', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([]);
     const callArg = (ScheduleService.prototype.getAllSchedules as jest.Mock).mock.calls[0][0];
-    expect(callArg).toEqual({ orgUnitIds: [] });
+    expect(callArg).toEqual({ orgUnitIds: [], draftUnitIds: [] });
   });
 });
 
@@ -296,6 +296,6 @@ describe('GET /api/shifts — scope filtering', () => {
       .set('Authorization', `Bearer ${makeToken()}`);
 
     const callArg = (ShiftService.prototype.getAllShifts as jest.Mock).mock.calls[0][0];
-    expect(callArg).toEqual({ orgUnitIds: [10, 11] });
+    expect(callArg).toEqual({ orgUnitIds: [10, 11], draftUnitIds: [10, 11] });
   });
 });
