@@ -4,7 +4,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiError } from './apiUtils';
+import { API_BASE_URL, ApiError } from './apiUtils';
 import {
   getMyProfile,
   getProfile,
@@ -80,8 +80,8 @@ describe('removeProfileField', () => {
 });
 
 describe('vcardUrl', () => {
-  it('builds the per-user vcard download path', () => {
-    expect(vcardUrl(9)).toBe('/api/directory/users/9/vcard');
+  it('points at the configured API address', () => {
+    expect(vcardUrl(9)).toBe(`${API_BASE_URL}/directory/users/9/vcard`);
   });
 });
 
