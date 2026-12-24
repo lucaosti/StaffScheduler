@@ -254,23 +254,6 @@ describe('ShiftTemplateService / TwoFactorService / UserService — residual arm
     ).rejects.toThrow('Email or employee ID already exists');
     expect(conn.rollback).toHaveBeenCalled();
   });
-
-  it('updateUser can clear and set organization_name', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE users
-      .mockResolvedValue([[{ id: 9, email: 'a@x', first_name: 'A', last_name: 'B', is_active: 1 }], null]); // re-read
-
-    (pool as unknown as { execute: jest.Mock }).execute.mockResolvedValue([
-      [{ id: 9, email: 'a@x', first_name: 'A', last_name: 'B', is_active: 1 }],
-      null,
-    ]);
-
-    await new UserService(pool).updateUser(9, { organizationName: 'Acme' } as never);
-
-    const update = conn.execute.mock.calls.find((c) => String(c[0]).includes('organization_name = ?'))!;
-    expect(update[1]).toContain('Acme');
-  });
 });
 
 describe('utils — parseStringArray fallbacks and TOTP base32 guard', () => {

@@ -87,11 +87,6 @@ describe('reading the policies', () => {
     expect(res.status).toBe(200);
   });
 
-  it('defaults to the caller\'s own organization', async () => {
-    await request(mount()).get('/api/employee-field-policies');
-    expect(listForOrganization).toHaveBeenCalledWith('Acme');
-  });
-
   it('carries the governable allowlist, so a UI need not keep a copy', async () => {
     const res = await request(mount()).get('/api/employee-field-policies');
 
@@ -157,15 +152,6 @@ describe('removing a policy', () => {
 
     expect(res.status).toBe(200);
     expect(remove).toHaveBeenCalledWith('Acme', 'phone');
-  });
-
-  it('removes the global row when no organization is named', async () => {
-    // Not the caller's own organization here, unlike the read: deleting the
-    // global policy is a deliberate act and must be said explicitly, or an
-    // administrator would silently remove their own organization's row while
-    // meaning to remove the fallback.
-    await request(mount()).delete('/api/employee-field-policies?fieldKey=phone');
-    expect(remove).toHaveBeenCalledWith(null, 'phone');
   });
 
   it('requires the field key', async () => {

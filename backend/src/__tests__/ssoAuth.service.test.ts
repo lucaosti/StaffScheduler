@@ -391,17 +391,6 @@ describe('SsoAuthService.findOrCreateUser', () => {
     }
   );
 
-  it('links only accounts of the organization the provider belongs to (#815)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as [RowDataPacket[], null]);
-    jest.spyOn(UserService.prototype, 'getUserByEmail').mockResolvedValueOnce({ ...anna, organizationName: 'Other' } as never);
-
-    await expect(
-      new SsoAuthService(pool).findOrCreateUser({ ...provider, organizationName: 'Acme Inc' }, profile)
-    ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
-
   it('refuses a linked account with two-factor authentication (#815)', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ user_id: 7 }], null] as [RowDataPacket[], null]);

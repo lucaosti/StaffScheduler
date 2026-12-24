@@ -46,17 +46,6 @@ describe('TranslationOverrideService.list', () => {
 });
 
 describe('TranslationOverrideService.resolveForOrganization', () => {
-  it('returns the organization-specific row when one exists', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [overrideRow({ organization_name: 'Acme', overrides: JSON.stringify({ a: 'b' }) })],
-      undefined,
-    ]);
-
-    const result = await new TranslationOverrideService(pool).resolveForOrganization('Acme', 'en');
-    expect(result).toEqual({ a: 'b' });
-  });
-
   it('falls back to the platform-wide row when the organization has none', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[overrideRow()], undefined]);

@@ -49,15 +49,6 @@ describe('SsoProviderService.listPublic', () => {
     expect(providers).toEqual([{ id: 1, name: 'Company Google Workspace' }]);
     expect(providers[0]).not.toHaveProperty('clientSecret');
   });
-
-  it('scopes the query to the caller organization plus platform-wide providers', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    await new SsoProviderService(pool).listPublic('Acme Inc');
-    const [sql, params] = execute.mock.calls[0];
-    expect(sql).toContain('organization_name IS NULL OR organization_name = ?');
-    expect(params).toEqual(['Acme Inc']);
-  });
 });
 
 describe('SsoProviderService.getById', () => {

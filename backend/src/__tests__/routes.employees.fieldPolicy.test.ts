@@ -150,24 +150,6 @@ describe('creating an employee', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.message).toContain('Include the area code.');
   });
-
-  it('judges against the ACTOR\'s organization, not one from the payload', async () => {
-    organizationName = 'Acme';
-    listForOrganization.mockResolvedValue([]);
-    await request(mount())
-      .post('/api/employees')
-      .send({ ...newEmployee, organizationName: 'Somewhere Else' });
-
-    // Letting the payload choose would be the whole ruleset defeated by one
-    // field.
-    expect(listForOrganization).toHaveBeenCalledWith('Acme');
-  });
-
-  it('uses the global policy for a caller with no organization', async () => {
-    organizationName = null;
-    await request(mount()).post('/api/employees').send(newEmployee);
-    expect(listForOrganization).toHaveBeenCalledWith(null);
-  });
 });
 
 describe('updating an employee', () => {

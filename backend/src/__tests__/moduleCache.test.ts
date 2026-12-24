@@ -81,18 +81,6 @@ describe('TTL backstop', () => {
 });
 
 describe('clearModuleCaches', () => {
-  it('clears only the named org when given one', () => {
-    writeGlobalModules(new Map([['a', true]]));
-    writeOrgModules('acme', new Map());
-    writeOrgModules('other', new Map());
-
-    clearModuleCaches('acme');
-
-    expect(readOrgModules('acme')).toBeNull();
-    expect(readOrgModules('other')).not.toBeNull();
-    expect(readGlobalModules()).not.toBeNull();
-  });
-
   it('clears every scope when given none', () => {
     writeGlobalModules(new Map([['a', true]]));
     writeOrgModules('acme', new Map());

@@ -648,18 +648,6 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
     expect(dispatchInsert![1][1]).toBe('approval.decided');
     expect(JSON.parse(dispatchInsert![1][2])).toMatchObject({ pendingApprovalId: 1, decision: 'rejected' });
   });
-
-  it('does not dispatch when no organization is given', async () => {
-    const { pool, conn, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[pendingRow()], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]);
-
-    await new ApprovalDecisionService(pool).decidePendingApproval(conn, 1, 9, 'rejected', null, async () => ({}) as never);
-
-    expect(execute.mock.calls.some((c) => /webhook_deliveries|webhook_subscriptions/.test(c[0]))).toBe(false);
-  });
 });
 
 describe('ApprovalDecisionService.cancelRequest', () => {

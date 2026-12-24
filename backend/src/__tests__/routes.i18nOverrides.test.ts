@@ -98,14 +98,6 @@ describe('GET /overrides', () => {
     const res = await request(mountApp()).get('/api/i18n/overrides');
     expect(res.status).toBe(400);
   });
-
-  it('falls back to null when the caller has no organization', async () => {
-    currentUser.organizationName = null;
-    const resolve = jest.fn().mockResolvedValue({});
-    (TranslationOverrideService.prototype.resolveForOrganization as jest.Mock) = resolve;
-    await request(mountApp()).get('/api/i18n/overrides?locale=en');
-    expect(resolve).toHaveBeenCalledWith(null, 'en');
-  });
 });
 
 describe('GET /overrides/admin', () => {

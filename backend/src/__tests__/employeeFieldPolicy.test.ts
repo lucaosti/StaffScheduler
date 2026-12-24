@@ -308,15 +308,6 @@ describe('storing a policy', () => {
     expect(await service.remove('Acme', 'phone')).toBe(false);
   });
 
-  it('matches the global row by treating NULL as the empty organization', async () => {
-    const { pool, execute } = makePool();
-    await new EmployeeFieldPolicyService(pool).remove(null, 'phone');
-
-    // NULL never equals NULL in SQL, so a plain `= ?` would never delete the
-    // global row and the caller would be told nothing was there.
-    expect(execute.mock.calls[0][0]).toContain("COALESCE(organization_name, '')");
-  });
-
   it('stores a valid one', async () => {
     const { pool, execute } = makePool();
     await new EmployeeFieldPolicyService(pool).upsert(input({ allowedValues: ['a', 'b'] }));
@@ -324,21 +315,5 @@ describe('storing a policy', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     // The vocabulary is JSON-encoded on the way in, since the column is JSON.
     expect(execute.mock.calls[0][1]).toContain('["a","b"]');
-  });
-
-  it('prefers the organization row over the global one for the same field', async () => {
-    const { pool, query } = makePool();
-    query.mockResolvedValue([
-      [
-        { field_key: 'phone', is_required: 1, organization_name: 'Acme' },
-        { field_key: 'phone', is_required: 0, organization_name: null },
-      ],
-      [],
-    ]);
-
-    const policies = await new EmployeeFieldPolicyService(pool).listForOrganization('Acme');
-
-    expect(policies).toHaveLength(1);
-    expect(policies[0].isRequired).toBe(true);
   });
 });

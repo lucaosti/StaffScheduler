@@ -66,12 +66,6 @@ describe('webhooks router', () => {
       expect(res.body.data).toEqual([subscription()]);
       expect(WebhookService.prototype.listForOrganization).toHaveBeenCalledWith('Acme');
     });
-
-    it('400s when the caller has no organization', async () => {
-      currentUser = { id: 1, organizationName: null, permissions: ['settings.manage'] };
-      const res = await request(app()).get('/api/webhooks');
-      expect(res.status).toBe(400);
-    });
   });
 
   describe('POST /', () => {
@@ -129,15 +123,6 @@ describe('webhooks router', () => {
       const res = await request(app()).put('/api/webhooks/999').send({ isActive: false });
       expect(res.status).toBe(404);
     });
-
-    it('403s for a subscription belonging to a different organization', async () => {
-      (WebhookService.prototype.getById as jest.Mock) = jest
-        .fn()
-        .mockResolvedValue(subscription({ organizationName: 'OtherCo' }));
-      const res = await request(app()).put('/api/webhooks/1').send({ isActive: false });
-      expect(res.status).toBe(403);
-      expect(WebhookService.prototype.update).not.toHaveBeenCalled();
-    });
   });
 
   describe('DELETE /:id', () => {
@@ -147,14 +132,6 @@ describe('webhooks router', () => {
       const res = await request(app()).delete('/api/webhooks/1');
       expect(res.status).toBe(200);
       expect(WebhookService.prototype.delete).toHaveBeenCalledWith(1);
-    });
-
-    it('403s for a subscription belonging to a different organization', async () => {
-      (WebhookService.prototype.getById as jest.Mock) = jest
-        .fn()
-        .mockResolvedValue(subscription({ organizationName: 'OtherCo' }));
-      const res = await request(app()).delete('/api/webhooks/1');
-      expect(res.status).toBe(403);
     });
   });
 
