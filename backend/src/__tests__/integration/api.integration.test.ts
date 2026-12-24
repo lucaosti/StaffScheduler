@@ -1289,6 +1289,23 @@ describe('overnight shifts run against the real schema', () => {
     const conflicts = await conflictsFor('2033-08-05', '09:00', '17:00');
     expect(conflicts).toEqual([]);
   });
+
+  it('counts a night shift as the same hours in attendance, reports and payroll (#1006)', async () => {
+    const date = '2033-08-15';
+    await assignedShift(date, '22:00:00', '06:00:00');
+    const cookie = await authCookie();
+    const { PayrollExportService } = require('../../services/PayrollExportService');
+    const { database } = require('../../config/database');
+
+    const range = `startDate=${date}&endDate=${date}`;
+    const attendance = await request(app).get(`/api/v1/attendance/cost-estimate?${range}`).set('Cookie', cookie);
+    const report = await request(app).get(`/api/v1/reports/hours-worked?${range}`).set('Cookie', cookie);
+    const payroll = await new PayrollExportService(database.getPool()).buildBatch(date, date);
+
+    expect(attendance.body.data).toMatchObject({ plannedHours: 8, plannedCost: 160 });
+    expect(report.body.data).toEqual([expect.objectContaining({ userId, hours: 8 })]);
+    expect(payroll.lines).toEqual([expect.objectContaining({ userId, hours: 8, grossPay: 160 })]);
+  });
 });
 
 /**
