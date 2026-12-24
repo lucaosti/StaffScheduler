@@ -16,14 +16,54 @@ import {
   restShortfalls,
   shiftRotationViolations,
 } from '../optimization/constraintValidator';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import { DAY_MS, dateToMs, formatHours, shiftMinutes } from '../optimization/shiftTime';
+import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, type ScheduleInputs } from './autoScheduleProblem';
 
 type Finding = Omit<SoftRuleBreach, 'userName'>;
 
-/** Every breach among the people assigned on the schedule, rule by rule. */
+/**
+ * Who works less than the minimum weekly hours of their contract. A week is
+ * judged only when all of it, Monday to Sunday, is inside the schedule and the
+ * contract: part of one says nothing. Work on other schedules counts.
+ */
+const weeklyHoursShortfalls = (inputs: ScheduleInputs): Finding[] => {
+  const shifts = new Map(inputs.shifts.map((s) => [String(s.id), { ...s, date: DateUtils.toDateString(s.date) }]));
+  const first = dateToMs(DateUtils.toDateString(inputs.schedule.start_date));
+  const last = dateToMs(DateUtils.toDateString(inputs.schedule.end_date));
+  const weeks: number[] = [];
+  const firstMonday = first + ((8 - new Date(first).getUTCDay()) % 7) * DAY_MS;
+  for (let monday = firstMonday; monday + 6 * DAY_MS <= last; monday += 7 * DAY_MS) weeks.push(monday);
+
+  return inputs.employees.flatMap(({ id }) => {
+    const work = [
+      ...inputs.held.filter((h) => h.employee_id === String(id)).map((h) => shifts.get(h.shift_id)!),
+      ...(inputs.externalAssignmentsByUser.get(id) ?? []),
+    ];
+    return (inputs.contracts.get(id) ?? []).flatMap(({ from, to, minHoursPerWeek }) =>
+      weeks
+        .filter((monday) => dateToMs(from) <= monday && monday + 6 * DAY_MS <= dateToMs(to))
+        .map((monday) => ({
+          rule: 'weeklyHours' as const,
+          userId: id,
+          date: new Date(monday).toISOString().slice(0, 10),
+          required: minHoursPerWeek ?? 0,
+          minutes: work
+            .filter(({ date }) => dateToMs(date) >= monday && dateToMs(date) < monday + 7 * DAY_MS)
+            .reduce((sum, shift) => sum + shiftMinutes(shift), 0),
+        }))
+        .filter(({ minutes, required }) => minutes < required * 60)
+        .map(({ minutes, ...finding }) => ({ ...finding, actual: Number(formatHours(minutes)) }))
+    );
+  });
+};
+
+/**
+ * Every breach, rule by rule: among the people assigned on the schedule, except
+ * for the weekly hours, where whoever got no shift at all is the furthest below.
+ */
 export const findSoftRuleBreaches = (inputs: ScheduleInputs): Finding[] => {
   const assignments = inputs.held.map((h) => ({ employeeId: h.employee_id, shiftId: h.shift_id }));
   const assigned = new Set(assignments.map((a) => a.employeeId));
@@ -73,6 +113,7 @@ export const findSoftRuleBreaches = (inputs: ScheduleInputs): Finding[] => {
       required: s.threshold,
       actual: s.consecutivePeriods + 1, // this schedule too
     })),
+    ...weeklyHoursShortfalls(inputs),
   ];
 };
 

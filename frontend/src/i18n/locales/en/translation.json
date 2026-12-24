@@ -1213,6 +1213,7 @@
   "schedule.softRules.restAfterNight": "{{name}}: {{actual}} h of rest between a night shift and the shift of {{date}}, at least {{required}} h are advised",
   "schedule.softRules.weekendsInARow": "{{name}}: weekend work in {{actual}} schedules in a row, at most {{required}} are advised",
   "schedule.softRules.nightsInARow": "{{name}}: night work in {{actual}} schedules in a row, at most {{required}} are advised",
+  "schedule.softRules.weeklyHours": "{{name}}: {{actual}} h in the week from {{date}}, the contract asks for at least {{required}} h",
   "schedule.softRules.none": "No soft rule is broken.",
   "schedule.softRules.loadFailed": "The rules this schedule breaks could not be loaded.",
   "schedule.draftOutcome": "Schedule generated as a DRAFT, not as an optimal schedule{{reason}}. Review it before publishing.",

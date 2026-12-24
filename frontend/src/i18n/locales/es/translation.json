@@ -1213,6 +1213,7 @@
   "schedule.softRules.restAfterNight": "{{name}}: {{actual}} h de descanso entre un turno de noche y el turno del {{date}}, se aconsejan al menos {{required}} h",
   "schedule.softRules.weekendsInARow": "{{name}}: trabajo en fin de semana en {{actual}} horarios seguidos, se aconsejan {{required}} como máximo",
   "schedule.softRules.nightsInARow": "{{name}}: trabajo nocturno en {{actual}} horarios seguidos, se aconsejan {{required}} como máximo",
+  "schedule.softRules.weeklyHours": "{{name}}: {{actual}} h en la semana del {{date}}, el contrato pide al menos {{required}} h",
   "schedule.softRules.none": "No se incumple ninguna regla flexible.",
   "schedule.softRules.loadFailed": "No se pudieron cargar las reglas que este horario no cumple.",
   "schedule.draftOutcome": "Horario generado como BORRADOR, no como horario óptimo{{reason}}. Revísalo antes de publicarlo.",

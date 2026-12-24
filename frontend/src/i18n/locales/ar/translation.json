@@ -1213,6 +1213,7 @@
   "schedule.softRules.restAfterNight": "{{name}}: {{actual}} ساعة راحة بين وردية ليلية ووردية {{date}}، ويُنصح بما لا يقل عن {{required}} ساعة",
   "schedule.softRules.weekendsInARow": "{{name}}: عمل في عطلة نهاية الأسبوع في {{actual}} جداول متتالية، ويُنصح بما لا يزيد على {{required}}",
   "schedule.softRules.nightsInARow": "{{name}}: عمل ليلي في {{actual}} جداول متتالية، ويُنصح بما لا يزيد على {{required}}",
+  "schedule.softRules.weeklyHours": "{{name}}: {{actual}} ساعة في الأسبوع الذي يبدأ في {{date}}، ويطلب العقد {{required}} ساعة على الأقل",
   "schedule.softRules.none": "لا توجد قاعدة مرنة مخالَفة.",
   "schedule.softRules.loadFailed": "تعذر تحميل القواعد التي لا يلتزم بها هذا الجدول.",
   "schedule.draftOutcome": "تم توليد الجدول كمسودة وليس كجدول أمثل{{reason}}. راجعه قبل نشره.",

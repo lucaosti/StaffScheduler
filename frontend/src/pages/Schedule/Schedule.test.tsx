@@ -500,6 +500,7 @@ describe('<Schedule />', () => {
       ok([
         { rule: 'daysOff', userId: 999, userName: 'Grace Hopper', date: null, required: 4, actual: 2 },
         { rule: 'restAfterNight', userId: 999, userName: 'Grace Hopper', date: '2026-08-05', required: 11, actual: 8 },
+        { rule: 'weeklyHours', userId: 999, userName: 'Grace Hopper', date: '2026-08-03', required: 30, actual: 24 },
       ])
     );
     render(<Schedule />);
@@ -510,6 +511,9 @@ describe('<Schedule />', () => {
     expect(await screen.findByText('Grace Hopper: 2 days off in this schedule, the contract asks for 4')).toBeInTheDocument();
     expect(
       screen.getByText('Grace Hopper: 8 h of rest between a night shift and the shift of 2026-08-05, at least 11 h are advised')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Grace Hopper: 24 h in the week from 2026-08-03, the contract asks for at least 30 h')
     ).toBeInTheDocument();
     expect(mockGetSoftRuleBreaches.mock.calls).toEqual([[1]]);
     cleanup();

@@ -7252,7 +7252,7 @@ export interface paths {
         };
         /**
          * List the soft rules a schedule breaks
-         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.
+         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, weekend or night work in a third schedule in a row, and fewer hours than the minimum of the contract in a calendar week that lies wholly inside the schedule. Requires `schedule.optimize`.
          */
         get: {
             parameters: {
@@ -14179,7 +14179,7 @@ export interface components {
         };
         SoftRuleBreach: {
             /** @enum {string} */
-            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow";
+            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow" | "weeklyHours";
             userId: number;
             userName: string;
             date: string | null;
