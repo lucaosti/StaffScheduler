@@ -410,7 +410,7 @@ export class AutoScheduleInputLoader {
     // ComplianceEngine applies to a manual assignment (contract, preference,
     // policy, system setting); the contracts read on the way supply the
     // contract-only limits too.
-    const { limits: workingTimeLimits, contracts: contractLimits } = await new WorkingTimeLimitsService(
+    const { limits: workingTimeLimits, contracts } = await new WorkingTimeLimitsService(
       this.pool
     ).resolve(employeeIds, startDate, endDate);
 
@@ -499,7 +499,7 @@ export class AutoScheduleInputLoader {
         other_id: String(r.other_user_id),
         kind: r.kind as 'apart' | 'requires',
       })),
-      contractLimits,
+      contracts,
       workingTimeLimits,
       unavailableByUser: expandUnavailability(unavailRows),
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),

@@ -254,13 +254,13 @@ class ScheduleOptimizerORTools:
             # with: were it in whole hours while _add_daily_hours_constraints
             # is in minutes, an 8.5h external under an 8h cap would pass here
             # as 8h and then make the model INFEASIBLE there (#834).
-            daily_budget = self._daily_budget_hours(employee)
             minutes_by_date: Dict[str, int] = {}
             for ext in external:
                 minutes_by_date[ext['date']] = (
                     minutes_by_date.get(ext['date'], 0) + self._shift_minutes(ext)
                 )
             for date, minutes in sorted(minutes_by_date.items()):
+                daily_budget = self._daily_budget_hours(employee, date)
                 if minutes > self._cap_minutes(daily_budget):
                     findings.append({
                         'employee_id': employee_id,
@@ -655,8 +655,6 @@ class ScheduleOptimizerORTools:
             shifts_by_date.setdefault(shift['date'], []).append(shift_id)
 
         for employee_id, employee in self.employees.items():
-            budget_minutes = self._cap_minutes(self._daily_budget_hours(employee))
-
             # Pre-existing external minutes per date.
             external_minutes_by_date: Dict[str, int] = {}
             for ext in self.external_by_employee[employee_id]:
@@ -666,6 +664,7 @@ class ScheduleOptimizerORTools:
 
             dates = set(shifts_by_date) | set(external_minutes_by_date)
             for date in dates:
+                budget_minutes = self._cap_minutes(self._daily_budget_hours(employee, date))
                 terms = [
                     v * self._minutes[sid]
                     for sid in shifts_by_date.get(date, [])
@@ -853,15 +852,26 @@ class ScheduleOptimizerORTools:
         return math.floor(float(hours) * 60 + 1e-9)
 
     @staticmethod
-    def _daily_budget_hours(employee: Dict) -> float:
+    def _contract_terms_for(employee: Dict, first: str, last: str) -> Dict:
         """
-        The contract's daily cap when present; otherwise the historical derived
-        formula. Mirrors constraintValidator, which is the authority. One
-        definition for both the constraint and the over-commitment diagnosis,
-        which must agree or an employee the diagnosis keeps makes the model
-        infeasible.
+        The terms of the contract in force on every day from `first` to `last`
+        (ISO dates, so they compare as text), or none. Mirrors
+        contractTermsFor in constraintValidator.
         """
-        return employee.get('max_hours_per_day') or max(
+        for contract in employee.get('contract_terms') or []:
+            if contract.get('from', first) <= first and last <= contract.get('to', last):
+                return contract
+        return {}
+
+    def _daily_budget_hours(self, employee: Dict, date: str) -> float:
+        """
+        The daily cap of the contract in force on `date`; otherwise the
+        historical derived formula. Mirrors constraintValidator, which is the
+        authority. One definition for both the constraint and the
+        over-commitment diagnosis, which must agree or an employee the
+        diagnosis keeps makes the model infeasible.
+        """
+        return self._contract_terms_for(employee, date, date).get('max_hours_per_day') or max(
             8, employee.get('max_hours_per_week', 40) // 5
         )
 
@@ -1029,8 +1039,7 @@ class ScheduleOptimizerORTools:
         """
         terms, bound = [], 0
         for employee_id, employee in self.employees.items():
-            required = employee.get('min_consecutive_days_off')
-            if not required:
+            if not any(c.get('min_consecutive_days_off') for c in employee.get('contract_terms') or []):
                 continue
 
             day_worked = self._day_worked_indicators(employee_id)
@@ -1041,8 +1050,15 @@ class ScheduleOptimizerORTools:
 
             # Only windows that fit entirely inside the span are judged: one
             # running past the end would show free days that are really just
-            # absence of data.
+            # absence of data. The contract must cover the whole window too.
             for start in range(span_start, span_end - 6 + 1):
+                required = self._contract_terms_for(
+                    employee,
+                    datetime.fromordinal(start).date().isoformat(),
+                    datetime.fromordinal(start + 6).date().isoformat(),
+                ).get('min_consecutive_days_off')
+                if not required:
+                    continue
                 positions = []
                 for offset in range(0, 7 - required + 1):
                     block = [day_worked[start + offset + d] for d in range(required)]

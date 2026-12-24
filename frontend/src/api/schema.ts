@@ -7598,12 +7598,17 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Shift list with staffing counts. */
+                /** @description The schedule with its shifts and the people assigned to each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["ScheduleWithShifts"];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
@@ -13579,6 +13584,61 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        ScheduleWithShifts: {
+            id: number;
+            name: string;
+            /** Format: date-time */
+            startDate: string;
+            /** Format: date-time */
+            endDate: string;
+            /** @enum {string} */
+            status: "draft" | "published" | "archived";
+            departmentId?: number;
+            departmentName?: string;
+            createdBy?: number;
+            createdByName?: string;
+            publishedBy?: number;
+            /** Format: date-time */
+            publishedAt?: string;
+            totalShifts?: number;
+            totalAssignments?: number;
+            notes?: string | null;
+            previousScheduleId?: number | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            shifts: {
+                id: number;
+                scheduleId: number;
+                scheduleName?: string;
+                departmentId: number;
+                departmentName?: string;
+                templateId?: number;
+                date: string;
+                startTime: string;
+                endTime: string;
+                minStaff: number;
+                maxStaff: number;
+                assignedStaff: number;
+                /** @enum {string} */
+                status: "open" | "assigned" | "confirmed" | "cancelled";
+                notes?: string | null;
+                /** Format: date-time */
+                createdAt?: string;
+                /** Format: date-time */
+                updatedAt?: string;
+                assignments: {
+                    id: number;
+                    shiftId: number;
+                    userId: number;
+                    /** @enum {string} */
+                    status: "pending" | "confirmed" | "cancelled" | "completed";
+                    userName: string;
+                    shiftDate: string;
+                }[];
+            }[];
         };
     };
     responses: {

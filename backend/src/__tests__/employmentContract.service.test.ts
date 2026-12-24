@@ -49,13 +49,54 @@ describe('resolveLimitsForPeriod', () => {
 
     expect(limits.get(7)).toEqual({
       maxHoursPerWeek: 40,
-      minHoursPerWeek: 0,
-      maxHoursPerDay: 8,
       maxConsecutiveDays: 5,
       minHoursBetweenShifts: 11,
-      minConsecutiveDaysOff: 2,
-      minDaysOffPerPeriod: 3,
     });
+  });
+
+  it('returns each contract with its own dates and limits, not merged (#934)', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([
+      [
+        {
+          user_id: 7,
+          ...contractRow({ max_hours_per_day: 6 }),
+          assignment_from: driverDate('2033-01-01'),
+          assignment_to: driverDate('2033-04-15'),
+        },
+        {
+          user_id: 7,
+          ...contractRow({ id: 2, max_hours_per_day: null, min_consecutive_days_off: null, min_days_off_per_period: null }),
+          assignment_from: driverDate('2033-04-16'),
+          assignment_to: null,
+        },
+      ],
+      [],
+    ]);
+
+    const { contracts } = await new EmploymentContractService(pool).resolveForPeriod(
+      [7],
+      '2033-04-01',
+      '2033-04-30'
+    );
+
+    expect(contracts.get(7)).toEqual([
+      expect.objectContaining({
+        from: '2033-01-01',
+        to: '2033-04-15',
+        minHoursPerWeek: 0,
+        maxHoursPerDay: 6,
+        minConsecutiveDaysOff: 2,
+        minDaysOffPerPeriod: 3,
+      }),
+      expect.objectContaining({
+        from: '2033-04-16',
+        to: '9999-12-31',
+        maxHoursPerDay: null,
+        minConsecutiveDaysOff: null,
+        minDaysOffPerPeriod: null,
+      }),
+    ]);
   });
 
   /**
@@ -94,8 +135,8 @@ describe('resolveLimitsForPeriod', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
       [
-        { user_id: 7, ...contractRow({ id: 1, min_hours_between_shifts: 8, min_hours_per_week: 0, min_days_off_per_period: 1 }) },
-        { user_id: 7, ...contractRow({ id: 2, min_hours_between_shifts: 12, min_hours_per_week: 16, min_days_off_per_period: 3 }) },
+        { user_id: 7, ...contractRow({ id: 1, min_hours_between_shifts: 8 }) },
+        { user_id: 7, ...contractRow({ id: 2, min_hours_between_shifts: 12 }) },
       ],
       [],
     ]);
@@ -106,7 +147,7 @@ describe('resolveLimitsForPeriod', () => {
       '2033-04-30'
     );
 
-    expect(limits.get(7)).toMatchObject({ minHoursBetweenShifts: 12, minHoursPerWeek: 16, minDaysOffPerPeriod: 3 });
+    expect(limits.get(7)).toMatchObject({ minHoursBetweenShifts: 12 });
   });
 
   /**
@@ -118,8 +159,8 @@ describe('resolveLimitsForPeriod', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([
       [
-        { user_id: 7, ...contractRow({ id: 1, max_hours_per_week: null, max_hours_per_day: null }) },
-        { user_id: 7, ...contractRow({ id: 2, max_hours_per_week: 24, max_hours_per_day: 6 }) },
+        { user_id: 7, ...contractRow({ id: 1, max_hours_per_week: null, max_consecutive_days: null }) },
+        { user_id: 7, ...contractRow({ id: 2, max_hours_per_week: 24, max_consecutive_days: 3 }) },
       ],
       [],
     ]);
@@ -130,7 +171,7 @@ describe('resolveLimitsForPeriod', () => {
       '2033-04-30'
     );
 
-    expect(limits.get(7)).toMatchObject({ maxHoursPerWeek: 24, maxHoursPerDay: 6 });
+    expect(limits.get(7)).toMatchObject({ maxHoursPerWeek: 24, maxConsecutiveDays: 3 });
   });
 
   it('maps every unstated limit to null, not just the ones other tests happen to null', async () => {
@@ -151,19 +192,20 @@ describe('resolveLimitsForPeriod', () => {
       [],
     ]);
 
-    const { limits } = await new EmploymentContractService(pool).resolveForPeriod(
+    const { limits, contracts } = await new EmploymentContractService(pool).resolveForPeriod(
       [7],
       '2033-04-01',
       '2033-04-30'
     );
 
-    expect(limits.get(7)).toMatchObject({
-      minHoursPerWeek: null,
-      maxConsecutiveDays: null,
-      minHoursBetweenShifts: null,
-      minConsecutiveDaysOff: null,
-      minDaysOffPerPeriod: null,
-    });
+    expect(limits.get(7)).toMatchObject({ maxConsecutiveDays: null, minHoursBetweenShifts: null });
+    expect(contracts.get(7)).toEqual([
+      expect.objectContaining({
+        minHoursPerWeek: null,
+        minConsecutiveDaysOff: null,
+        minDaysOffPerPeriod: null,
+      }),
+    ]);
   });
 
   it('lets an earlier stated limit win over a later unstated one', async () => {
