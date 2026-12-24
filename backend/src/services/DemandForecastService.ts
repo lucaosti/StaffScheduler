@@ -39,7 +39,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { ACTIVE_ASSIGNMENT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, liveShift } from '../utils/sql';
 
 /**
  * How far back historical shifts are read, in weeks.
@@ -104,6 +104,7 @@ export class DemandForecastService {
                 ON sa.shift_id = s.id
                AND ${ACTIVE_ASSIGNMENT}
         WHERE sc.status = 'published'
+          AND ${liveShift()}
           AND s.department_id = ?
           AND s.start_time = ?
           AND s.end_time = ?

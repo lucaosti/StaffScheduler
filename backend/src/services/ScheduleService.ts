@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection, withTransaction } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -159,7 +159,7 @@ export class ScheduleService {
           COUNT(DISTINCT sa.id) as total_assignments
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh ON s.id = sh.schedule_id
+        LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
         LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id = ?
         GROUP BY s.id`,
@@ -212,7 +212,7 @@ export class ScheduleService {
           COUNT(DISTINCT sa.id) as total_assignments
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh ON s.id = sh.schedule_id
+        LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
         LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       `;
 
@@ -329,7 +329,7 @@ export class ScheduleService {
         );
 
         const [shifts] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM shifts WHERE schedule_id = ?',
+          `SELECT * FROM shifts s WHERE schedule_id = ? AND ${liveShift()}`,
           [sourceId]
         );
 
@@ -675,7 +675,7 @@ export class ScheduleService {
           `SELECT sa.id AS assignment_id
              FROM shifts s
              LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
-            WHERE s.schedule_id = ?`,
+            WHERE s.schedule_id = ? AND ${liveShift()}`,
           [id]
         );
         if (shifts.length === 0) throw new ConflictError('Cannot publish schedule with no shifts');

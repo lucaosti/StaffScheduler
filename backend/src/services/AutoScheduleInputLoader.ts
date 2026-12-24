@@ -22,7 +22,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, liveShift, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
@@ -265,7 +265,7 @@ export class AutoScheduleInputLoader {
          FROM shifts s
          LEFT JOIN shift_skills ss ON s.id = ss.shift_id
          LEFT JOIN skills sk ON ss.skill_id = sk.id
-        WHERE s.schedule_id = ?
+        WHERE s.schedule_id = ? AND ${liveShift()}
         GROUP BY s.id`,
       [scheduleId]
     );

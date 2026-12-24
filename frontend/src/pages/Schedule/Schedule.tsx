@@ -181,6 +181,7 @@ const Schedule: React.FC = () => {
     return index;
   }, [monthShifts]);
 
+  const shownShifts = viewMode === 'week' ? weekShifts.map(({ shift }) => shift) : monthShifts;
   const todayKey = toLocalDateString(new Date());
   const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
 
@@ -312,7 +313,7 @@ const Schedule: React.FC = () => {
           </select>
         </div>
         <div className="col-md-3">
-          <StatsBadge shiftCount={viewMode === 'week' ? weekShifts.length : monthShifts.length} employeeCount={employees.length} />
+          <StatsBadge shiftCount={shownShifts.filter((s) => s.status !== 'cancelled').length} employeeCount={employees.length} />
         </div>
       </div>
 

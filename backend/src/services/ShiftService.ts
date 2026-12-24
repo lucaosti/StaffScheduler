@@ -24,7 +24,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection, withTransaction } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { AuditLogService } from './AuditLogService';
@@ -380,6 +380,7 @@ export class ShiftService {
   async updateShift(id: number, shiftData: UpdateShiftRequest, actorId?: number): Promise<Shift> {
     try {
       await withTransaction(this.pool, async (connection) => {
+        const cancels = shiftData.status === 'cancelled';
         const assigned = await this.lockForMove(connection, id, shiftData);
         const shift = await this.readForAudit(connection, id);
         const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
@@ -429,16 +430,17 @@ export class ShiftService {
 
         if (updates.length > 0) {
           values.push(id);
-          await withShiftNotices(this.pool, connection, [id], actorId, () =>
-            connection.execute(
+          await withShiftNotices(this.pool, connection, [id], actorId, async () => {
+            if (cancels) await this.releasePeople(connection, id);
+            await connection.execute(
               `UPDATE shifts SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
               values
-            )
-          );
+            );
+          });
         }
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
-        await assertPlaceable(connection, placements, { moving, before });
+        if (!cancels) await assertPlaceable(connection, placements, { moving, before });
         await this.audit.write(
           {
             actorId: actorId ?? null,
@@ -466,6 +468,22 @@ export class ShiftService {
       logger.error('Failed to update shift:', error);
       throw error;
     }
+  }
+
+  /** Takes everyone off a shift that is cancelled, unless somebody has already worked it. */
+  private async releasePeople(connection: PoolConnection, id: number): Promise<void> {
+    const [worked] = await connection.execute<RowDataPacket[]>(
+      `SELECT 1 FROM shift_assignments sa
+        WHERE sa.shift_id = ? AND ${ACTIVE_ASSIGNMENT}
+          AND (sa.status = 'completed' OR EXISTS (SELECT 1 FROM attendance_records ar WHERE ar.shift_assignment_id = sa.id))
+        LIMIT 1`,
+      [id]
+    );
+    if (worked.length > 0) throw new ConflictError('Somebody has already worked this shift, so it cannot be cancelled');
+    await connection.execute(
+      `UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ? AND status IN ('pending', 'confirmed')`,
+      [id]
+    );
   }
 
   /**
@@ -707,8 +725,9 @@ export class ShiftService {
 
       const params: SqlParam[] = [];
 
+      query += ` WHERE ${liveShift()}`;
       if (scheduleId) {
-        query += ' WHERE s.schedule_id = ?';
+        query += ' AND s.schedule_id = ?';
         params.push(scheduleId);
       }
 
@@ -774,10 +793,10 @@ export class ShiftService {
   }> {
     try {
       const params: SqlParam[] = [];
-      let whereClause = '';
+      let whereClause = ` WHERE ${liveShift()}`;
 
       if (scheduleId) {
-        whereClause = ' WHERE s.schedule_id = ?';
+        whereClause += ' AND s.schedule_id = ?';
         params.push(scheduleId);
       }
 

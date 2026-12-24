@@ -7277,6 +7277,106 @@ describe('notices about published shifts (#1031)', () => {
   });
 });
 
+describe('a cancelled shift is not work (#1289)', () => {
+  const name = `cancelled-${Date.now()}`;
+  const iso = (days: number) => {
+    const today = new Date();
+    return new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10);
+  };
+  const [first, second] = [iso(210), iso(211)];
+  let cookie: string;
+  let dept: number;
+  let person: number;
+
+  const call = async (method: 'get' | 'post' | 'put' | 'patch', path: string, body?: object) => {
+    const res = await request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
+    expect({ path, error: res.body.error }).toEqual({ path, error: undefined });
+    return res.body.data;
+  };
+  const assignmentsOf = async (shift: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT user_id, status FROM shift_assignments WHERE shift_id = ?', [shift]);
+    return rows;
+  };
+  /** A draft with one shift on each of two days. */
+  const draft = async (start = first, end = second) => {
+    const schedule = await call('post', '/schedules', { name, departmentId: dept, startDate: start, endDate: end });
+    const shifts: number[] = [];
+    for (const date of [start, end]) {
+      const shift = await call('post', '/shifts', {
+        scheduleId: schedule.id, departmentId: dept, date, startTime: '09:00', endTime: '17:00', minStaff: 1, maxStaff: 1,
+      });
+      shifts.push(shift.id);
+    }
+    return { id: schedule.id as number, shifts };
+  };
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    const [d] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)',
+      [name, orgUnitId]
+    );
+    dept = d.insertId;
+    const [p] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Off', 'Duty', 1)`,
+      [`${name}@example.com`]
+    );
+    person = p.insertId;
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person, dept]);
+  });
+
+  it('gets nobody from the solver or by hand, and counts nowhere', async () => {
+    const { id, shifts: [cancelled, live] } = await draft();
+    await call('post', '/assignments', { shiftId: cancelled, userId: person });
+    await call('put', `/shifts/${cancelled}`, { status: 'cancelled' });
+    expect(await assignmentsOf(cancelled)).toEqual([{ user_id: person, status: 'cancelled' }]);
+
+    const byHand = await request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId: cancelled, userId: person });
+    expect(byHand.status).toBe(409);
+    expect(byHand.body.error.message).toMatch(/it is cancelled/);
+
+    expect(await call('post', `/schedules/${id}/generate`, {})).toMatchObject({ status: 'OK', assignmentsCreated: 1 });
+    expect(await assignmentsOf(cancelled)).toEqual([{ user_id: person, status: 'cancelled' }]);
+    expect(await assignmentsOf(live)).toEqual([{ user_id: person, status: 'pending' }]);
+
+    expect(await call('get', `/schedules/${id}`)).toMatchObject({ totalShifts: 1, totalAssignments: 1 });
+    const copy = await call('post', `/schedules/${id}/duplicate`, { name: `${name}-copy`, startDate: iso(217), endDate: iso(218) });
+    expect(copy.totalShifts).toBe(1);
+
+    await call('patch', `/schedules/${id}/publish`);
+    const { token } = await call('post', '/calendar/tokens', { label: 'Phone' });
+    const feed = await request(app).get('/api/v1/calendar/aggregate.ics').query({ token, futureDays: 365 });
+    expect(feed.text).toContain(`-shift-${live}@`);
+    expect(feed.text).not.toContain(`-shift-${cancelled}@`);
+  });
+
+  it('cannot be swapped into', async () => {
+    const { id, shifts: [given, wanted] } = await draft(iso(224), iso(225));
+    const [own] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+      [given, userId]
+    );
+    const [other] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+      [wanted, person]
+    );
+    await call('patch', `/schedules/${id}/publish`);
+    await call('put', `/shifts/${wanted}`, { status: 'cancelled' });
+    const swap = await request(app).post('/api/v1/shift-swap').set('Cookie', cookie).send({
+      requesterAssignmentId: own.insertId, targetAssignmentId: other.insertId,
+    });
+    expect(swap.status).toBe(409);
+  });
+
+  it('is refused once somebody has worked it', async () => {
+    const { shifts: [worked] } = await draft(iso(231), iso(232));
+    await admin.query(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'completed')`, [worked, person]);
+    const res = await request(app).put(`/api/v1/shifts/${worked}`).set('Cookie', cookie).send({ status: 'cancelled' });
+    expect(res.status).toBe(409);
+    expect(await assignmentsOf(worked)).toEqual([{ user_id: person, status: 'completed' }]);
+  });
+});
+
 describe('on-call periods of a unit, run by its manager (#1012, #1058)', () => {
   let cookie: string;
   let department: number;

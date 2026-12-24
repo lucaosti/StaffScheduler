@@ -28,7 +28,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, inClause } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, liveShift } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
@@ -387,7 +387,7 @@ export class CalendarService {
          FROM shifts s
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
-        WHERE ${conditions.join(' AND ')}
+        WHERE ${[liveShift(), ...conditions].join(' AND ')}
         ORDER BY s.date ASC, s.start_time ASC, s.id ASC`,
       params
     );

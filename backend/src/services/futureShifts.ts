@@ -18,7 +18,7 @@ const FUTURE_ASSIGNMENTS = `
   JOIN shifts s ON s.id = sa.shift_id
   JOIN schedules sc ON sc.id = s.schedule_id
  WHERE sa.user_id = ? AND sa.status IN ('pending', 'confirmed')
-   AND s.status <> 'cancelled' AND sc.status <> 'archived'
+   AND sc.status <> 'archived'
    AND TIMESTAMP(s.date, s.start_time) > NOW()`;
 
 /** How many shifts `cancelFutureAssignments` would free. */

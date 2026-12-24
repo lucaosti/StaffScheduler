@@ -29,7 +29,7 @@ import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shar
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, liveShift } from '../utils/sql';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type ScheduleShift = ScheduleWithShifts['shifts'][number];
@@ -47,7 +47,7 @@ export class ScheduleOptimizationOrchestrator {
         COUNT(DISTINCT sa.id) as total_assignments
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
-      LEFT JOIN shifts sh ON s.id = sh.schedule_id
+      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
       LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       WHERE s.id = ?
       GROUP BY s.id`,
@@ -101,7 +101,7 @@ export class ScheduleOptimizationOrchestrator {
           WHERE ${ACTIVE_ASSIGNMENT}
           GROUP BY shift_id
         ) ac ON s.id = ac.shift_id
-        WHERE s.schedule_id = ?`,
+        WHERE s.schedule_id = ? AND ${liveShift()}`,
         [id]
       );
       const stats = rows[0];
@@ -194,7 +194,7 @@ export class ScheduleOptimizationOrchestrator {
           COUNT(DISTINCT sa.id) as total_assignments
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id
+        LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id AND ${liveShift('sh2')}
         LEFT JOIN shift_assignments sa ON sh2.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id IN (
           SELECT DISTINCT sh.schedule_id

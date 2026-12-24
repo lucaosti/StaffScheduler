@@ -34,6 +34,8 @@ interface ConfirmState {
   show: boolean;
   title: string;
   message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
 }
 
@@ -94,6 +96,25 @@ const Shifts: React.FC = () => {
     for (const d of departments) map.set(d.id, d.name);
     return map;
   }, [departments]);
+
+  const handleCancelShift = (shift: Shift) => {
+    setConfirm({
+      show: true,
+      title: t('shifts.cancelShift.title'),
+      message: t('shifts.cancelShift.message'),
+      confirmLabel: t('shifts.cancelShift.title'),
+      cancelLabel: t('shifts.cancelShift.keep'),
+      onConfirm: async () => {
+        setConfirm((prev) => ({ ...prev, show: false }));
+        try {
+          await saveShift.mutateAsync({ id: shift.id, data: { status: 'cancelled' } });
+          setInfo(t('shifts.cancelled'));
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : t('shifts.cancelFailed'));
+        }
+      },
+    });
+  };
 
   const handleDeleteShift = (shiftId: string | number) => {
     setConfirm({
@@ -293,6 +314,7 @@ const Shifts: React.FC = () => {
             setShowAddModal(true);
           }}
           onManageStaff={canAssign ? (shift) => setSearchParams({ staff: String(shift.id) }) : undefined}
+          onCancel={handleCancelShift}
           onDelete={handleDeleteShift}
           onAddNew={() => {
             setFormError(null);
@@ -321,7 +343,7 @@ const Shifts: React.FC = () => {
       {staffingShift && (
         <ShiftStaffingModal
           shift={staffingShift}
-          canManage={!archivedIds.has(Number(staffingShift.scheduleId))}
+          canManage={!archivedIds.has(Number(staffingShift.scheduleId)) && staffingShift.status !== 'cancelled'}
           onClose={() => setSearchParams({})}
         />
       )}
@@ -330,6 +352,8 @@ const Shifts: React.FC = () => {
         show={confirm.show}
         title={confirm.title}
         message={confirm.message}
+        confirmLabel={confirm.confirmLabel}
+        cancelLabel={confirm.cancelLabel}
         onConfirm={confirm.onConfirm}
         onCancel={() => setConfirm((prev) => ({ ...prev, show: false }))}
       />

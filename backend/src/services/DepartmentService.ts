@@ -18,7 +18,7 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
+import { assertNotCut, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { 
   Department, 
@@ -574,7 +574,7 @@ export class DepartmentService {
       );
 
       const [shiftRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${visibleSchedule([])}`,
+        `SELECT COUNT(*) as count FROM shifts s WHERE s.department_id = ? AND ${liveShift()} AND ${visibleSchedule([])}`,
         [departmentId]
       );
 

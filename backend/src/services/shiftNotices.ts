@@ -34,7 +34,6 @@ const publishedAssignments = async (
        JOIN schedules sc ON sc.id = s.schedule_id
       WHERE s.id IN (${inClause(shiftIds)})
         AND sc.status = 'published'
-        AND s.status <> 'cancelled'
         AND sa.status IN ('pending', 'confirmed')
       ORDER BY s.date, s.start_time`
   );
