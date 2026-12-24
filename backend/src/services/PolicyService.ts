@@ -25,10 +25,15 @@ export interface Policy {
   id: number;
   scopeType: PolicyScope;
   scopeId: number | null;
+  /** Null for the global scope, or when the unit, schedule or template no longer exists. */
+  scopeName: string | null;
   policyKey: string;
   policyValue: unknown;
+  /** The skills of a `skill_required` policy. */
+  skillNames: string | null;
   description: string | null;
   imposedByUserId: number;
+  imposedByName: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -50,29 +55,45 @@ const mapRow = (row: RowDataPacket): Policy => ({
   id: row.id as number,
   scopeType: row.scope_type as PolicyScope,
   scopeId: (row.scope_id as number | null) ?? null,
+  scopeName: row.scope_name as string | null,
   policyKey: row.policy_key as string,
   policyValue: parseValue(row.policy_value),
+  skillNames: row.skill_names as string | null,
   description: (row.description as string | null) ?? null,
   imposedByUserId: row.imposed_by_user_id as number,
+  imposedByName: row.imposed_by_name as string,
   isActive: Boolean(row.is_active),
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
 });
 
+const SELECT_POLICY = `
+  SELECT p.*, COALESCE(ou.name, s.name, st.name) AS scope_name,
+         CONCAT(u.first_name, ' ', u.last_name) AS imposed_by_name,
+         (SELECT GROUP_CONCAT(k.name ORDER BY k.name SEPARATOR ', ')
+            FROM skills k
+           WHERE p.policy_key = 'skill_required'
+             AND k.id MEMBER OF (p.policy_value->'$.skillIds')) AS skill_names
+    FROM policies p
+    JOIN users u ON u.id = p.imposed_by_user_id
+    LEFT JOIN org_units ou ON p.scope_type = 'org_unit' AND ou.id = p.scope_id
+    LEFT JOIN schedules s ON p.scope_type = 'schedule' AND s.id = p.scope_id
+    LEFT JOIN shift_templates st ON p.scope_type = 'shift_template' AND st.id = p.scope_id`;
+
 export class PolicyService {
   constructor(private pool: Pool | PoolConnection) {}
 
   async list(activeOnly = false): Promise<Policy[]> {
-    const where = activeOnly ? ' WHERE is_active = 1' : '';
+    const where = activeOnly ? ' WHERE p.is_active = 1' : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policies${where} ORDER BY scope_type ASC, policy_key ASC LIMIT 500`
+      `${SELECT_POLICY}${where} ORDER BY p.scope_type ASC, p.policy_key ASC LIMIT 500`
     );
     return rows.map(mapRow);
   }
 
   async getById(id: number): Promise<Policy | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policies WHERE id = ? LIMIT 1`,
+      `${SELECT_POLICY} WHERE p.id = ?`,
       [id]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);

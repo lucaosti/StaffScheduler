@@ -13886,12 +13886,15 @@ export interface components {
         Policy: {
             id: number;
             /** @enum {string} */
-            scopeType: "global" | "org_unit" | "department" | "user";
+            scopeType: "global" | "org_unit" | "schedule" | "shift_template";
             scopeId: number | null;
+            scopeName: string | null;
             policyKey: string;
             policyValue: unknown;
+            skillNames: string | null;
             description: string | null;
             imposedByUserId: number;
+            imposedByName: string;
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;

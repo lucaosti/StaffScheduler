@@ -1058,8 +1058,8 @@
             "enum": [
               "global",
               "org_unit",
-              "department",
-              "user"
+              "schedule",
+              "shift_template"
             ]
           },
           "scopeId": {
@@ -1074,10 +1074,22 @@
               }
             ]
           },
+          "scopeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "policyKey": {
             "type": "string"
           },
           "policyValue": {},
+          "skillNames": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -1088,6 +1100,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "imposedByName": {
+            "type": "string"
           },
           "isActive": {
             "type": "boolean"
@@ -1105,10 +1120,13 @@
           "id",
           "scopeType",
           "scopeId",
+          "scopeName",
           "policyKey",
           "policyValue",
+          "skillNames",
           "description",
           "imposedByUserId",
+          "imposedByName",
           "isActive",
           "createdAt",
           "updatedAt"

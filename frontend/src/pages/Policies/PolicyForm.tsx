@@ -9,29 +9,14 @@ import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createPolicyBody, policyKeysFor, type PolicyKey } from '@staff-scheduler/shared';
+import { createPolicyBody, policyKeysFor } from '@staff-scheduler/shared';
 import type { CreatePolicyInput, PolicyScope } from '../../services/policyService';
 import ErrorAlert from '../../components/ErrorAlert';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { useSchedulePageData } from '../../hooks/useSchedulePage';
 import { useShiftTemplatesQuery } from '../../hooks/useShiftTemplates';
 import { useSkillsQuery } from '../../hooks/useSkills';
-
-// Kept as identifiers (not JSX literals) so the option `value`s stay the raw
-// enum the backend expects while the visible label goes through `t()`.
-const SCOPE_LABEL_KEYS: Record<PolicyScope, string> = {
-  global: 'policies.list.scopes.global',
-  org_unit: 'policies.list.scopes.orgUnit',
-  schedule: 'policies.list.scopes.schedule',
-  shift_template: 'policies.list.scopes.shiftTemplate',
-};
-
-/** The number each working-time policy takes, and its unit. */
-const NUMBER_FIELDS: Partial<Record<PolicyKey, 'hours' | 'days'>> = {
-  min_rest_hours: 'hours',
-  max_hours_week: 'hours',
-  max_consecutive_days: 'days',
-};
+import { NUMBER_FIELDS, SCOPE_LABEL_KEYS } from './policyLabels';
 
 const EMPTY: Partial<CreatePolicyInput> = {
   scopeType: 'global',

@@ -12,10 +12,13 @@ const makePolicy = (overrides: Partial<Policy> = {}): Policy => ({
   id: 1,
   scopeType: 'global',
   scopeId: null,
+  scopeName: null,
   policyKey: 'min_rest_hours',
   policyValue: { hours: 11 },
+  skillNames: null,
   description: 'Minimum rest hours',
   imposedByUserId: 1,
+  imposedByName: 'Ada Admin',
   isActive: true,
   createdAt: '2025-01-01',
   updatedAt: '2025-01-01',
@@ -54,11 +57,14 @@ describe('<PolicyList />', () => {
   it('renders a row for each policy', () => {
     const policies = [
       makePolicy({ id: 1, policyKey: 'min_rest_hours' }),
-      makePolicy({ id: 2, policyKey: 'skill_required' }),
+      makePolicy({ id: 2, policyKey: 'skill_required', policyValue: { skillIds: [3] }, skillNames: 'First aid' }),
     ];
     render(<PolicyList {...defaultProps} policies={policies} />);
     expect(screen.getByRole('cell', { name: 'Minimum rest between shifts' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'skill_required' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Required skills' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '11 hours' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'First aid' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: 'Ada Admin' })).toHaveLength(2);
   });
 
   it('shows active badge for active policies', () => {
@@ -125,9 +131,22 @@ describe('<PolicyList />', () => {
     expect(screen.getByRole('button', { name: /deactivate/i })).toBeInTheDocument();
   });
 
-  it('renders scopeId in parentheses when set', () => {
-    const policy = makePolicy({ scopeType: 'org_unit', scopeId: 3 });
+  it.each([
+    ['Ward A', 'Org unit: Ward A'],
+    [null, 'Org unit: 3'],
+  ])('names the scope (%s)', (scopeName, text) => {
+    const policy = makePolicy({ scopeType: 'org_unit', scopeId: 3, scopeName });
     render(<PolicyList {...defaultProps} policies={[policy]} />);
-    expect(screen.getByText('org_unit(3)')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: text })).toBeInTheDocument();
+  });
+
+  it('shows an unusable value as it was saved, and none for a policy that takes none', () => {
+    const policies = [
+      makePolicy({ id: 1, policyValue: { hours: '11' } }),
+      makePolicy({ id: 2, policyKey: 'manual_assignment_locked', policyValue: {} }),
+    ];
+    render(<PolicyList {...defaultProps} policies={policies} />);
+    expect(screen.getByRole('cell', { name: '{"hours":"11"}' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: '{}' })).not.toBeInTheDocument();
   });
 });
