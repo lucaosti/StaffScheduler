@@ -59,7 +59,7 @@
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
-import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { logger } from '../config/logger';
 import { OptimizationFailedError } from '../errors';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
@@ -128,16 +128,16 @@ const loadWork = async (
        JOIN shifts s ON s.id = sa.shift_id
        JOIN schedules sc ON sc.id = s.schedule_id
       WHERE sa.user_id IN (${inClause(userIds)})
-        AND sa.status IN ('pending', 'confirmed')
+        AND ${ACTIVE_ASSIGNMENT}
         AND s.date BETWEEN DATE_SUB(?, INTERVAL ${WINDOW_DAYS} DAY) AND DATE_ADD(?, INTERVAL ${WINDOW_DAYS} DAY)
-        AND s.schedule_id <> ?
+        AND (s.schedule_id <> ? OR sa.status = 'completed')
         AND NOT (sc.department_id = ? AND sc.id NOT IN (?, ?)
                  AND ${UNPUBLISHED_SQL})`,
     [
       schedule.start_date,
       schedule.end_date,
-      // A published schedule's rows are what its proposal replaces; a draft's
-      // stay, so they count. 0 matches no schedule.
+      // A published schedule's open rows are what its proposal replaces; a
+      // draft's stay, so they count. 0 matches no schedule.
       schedule.status === 'published' ? schedule.id : 0,
       schedule.department_id,
       schedule.id,
