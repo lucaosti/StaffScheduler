@@ -153,7 +153,6 @@ describe('EmployeeLoanService.create — notices', () => {
       resolution: {
         subjectContext: (u: number) => unknown;
         resolveFirstStep: (t: string, c: unknown) => unknown;
-        canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
       };
       decisions: {
         createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
@@ -164,7 +163,6 @@ describe('EmployeeLoanService.create — notices', () => {
     jest.spyOn(internals.resolution, 'resolveFirstStep').mockResolvedValue({
       workflow, approverUserId: 8,
     } as never);
-    jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
 
     const result = await svc.create({

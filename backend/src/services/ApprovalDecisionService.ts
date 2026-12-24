@@ -18,7 +18,7 @@ import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/pro
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
-import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
+import { ApprovalStep, ApprovalWorkflow, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { activeManagersAbove, ApproverResolutionService, decidingUnit, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
@@ -126,6 +126,25 @@ export class ApprovalDecisionService {
     };
     const created = await (conn ? open(conn) : withTransaction(this.pool, open));
     return created && { ...created, autoApprove: step.autoApproveForOwner && isRequester };
+  }
+
+  /**
+   * Saves a request together with the first step of its workflow. Without an
+   * approver neither is kept, since nobody could ever decide the request.
+   */
+  async fileRequest(
+    { id: workflowId, steps: [firstStep] }: ApprovalWorkflow,
+    ctx: ResolveContext,
+    insert: (conn: PoolConnection) => Promise<number>,
+    entityRef: (id: number) => PendingApprovalEntityRef,
+    refusal: string
+  ): Promise<{ id: number; autoApprove: boolean }> {
+    return withTransaction(this.pool, async (conn) => {
+      const id = await insert(conn);
+      const step = await this.createPendingApprovalForStep(workflowId, firstStep, entityRef(id), ctx, conn);
+      if (!step) throw new ConflictError(refusal);
+      return { id, autoApprove: step.autoApprove };
+    });
   }
 
   /** Tells `userId` that a step now waits for them. */

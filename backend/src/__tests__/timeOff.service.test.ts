@@ -96,10 +96,10 @@ describe('TimeOffService.create', () => {
   });
 
   it('inserts a pending request', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
     stubWorkflow();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
     execute
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT time_off_requests
       .mockResolvedValueOnce([[buildRow({ id: 42 })], null] as Tuple) // getById
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null] as Tuple); // audit insert
 
@@ -114,11 +114,12 @@ describe('TimeOffService.create', () => {
 
     expect(created.id).toBe(42);
     expect(created.status).toBe('pending');
-    expect(execute.mock.calls[0][0]).toMatch(/INSERT INTO time_off_requests/);
+    expect(conn.execute.mock.calls[0][0]).toMatch(/INSERT INTO time_off_requests/);
   });
 
-  it('rejects creation when the workflow exists but no approver can be resolved', async () => {
-    const { pool, execute } = makePool();
+  it('keeps no request when nobody can decide its first step', async () => {
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValue([[], null]);
     execute
       .mockResolvedValueOnce([[{ id: 10, change_type: 'TimeOff.Request', description: null }], null] as Tuple) // getWorkflowByChangeType
       .mockResolvedValueOnce([
@@ -143,9 +144,8 @@ describe('TimeOffService.create', () => {
     await expect(
       service.create({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15' })
     ).rejects.toThrow(/No approver could be resolved/);
-    // The entity row must never have been inserted.
-    const insertCalls = execute.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO time_off_requests'));
-    expect(insertCalls).toHaveLength(0);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 });
 
@@ -261,7 +261,6 @@ const engineOf = (service: TimeOffService) =>
     workflows: { getWorkflowByChangeType: (t: string) => unknown };
     resolution: {
       subjectContext: (u: number) => unknown;
-      canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
@@ -280,15 +279,14 @@ const spyWorkflowCreation = (service: TimeOffService, paResult: unknown) => {
   const engine = engineOf(service);
   jest.spyOn(engine.workflows, 'getWorkflowByChangeType').mockResolvedValue(timeOffWorkflow as never);
   jest.spyOn(engine.resolution, 'subjectContext').mockResolvedValue(requester as never);
-  jest.spyOn(engine.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return jest.spyOn(engine.decisions, 'createPendingApprovalForStep').mockResolvedValue(paResult as never);
 };
 
 describe('TimeOffService.create — workflow attachment', () => {
   it('attaches the first-step pending approval', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
     execute
-      .mockResolvedValueOnce([{ insertId: 42 }, null]) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 42 })], null]) // getById
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
 
@@ -307,14 +305,15 @@ describe('TimeOffService.create — workflow attachment', () => {
       10,
       timeOffWorkflow.steps[0],
       { timeOffRequestId: 42 },
-      requester
+      requester,
+      expect.anything()
     );
   });
 
   it('approves at once, in the name of the requester, a step that is their own', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
     execute
-      .mockResolvedValueOnce([{ insertId: 42 }, null]) // INSERT
       .mockResolvedValueOnce([[buildRow({ id: 42 })], null]) // getById
       .mockResolvedValueOnce([{ insertId: 1 }, null]); // audit
     const service = new TimeOffService(pool);
@@ -325,26 +324,6 @@ describe('TimeOffService.create — workflow attachment', () => {
 
     expect(created.status).toBe('approved');
     expect(approve).toHaveBeenCalledWith(42, 7, expect.stringContaining('auto-approved'));
-  });
-
-  it('deletes the stranded request when approver resolution changes mid-flight', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ insertId: 42 }, null]) // INSERT
-      .mockResolvedValueOnce([[buildRow({ id: 42 })], null]) // getById
-      .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // cleanup DELETE
-
-    const service = new TimeOffService(pool);
-    spyWorkflowCreation(service, null);
-
-    await expect(
-      service.create({ userId: 7, startDate: '2026-05-10', endDate: '2026-05-15', type: 'vacation' })
-    ).rejects.toThrow(/approver resolution changed during creation/);
-
-    const deleteCall = execute.mock.calls[execute.mock.calls.length - 1];
-    expect(deleteCall[0]).toContain('DELETE FROM time_off_requests');
-    expect(deleteCall[1]).toEqual([42]);
   });
 });
 

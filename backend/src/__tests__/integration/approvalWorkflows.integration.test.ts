@@ -206,6 +206,30 @@ const setAutoApprove = (changeType: string, enabled: boolean) =>
     [enabled, changeType]
   );
 
+/** Every request type is saved with its first step, or not at all (#1259). */
+it.each(requestTypes)('%s is not kept when its first step cannot be saved', async (_type, file) => {
+  const pending = async () => {
+    const [[row]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT (SELECT COUNT(*) FROM time_off_requests WHERE status = 'pending') +
+              (SELECT COUNT(*) FROM employee_loans WHERE status = 'pending') +
+              (SELECT COUNT(*) FROM policy_exception_requests WHERE status = 'pending') +
+              (SELECT COUNT(*) FROM shift_swap_requests WHERE status = 'pending') AS n`
+    );
+    return row.n;
+  };
+  const before = await pending();
+  await admin.query(
+    `CREATE TRIGGER itest_steps_down BEFORE INSERT ON pending_approvals FOR EACH ROW
+     BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'steps down'; END`
+  );
+  try {
+    await expect(file()).rejects.toThrow('steps down');
+  } finally {
+    await admin.query('DROP TRIGGER itest_steps_down');
+  }
+  expect(await pending()).toBe(before);
+});
+
 /** Gives time off these approvers, one step each; null is a step nobody can decide. */
 const setApprovers = async (...approvers: Array<number | null>): Promise<void> => {
   // Earlier requests still reference the steps, and their reassignments the requests.

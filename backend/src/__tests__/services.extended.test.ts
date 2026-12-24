@@ -289,7 +289,6 @@ const policyExceptionInternalsOf = (service: PolicyExceptionService) =>
     resolution: {
       subjectContext: (u: number) => unknown;
       resolveFirstStep: (t: string, c: unknown) => unknown;
-      canCreatePendingApprovalForStep: (s: unknown, c: unknown) => unknown;
     };
     decisions: {
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
@@ -314,7 +313,7 @@ const spyPolicyExceptionCreation = (service: PolicyExceptionService) => {
   jest
     .spyOn(internals.resolution, 'resolveFirstStep')
     .mockResolvedValue({ workflow: policyExceptionWorkflow, approverUserId: 8 } as never);
-  jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
+  jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501 } as never);
   return internals;
 };
 
@@ -401,20 +400,6 @@ describe('PolicyExceptionService extended', () => {
     ).rejects.toThrow('Failed to create exception request');
   });
 
-  it('refuses upfront when the first step cannot resolve an approver', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
-      .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple); // person
-    const svc = new PolicyExceptionService(pool);
-    const internals = spyPolicyExceptionCreation(svc);
-    (internals.resolution.canCreatePendingApprovalForStep as jest.Mock).mockResolvedValue(false);
-
-    await expect(
-      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 7 })
-    ).rejects.toThrow(/policy has no owner who can decide it/);
-  });
-
   it('create with non-actor approver yields pending and attaches the first step', async () => {
     const { pool, execute } = makePool();
     execute
@@ -440,7 +425,8 @@ describe('PolicyExceptionService extended', () => {
       11,
       policyExceptionWorkflow.steps[0],
       { policyExceptionId: 5 },
-      { ...requester, policyOwnerId: 8 }
+      { ...requester, policyOwnerId: 8 },
+      expect.anything()
     );
   });
 
@@ -463,24 +449,22 @@ describe('PolicyExceptionService extended', () => {
     expect(approve).toHaveBeenCalledWith(5, 8, expect.stringContaining('auto-approved'));
   });
 
-  it('deletes the stranded request when approver resolution changes mid-flight', async () => {
-    const { pool, execute } = makePool();
+  it('keeps no request when the first step finds no approver', async () => {
+    const { pool, execute, conn } = makePool();
     execute
       .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // person
-      .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple)
-      .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple)
-      .mockResolvedValue([[], null] as Tuple); // also serves the cleanup DELETE
+      .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple); // INSERT
     const svc = new PolicyExceptionService(pool);
     const internals = spyPolicyExceptionCreation(svc);
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
     await expect(
       svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 7 })
-    ).rejects.toThrow(/approver resolution changed during creation/);
+    ).rejects.toThrow(/policy has no owner who can decide it/);
 
-    const deleteCall = execute.mock.calls.find((c) => String(c[0]).includes('DELETE FROM policy_exception_requests'));
-    expect(deleteCall?.[1]).toEqual([5]);
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   const spyDecide = (service: PolicyExceptionService, result: unknown) => {

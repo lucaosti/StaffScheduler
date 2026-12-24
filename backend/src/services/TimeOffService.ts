@@ -164,20 +164,16 @@ export class TimeOffService {
       throw new ConflictError('endDate must be on or after startDate');
     }
 
-    // Resolve the approval gate BEFORE inserting the request. A request
-    // whose configured workflow cannot attach an approver (e.g. the
-    // requester has no primary org unit for a unit-scoped step) would
-    // otherwise be inserted 'pending' with no pending_approvals row —
-    // permanently undecidable by anyone. Fail loudly instead.
     const workflow = await this.workflows.requireWorkflow('TimeOff.Request');
-    const workflowCtx = await this.resolution.subjectContext(input.userId);
-    if (!(await this.resolution.canCreatePendingApprovalForStep(workflow.steps[0], workflowCtx))) {
-      throw new ConflictError(
-        'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
-      );
-    }
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      await this.resolution.subjectContext(input.userId),
+      (conn) => this.insertRequest(conn, input),
+      (timeOffRequestId) => ({ timeOffRequestId }),
+      'No approver could be resolved for this time-off request — the requester has no primary organizational unit whose manager can decide it. Ask an administrator to fix the assignment.'
+    );
 
-    const created = await this.getById(await this.insertRequest(this.pool, input));
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to retrieve created time-off request');
     logger.info(`Time-off request created: id=${created.id} user=${input.userId}`);
     await this.audit.write({
@@ -190,20 +186,7 @@ export class TimeOffService {
       after: { id: created.id, status: created.status, startDate: created.startDate, endDate: created.endDate },
     });
 
-    const pa = await this.decisions.createPendingApprovalForStep(
-      workflow.id,
-      workflow.steps[0],
-      { timeOffRequestId: created.id },
-      workflowCtx
-    );
-    if (!pa) {
-      // The pre-insert check passed but resolution changed underneath us
-      // (e.g. a concurrent membership removal). Never leave a stranded,
-      // undecidable request behind.
-      await this.pool.execute(`DELETE FROM time_off_requests WHERE id = ?`, [created.id]);
-      throw new ConflictError('No approver could be resolved for this time-off request — approver resolution changed during creation. Please retry.');
-    }
-    return this.decisions.approveOwnStep(pa.autoApprove, created, (note) => this.approve(created.id, input.userId, note));
+    return this.decisions.approveOwnStep(autoApprove, created, (note) => this.approve(created.id, input.userId, note));
   }
 
   /** Records an absence of someone else as already approved by `recorderId`. */
@@ -248,8 +231,8 @@ export class TimeOffService {
     return { ...recorded, uncoveredShifts };
   }
 
-  private async insertRequest(db: Pool | PoolConnection, input: CreateTimeOffInput): Promise<number> {
-    const [result] = await db.execute<ResultSetHeader>(
+  private async insertRequest(conn: PoolConnection, input: CreateTimeOffInput): Promise<number> {
+    const [result] = await conn.execute<ResultSetHeader>(
       `INSERT INTO time_off_requests (user_id, start_date, end_date, start_time, end_time, type, reason, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
       [

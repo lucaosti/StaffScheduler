@@ -157,29 +157,28 @@ export class PolicyExceptionService {
 
     const workflowCtx = await this.routingContext(input.requestedByUserId, policy.imposedByUserId);
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
-    const [step] = workflow.steps;
-
-    // Checked BEFORE inserting the request, as in EmployeeLoanService.create: a
-    // request whose workflow cannot attach an approver would be undecidable.
-    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
-      throw new ConflictError(
-        'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
-      );
-    }
-
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO policy_exception_requests
-         (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-       VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
-      [
-        input.policyId,
-        input.shiftId,
-        input.userId,
-        input.reason ?? null,
-        input.requestedByUserId,
-      ]
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      workflowCtx,
+      async (conn) => {
+        const [res] = await conn.execute<ResultSetHeader>(
+          `INSERT INTO policy_exception_requests
+             (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
+           VALUES (?, 'shift_assignment', ?, ?, ?, 'pending', ?)`,
+          [
+            input.policyId,
+            input.shiftId,
+            input.userId,
+            input.reason ?? null,
+            input.requestedByUserId,
+          ]
+        );
+        return res.insertId;
+      },
+      (policyExceptionId) => ({ policyExceptionId }),
+      'No approver could be resolved for this exception request — the policy has no owner who can decide it. Ask an administrator to fix the assignment.'
     );
-    const created = await this.getById(res.insertId);
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to create exception request');
     logger.info(`Policy exception created: id=${created.id} policy=${input.policyId}`);
     await this.audit.write({
@@ -192,21 +191,7 @@ export class PolicyExceptionService {
       after: { id: created.id, status: created.status, policyId: input.policyId },
     });
 
-    const pa = await this.decisions.createPendingApprovalForStep(
-      workflow.id,
-      step,
-      { policyExceptionId: created.id },
-      workflowCtx
-    );
-    if (!pa) {
-      // The pre-insert check passed but resolution changed underneath us
-      // (e.g. the policy's owner was concurrently changed). Never leave a
-      // stranded, undecidable request behind.
-      await this.pool.execute(`DELETE FROM policy_exception_requests WHERE id = ?`, [created.id]);
-      throw new ConflictError('No approver could be resolved for this exception request — approver resolution changed during creation. Please retry.');
-    }
-
-    return this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+    return this.decisions.approveOwnStep(autoApprove, created, (note) =>
       this.approve(created.id, input.requestedByUserId, note)
     );
   }

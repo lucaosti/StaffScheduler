@@ -87,10 +87,10 @@ describe('TimeOffService.create extra branches', () => {
   });
 
   it('throws when post-insert fetch fails', async () => {
-    const { pool, execute } = makePool();
+    const { pool, execute, conn } = makePool();
     stubWorkflow();
+    conn.execute.mockResolvedValueOnce([{ insertId: 42 }, null]); // INSERT
     execute
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple) // INSERT time_off_requests
       .mockResolvedValueOnce([[], null] as Tuple); // getById -> empty
     const svc = new TimeOffService(pool);
     await expect(

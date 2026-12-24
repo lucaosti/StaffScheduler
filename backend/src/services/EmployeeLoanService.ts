@@ -129,35 +129,32 @@ export class EmployeeLoanService {
 
     const workflowCtx = await this.routingContext(input);
     const { workflow, approverUserId } = await this.resolution.resolveFirstStep('Loan.Request', workflowCtx);
-    const [step] = workflow.steps;
-
-    // Checked BEFORE inserting the loan: a pending loan whose configured
-    // workflow cannot attach an approver (e.g. the target unit has no manager
-    // for a unit-scoped step) would otherwise be inserted with no
-    // pending_approvals row — permanently undecidable by anyone.
-    if (!(await this.resolution.canCreatePendingApprovalForStep(step, workflowCtx))) {
-      throw new ConflictError(
-        'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
-      );
-    }
-
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO employee_loans
-         (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, reason,
-          status, requested_by, approver_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      [
-        input.userId,
-        input.fromOrgUnitId,
-        input.toOrgUnitId,
-        input.startDate,
-        input.endDate,
-        input.reason ?? null,
-        input.requestedBy,
-        approverUserId,
-      ]
+    const { id, autoApprove } = await this.decisions.fileRequest(
+      workflow,
+      workflowCtx,
+      async (conn) => {
+        const [res] = await conn.execute<ResultSetHeader>(
+          `INSERT INTO employee_loans
+             (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, reason,
+              status, requested_by, approver_user_id)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          [
+            input.userId,
+            input.fromOrgUnitId,
+            input.toOrgUnitId,
+            input.startDate,
+            input.endDate,
+            input.reason ?? null,
+            input.requestedBy,
+            approverUserId,
+          ]
+        );
+        return res.insertId;
+      },
+      (employeeLoanId) => ({ employeeLoanId }),
+      'No approver could be resolved for this loan request — the target organizational unit has no manager who can decide it. Ask an administrator to fix the assignment.'
     );
-    const created = await this.getById(res.insertId);
+    const created = await this.getById(id);
     if (!created) throw new Error('Failed to create loan');
     logger.info(
       `Loan created: id=${created.id} user=${input.userId} from=${input.fromOrgUnitId} to=${input.toOrgUnitId}`
@@ -172,21 +169,7 @@ export class EmployeeLoanService {
       after: { id: created.id, status: created.status, fromOrgUnitId: input.fromOrgUnitId, toOrgUnitId: input.toOrgUnitId },
     });
 
-    const pa = await this.decisions.createPendingApprovalForStep(
-      workflow.id,
-      step,
-      { employeeLoanId: created.id },
-      workflowCtx
-    );
-    if (!pa) {
-      // The pre-insert check passed but resolution changed underneath us
-      // (e.g. the target unit's manager was concurrently removed). Never
-      // leave a stranded, undecidable request behind.
-      await this.pool.execute(`DELETE FROM employee_loans WHERE id = ?`, [created.id]);
-      throw new ConflictError('No approver could be resolved for this loan request — approver resolution changed during creation. Please retry.');
-    }
-
-    const loan = await this.decisions.approveOwnStep(pa.autoApprove, created, (note) =>
+    const loan = await this.decisions.approveOwnStep(autoApprove, created, (note) =>
       this.approve(created.id, input.requestedBy, note)
     );
     await this.fanOutNotifications(loan);
