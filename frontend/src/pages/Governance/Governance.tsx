@@ -9,11 +9,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import ResponsibilityMatrix from './ResponsibilityMatrix';
 
 const Governance: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canManage = can(user, 'responsibility.manage');
 
   return (
     <div className="governance-page">
@@ -22,7 +24,7 @@ const Governance: React.FC = () => {
         <p className="text-muted">{t('governance.subtitle')}</p>
       </div>
 
-      <ResponsibilityMatrix canManage={user?.permissions?.includes('responsibility.manage') ?? false} />
+      <ResponsibilityMatrix canManage={canManage} />
     </div>
   );
 };
