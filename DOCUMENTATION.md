@@ -1256,6 +1256,8 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
 
+**Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, updating, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. An on-call assignment sends its own notice. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
+
 ```text
 GET    /api/notifications/push/public-key     VAPID public key + `enabled` flag (always 200, never 404 — an
                                                 unconfigured deployment answers `enabled: false` so the SPA can

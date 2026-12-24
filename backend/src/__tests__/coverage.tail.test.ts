@@ -207,7 +207,7 @@ describe('ScheduleService — residual arms', () => {
     await service.publishSchedule(1, 99);
 
     expect(notify).toHaveBeenCalledTimes(2);
-    expect(notify.mock.calls[0][0]).toMatchObject({ userId: 7, type: 'schedule.published' });
+    expect(notify.mock.calls[0][0]).toMatchObject({ userId: 7, type: 'schedule.published', link: '/my-shifts' });
   });
 
   it('delete diagnoses a vanished schedule under the guarded DELETE', async () => {

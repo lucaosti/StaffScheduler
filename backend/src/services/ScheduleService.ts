@@ -673,7 +673,7 @@ export class ScheduleService {
           `SELECT DISTINCT sa.user_id
              FROM shift_assignments sa
              JOIN shifts s ON s.id = sa.shift_id
-            WHERE s.schedule_id = ?`,
+            WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
           [id]
         );
         for (const row of assignedRows) {
@@ -682,6 +682,7 @@ export class ScheduleService {
             type: 'schedule.published',
             title: 'Schedule published',
             body: `"${publishedSchedule.name}" is now available — check your assigned shifts.`,
+            link: '/my-shifts',
           });
         }
 

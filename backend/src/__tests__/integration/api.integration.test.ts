@@ -2109,15 +2109,20 @@ describe('replanning a published schedule', () => {
        VALUES (?, 'x', 'Replan', 'Target', 1)`,
       [`replan-${tag()}@example.com`]
     );
+    const [removed] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
+       VALUES (?, 'x', 'Replan', 'Removed', 1)`,
+      [`replan-out-${tag()}@example.com`]
+    );
     await admin.query(
       `INSERT INTO shift_assignments (shift_id, user_id, status, is_pinned)
        VALUES (?, ?, 'pending', 1)`,
-      [shiftId, userId]
+      [shiftId, removed.insertId]
     );
 
     const id = await proposal(scheduleId, {
       assignments: [{ shiftId, userId: replacement.insertId }],
-      brokenCommitments: [{ userId, shiftId }],
+      brokenCommitments: [{ userId: removed.insertId, shiftId }],
       keptCommitments: 0,
       totalShifts: 1,
     });
@@ -2134,25 +2139,21 @@ describe('replanning a published schedule', () => {
     // who were in fact still assigned.
     expect(await assignedUsers(scheduleId)).toEqual([replacement.insertId]);
 
-    // And the person whose shift it was has been told, in the same commit as
-    // the removal — the notification cannot outlive a rollback or be lost
-    // while the removal stands.
+    // Both people have been told, in the same commit as the change.
     const [notes] = await admin.query<mysql.RowDataPacket[]>(
-      `SELECT title, body FROM notifications
-        WHERE user_id = ? AND type = 'schedule.commitment_broken'`,
-      [userId]
+      `SELECT user_id, body, link FROM notifications WHERE type = 'shift.changed' AND user_id IN (?, ?) ORDER BY id`,
+      [removed.insertId, replacement.insertId]
     );
-    expect(notes).toHaveLength(1);
-    expect(String(notes[0].body)).toContain('09:00–17:00');
+    expect(notes).toEqual([
+      { user_id: removed.insertId, body: expect.stringMatching(/^No longer assigned to you: .* 09:00–17:00\.$/), link: '/my-shifts' },
+      { user_id: replacement.insertId, body: expect.stringMatching(/^Assigned to you: .* 09:00–17:00\.$/), link: '/my-shifts' },
+    ]);
 
-    // One audit row per broken commitment. Who it is attributed to is pinned
-    // by the unit tests, where the approver and the affected person are
-    // different people; here they are both the fixture admin, so this only
-    // proves the row is written.
+    // One audit row per broken commitment, attributed to the approver.
     const [audits] = await admin.query<mysql.RowDataPacket[]>(
-      `SELECT id FROM audit_logs WHERE action = 'schedule.commitment_broken'`
+      `SELECT user_id FROM audit_logs WHERE action = 'schedule.commitment_broken'`
     );
-    expect(audits).toHaveLength(1);
+    expect(audits).toEqual([{ user_id: userId }]);
   });
 
   it('cancels, rather than deletes, an assignment that a swap refers to', async () => {
@@ -4706,6 +4707,128 @@ describe('password links (#732)', () => {
 
     expect((await confirm(tokenIn(res.body.data.invitationLinks[0].link))).status).toBe(200);
     expect((await login(email, NEW_PASSWORD)).status).toBe(200);
+  });
+});
+
+/** Who hears about a change to a shift, through the real routes. */
+describe('notices about published shifts (#1031)', () => {
+  const PERSON_PASSWORD = 'notice-password-1';
+  let cookie: string;
+  let personCookie: string;
+  let person: number;
+  let day = 0;
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    const email = `notices-${Date.now()}@example.com`;
+    const [r] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Notice', 'Person', 1)`,
+      [email, await bcrypt.hash(PERSON_PASSWORD, 4)]
+    );
+    person = r.insertId;
+    personCookie = await loginCookie(email, PERSON_PASSWORD);
+  });
+
+  /** A shift from 09:00 to 17:00, each on a week of its own so that no two conflict. */
+  const makeShift = async (status: string): Promise<{ id: number; date: string }> => {
+    const date = new Date(Date.UTC(2044, 0, 4 + 7 * day++)).toISOString().slice(0, 10);
+    const [sc] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Notices', ?, ?, ?, ?, ?)`,
+      [date, date, departmentId, status, userId]
+    );
+    const [sh] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, ?, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [sc.insertId, departmentId, date]
+    );
+    return { id: sh.insertId, date };
+  };
+
+  const send = async (method: 'post' | 'put' | 'patch' | 'delete', path: string, body: object = {}, as = cookie) => {
+    const res = await request(app)[method](`/api/v1${path}`).set('Cookie', as).send(body);
+    expect({ path, status: res.status, error: res.body.error }).toEqual({ path, status: res.status < 300 ? res.status : 200, error: undefined });
+    return res.body.data;
+  };
+
+  /** The notices `user` received since the last call. */
+  const newNotices = async (user = person): Promise<Array<{ body: string; link: string }>> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT body, link FROM notifications WHERE user_id = ? ORDER BY id`,
+      [user]
+    );
+    await admin.query('DELETE FROM notifications WHERE user_id = ?', [user]);
+    return rows as Array<{ body: string; link: string }>;
+  };
+  const notice = (body: string, link = '/my-shifts') => [{ body, link }];
+
+  it('tells the person when they are assigned, moved and removed', async () => {
+    const shift = await makeShift('published');
+    const original = `${shift.date} 09:00–17:00`;
+
+    const { id } = await send('post', '/assignments', { shiftId: shift.id, userId: person });
+    expect(await newNotices()).toEqual(notice(`Assigned to you: ${original}.`));
+
+    await send('patch', `/assignments/${id}/confirm`);
+    await send('put', `/shifts/${shift.id}`, { notes: 'Bring keys' });
+    expect(await newNotices()).toEqual([]);
+
+    await send('put', `/shifts/${shift.id}`, { startTime: '10:00', endTime: '18:00' });
+    expect(await newNotices()).toEqual(notice(`Moved: ${original} is now ${shift.date} 10:00–18:00.`));
+
+    await send('delete', `/assignments/${id}`);
+    expect(await newNotices()).toEqual(notice(`No longer assigned to you: ${shift.date} 10:00–18:00.`));
+  });
+
+  it('tells the person when the assignment or the shift is cancelled or deleted', async () => {
+    const endings: Array<(shift: number, assignment: number) => Promise<unknown>> = [
+      (shift) => send('delete', `/shifts/${shift}`),
+      (shift) => send('put', `/shifts/${shift}`, { status: 'cancelled' }),
+      (_shift, assignment) => send('put', `/assignments/${assignment}`, { status: 'cancelled' }),
+      (_shift, assignment) => send('patch', `/assignments/${assignment}/decline`),
+    ];
+    for (const end of endings) {
+      const shift = await makeShift('published');
+      const { id } = await send('post', '/assignments', { shiftId: shift.id, userId: person });
+      await newNotices();
+      await end(shift.id, id);
+      expect(await newNotices()).toEqual(notice(`No longer assigned to you: ${shift.date} 09:00–17:00.`));
+    }
+  });
+
+  it('says nothing about a draft', async () => {
+    const shift = await makeShift('draft');
+    await send('post', '/assignments', { shiftId: shift.id, userId: person });
+    await send('put', `/shifts/${shift.id}`, { startTime: '10:00', endTime: '18:00' });
+    await send('delete', `/shifts/${shift.id}`);
+    expect(await newNotices()).toEqual([]);
+  });
+
+  it('says nothing about a person\'s own action', async () => {
+    const shift = await makeShift('published');
+    const { id } = await send('post', '/assignments', { shiftId: shift.id, userId: person });
+    await newNotices();
+    await send('patch', `/assignments/${id}/decline`, {}, personCookie);
+    expect(await newNotices()).toEqual([]);
+
+    await newNotices(userId);
+    await send('post', '/assignments', { shiftId: (await makeShift('published')).id, userId });
+    expect(await newNotices(userId)).toEqual([]);
+  });
+
+  it('tells the person once when they are put on call', async () => {
+    const [period] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO on_call_periods (department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, '2045-01-02', '20:00:00', '23:00:00', 1, 3, 'open')`,
+      [departmentId]
+    );
+    await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
+    await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
+    const assigned = notice('Assigned to you: on call 2045-01-02 20:00–23:00.', '/on-call');
+    expect(await newNotices()).toEqual(assigned);
+
+    await admin.query(`UPDATE on_call_assignments SET status = 'cancelled' WHERE period_id = ?`, [period.insertId]);
+    await send('post', `/on-call/periods/${period.insertId}/assign`, { userId: person });
+    expect(await newNotices()).toEqual(assigned);
   });
 });
 

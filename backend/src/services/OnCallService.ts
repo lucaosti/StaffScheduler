@@ -17,6 +17,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { unitCondition } from './access/AccessPolicy';
+import { NotificationService } from './NotificationService';
 
 type OnCallStatus = 'open' | 'assigned' | 'cancelled';
 type OnCallAssignmentStatus = 'pending' | 'confirmed' | 'cancelled';
@@ -98,7 +99,11 @@ const mapAssignment = (row: RowDataPacket): OnCallAssignment => ({
 });
 
 export class OnCallService {
-  constructor(private pool: Pool) {}
+  private notifications: NotificationService;
+
+  constructor(private pool: Pool) {
+    this.notifications = new NotificationService(pool);
+  }
 
   /**
    * Validates time inputs and creates a new on-call period. The
@@ -246,7 +251,8 @@ export class OnCallService {
         await conn.beginTransaction();
 
         const [periodRows] = await conn.execute<RowDataPacket[]>(
-          `SELECT id, max_staff,
+          `SELECT id, max_staff, date, start_time, end_time,
+                  (SELECT status FROM schedules WHERE id = on_call_periods.schedule_id) AS schedule_status,
                   (SELECT COUNT(*) FROM on_call_assignments
                     WHERE period_id = on_call_periods.id
                       AND status IN ('pending', 'confirmed')) AS assigned_count
@@ -258,6 +264,13 @@ export class OnCallService {
         if ((period.assigned_count as number) >= (period.max_staff as number)) {
           throw new ConflictError('On-call period is already at max capacity');
         }
+
+        // Read before the write: the upsert reports the same affectedRows for a new row and an unchanged one.
+        const [alreadyAssigned] = await conn.execute<RowDataPacket[]>(
+          `SELECT id FROM on_call_assignments
+            WHERE period_id = ? AND user_id = ? AND status IN ('pending', 'confirmed') FOR UPDATE`,
+          [periodId, userId]
+        );
 
         const [insRes] = await conn.execute<ResultSetHeader>(
           `INSERT INTO on_call_assignments (period_id, user_id, status, assigned_by, notes)
@@ -279,6 +292,17 @@ export class OnCallService {
             WHERE id = ?`,
           [periodId]
         );
+
+        if (alreadyAssigned.length === 0 && userId !== assignedBy && period.schedule_status !== 'draft') {
+          const hours = `${String(period.start_time).slice(0, 5)}–${String(period.end_time).slice(0, 5)}`;
+          await this.notifications.notifyWithin(conn, {
+            userId,
+            type: 'on_call.assigned',
+            title: 'You are on call',
+            body: `Assigned to you: on call ${DateUtils.toDateString(period.date)} ${hours}.`,
+            link: '/on-call',
+          });
+        }
 
         await conn.commit();
 
