@@ -80,6 +80,7 @@ describe('AssignmentService.confirmAssignment', () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
@@ -100,6 +101,7 @@ describe('AssignmentService.confirmAssignment', () => {
     const { pool, conn, execute } = makePool();
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute
+      .mockResolvedValueOnce([[buildAssignmentRow()], null]) // orchestrator's first read
       .mockResolvedValueOnce([[buildAssignmentRow({ status: 'confirmed' })], null]) // orchestrator's read-back
       .mockResolvedValueOnce([{ insertId: 1 }, null]) // audit.write's INSERT
       .mockResolvedValueOnce([[{ organization_name: 'Acme' }], null]) // resolveOrganization(actorId)
