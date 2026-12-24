@@ -56,7 +56,7 @@ const TimeOff: React.FC = () => {
   /** The absence this visit approved or recorded last, with the shifts it left open. */
   const [approved, setApproved] = useState<TimeOffRequest | null>(null);
 
-  const people = usePeopleQuery(canRecord);
+  const people = usePeopleQuery(undefined, canRecord);
   const mine = useTimeOffQuery(user?.id ? { userId: Number(user.id) } : {});
   // Only asked for by someone who can act on it: a queue nobody may decide is
   // a list of other people's private business.

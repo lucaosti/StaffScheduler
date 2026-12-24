@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import type { OptimizationProblem } from '../types';
+import type { ContractTerms, Employee, OptimizationProblem } from '../types';
 import { DAY_MS, dateToMs, exceedsHours, formatHours, shiftBoundsMs, shiftMinutes } from '../shiftTime';
 import type { ShiftTimes } from '../shiftTime';
 
@@ -56,6 +56,26 @@ export interface ValidatedAssignment {
 }
 
 const DEFAULT_MIN_REST_HOURS = 8;
+
+/** The terms of the contract in force on every day from `first` to `last`. */
+export const contractTermsFor = (
+  employee: Employee,
+  first: string,
+  last: string
+): ContractTerms | undefined =>
+  employee.contract_terms?.find(
+    ({ from = first, to = last }) => from <= first && last <= to
+  );
+
+/**
+ * The hours an employee may work on `date`: the cap of the contract in force
+ * that day, otherwise max(8, weekly / 5). One definition, which the greedy
+ * engine calls too; schedule_optimizer.py's `_daily_budget_hours` is held to
+ * it by the parity suite.
+ */
+export const dailyBudgetHours = (employee: Employee, date: string): number =>
+  contractTermsFor(employee, date, date)?.max_hours_per_day ??
+  Math.max(8, employee.max_hours_per_week / 5);
 
 /**
  * The rest an employee must have between two shifts: their own requirement
@@ -212,22 +232,14 @@ export function findConstraintViolations(
 
     // Daily-hours cap per calendar date.
     //
-    // Prefers the contract's stored value. The fallback — max(8, weekly / 5) —
-    // is what every engine used to compute unconditionally, and it was never a
-    // rule anyone agreed to: it appears in no contract, no policy table and no
-    // documentation as a decision, while being enforced as a hard constraint
-    // against real people. It stays only so an un-migrated caller keeps its
-    // existing behaviour, and should be removed once every problem carries a
-    // contract-derived cap.
-    //
     // Both caps total exact minutes, never hours rounded per shift: three
     // 2h40 shifts are 8h, which rounded tenths read as 8.1h (see shiftMinutes).
-    const dailyBudget = emp.max_hours_per_day ?? Math.max(8, emp.max_hours_per_week / 5);
     const minutesByDate = new Map<string, number>();
     for (const shift of worked) {
       minutesByDate.set(shift.date, (minutesByDate.get(shift.date) ?? 0) + shiftMinutes(shift));
     }
     for (const [date, minutes] of minutesByDate) {
+      const dailyBudget = dailyBudgetHours(emp, date);
       if (exceedsHours(minutes, dailyBudget)) {
         violations.push({
           rule: 'daily-hours',
