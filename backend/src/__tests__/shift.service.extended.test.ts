@@ -210,6 +210,7 @@ describe('ShiftService.deleteShift happy', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValueOnce([[buildShiftRow()], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // delete shift_skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // delete shift

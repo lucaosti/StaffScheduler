@@ -71,9 +71,10 @@ export class ShiftService {
    * Creates a new shift
    * 
    * @param shiftData - Shift creation data
+   * @param actorId - Who creates it, for the audit log
    * @returns Promise resolving to the created shift
    */
-  async createShift(shiftData: CreateShiftRequest): Promise<Shift> {
+  async createShift(shiftData: CreateShiftRequest, actorId?: number): Promise<Shift> {
     return usingConnection(this.pool, async (connection) => {
     
       try {
@@ -114,6 +115,19 @@ export class ShiftService {
         const shiftId = result.insertId;
 
         await addRequiredSkills(connection, 'shift', shiftId, shiftData.requiredSkills);
+
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift.create',
+            entityType: 'shift',
+            entityId: shiftId,
+            description: `Shift created on ${shiftData.date}`,
+            after: { ...shiftData },
+            throwOnFailure: true,
+          },
+          connection
+        );
 
         await connection.commit();
 
@@ -375,9 +389,8 @@ export class ShiftService {
       try {
         await connection.beginTransaction();
 
-        const [[shift]] = await connection.execute<RowDataPacket[]>('SELECT schedule_id FROM shifts WHERE id = ?', [id]);
-        if (!shift) throw new NotFoundError('Shift not found');
-        await assertFitsSchedule(connection, shift.schedule_id, { date: shiftData.date });
+        const shift = await this.readForAudit(connection, id);
+        await assertFitsSchedule(connection, shift.scheduleId, { date: shiftData.date });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
@@ -432,6 +445,20 @@ export class ShiftService {
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
 
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift.update',
+            entityType: 'shift',
+            entityId: id,
+            description: `Shift on ${shift.date} updated`,
+            before: shift,
+            after: { ...shift, ...shiftData },
+            throwOnFailure: true,
+          },
+          connection
+        );
+
         await connection.commit();
 
         logger.info(`Shift updated successfully: ${id}`);
@@ -463,6 +490,7 @@ export class ShiftService {
       try {
         await connection.beginTransaction();
         await assertNoRecords(connection, 's.id', id);
+        const shift = await this.readForAudit(connection, id);
 
         // Both tables' shift_id are already ON DELETE CASCADE against shifts(id)
         // (see the initial-schema migration), so these two deletes are redundant
@@ -482,6 +510,19 @@ export class ShiftService {
           throw new NotFoundError('Shift not found');
         }
 
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift.delete',
+            entityType: 'shift',
+            entityId: id,
+            description: `Shift on ${shift.date} deleted with ${shift.assignments} assignment(s)`,
+            before: shift,
+            throwOnFailure: true,
+          },
+          connection
+        );
+
         await connection.commit();
 
         logger.info(`Shift deleted successfully: ${id}`);
@@ -492,6 +533,28 @@ export class ShiftService {
         throw error;
       }
     });
+  }
+
+  /** What the audit log keeps of a shift about to change. */
+  private async readForAudit(connection: PoolConnection, id: number) {
+    const [[row]] = await connection.execute<RowDataPacket[]>(
+      `SELECT s.*, (SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}) AS assignments
+         FROM shifts s WHERE s.id = ?`,
+      [id]
+    );
+    if (!row) throw new NotFoundError('Shift not found');
+    return {
+      scheduleId: row.schedule_id as number,
+      departmentId: row.department_id as number,
+      date: DateUtils.toDateString(row.date),
+      startTime: row.start_time as string,
+      endTime: row.end_time as string,
+      minStaff: row.min_staff as number,
+      maxStaff: row.max_staff as number,
+      status: row.status as string,
+      notes: row.notes as string | null,
+      assignments: row.assignments as number,
+    };
   }
 
   /** The active template a shift of this department may come from. */

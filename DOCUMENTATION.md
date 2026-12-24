@@ -1841,9 +1841,24 @@ POST   /api/shift-swap/open/:id/cancel    withdraw the caller's own open offer (
 
 Every sensitive mutation writes an `audit_logs` row via `AuditLogService.write(input)`.
 
-Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
+Audited actions:
 
-`before_snapshot` and `after_snapshot` (JSON) are captured for role grants and policy changes.
+| Area | Actions |
+|---|---|
+| Accounts | `user.create`, `user.update`, `user.invite`, `user.delete`, `user.import`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed` |
+| Access | `role.grant`, `role.revoke`, `delegation.grant`, `delegation.revoke`, `responsibility_rule.create`, `.update`, `.delete` |
+| Organization | `org_unit.create`, `.update`, `.delete`, `.member_add`, `.member_remove`, `.primary_set`, `module.toggle` |
+| Policies | `policy.create`, `.update`, `.delete`, `.preset_applied`, `policy_exception.create`, `.approve`, `.reject`, `.cancel` |
+| Schedules | `schedule.create`, `.update`, `.delete`, `.duplicate`, `.publish`, `.archive`, `.commitment_broken` |
+| Shifts | `shift.create`, `.update`, `.delete`, `.import`, `.created_from_template`, `shift_template.create`, `.update`, `.delete` (which deactivates it) |
+| Assignments | `assignment.create`, `.update`, `.delete`, `.confirm`, `.decline`, `.cancel`, `.complete` |
+| Requests | `time_off.create`, `.record`, `.approve`, `.reject`, `.cancel`, `loan.create`, `.approve`, `.reject`, `.cancel`, `shift_swap.create`, `.accept_by_target`, `.decline_by_target`, `.approve`, `.decline`, `.cancel`, `.offer_create`, `.offer_claim`, `.offer_cancel` |
+| Attendance | `attendance.clock_in`, `.clock_in_rejected_geofence`, `.clock_out`, `.approve`, `.reject`, `.correct`, `.period_close`, `.period_reopen` |
+| Exports | `export` |
+
+An import writes one entry with its totals (`user.import`, `shift.import`), not one per row.
+
+`before_snapshot` and `after_snapshot` (JSON) hold what changed, where the action has a state to compare.
 
 `GET /api/audit-logs` supports filtering by `userId`, `action`, `entityType`, `entityId`, `fromDate`, `toDate`, `limit`, `offset`. No `DELETE` endpoint exists.
 
@@ -2494,7 +2509,7 @@ The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former
 | Hard cutover (no backward-compat shim) | The 3-role ENUM was the root of every hardcoded check. A migration shim would perpetuate the pattern. The seeded bootstrap roles (Administrator/Manager/Employee) reproduce prior behaviour without any shim. |
 | `requireModule` returns 404 | A 401 leaks that the route exists. 404 is the correct response when an entire feature is absent; no information is disclosed. |
 | Module state is cached, invalidated by pub/sub and bounded by a TTL | Module state changes infrequently, so a per-request DB lookup for a static flag is wasteful. `setEnabled` publishes an invalidation over Redis so every replica drops its copy at once, and a 30-second TTL bounds the damage if that message is ever missed; without Redis the TTL alone applies. |
-| `AuditLogService.write` swallows errors | An audit write failure must never block a business operation. The audit log is observability, not a transaction requirement. |
+| `AuditLogService.write` swallows errors unless told not to | By default an audit write failure does not block a business operation. Creating, editing, deleting, duplicating and importing schedules, shifts and shift templates, the employee import, corrections of attendance and closed periods write the entry in the transaction of the change with `throwOnFailure`: a change without its author would be worse than a refused one, and a swallowed deadlock would leave a transaction MySQL has already rolled back. |
 | `WITH RECURSIVE` CTE for org-unit subtrees | Fetches the entire subtree in one query. No N+1. Depth is bounded by the org tree (typically < 10 levels). |
 | One evaluation of `auto_approve_for_owner`, applied through the request's own `approve` | The setting used to be read while creating a loan or a policy exception and ignored for time off and shift swaps, although the screen offered it for all of them. Marking the step where it is opened covers every type and every later step with one comparison. The approval then runs the same service method as a decision by hand, so the absence, the swap or the next step follow, and the audit log names the requester. Writing the request as already approved was rejected: it skipped the later steps of the workflow and left no approval record. |
 | Deliberate major-version holds: helmet 7, jest 29, dotenv 16 | All are actively maintained with zero known vulnerabilities (`npm audit` gate in CI). Their next majors are API-breaking with no security payoff today; upgrades should be dedicated PRs, not drive-by bumps. Express was migrated to 5 (#318) once its predecessor entered security-only maintenance; ESLint was EOL on v8 and has been migrated to v9 flat config. |

@@ -23,6 +23,7 @@ import { config } from '../config';
 import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
+import { AuditLogService } from './AuditLogService';
 import { assertFitsSchedule } from './shiftPlacement';
 import { AppError } from '../errors';
 import { User } from '../types';
@@ -211,7 +212,11 @@ export const mapShiftRows = (rows: string[][]): { rows: ShiftRow[]; errors: Impo
 /* ------------------------------------------------------------------ */
 
 export class BulkImportService {
-  constructor(private pool: Pool) {}
+  private audit: AuditLogService;
+
+  constructor(private pool: Pool) {
+    this.audit = new AuditLogService(pool);
+  }
 
   /**
    * Everyone imported belongs to `orgUnitId`. Without a `defaultPassword` they
@@ -286,6 +291,17 @@ export class BulkImportService {
           }
           inserted++;
         }
+        await this.audit.write(
+          {
+            actorId: actor.id,
+            action: 'user.import',
+            entityType: 'user',
+            description: `${inserted} account(s) imported`,
+            after: { created: inserted, orgUnitId, roles: [...new Set(rows.map((r) => r.roleName))] },
+            throwOnFailure: true,
+          },
+          conn
+        );
         await conn.commit();
         return { inserted, errors: [], invitationLinks };
       } catch (err) {
@@ -331,6 +347,17 @@ export class BulkImportService {
           await conn.rollback();
           return { inserted: 0, errors };
         }
+        await this.audit.write(
+          {
+            actorId: actor.id,
+            action: 'shift.import',
+            entityType: 'shift',
+            description: `${rows.length} shift(s) imported`,
+            after: { created: rows.length, scheduleIds: [...new Set(rows.map((r) => r.scheduleId))] },
+            throwOnFailure: true,
+          },
+          conn
+        );
         await conn.commit();
         return { inserted: rows.length, errors };
       } catch (err) {

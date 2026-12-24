@@ -1739,6 +1739,117 @@ describe('creating shifts from a template (#752)', () => {
   });
 });
 
+describe('audit entries of planning (#1292)', () => {
+  const name = `audit-planning-${Date.now()}`;
+  let cookie: string;
+  let dept: number;
+  let since: number;
+
+  const call = async (method: 'post' | 'put' | 'delete', path: string, body?: object) => {
+    const res = await request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
+    expect({ path, error: res.body.error }).toEqual({ path, error: undefined });
+    return res.body.data;
+  };
+  const entries = async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id, action, entity_id, before_snapshot, after_snapshot FROM audit_logs WHERE id > ? ORDER BY id`,
+      [since]
+    );
+    return rows;
+  };
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)`,
+      [name, orgUnitId]
+    );
+    dept = res.insertId;
+  });
+
+  beforeEach(async () => {
+    const [[{ last }]] = await admin.query<mysql.RowDataPacket[]>('SELECT COALESCE(MAX(id), 0) AS last FROM audit_logs');
+    since = last;
+  });
+
+  it('keeps one entry with its author for every change', async () => {
+    const times = { startTime: '08:00', endTime: '16:00', minStaff: 1, maxStaff: 2 };
+    const template = await call('post', '/shifts/templates', { name, departmentId: dept, ...times });
+    await call('put', `/shifts/templates/${template.id}`, { minStaff: 2 });
+    await call('delete', `/shifts/templates/${template.id}`);
+
+    const schedule = await call('post', '/schedules', {
+      name, departmentId: dept, startDate: '2047-01-01', endDate: '2047-01-31',
+    });
+    await call('put', `/schedules/${schedule.id}`, { endDate: '2047-01-30' });
+    const shift = await call('post', '/shifts', { scheduleId: schedule.id, departmentId: dept, date: '2047-01-02', ...times });
+    await call('put', `/shifts/${shift.id}`, { date: '2047-01-03' });
+    await call('post', '/import/shifts', {
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${schedule.id},${dept},2047-01-04,09:00,17:00,1,2\n${schedule.id},${dept},2047-01-05,09:00,17:00,1,2`,
+    });
+    const copy = await call('post', `/schedules/${schedule.id}/duplicate`, {
+      name: `${name}-copy`, startDate: '2047-02-01', endDate: '2047-02-28',
+    });
+    await call('delete', `/shifts/${shift.id}`);
+    await call('delete', `/schedules/${schedule.id}`);
+    await call('post', '/import/employees', {
+      csv: `email,firstName,lastName,role\n${name}@example.com,Imp,Ort,Employee`, orgUnitId, defaultPassword: 'Password1!',
+    });
+
+    const rows = await entries();
+    expect(rows.map((r) => [r.action, r.entity_id])).toEqual([
+      ['shift_template.create', template.id],
+      ['shift_template.update', template.id],
+      ['shift_template.delete', template.id],
+      ['schedule.create', schedule.id],
+      ['schedule.update', schedule.id],
+      ['shift.create', shift.id],
+      ['shift.update', shift.id],
+      ['shift.import', null],
+      ['schedule.duplicate', copy.id],
+      ['shift.delete', shift.id],
+      ['schedule.delete', schedule.id],
+      ['user.import', null],
+    ]);
+    expect(new Set(rows.map((r) => r.user_id))).toEqual(new Set([userId]));
+
+    const entry = (action: string) => rows.find((r) => r.action === action)!;
+    expect(entry('schedule.update').before_snapshot).toMatchObject({ startDate: '2047-01-01', endDate: '2047-01-31' });
+    expect(entry('schedule.update').after_snapshot).toMatchObject({ startDate: '2047-01-01', endDate: '2047-01-30' });
+    expect(entry('shift.update').before_snapshot).toMatchObject({ date: '2047-01-02' });
+    expect(entry('shift.delete').before_snapshot).toMatchObject({ date: '2047-01-03', scheduleId: schedule.id });
+    expect(entry('shift.import').after_snapshot).toEqual({ created: 2, scheduleIds: [schedule.id] });
+    expect(entry('schedule.duplicate').after_snapshot).toMatchObject({ sourceId: schedule.id, createdShifts: 3, skippedShifts: 0 });
+    expect(entry('user.import').after_snapshot).toEqual({ created: 1, orgUnitId, roles: ['Employee'] });
+  });
+
+  it('keeps neither the change nor the entry when one of them fails', async () => {
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2048-01-01', '2048-01-31', ?, 'draft', ?)`,
+      [name, dept, userId]
+    );
+    const refused = await request(app).post('/api/v1/import/shifts').set('Cookie', cookie).send({
+      csv: `scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff\n${schedule.insertId},${dept},2048-03-01,09:00,17:00,1,2`,
+    });
+    expect(refused.status).toBe(400);
+
+    await admin.query(
+      `CREATE TRIGGER itest_audit_down BEFORE INSERT ON audit_logs FOR EACH ROW
+       BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit down'; END`
+    );
+    try {
+      const res = await request(app).put(`/api/v1/schedules/${schedule.insertId}`).set('Cookie', cookie).send({ name: 'Renamed' });
+      expect(res.status).toBe(500);
+    } finally {
+      await admin.query('DROP TRIGGER itest_audit_down');
+    }
+    const [[row]] = await admin.query<mysql.RowDataPacket[]>('SELECT name FROM schedules WHERE id = ?', [schedule.insertId]);
+    expect(row.name).toBe(name);
+    expect(await entries()).toEqual([]);
+  });
+});
+
 /**
  * Working-time limits must not be self-settable, verified against real MySQL.
  *

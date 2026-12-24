@@ -139,10 +139,10 @@ router.post('/', authenticate, requirePermission('schedule.manage'), validateBod
   });
 });
 
-router.put('/:id', authenticate, requirePermission('schedule.manage'), validateParams(idParam), validateBody(updateScheduleBody), scope.reach('schedule.manage', 'schedule', 'params.id'), scope.reach('schedule.manage', 'department', 'body.departmentId'), scope.reach('schedule.manage', 'schedule', 'body.previousScheduleId'), async (_req: Request, res: Response) => {
+router.put('/:id', authenticate, requirePermission('schedule.manage'), validateParams(idParam), validateBody(updateScheduleBody), scope.reach('schedule.manage', 'schedule', 'params.id'), scope.reach('schedule.manage', 'department', 'body.departmentId'), scope.reach('schedule.manage', 'schedule', 'body.previousScheduleId'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  const schedule = await scheduleService.updateSchedule(id, res.locals.body);
+  const schedule = await scheduleService.updateSchedule(id, res.locals.body, req.user!.id);
   res.json({
     success: true,
     data: schedule,
@@ -150,10 +150,10 @@ router.put('/:id', authenticate, requirePermission('schedule.manage'), validateP
   });
 });
 
-router.delete('/:id', authenticate, requirePermission('schedule.manage'), validateParams(idParam), scope.reach('schedule.manage', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
+router.delete('/:id', authenticate, requirePermission('schedule.manage'), validateParams(idParam), scope.reach('schedule.manage', 'schedule', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  await scheduleService.deleteSchedule(id);
+  await scheduleService.deleteSchedule(id, req.user!.id);
   res.json({
     success: true,
     message: 'Schedule deleted successfully'

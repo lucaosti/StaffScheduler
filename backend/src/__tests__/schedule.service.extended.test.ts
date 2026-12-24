@@ -164,7 +164,7 @@ describe('ScheduleService.updateSchedule', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
     await new ScheduleService(pool).updateSchedule(1, { name: 'New', startDate: '2026-05-01', endDate: '2026-05-31' });
-    expect(conn.execute).toHaveBeenCalledTimes(2);
+    expect(conn.execute).toHaveBeenCalledTimes(3); // the read, the update and its audit entry
   });
 
   it('refuses a period that leaves shifts outside', async () => {

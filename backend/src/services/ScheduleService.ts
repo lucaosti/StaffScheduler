@@ -56,6 +56,19 @@ export class ScheduleService {
       try {
         await connection.beginTransaction();
         const scheduleId = await this.insertDraft(connection, scheduleData);
+        const { createdBy, ...after } = scheduleData;
+        await this.audit.write(
+          {
+            actorId: createdBy ?? null,
+            action: 'schedule.create',
+            entityType: 'schedule',
+            entityId: scheduleId,
+            description: `Schedule created: ${scheduleData.name}`,
+            after,
+            throwOnFailure: true,
+          },
+          connection
+        );
         await connection.commit();
         logger.info(`Schedule created successfully: ${scheduleId}`);
 
@@ -364,12 +377,26 @@ export class ScheduleService {
           }
         }
 
+        const skippedShifts = shifts.length - oldToNewShiftId.size;
+        await this.audit.write(
+          {
+            actorId: createdBy,
+            action: 'schedule.duplicate',
+            entityType: 'schedule',
+            entityId: newScheduleId,
+            description: `Schedule ${source.name} duplicated as ${copy.name}`,
+            after: { sourceId, ...copy, createdShifts: oldToNewShiftId.size, skippedShifts },
+            throwOnFailure: true,
+          },
+          connection
+        );
+
         await connection.commit();
         logger.info(`Schedule cloned: ${sourceId} -> ${newScheduleId}`);
 
         const cloned = await this.getScheduleById(newScheduleId);
         if (!cloned) throw new Error('Failed to retrieve cloned schedule');
-        return { ...cloned, skippedShifts: shifts.length - oldToNewShiftId.size };
+        return { ...cloned, skippedShifts };
       } catch (error) {
         await connection.rollback();
         logger.error('Failed to clone schedule:', error);
@@ -378,13 +405,14 @@ export class ScheduleService {
     });
   }
 
-  async updateSchedule(id: number, scheduleData: UpdateScheduleRequest): Promise<Schedule> {
+  async updateSchedule(id: number, scheduleData: UpdateScheduleRequest, actorId?: number): Promise<Schedule> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
 
         const [existingRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status, department_id, start_date, end_date FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE',
+          `SELECT status, department_id, name, start_date, end_date, notes, previous_schedule_id
+             FROM schedules WHERE id = ? LIMIT 1 FOR UPDATE`,
           [id]
         );
         if (existingRows.length === 0) throw new NotFoundError('Schedule not found');
@@ -435,6 +463,27 @@ export class ScheduleService {
           );
         }
 
+        const before = {
+          name: existing.name,
+          startDate,
+          endDate,
+          notes: existing.notes,
+          previousScheduleId: existing.previous_schedule_id,
+        };
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'schedule.update',
+            entityType: 'schedule',
+            entityId: id,
+            description: `Schedule updated: ${existing.name}`,
+            before,
+            after: { ...before, ...scheduleData },
+            throwOnFailure: true,
+          },
+          connection
+        );
+
         await connection.commit();
         logger.info(`Schedule updated successfully: ${id}`);
 
@@ -464,19 +513,19 @@ export class ScheduleService {
     }
   }
 
-  async deleteSchedule(id: number): Promise<boolean> {
+  async deleteSchedule(id: number, actorId?: number): Promise<boolean> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
 
         const [scheduleRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT status FROM schedules WHERE id = ? LIMIT 1',
+          'SELECT status, name, department_id, start_date, end_date FROM schedules WHERE id = ? LIMIT 1',
           [id]
         );
         if (scheduleRows.length === 0) throw new NotFoundError('Schedule not found');
 
-        const status = scheduleRows[0].status;
-        if (status !== 'draft') {
+        const schedule = scheduleRows[0];
+        if (schedule.status !== 'draft') {
           throw new ConflictError('Only draft schedules can be deleted. Archive published schedules instead.');
         }
         await assertNoRecords(connection, 's.schedule_id', id);
@@ -500,6 +549,24 @@ export class ScheduleService {
           [id]
         );
         if (result.affectedRows === 0) throw new NotFoundError('Schedule not found');
+
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'schedule.delete',
+            entityType: 'schedule',
+            entityId: id,
+            description: `Schedule deleted: ${schedule.name}`,
+            before: {
+              name: schedule.name,
+              departmentId: schedule.department_id,
+              startDate: DateUtils.toDateString(schedule.start_date),
+              endDate: DateUtils.toDateString(schedule.end_date),
+            },
+            throwOnFailure: true,
+          },
+          connection
+        );
 
         await connection.commit();
         logger.info(`Schedule deleted successfully: ${id}`);

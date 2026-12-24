@@ -98,8 +98,8 @@ router.get('/templates/:id', authenticate, requirePermission('schedule.read'), v
   res.json({ success: true, data: template });
 });
 
-router.post('/templates', authenticate, requirePermission('shift.manage'), validateBody(createShiftTemplateBody), scope.reach('shift.manage', 'department', 'body.departmentId'), async (_req: Request, res: Response) => {
-  const template = await templateService.createShiftTemplate(res.locals.body);
+router.post('/templates', authenticate, requirePermission('shift.manage'), validateBody(createShiftTemplateBody), scope.reach('shift.manage', 'department', 'body.departmentId'), async (req: Request, res: Response) => {
+  const template = await templateService.createShiftTemplate(res.locals.body, req.user!.id);
 
   res.status(201).json({
     success: true,
@@ -108,10 +108,10 @@ router.post('/templates', authenticate, requirePermission('shift.manage'), valid
   });
 });
 
-router.put('/templates/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftTemplateBody), scope.reach('shift.manage', 'shiftTemplate', 'params.id'), async (_req: Request, res: Response) => {
+router.put('/templates/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftTemplateBody), scope.reach('shift.manage', 'shiftTemplate', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  const template = await templateService.updateShiftTemplate(id, res.locals.body);
+  const template = await templateService.updateShiftTemplate(id, res.locals.body, req.user!.id);
   if (!template) {
     return res.status(404).json({
       success: false,
@@ -126,10 +126,10 @@ router.put('/templates/:id', authenticate, requirePermission('shift.manage'), va
   });
 });
 
-router.delete('/templates/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shiftTemplate', 'params.id'), async (_req: Request, res: Response) => {
+router.delete('/templates/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shiftTemplate', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  const success = await templateService.deleteShiftTemplate(id);
+  const success = await templateService.deleteShiftTemplate(id, req.user!.id);
   if (!success) {
     return res.status(404).json({
       success: false,
@@ -196,8 +196,8 @@ router.get('/:id', authenticate, requirePermission('schedule.read'), validatePar
 // Both body ids are checked: the shift belongs to its department, but it is
 // also listed under its schedule, and either one in another unit would place a
 // shift where the caller has no authority.
-router.post('/', authenticate, requirePermission('shift.manage'), validateBody(createShiftBody), scope.reach('shift.manage', 'schedule', 'body.scheduleId'), scope.reach('shift.manage', 'department', 'body.departmentId'), async (_req: Request, res: Response) => {
-  const shift = await shiftService.createShift(res.locals.body);
+router.post('/', authenticate, requirePermission('shift.manage'), validateBody(createShiftBody), scope.reach('shift.manage', 'schedule', 'body.scheduleId'), scope.reach('shift.manage', 'department', 'body.departmentId'), async (req: Request, res: Response) => {
+  const shift = await shiftService.createShift(res.locals.body, req.user!.id);
 
   res.status(201).json({
     success: true,

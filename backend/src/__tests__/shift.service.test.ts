@@ -212,7 +212,7 @@ describe('ShiftService.deleteShift', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[], null]) // no records
-      .mockResolvedValue([{ affectedRows: 0 }, null]); // every delete
+      .mockResolvedValueOnce([[], null]); // no shift
     const service = new ShiftService(pool);
     await expect(service.deleteShift(99)).rejects.toThrow('Shift not found');
   });

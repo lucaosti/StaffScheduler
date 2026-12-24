@@ -24,6 +24,7 @@ import {
   SqlParam,
 } from '../types';
 import { logger } from '../config/logger';
+import { AuditLogService } from './AuditLogService';
 import { unitCondition } from './access/AccessPolicy';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import type { NamedRequiredSkill } from '../schemas';
@@ -44,7 +45,11 @@ const mapTemplate = (row: RowDataPacket, requiredSkills: NamedRequiredSkill[] = 
 });
 
 export class ShiftTemplateService {
-  constructor(private pool: Pool) {}
+  private audit: AuditLogService;
+
+  constructor(private pool: Pool) {
+    this.audit = new AuditLogService(pool);
+  }
 
   /** `orgUnitIds` bounds the list to templates of those units' departments; absent = unrestricted. */
   async getAllShiftTemplates(orgUnitIds?: number[]): Promise<ShiftTemplate[]> {
@@ -79,7 +84,7 @@ export class ShiftTemplateService {
     }
   }
 
-  async createShiftTemplate(templateData: CreateShiftTemplateRequest): Promise<ShiftTemplate> {
+  async createShiftTemplate(templateData: CreateShiftTemplateRequest, actorId?: number): Promise<ShiftTemplate> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -88,6 +93,18 @@ export class ShiftTemplateService {
           [templateData.name, templateData.description || null, templateData.departmentId, templateData.startTime, templateData.endTime, templateData.minStaff, templateData.maxStaff]
         );
         await addRequiredSkills(connection, 'template', result.insertId, templateData.requiredSkills);
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift_template.create',
+            entityType: 'shift_template',
+            entityId: result.insertId,
+            description: `Shift template created: ${templateData.name}`,
+            after: { ...templateData },
+            throwOnFailure: true,
+          },
+          connection
+        );
         await connection.commit();
         logger.info('Shift template created: ' + result.insertId);
         const created = await this.getShiftTemplateById(result.insertId);
@@ -101,7 +118,14 @@ export class ShiftTemplateService {
     });
   }
 
-  async updateShiftTemplate(id: number, templateData: UpdateShiftTemplateRequest): Promise<ShiftTemplate | null> {
+  async updateShiftTemplate(
+    id: number,
+    templateData: UpdateShiftTemplateRequest,
+    actorId?: number
+  ): Promise<ShiftTemplate | null> {
+    const before = await this.getShiftTemplateById(id);
+    if (!before) return null;
+
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -139,6 +163,19 @@ export class ShiftTemplateService {
           await connection.execute(`UPDATE shift_templates SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
         }
         await replaceRequiredSkills(connection, 'template', id, templateData.requiredSkills);
+        await this.audit.write(
+          {
+            actorId: actorId ?? null,
+            action: 'shift_template.update',
+            entityType: 'shift_template',
+            entityId: id,
+            description: `Shift template updated: ${before.name}`,
+            before: { ...before },
+            after: { ...before, ...templateData },
+            throwOnFailure: true,
+          },
+          connection
+        );
         await connection.commit();
         logger.info('Shift template updated: ' + id);
         return this.getShiftTemplateById(id);
@@ -161,7 +198,7 @@ export class ShiftTemplateService {
    * deleting a template that does not exist report "deleted successfully" —
    * the 404 branch above it could never be taken.
    */
-  async deleteShiftTemplate(id: number): Promise<boolean> {
+  async deleteShiftTemplate(id: number, actorId?: number): Promise<boolean> {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
@@ -169,6 +206,19 @@ export class ShiftTemplateService {
           'UPDATE shift_templates SET is_active = 0 WHERE id = ? AND is_active = 1',
           [id]
         );
+        if (result.affectedRows > 0) {
+          await this.audit.write(
+            {
+              actorId: actorId ?? null,
+              action: 'shift_template.delete',
+              entityType: 'shift_template',
+              entityId: id,
+              description: 'Shift template deactivated',
+              throwOnFailure: true,
+            },
+            connection
+          );
+        }
         await connection.commit();
         if (result.affectedRows === 0) return false;
         logger.info('Shift template deleted: ' + id);
