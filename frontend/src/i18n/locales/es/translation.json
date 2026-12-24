@@ -926,6 +926,7 @@
   "admin.employmentContracts.assignment.until": "Hasta (opcional)",
   "admin.employmentContracts.assignment.assign": "Asignar",
   "admin.employmentContracts.assignment.replaces": "\"{{contract}}\" no tiene fin: terminará el día anterior al {{date}}.",
+  "admin.employmentContracts.assignment.noneAfter": "Después del {{date}} esta persona no tiene contrato.",
   "admin.employmentContracts.removal.title": "Quitar contrato",
   "admin.employmentContracts.removal.message": "¿Quitar \"{{contract}}\" desde {{date}}? Hazlo solo si fue un error: para terminar un contrato indica una fecha de fin, así el pasado conserva sus límites.",
   "admin.employmentContracts.history.loading": "Cargando historial de contratos…",

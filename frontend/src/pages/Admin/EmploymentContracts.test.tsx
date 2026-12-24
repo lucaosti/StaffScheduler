@@ -221,6 +221,10 @@ describe('changing an assignment', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '"Full time" has no end: it will end on the day before 2034-05-01.'
     );
+    expect(screen.getByRole('status')).not.toHaveTextContent('no contract');
+
+    setDate('Until (optional)', '2034-12-31');
+    expect(screen.getByRole('status')).toHaveTextContent('After 2034-12-31 this person has no contract.');
   });
 
   it('ends a contract', async () => {
@@ -256,6 +260,22 @@ describe('changing an assignment', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(removeUserContract).toHaveBeenCalledWith(9, 4));
   });
+});
+
+it('can end an assignment whose contract is no longer active', async () => {
+  getContracts.mockImplementation(() => okResponse([contract({ isActive: false })]));
+  render(<EmploymentContracts />);
+  await screen.findByText('Inactive');
+  await userEvent.selectOptions(screen.getByLabelText('Person'), '9');
+  const from = await screen.findByRole('cell', { name: '2033-01-01' });
+  await userEvent.click(within(from.closest('tr') as HTMLElement).getByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText('Contract')).toHaveDisplayValue('Full time');
+
+  fireEvent.change(screen.getByLabelText('Until (optional)'), { target: { value: '2033-06-30' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(correctUserContract).toHaveBeenCalledWith(9, 4, expect.objectContaining({ contractId: 1, effectiveTo: '2033-06-30' }))
+  );
 });
 
 describe('permissions', () => {

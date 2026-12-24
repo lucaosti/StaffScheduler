@@ -926,6 +926,7 @@
   "admin.employmentContracts.assignment.until": "Until (optional)",
   "admin.employmentContracts.assignment.assign": "Assign",
   "admin.employmentContracts.assignment.replaces": "\"{{contract}}\" has no end: it will end on the day before {{date}}.",
+  "admin.employmentContracts.assignment.noneAfter": "After {{date}} this person has no contract.",
   "admin.employmentContracts.removal.title": "Remove contract",
   "admin.employmentContracts.removal.message": "Remove \"{{contract}}\" from {{date}}? Do this only for a mistake: to end a contract, give it an end date, so that the past keeps its limits.",
   "admin.employmentContracts.history.loading": "Loading contract history…",

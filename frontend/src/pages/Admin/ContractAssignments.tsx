@@ -43,7 +43,7 @@ const AssignmentForm: React.FC<FormProps> = ({ contracts, history, editing, busy
       effectiveTo: editing?.effectiveTo ?? null,
     },
   });
-  const effectiveFrom = useWatch({ control, name: 'effectiveFrom' });
+  const [effectiveFrom, effectiveTo] = useWatch({ control, name: ['effectiveFrom', 'effectiveTo'] });
   const replaced = editing
     ? undefined
     : history.find((a) => a.effectiveTo === null && a.effectiveFrom < effectiveFrom);
@@ -94,6 +94,7 @@ const AssignmentForm: React.FC<FormProps> = ({ contracts, history, editing, busy
             contract: replaced.contractName,
             date: effectiveFrom,
           })}
+          {effectiveTo && ` ${t('admin.employmentContracts.assignment.noneAfter', { date: effectiveTo })}`}
         </p>
       )}
     </form>

@@ -926,6 +926,7 @@
   "admin.employmentContracts.assignment.until": "حتى (اختياري)",
   "admin.employmentContracts.assignment.assign": "تعيين",
   "admin.employmentContracts.assignment.replaces": "\"{{contract}}\" بلا تاريخ انتهاء: سينتهي في اليوم السابق لتاريخ {{date}}.",
+  "admin.employmentContracts.assignment.noneAfter": "بعد {{date}} لن يكون لهذا الشخص عقد.",
   "admin.employmentContracts.removal.title": "إزالة العقد",
   "admin.employmentContracts.removal.message": "هل تريد إزالة \"{{contract}}\" من {{date}}؟ افعل ذلك عند الخطأ فقط: لإنهاء عقد حدد له تاريخ انتهاء حتى يحتفظ الماضي بحدوده.",
   "admin.employmentContracts.history.loading": "جارٍ تحميل سجل العقود…",
