@@ -42,6 +42,7 @@ const ScheduleList: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState<Schedule | null>(null);
+  const [archiving, setArchiving] = useState<Schedule | null>(null);
 
   if (schedules.length === 0) {
     return (
@@ -129,7 +130,7 @@ const ScheduleList: React.FC<Props> = ({
                   <button
                     className="btn btn-sm btn-outline-secondary"
                     type="button"
-                    onClick={() => onArchive(schedule.id)}
+                    onClick={() => setArchiving(schedule)}
                   >
                     <i className="bi bi-archive me-1"></i>{t('schedule.list.archive')}
                   </button>
@@ -177,6 +178,18 @@ const ScheduleList: React.FC<Props> = ({
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
+      />
+      <ConfirmModal
+        show={archiving !== null}
+        title={t('schedule.list.archiveTitle')}
+        message={t('schedule.list.archiveMessage', { name: archiving?.name })}
+        confirmLabel={t('schedule.list.archive')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          onArchive!(archiving!.id);
+          setArchiving(null);
+        }}
+        onCancel={() => setArchiving(null)}
       />
     </div>
   );

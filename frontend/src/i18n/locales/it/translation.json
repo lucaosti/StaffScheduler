@@ -1246,6 +1246,8 @@
   "schedule.list.dateRange": "{{start}} → {{end}}",
   "schedule.list.publish": "Pubblica",
   "schedule.list.archive": "Archivia",
+  "schedule.list.archiveTitle": "Archivia piano",
+  "schedule.list.archiveMessage": "Archiviare \"{{name}}\"? I turni confermati vengono segnati come completati, gli inviti senza risposta vengono annullati e il piano non può più cambiare. L’operazione non può essere annullata.",
   "schedule.list.duplicate": "Duplica",
   "schedule.list.deleteTitle": "Elimina piano",
   "schedule.list.deleteMessage": "Eliminare \"{{name}}\" con i suoi turni e le sue assegnazioni? L’operazione non può essere annullata.",

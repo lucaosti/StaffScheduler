@@ -1246,6 +1246,8 @@
   "schedule.list.dateRange": "{{start}} → {{end}}",
   "schedule.list.publish": "Publish",
   "schedule.list.archive": "Archive",
+  "schedule.list.archiveTitle": "Archive schedule",
+  "schedule.list.archiveMessage": "Archive \"{{name}}\"? Confirmed work is marked as completed, unanswered invitations are cancelled, and the schedule can no longer change. This cannot be undone.",
   "schedule.list.duplicate": "Duplicate",
   "schedule.list.deleteTitle": "Delete schedule",
   "schedule.list.deleteMessage": "Delete \"{{name}}\" with its shifts and assignments? This cannot be undone.",

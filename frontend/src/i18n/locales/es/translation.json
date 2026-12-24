@@ -1246,6 +1246,8 @@
   "schedule.list.dateRange": "{{start}} → {{end}}",
   "schedule.list.publish": "Publicar",
   "schedule.list.archive": "Archivar",
+  "schedule.list.archiveTitle": "Archivar horario",
+  "schedule.list.archiveMessage": "¿Archivar \"{{name}}\"? El trabajo confirmado se marca como completado, las invitaciones sin respuesta se cancelan y el horario ya no puede cambiar. Esta acción no se puede deshacer.",
   "schedule.list.duplicate": "Duplicar",
   "schedule.list.deleteTitle": "Eliminar horario",
   "schedule.list.deleteMessage": "¿Eliminar \"{{name}}\" con sus turnos y asignaciones? Esta acción no se puede deshacer.",

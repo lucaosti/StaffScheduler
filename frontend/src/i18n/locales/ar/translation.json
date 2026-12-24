@@ -1246,6 +1246,8 @@
   "schedule.list.dateRange": "{{start}} → {{end}}",
   "schedule.list.publish": "نشر",
   "schedule.list.archive": "أرشفة",
+  "schedule.list.archiveTitle": "أرشفة الجدول",
+  "schedule.list.archiveMessage": "هل تريد أرشفة \"{{name}}\"؟ سيُسجَّل العمل المؤكَّد كمكتمل، وتُلغى الدعوات التي لم يُرَدّ عليها، ولن يمكن تغيير الجدول بعد ذلك. لا يمكن التراجع عن ذلك.",
   "schedule.list.duplicate": "تكرار",
   "schedule.list.deleteTitle": "حذف الجدول",
   "schedule.list.deleteMessage": "هل تريد حذف \"{{name}}\" مع ورديّاته وتعييناته؟ لا يمكن التراجع عن ذلك.",

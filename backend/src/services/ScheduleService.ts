@@ -411,12 +411,14 @@ export class ScheduleService {
         const existing = existingRows[0];
         if (existing.status === 'archived') throw new ConflictError('Cannot modify archived schedule');
 
+        const [startDate, endDate] = [existing.start_date, existing.end_date].map(DateUtils.toDateString);
         const period = {
           departmentId: existing.department_id as number,
-          startDate: scheduleData.startDate ?? DateUtils.toDateString(existing.start_date),
-          endDate: scheduleData.endDate ?? DateUtils.toDateString(existing.end_date),
+          startDate: scheduleData.startDate ?? startDate,
+          endDate: scheduleData.endDate ?? endDate,
         };
-        if (scheduleData.startDate !== undefined || scheduleData.endDate !== undefined) {
+        // The edit form always sends both dates; an old schedule that breaks these rules can still be renamed.
+        if (period.startDate !== startDate || period.endDate !== endDate) {
           await this.assertPeriodFree(connection, period, id);
           await this.assertHoldsItsShifts(connection, id, period);
         }

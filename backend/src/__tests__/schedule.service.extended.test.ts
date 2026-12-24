@@ -156,6 +156,17 @@ describe('ScheduleService.updateSchedule', () => {
     expect(out.name).toBe('New');
   });
 
+  it('does not check the period again when the dates are the stored ones', async () => {
+    const { pool, conn, execute } = makePool();
+    const stored = { start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+    conn.execute
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, ...stored }], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
+    await new ScheduleService(pool).updateSchedule(1, { name: 'New', startDate: '2026-05-01', endDate: '2026-05-31' });
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses a period that leaves shifts outside', async () => {
     const { pool, conn } = makePool();
     conn.execute
