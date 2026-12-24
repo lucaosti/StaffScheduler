@@ -373,10 +373,19 @@ describe('IDOR: schedule GET /user/:userId', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 9. Directory vCard requires user.read
+// 9. Directory vCard: one's own, or user.read
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('IDOR: directory GET /users/:id/vcard', () => {
+  it('employee downloads their own vCard without user.read', async () => {
+    resetUser({ id: 7, role: 'employee' });
+    (UserDirectoryService.prototype.getProfile as jest.Mock).mockResolvedValue({ id: 7, email: 'a@b.com' });
+    (UserDirectoryService.prototype.exportVcf as jest.Mock).mockResolvedValue('BEGIN:VCARD\nEND:VCARD');
+    const res = await request(directoryApp()).get('/api/directory/users/7/vcard');
+    expect(res.status).toBe(200);
+    expect(UserDirectoryService.prototype.exportVcf).toHaveBeenCalledWith([7]);
+  });
+
   it('manager with user.read can download any vCard returns 200', async () => {
     resetUser({ role: 'manager' });
     (UserDirectoryService.prototype.getProfile as jest.Mock).mockResolvedValue({ id: 7, email: 'a@b.com' });

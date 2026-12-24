@@ -464,6 +464,7 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 404 },
     'POST /time-off': { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
     'GET /time-off/{id}': { params: { id: f.toA } },
+    'GET /directory/users/{id}/vcard': { params: { id: f.empA } },
     'GET /users/{id}': { params: { id: f.empA } },
     'PUT /users/{id}': { params: { id: f.empA }, body: { firstName: 'Moved' } },
     'DELETE /users/{id}': { params: { id: f.empA } },
@@ -1110,6 +1111,12 @@ describe('the gate refuses callers without it', () => {
 
   it('refuses a caller without the permission where the handler decides', async () => {
     expect(await notRefused(handlerGateProbes(f), 'nobody')).toEqual([]);
+  });
+
+  it('lets an employee download their own vCard (#1200)', async () => {
+    const res = await call('employee', 'GET /directory/users/{id}/vcard', { params: { id: f.empA } });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('authz-emp-a@example.com');
   });
 
   it('refuses someone else\'s row on self-service operations, to an administrator too', async () => {

@@ -373,7 +373,7 @@ at the 500 requests that start last.
 | `/api/import` | Bulk CSV import | `employee.manage` |
 | `/api/calendar` | Calendar subscription tokens and iCal feeds (§7h) | authenticated for tokens; feeds authenticate by token |
 | `/api/events` | Server-sent events stream | authenticated |
-| `/api/directory` | User directory + vCard export/import | `user.read` |
+| `/api/directory` | User directory + vCard export/import | `user.read`; authenticated for one's own profile and vCard |
 | `/api/dashboard` | Dashboard statistics | authenticated |
 | `/api/cost-plans` | Cost plan CRUD (admin-set labor-cost targets; module: `budgets`) | `report.read` (read) / `report.manage` (write) |
 | `/api/settings` | System settings | `settings.manage` |
