@@ -1851,6 +1851,54 @@
           "email"
         ],
         "additionalProperties": false
+      },
+      "SoftRuleBreach": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "consecutiveDaysOff",
+              "daysOff",
+              "restAfterNight",
+              "weekendsInARow",
+              "nightsInARow"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userName": {
+            "type": "string"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": "number"
+          },
+          "actual": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rule",
+          "userId",
+          "userName",
+          "date",
+          "required",
+          "actual"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -10176,6 +10224,52 @@
         "responses": {
           "200": {
             "description": "Candidate predecessors, newest first."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/schedules/{id}/soft-rule-breaches": {
+      "get": {
+        "summary": "List the soft rules a schedule breaks",
+        "description": "The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each breach, with the person, what the rule asks for and what the person has.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SoftRuleBreach"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

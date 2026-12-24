@@ -39,6 +39,7 @@ import { NotFoundError } from '../errors';
 import { ScheduleService } from '../services/ScheduleService';
 import { ShiftService } from '../services/ShiftService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
+import { SoftRuleService } from '../services/SoftRuleService';
 import {
   enqueueOptimization,
   getOptimizationStatus,
@@ -67,6 +68,7 @@ export const createSchedulesRouter = (pool: Pool) => {
   const scheduleService = new ScheduleService(pool);
   const shiftService = new ShiftService(pool);
   const replanProposals = new ReplanProposalService(pool);
+  const softRules = new SoftRuleService(pool);
   // Every route touching one schedule (or a department's) holds it to the
   // caller's org-unit scope for the permission that admitted them — see
   // services/access/AccessPolicy.ts for the rule and why it answers 404.
@@ -260,6 +262,12 @@ router.post('/:id/generate', authenticate, requirePermission('schedule.optimize'
 // `PUT /schedules/:id` records the choice as `previousScheduleId`.
 router.get('/:id/predecessor-candidates', authenticate, requirePermission('schedule.read'), validateParams(idParam), scope.reach('schedule.read', 'schedule', 'params.id'), async (req: Request, res: Response) => {
   res.json({ success: true, data: await scheduleService.getPredecessorCandidates(res.locals.params.id, draftUnits(req.user!)) });
+});
+
+// The soft rules the schedule breaks as it stands. Names people and what their
+// contracts ask for, so it is for whoever plans, not for every reader.
+router.get('/:id/soft-rule-breaches', authenticate, requirePermission('schedule.optimize'), validateParams(idParam), scope.reach('schedule.optimize', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await softRules.listForSchedule(res.locals.params.id) });
 });
 
 // Replanning proposals.

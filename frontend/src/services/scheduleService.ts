@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, GenerationResult, ReplanProposal, Schedule, ScheduleWithShifts } from '../types';
+import { ApiResponse, GenerationResult, ReplanProposal, Schedule, ScheduleWithShifts, SoftRuleBreach } from '../types';
 import { apiClient } from '../api/client';
 
 interface CreateScheduleParams {
@@ -121,6 +121,12 @@ export interface OptimizationStatus {
 /** Reads the status/progress/result of a schedule's optimization job. */
 export const getOptimizationStatus = (id: string | number) =>
   apiClient.get<OptimizationStatus, '/schedules/{id}/optimization'>('/schedules/{id}/optimization', {
+    params: { id: Number(id) },
+  });
+
+/** The soft rules the live assignments of a schedule break. */
+export const getSoftRuleBreaches = (id: string | number) =>
+  apiClient.get<SoftRuleBreach[], '/schedules/{id}/soft-rule-breaches'>('/schedules/{id}/soft-rule-breaches', {
     params: { id: Number(id) },
   });
 

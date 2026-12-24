@@ -7241,6 +7241,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/{id}/soft-rule-breaches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the soft rules a schedule breaks
+         * @description The rules the engines may break to keep a period solvable, judged on the live assignments: the consecutive and the total days off a contract asks for, less than 11 hours of rest after a night shift, and weekend or night work in a third schedule in a row. Requires `schedule.optimize`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Each breach, with the person, what the rule asks for and what the person has. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["SoftRuleBreach"][];
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/schedules/{id}/replan-proposals": {
         parameters: {
             query?: never;
@@ -14124,6 +14172,15 @@ export interface components {
             firstName: string;
             lastName: string;
             email: string;
+        };
+        SoftRuleBreach: {
+            /** @enum {string} */
+            rule: "consecutiveDaysOff" | "daysOff" | "restAfterNight" | "weekendsInARow" | "nightsInARow";
+            userId: number;
+            userName: string;
+            date: string | null;
+            required: number;
+            actual: number;
         };
     };
     responses: {
