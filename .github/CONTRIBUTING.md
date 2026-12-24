@@ -383,7 +383,7 @@ the gate is run on a host toolchain (the Docker gate runs both):
 | Backend | ruff on the solver, dependency audit, ESLint, knip, madge, type-check, build, OpenAPI drift, Jest with the coverage gate and `REQUIRE_ORTOOLS=1`, timezone matrix |
 | Frontend | dependency audit, ESLint, knip, `tsc --noEmit`, generated-client drift, Jest with coverage, timezone matrix, production build |
 | Frontend e2e (Playwright) [required] | MySQL and Redis services, migrations applied then rolled back and re-applied, backend integration suite, demo seed, Playwright against the running stack |
-| Production stack | `scripts/smoke-deploy.sh`: builds the production images from a clean clone |
+| Production stack | `scripts/smoke-deploy.sh`: builds and starts the production stack from a clean clone |
 
 [`backup-restore.yml`](./workflows/backup-restore.yml) proves weekly that a
 backup restores. [`mobile-android-build.yml`](./workflows/mobile-android-build.yml)

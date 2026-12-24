@@ -31,7 +31,7 @@ secret="$(openssl rand -hex 32)"
 sed -E "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
   .env.example > "$work/.env"
 
-step "build"
-compose build
+step "build, start and migrate"
+compose up --detach --build --wait
 
 step "passed"
