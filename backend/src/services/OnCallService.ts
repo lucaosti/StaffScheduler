@@ -257,7 +257,6 @@ export class OnCallService {
       assertStaffRange(minStaff, maxStaff);
       const moved = String(boundsOf(after)) !== String(boundsOf(before));
       const people = moved ? await this.lockPeople(conn, await this.peopleOn(conn, id)) : [];
-      await this.assertFree(conn, people, after);
 
       await conn.execute(
         `UPDATE on_call_periods
@@ -273,6 +272,7 @@ export class OnCallService {
           id,
         ]
       );
+      await this.assertFree(conn, people, id, after);
       await this.tell(
         conn,
         period,
@@ -326,10 +326,10 @@ export class OnCallService {
     return rows as Person[];
   }
 
-  /** Refuses to have people on call while they are absent or work a shift. */
-  private async assertFree(conn: PoolConnection, people: Person[], { date, startTime, endTime }: Times): Promise<void> {
+  /** Refuses to have people on the period, as it is saved now, while they are absent or work a shift. */
+  private async assertFree(conn: PoolConnection, people: Person[], periodId: number, { date, startTime, endTime }: Times): Promise<void> {
     for (const { id, name } of people) {
-      if (!(await this.validator.checkUserAvailability(id, date, startTime, endTime, conn))) {
+      if (!(await this.validator.checkUserAvailability(id, 'on_call_periods', periodId, conn))) {
         throw new ConflictError(`${name} is absent on ${date}`);
       }
       const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
@@ -356,7 +356,7 @@ export class OnCallService {
         throw new ConflictError('On-call period is already at max capacity');
       }
       const times = timesOf(period);
-      await this.assertFree(conn, people, times);
+      await this.assertFree(conn, people, periodId, times);
 
       await conn.execute(
         `INSERT INTO on_call_assignments (period_id, user_id, assigned_by, notes)

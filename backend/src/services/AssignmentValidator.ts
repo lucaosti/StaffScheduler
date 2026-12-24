@@ -94,8 +94,8 @@ export class AssignmentValidator {
   }
 
   /**
-   * Returns true when no absence of the user keeps them off a shift, or an
-   * on-call period, at this time.
+   * Returns true when no absence of the user keeps them off this shift or
+   * on-call period, whose day and times are read from its row.
    *
    * An overnight shift is checked against its START date only, consistently
    * with how its hours are attributed (see `DateUtils.shiftBounds`). Someone
@@ -105,19 +105,18 @@ export class AssignmentValidator {
    */
   async checkUserAvailability(
     userId: number,
-    date: string | Date,
-    startTime: string,
-    endTime: string,
-    executor: SqlExecutor = this.pool
+    table: 'shifts' | 'on_call_periods',
+    id: number,
+    executor: SqlExecutor
   ): Promise<boolean> {
     try {
       const [rows] = await executor.execute<RowDataPacket[]>(
         `SELECT un.id
            FROM user_unavailability un
-           JOIN (SELECT CAST(? AS DATE) AS date, CAST(? AS TIME) AS start_time, CAST(? AS TIME) AS end_time) s
+           JOIN ${table} s ON s.id = ?
           WHERE un.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL}
           LIMIT 1`,
-        [date, startTime, endTime, userId]
+        [id, userId]
       );
 
       return rows.length === 0;
