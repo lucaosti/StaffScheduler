@@ -6,7 +6,7 @@
 
 import os from 'os';
 import path from 'path';
-import type { Browser, Page } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Browser, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 export const ADMIN = {
@@ -61,8 +61,18 @@ export async function employeePage(browser: Browser, options: PageOptions = {}):
   return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
-/** A page signed in as a new employee, for specs that change the account itself. */
-export async function newEmployeePage(browser: Browser): Promise<Page> {
+type Account = { email: string; password: string };
+
+/**
+ * Signs in without the form. The forwarded address (the e2e backend trusts one
+ * proxy) gives these logins their own limit of ten, apart from the browser's.
+ */
+export async function apiLogin(request: APIRequestContext, data: Account & { code?: string }): Promise<APIResponse> {
+  return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': '192.0.2.1' } });
+}
+
+/** A new employee and a page signed in as them, for specs that change the account itself. */
+export async function newEmployeePage(browser: Browser): Promise<{ page: Page; account: Account }> {
   const admin = await adminPage(browser);
   const roles: Array<{ id: number; name: string }> = (await (await admin.request.get('/api/v1/roles')).json()).data;
   const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
@@ -78,8 +88,9 @@ export async function newEmployeePage(browser: Browser): Promise<Page> {
   await admin.context().close();
 
   const page = await (await browser.newContext()).newPage();
-  await login(page, account.email, account.password);
-  return page;
+  expect((await apiLogin(page.request, account)).status()).toBe(200);
+  await page.goto('/dashboard');
+  return { page, account };
 }
 
 /**
