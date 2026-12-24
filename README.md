@@ -106,8 +106,9 @@ corrections, and export.
   database on every request, scoped to org units; temporary, expiring
   **delegations**; a role history timeline.
 - **Audit log** of privileged actions, filterable and exportable.
-- **Module switches** for attendance, payroll, notifications, audit, reporting
-  and integrations: a disabled module's routes answer 404.
+- **Optional modules**, off on a new installation: on-call, employee loans,
+  policy exceptions, kiosk and geofence, budgets, governance, single sign-on
+  and integrations. A disabled module's routes answer 404.
 - **Rate limiting** per caller and per organization, counted once for the
   whole deployment.
 

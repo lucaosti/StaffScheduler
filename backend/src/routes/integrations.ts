@@ -1,13 +1,9 @@
 /**
  * Third-party integrations — `/api/integrations`.
  *
- * Payroll export is the first capability behind this module flag (seeded
- * since the initial schema, unwired until now). `requireModuleForUser`
- * reads the caller's own organization (for a per-org override), so it runs
- * AFTER `authenticate`, same ordering as `attendance.ts`'s use of it — a
- * deployment with the module off returns 404 rather than 403 for anyone
- * already authenticated, matching the plain `requireModule`'s "invisible,
- * not merely refused" contract for every caller who gets that far.
+ * Payroll export, behind the `integrations` module like webhooks and native push.
+ * The module guard reads the caller's organization, so it runs after
+ * `authenticate`; with the module off every signed-in caller gets a 404.
  *
  * Triggering an export only ever creates a `payroll_export_jobs` row;
  * `PayrollExportWorker` is what actually calls the provider, asynchronously,

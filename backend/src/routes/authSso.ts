@@ -23,6 +23,7 @@
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
+import { requireModule } from '../middleware/auth';
 import { validateParams, validateQuery } from '../middleware/validation';
 import { idParam, ssoProvidersPublicQuery, ssoCallbackQuery } from '../schemas';
 import { SsoProviderService } from '../services/SsoProviderService';
@@ -40,6 +41,9 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
 
   const STATE_COOKIE_NAME = 'sso_state';
   const NONCE_COOKIE_NAME = 'sso_nonce';
+
+  // No user exists before sign-in, so only the global switch can be read here.
+  router.use('/sso', requireModule('sso'));
 
   /**
    * `redirect_uri` and the state/nonce cookie path both derive from
