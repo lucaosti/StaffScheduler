@@ -179,6 +179,19 @@ describe('buildApp CORS origin list', () => {
       .set('Access-Control-Request-Method', 'POST')
       .set('Access-Control-Request-Headers', 'content-type,x-client-type');
 
+  it('lets a punch preflight from a kiosk page on another origin carry X-Kiosk-Token', async () => {
+    await withCors([webOrigin], async () => {
+      const res = await request(buildApp(fakePool, { silent: true }))
+        .options('/api/v1/attendance/kiosk/punch')
+        .set('Origin', webOrigin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'content-type,x-kiosk-token');
+      expect(res.status).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe(webOrigin);
+      expect(res.headers['access-control-allow-headers'].toLowerCase().split(',')).toContain('x-kiosk-token');
+    });
+  });
+
   it.each([iosOrigin, androidOrigin])(
     'lets a mobile preflight from listed origin %s carry X-Client-Type, with credentials',
     async (origin) => {
