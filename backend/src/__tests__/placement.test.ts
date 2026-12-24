@@ -79,13 +79,24 @@ const MORNING = shift(10, '2026-05-01', '08:00', '16:00');
 
 describe('locks', () => {
   it('lock in id order, and name the people who are active', async () => {
-    const execute = jest.fn().mockResolvedValue([[{ id: 7 }], null]);
-    await lockShifts({ execute } as never, [11, 10]);
+    const execute = jest
+      .fn()
+      .mockResolvedValueOnce([[{ id: 10, schedule_id: 4 }, { id: 11, schedule_id: 4 }, { id: 12, schedule_id: 3 }], null])
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[{ id: 7 }], null]);
+    await lockShifts({ execute } as never, [11, 10, 12]);
     await expect(lockPersons({ execute } as never, [7, 8])).resolves.toEqual([7]);
     expect(execute.mock.calls.map(([sql]) => sql)).toEqual([
-      'SELECT id FROM shifts WHERE id IN (11,10) ORDER BY id FOR UPDATE',
+      'SELECT id, schedule_id FROM shifts WHERE id IN (11,10,12) ORDER BY id FOR UPDATE',
+      'SELECT id FROM schedules WHERE id IN (4,3) ORDER BY id FOR SHARE',
       'SELECT id FROM users WHERE id IN (7,8) AND is_active = 1 ORDER BY id FOR UPDATE',
     ]);
+  });
+
+  it('lock no schedule when the shifts are gone', async () => {
+    const execute = jest.fn().mockResolvedValue([[], null]);
+    await lockShifts({ execute } as never, [10]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -66,6 +66,32 @@ describe('findSoftRuleBreaches', () => {
     ]);
   });
 
+  // Monday 4 to Sunday 10 May, on a ward open Monday to Friday (#1266).
+  it.each<[string, Array<{ date: string; start_time: string; end_time: string }>, unknown[]]>([
+    ['counts the weekend a ward is closed as days off', [], []],
+    [
+      'does not count it when the person works elsewhere then',
+      [{ date: day(9), start_time: '08:00:00', end_time: '16:00:00' }],
+      [
+        { rule: 'consecutiveDaysOff', userId: 1, date: day(4), required: 2, actual: 1 },
+        { rule: 'daysOff', userId: 1, date: null, required: 2, actual: 1 },
+      ],
+    ],
+  ])('%s', (_case, elsewhere, breaches) => {
+    const shifts = [4, 5, 6, 7, 8].map((n) => shift(n, day(n)));
+    expect(
+      findSoftRuleBreaches(
+        inputs({
+          schedule: { ...inputs({}).schedule, start_date: day(4), end_date: day(10) },
+          shifts,
+          held: held(1, 4, 5, 6, 7, 8),
+          contracts: new Map([[1, [CONTRACT]]]),
+          externalAssignmentsByUser: new Map([[1, elsewhere]]),
+        })
+      )
+    ).toEqual(breaches);
+  });
+
   it('reports a short rest after a night shift, on the day of the next shift', () => {
     const shifts = [shift(1, day(4), '22:00:00', '06:00:00'), shift(2, day(5), '14:00:00', '22:00:00')];
     expect(findSoftRuleBreaches(inputs({ shifts, held: held(1, 1, 2) }))).toEqual([

@@ -143,6 +143,7 @@ describe('ShiftService.deleteShift', () => {
   it('throws when no row matched', async () => {
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[], null]) // the shift's lock
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValue([{ affectedRows: 0 }, null]); // every delete
     const service = new ShiftService(pool);

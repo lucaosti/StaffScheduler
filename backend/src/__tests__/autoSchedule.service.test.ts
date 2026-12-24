@@ -81,7 +81,7 @@ interface Fixtures {
   /** The placement check's own reads: everyone's work, and who is on the shifts already. */
   recheck?: Rows;
   seats?: Rows;
-  /** The row locks taken before the placement check; nothing reads their answer. */
+  /** The row locks taken before the placement check. */
   locks?: Rows;
   /** The shifts a skill policy or a lapsed skill bars each candidate from. */
   barred?: Rows;
@@ -485,9 +485,10 @@ describe('AutoScheduleService.generate', () => {
     ).toBe(false);
   });
 
-  it('persists with one multi-row INSERT, once the shifts and then the people are locked', async () => {
+  it('persists with one multi-row INSERT, once the shifts, the schedule and then the people are locked', async () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute, {
+      locks: [{ id: 10, schedule_id: 1 }, { id: 11, schedule_id: 1 }],
       shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
       employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
     });
@@ -508,6 +509,8 @@ describe('AutoScheduleService.generate', () => {
     const position = (fragment: string) => reads.findIndex((read) => read.includes(fragment));
     const order = [
       'FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
+      'FROM schedules WHERE id IN (1) ORDER BY id FOR SHARE',
+      'SELECT status FROM schedules',
       'FROM users WHERE id IN (1,2)',
       '-- placement: the shifts',
     ].map(position);

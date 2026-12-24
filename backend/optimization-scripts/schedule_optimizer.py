@@ -80,6 +80,13 @@ class ScheduleOptimizerORTools:
             sid: datetime.strptime(s['date'], '%Y-%m-%d').toordinal()
             for sid, s in self.shifts.items()
         }
+        # First and last day the rest goal measures over; without a period, from
+        # the first shift to the last. Mirrors spanOf in restAndTimeOff.ts.
+        period = problem_data.get('period')
+        days = [
+            datetime.strptime(period[key], '%Y-%m-%d').toordinal() for key in ('start', 'end')
+        ] if period else list(self._ords.values())
+        self._span = (min(days), max(days)) if days else ()
         self._bounds = {sid: self._abs_bounds(s) for sid, s in self.shifts.items()}
         self._minutes = {sid: self._shift_minutes(s) for sid, s in self.shifts.items()}
         self._shifts_by_ord: Dict[int, List[str]] = {}
@@ -726,11 +733,11 @@ class ScheduleOptimizerORTools:
         """
         Per-day "is this person working" indicator, over the whole span.
 
-        Built over every ordinal in the span rather than only days that have
-        shifts, because a gap day is meaningful: it breaks a run of worked days
-        and contributes to a rest block. A `1` is fixed external work, a `0` is
-        a day this employee cannot be working, and a BoolVar is a day the
-        solver decides.
+        Built over every ordinal of the schedule and of the external work rather
+        than only days that have shifts, because a gap day is meaningful: it
+        breaks a run of worked days and contributes to a rest block. A `1` is
+        fixed external work, a `0` is a day this employee cannot be working, and
+        a BoolVar is a day the solver decides.
 
         Cached per employee: the consecutive-days cap and the rest-block goal
         both need exactly this, and building it twice would create two
@@ -748,7 +755,7 @@ class ScheduleOptimizerORTools:
             for ext in self.external_by_employee.get(employee_id, [])
         }
 
-        all_ords = set(shifts_by_ord) | external_ords
+        all_ords = set(shifts_by_ord) | external_ords | set(self._span)
         if not all_ords:
             self._day_worked_cache[employee_id] = {}
             return {}
@@ -1038,19 +1045,19 @@ class ScheduleOptimizerORTools:
         the other soft terms, which are all costs.
         """
         terms, bound = [], 0
+        if not self._span:
+            return terms, bound
+        span_start, span_end = self._span
         for employee_id, employee in self.employees.items():
             if not any(c.get('min_consecutive_days_off') for c in employee.get('contract_terms') or []):
                 continue
 
             day_worked = self._day_worked_indicators(employee_id)
-            if not day_worked:
-                continue
-            ordinals = sorted(day_worked)
-            span_start, span_end = ordinals[0], ordinals[-1]
 
-            # Only windows that fit entirely inside the span are judged: one
-            # running past the end would show free days that are really just
-            # absence of data. The contract must cover the whole window too.
+            # Only windows that fit entirely inside the schedule are judged, as
+            # in restShortfalls: one running past the end would show free days
+            # that are really just absence of data. The contract must cover the
+            # whole window too.
             for start in range(span_start, span_end - 6 + 1):
                 required = self._contract_terms_for(
                     employee,
