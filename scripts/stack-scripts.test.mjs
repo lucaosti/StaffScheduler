@@ -60,6 +60,17 @@ test('demo.sh down removes the demo project and nothing else (#847)', () => {
   for (const call of projectCalls(calls)) assert.match(call, /-p staffscheduler-demo /, call);
 });
 
+for (const command of ['up', 'reset']) {
+  test(`demo.sh ${command} seeds inside the demo project, not from the host (#762)`, () => {
+    // MySQL is not published to the host, so a host-side npm script cannot reach it.
+    const { status, calls, stderr } = run('scripts/demo.sh', [command]);
+    assert.equal(status, 0, stderr);
+    const seeds = calls.filter((call) => call.endsWith(' seed npm run db:seed:demo'));
+    assert.equal(seeds.length, 1, calls.join('\n'));
+    assert.match(seeds[0], /-p staffscheduler-demo .* run --rm /);
+  });
+}
+
 test('stop.sh -c removes containers but keeps every volume (#847)', () => {
   const { status, calls, stderr } = run('stop.sh', ['-c']);
   assert.equal(status, 0, stderr);

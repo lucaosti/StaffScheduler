@@ -16,6 +16,7 @@ work="$(mktemp -d)"
 # -f: a developer's docker-compose.override.yml is not what is deployed.
 compose() { docker compose -p staffscheduler-smoke --env-file "$work/.env" -f docker-compose.yml "$@"; }
 step() { printf '\n==> %s\n' "$*"; }
+request() { curl -sS --fail-with-body -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@"; }
 
 cleanup() {
   local status=$?
@@ -33,5 +34,15 @@ sed -E "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA
 
 step "build, start and migrate"
 compose up --detach --build --wait
+
+step "create the administrator"
+sed -e '/"_instructions"/,/\],/d' -e 's/TODO_//g' \
+  backend/scripts/fixtures/production/config.template.json > "$work/config.json"
+SEED_CONFIG_DIR="$work" compose run --rm --build seed
+
+step "sign in"
+api=http://localhost:3001/api/v1
+request "$api/auth/login" -d '{"email":"admin@yourhospital.com","password":"change_me_immediately"}'
+request "$api/auth/verify"
 
 step "passed"
