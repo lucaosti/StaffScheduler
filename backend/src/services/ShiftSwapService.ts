@@ -380,7 +380,7 @@ export class ShiftSwapService {
     const step = filters.visibleTo && (await this.authority.openStep('shift_swap_request_id', filters.visibleTo.userId));
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT ${SWAP_COLUMNS}, ${step?.sql ?? 'NULL'} AS pending_approval_id
-         ${SWAP_FROM}${where} ORDER BY r.created_at DESC ${UNPAGINATED_LIMIT}`,
+         ${SWAP_FROM}${where} ORDER BY r.created_at DESC, r.id DESC ${UNPAGINATED_LIMIT}`,
       [...(step?.params ?? []), ...params]
     );
     assertNotCut(rows, 'swap requests');

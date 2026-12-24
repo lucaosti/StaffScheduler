@@ -89,7 +89,7 @@ export class PendingApprovalService {
          LEFT JOIN policy_exception_requests pe ON pe.id = pa.policy_exception_id
         WHERE ${mayDecide.sql}
           ${statusClause}
-        ORDER BY pa.created_at DESC`,
+        ORDER BY pa.created_at DESC, pa.id DESC`,
       params
     );
     const descriptions = await describeRequests(
