@@ -30,7 +30,7 @@ request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
 cleanup() {
   local status=$?
   [ "$status" -eq 0 ] || compose logs --tail 100 || true
-  compose down --volumes --rmi local || true
+  compose --profile '*' down --volumes --remove-orphans --rmi local || true
   rm -rf "$work"
   exit "$status"
 }
@@ -38,7 +38,10 @@ trap cleanup EXIT
 
 step "configure"
 secret="$(openssl rand -hex 32)"
-sed -E "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
+mkdir "$work/backups"
+sed -E \
+  -e "s/^(MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|JWT_SECRET|GRAFANA_ADMIN_PASSWORD)=.*/\1=$secret/" \
+  -e "s|^BACKUP_HOST_DIR=.*|BACKUP_HOST_DIR=$work/backups|" \
   .env.example > "$work/.env"
 
 step "build, start and migrate"
@@ -73,9 +76,22 @@ for expected in '"assignmentsCreated":1' '"engine":"or-tools"' '"degraded":false
   [[ $job == *"$expected"* ]] || { echo "the result does not contain $expected" >&2; exit 1; }
 done
 
+step "API documentation"
+curl -fsS http://localhost:3000/api/docs-assets/swagger-ui-bundle.js > "$work/swagger.js"
+[[ $(curl -fsS http://localhost:3000/api/openapi.json) == *'"/auth/login"'* ]]
+
+step "logs, metrics and a restore into a scratch database"
+compose --profile ops up --detach --wait
+[[ $(compose logs backend) == *'"level":"info"'* ]]
+[[ $(curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -u "admin:$secret" \
+  http://localhost:3002/api/datasources/uid/prometheus/health) == *'"status":"OK"'* ]]
+compose exec -T backup /scripts/backup.sh
+dump="$(compose exec -T backup sh -c 'ls -1t /backups/*.sql.gz' | sed -n 1p)"
+compose exec -T -e DB_NAME=restore_check -e DB_USER=root -e DB_PASSWORD="$secret" backup \
+  /scripts/restore.sh "$dump"
+
 step "back up, lose the database, restore"
-mkdir "$work/backups"
-backup_run() { BACKUP_HOST_DIR="$work/backups" compose run --rm --entrypoint "$1" backup "${@:2}"; }
+backup_run() { compose run --rm --entrypoint "$1" backup "${@:2}"; }
 backup_run /scripts/backup.sh
 compose stop backend
 # The variables are the backup container's own: the application user, not root.
