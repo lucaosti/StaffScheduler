@@ -1066,8 +1066,4 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #940: errors outside the JSON envelope (calendar 401 as text/plain, import errors without error.code).
-  'GET /calendar/aggregate.ics | error-not-json | 401': 940,
-  'GET /calendar/department/{id}.ics | error-not-json | 401': 940,
-  'GET /calendar/feed.ics | error-not-json | 401': 940,
 };

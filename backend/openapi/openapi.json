@@ -4533,10 +4533,24 @@
             "description": "Not modified."
           },
           "401": {
-            "description": "Missing or invalid token."
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Caller is not a manager of this department."
+            "description": "Caller is not a manager of this department.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -4582,7 +4596,14 @@
             "description": "Not modified (ETag match)."
           },
           "401": {
-            "description": "Missing or invalid token."
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -17757,10 +17778,24 @@
             "description": "Nothing has changed since the ETag the client presented."
           },
           "401": {
-            "description": "Missing or invalid feed token."
+            "description": "Missing or invalid feed token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "The token's owner may not see other people's schedules."
+            "description": "The token's owner may not see other people's schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "parameters": [
