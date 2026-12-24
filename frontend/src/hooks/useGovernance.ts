@@ -86,10 +86,11 @@ export function useRuleSubjects() {
   return { subjects, nameOf };
 }
 
-/** Create / toggle-active / delete a responsibility rule. Each invalidates the rules list. */
+/** Create / toggle-active / delete a responsibility rule. Each refreshes the list and the matrix. */
 export function useResponsibilityRuleMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: governanceKeys.rules });
+  const invalidate = () =>
+    Promise.all([governanceKeys.rules, governanceKeys.matrix].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 
   return {
     create: useMutation({
