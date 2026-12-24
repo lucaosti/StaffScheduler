@@ -12,7 +12,7 @@
  */
 
 import { BatchResult, BatchRowResult } from '@staff-scheduler/shared';
-import { AppError } from '../errors';
+import { toAppError } from '../errors';
 import { logger } from '../config/logger';
 
 export const runBatch = async <TIn, TOut>(
@@ -29,8 +29,10 @@ export const runBatch = async <TIn, TOut>(
       results.push({ index, success: true, data });
       succeeded++;
     } catch (error) {
-      if (error instanceof AppError) {
-        results.push({ index, success: false, error: { code: error.code, message: error.message } });
+      const appError = toAppError(error);
+      if (appError) {
+        if (appError !== error) logger.warn(`Batch row ${index} violated a database constraint:`, error);
+        results.push({ index, success: false, error: { code: appError.code, message: appError.message } });
       } else {
         logger.error(`Batch row ${index} failed with an unexpected error:`, error);
         results.push({ index, success: false, error: { code: 'INTERNAL_ERROR', message: 'An internal error occurred' } });

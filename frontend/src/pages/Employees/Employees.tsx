@@ -2,16 +2,18 @@
  * Employees Page Component for Staff Scheduler
  *
  * Comprehensive employee management interface providing CRUD operations,
- * search functionality, and detailed employee information display.
+ * search functionality, and detailed employee information display. Search,
+ * department filter and paging are all done by the server.
  *
  * The row list (with per-row actions and the empty state) lives in
- * EmployeeTable; the create/edit form lives in EmployeeModal. This file owns
+ * EmployeeTable; the create/edit form lives in EmployeeModal; the skills of a
+ * person are edited in EmployeeSkillsModal. This file owns
  * the filters, the query wiring, and the delete-confirm flow.
  *
  * @author Luca Ostinelli
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
@@ -22,14 +24,18 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import Pagination from '../../components/Pagination';
 import EmployeeTable from './EmployeeTable';
 import EmployeeModal from './EmployeeModal';
+import EmployeeSkillsModal from './EmployeeSkillsModal';
 import {
-  useEmployeesQuery,
+  useEmployeesPage,
   useDepartmentsQuery,
   useDeleteEmployee,
   useSaveEmployee,
 } from '../../hooks/useEmployees';
+
+const PAGE_SIZE = 50;
 
 /**
  * Employees page component providing complete employee management.
@@ -50,25 +56,38 @@ const Employees: React.FC = () => {
   const canManage = can(user, 'employee.manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [skillsEmployee, setSkillsEmployee] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; employeeId: number | string | null }>({ open: false, employeeId: null });
   // One-off error from a mutation (save/delete), separate from the query's own
   // load error which comes straight from the hook.
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Debounce the server-side filters so typing doesn't fetch on every keystroke;
-  // the debounced values feed the query key, and TanStack Query does the rest.
+  // Debounced so typing doesn't fetch on every keystroke; the debounced value
+  // feeds the query key, and TanStack Query does the rest.
   const debouncedSearch = useDebouncedValue(searchTerm, 300);
-  const debouncedDepartment = useDebouncedValue(selectedDepartment, 300);
 
-  const employeesQuery = useEmployeesQuery(debouncedSearch, debouncedDepartment);
+  const employeesQuery = useEmployeesPage({
+    search: debouncedSearch || undefined,
+    department: selectedDepartment || undefined,
+    page,
+    pageSize: PAGE_SIZE,
+  });
   const departmentsQuery = useDepartmentsQuery();
   const deleteEmployee = useDeleteEmployee();
   const saveEmployee = useSaveEmployee();
 
-  const employees = useMemo(() => employeesQuery.data ?? [], [employeesQuery.data]);
-  const allDepartments = departmentsQuery.data ?? [];
+  const { employees, total } = employeesQuery.data ?? { employees: [], total: 0 };
+  const departments = departmentsQuery.data ?? [];
+
+  // A new filter starts from its first page.
+  const applyFilters = (search: string, department: string) => {
+    setSearchTerm(search);
+    setSelectedDepartment(department);
+    setPage(1);
+  };
 
   const handleDeleteEmployee = (id: number | string) => {
     setConfirmDelete({ open: true, employeeId: id });
@@ -102,26 +121,12 @@ const Employees: React.FC = () => {
         data,
       });
       closeModal();
+      // The new person may sort onto any page: search for them so the row is visible.
+      if (!editingEmployee) applyFilters(data.email ?? '', '');
     } catch (_err) {
       setActionError(t('employees.saveFailed'));
     }
   };
-
-  const filteredEmployees = useMemo(() => employees.filter(employee => {
-    const matchesSearch = !searchTerm ||
-      `${employee.firstName} ${employee.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      employee.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (employee.employeeId || '').toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesDepartment = !selectedDepartment || employee.department === selectedDepartment;
-
-    return matchesSearch && matchesDepartment;
-  }), [employees, searchTerm, selectedDepartment]);
-
-  const departments = useMemo(
-    () => Array.from(new Set(employees.map(emp => emp.department).filter(Boolean))),
-    [employees]
-  );
 
   return (
     <div className="container-fluid py-4">
@@ -141,7 +146,7 @@ const Employees: React.FC = () => {
             <ExportCsvLink
               path="/employees/export"
               params={{ search: searchTerm, department: selectedDepartment }}
-              disabled={filteredEmployees.length === 0}
+              disabled={employees.length === 0}
               className="btn btn-outline-secondary"
             />
             {canManage && (
@@ -171,7 +176,7 @@ const Employees: React.FC = () => {
               placeholder={t('employees.searchPlaceholder')}
               aria-label={t('employees.searchAriaLabel')}
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => applyFilters(e.target.value, selectedDepartment)}
             />
           </div>
         </div>
@@ -179,18 +184,18 @@ const Employees: React.FC = () => {
           <select
             className="form-select"
             value={selectedDepartment}
-            onChange={(e) => setSelectedDepartment(e.target.value)}
+            onChange={(e) => applyFilters(searchTerm, e.target.value)}
           >
             <option value="">{t('employees.allDepartments')}</option>
             {departments.map(dept => (
-              <option key={dept} value={dept}>{dept}</option>
+              <option key={dept.id} value={dept.id}>{dept.name}</option>
             ))}
           </select>
         </div>
         <div className="col-md-3">
           <div className="text-end">
             <small className="text-muted">
-              {t('employees.countSummary', { filtered: filteredEmployees.length, total: employees.length })}
+              {t('employees.countSummary', { filtered: employees.length, total })}
             </small>
           </div>
         </div>
@@ -209,16 +214,18 @@ const Employees: React.FC = () => {
             loadingMessage={t('employees.loading')}
           >
             <EmployeeTable
-              employees={filteredEmployees}
+              employees={employees}
               searchTerm={searchTerm}
               selectedDepartment={selectedDepartment}
               canManage={canManage}
               onEdit={setEditingEmployee}
+              onEditSkills={setSkillsEmployee}
               onDelete={handleDeleteEmployee}
               onAddFirst={() => setShowAddModal(true)}
             />
           </QueryState>
         </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
       </div>
 
       <ConfirmModal
@@ -233,9 +240,17 @@ const Employees: React.FC = () => {
       {(showAddModal || editingEmployee) && (
         <EmployeeModal
           editingEmployee={editingEmployee}
-          departments={allDepartments}
+          departments={departments}
           onClose={closeModal}
           onSubmit={handleSaveEmployee}
+        />
+      )}
+
+      {skillsEmployee && (
+        <EmployeeSkillsModal
+          employee={skillsEmployee}
+          canManage={canManage}
+          onClose={() => setSkillsEmployee(null)}
         />
       )}
     </div>

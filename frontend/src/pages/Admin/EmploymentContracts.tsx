@@ -28,7 +28,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { todayIso } from '../../utils/format';
 
@@ -68,7 +68,7 @@ const EmploymentContracts: React.FC = () => {
   const [effectiveTo, setEffectiveTo] = useState('');
 
   const contracts = useContractsQuery();
-  const employees = useEmployeesQuery('', '', canManage);
+  const employees = usePeopleQuery({ enabled: canManage });
   const history = useUserContractsQuery(personId ? Number(personId) : null);
   const { create, assign } = useContractMutations();
 
