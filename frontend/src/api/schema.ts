@@ -6254,6 +6254,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/responsibility-rules/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a rule can name
+         * @description Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Object with permissionCodes, departments and roles. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/responsibility-rules/resolve": {
         parameters: {
             query?: never;

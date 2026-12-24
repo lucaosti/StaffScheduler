@@ -15,6 +15,7 @@ import {
   createResponsibilityRule,
   deleteResponsibilityRule,
   getResponsibilityMatrix,
+  getRuleOptions,
   listResponsibilityRules,
   updateResponsibilityRule,
   type CreateResponsibilityRuleInput,
@@ -26,6 +27,7 @@ import {
 const governanceKeys = {
   matrix: ['responsibility-matrix'] as const,
   rules: ['responsibility-rules'] as const,
+  options: ['responsibility-rule-options'] as const,
 };
 
 /** The full responsibility (RACI) matrix. */
@@ -48,6 +50,14 @@ export function useResponsibilityRulesQuery(enabled: boolean) {
       return res.success ? (res.data as ResponsibilityRule[]) : [];
     },
     enabled,
+  });
+}
+
+/** The permission codes, departments and roles a rule can name. */
+export function useRuleOptionsQuery() {
+  return useQuery({
+    queryKey: governanceKeys.options,
+    queryFn: async () => (await getRuleOptions()).data,
   });
 }
 

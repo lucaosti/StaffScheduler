@@ -1,6 +1,5 @@
 /**
- * The org unit new accounts will belong to. Required: a person in none has no
- * manager to decide their requests.
+ * A required choice among the active org units.
  *
  * @author Luca Ostinelli
  */
@@ -11,11 +10,12 @@ import { useOrgUnitsQuery } from '../hooks/useOrg';
 import ErrorAlert from './ErrorAlert';
 
 interface Props {
+  label?: string;
   value: number | undefined;
   onChange: (unitId: number | undefined) => void;
 }
 
-const OrgUnitSelect: React.FC<Props> = ({ value, onChange }) => {
+const OrgUnitSelect: React.FC<Props> = ({ label, value, onChange }) => {
   const { t } = useTranslation();
   const id = useId();
   const { data, isError, error, refetch } = useOrgUnitsQuery();
@@ -23,7 +23,7 @@ const OrgUnitSelect: React.FC<Props> = ({ value, onChange }) => {
   if (isError) return <ErrorAlert error={error} onRetry={refetch} />;
   return (
     <>
-      <label className="form-label" htmlFor={id}>{t('orgUnitSelect.label')}</label>
+      <label className="form-label" htmlFor={id}>{label ?? t('orgUnitSelect.label')}</label>
       <select
         id={id}
         className="form-select"

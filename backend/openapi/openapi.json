@@ -8908,6 +8908,26 @@
         }
       }
     },
+    "/responsibility-rules/options": {
+      "get": {
+        "tags": [
+          "Responsibility Rules"
+        ],
+        "summary": "List what a rule can name",
+        "description": "Returns the permission codes, and the names of the departments and roles, that a responsibility rule can use. Requires responsibility.read.",
+        "responses": {
+          "200": {
+            "description": "Object with permissionCodes, departments and roles."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/responsibility-rules/resolve": {
       "get": {
         "tags": [

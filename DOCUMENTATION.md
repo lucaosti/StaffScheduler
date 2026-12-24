@@ -1746,6 +1746,7 @@ The responsibility matrix maps `(subject group × permission code) → responsib
 ```text
 GET    /api/responsibility-rules              list rules (responsibility.read)
 POST   /api/responsibility-rules             create rule (responsibility.manage)
+GET    /api/responsibility-rules/options     permission codes, departments and roles a rule can name (responsibility.read)
 GET    /api/responsibility-rules/resolve     resolve responsible user IDs (responsibility.read)
 GET    /api/responsibility-rules/:id         get one (responsibility.read)
 PUT    /api/responsibility-rules/:id         update (responsibility.manage)
@@ -1757,6 +1758,8 @@ DELETE /api/responsibility-rules/:id         delete (responsibility.manage)
 - `department` — rule applies when the subject belongs to a department
 - `role` — rule applies when the subject holds a role
 - `all` — rule applies globally regardless of group membership (`subjectId` must be null)
+
+A permission code or a subject that does not exist is refused with 400: the rule would be saved and never match. The page offers both from lists.
 
 **Resolution algorithm** (`GET /api/responsibility-rules/resolve?permissionCode=...&orgUnitId=...&departmentIds=1,2&roleIds=5`):
 `ResponsibilityRuleService.resolveResponsibleUsers(ctx)` builds a single query covering all applicable subject conditions (org_unit OR department OR role OR all), joins the matching rules to `user_org_units` of the responsible org unit, and returns de-duplicated user IDs. The optional `delegatedToRoleId` on a rule further filters to members who also hold that role.
