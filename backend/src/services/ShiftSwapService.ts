@@ -36,7 +36,7 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
 import { DateUtils } from '../utils';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 export type SwapStatus = 'pending_target' | 'pending' | 'approved' | 'declined' | 'cancelled';
 type DeclinedBy = 'target' | 'manager';
@@ -125,19 +125,17 @@ export class ShiftSwapService {
       try {
         await conn.beginTransaction();
 
-        const [reqRows] = await conn.execute<RowDataPacket[]>(
-          `SELECT id, user_id FROM shift_assignments WHERE id = ? LIMIT 1`,
-          [input.requesterAssignmentId]
-        );
+        const publishedAssignment = `SELECT sa.id, sa.user_id
+             FROM shift_assignments sa
+             JOIN shifts s ON s.id = sa.shift_id
+            WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`;
+        const [reqRows] = await conn.execute<RowDataPacket[]>(publishedAssignment, [input.requesterAssignmentId]);
         if (reqRows.length === 0) throw new NotFoundError('Requester assignment not found');
         if (reqRows[0].user_id !== input.requesterUserId) {
           throw new ConflictError('Requester does not own the requester assignment');
         }
 
-        const [tgtRows] = await conn.execute<RowDataPacket[]>(
-          `SELECT id, user_id FROM shift_assignments WHERE id = ? LIMIT 1`,
-          [input.targetAssignmentId]
-        );
+        const [tgtRows] = await conn.execute<RowDataPacket[]>(publishedAssignment, [input.targetAssignmentId]);
         if (tgtRows.length === 0) throw new NotFoundError('Target assignment not found');
         const targetUserId = tgtRows[0].user_id as number;
         if (targetUserId === input.requesterUserId) {

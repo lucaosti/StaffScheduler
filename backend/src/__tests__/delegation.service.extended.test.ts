@@ -7,9 +7,6 @@
  *   - revokeDelegation: happy path (marks is_active = FALSE, writes audit log)
  *   - listForUser: returns all delegations (as delegator or delegatee)
  *   - listForUser: returns empty array when none found
- *   - getActiveDelegatedPermissions: merges codes from multiple delegations
- *   - getActiveDelegatedPermissions: returns empty array when no active delegations
- *   - getActiveDelegatedPermissions: de-duplicates codes across multiple rows
  *   - getDelegationById: returns null when not found
  *   - getDelegationById: returns mapped delegation when found
  */
@@ -177,76 +174,6 @@ describe('DelegationService.listForUser', () => {
 
     expect(d.scopeOrgUnitId).toBe(5);
     expect(d.isActive).toBe(false);
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────────────
-// getActiveDelegatedPermissions
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('DelegationService.getActiveDelegatedPermissions', () => {
-  it('returns an empty array when no active delegations exist for the user', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-
-    const svc = new DelegationService(pool);
-    const result = await svc.getActiveDelegatedPermissions(20);
-
-    expect(result).toEqual([]);
-  });
-
-  it('returns all delegated permission codes for the user', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[
-      { permission_codes: JSON.stringify(['timeoff.approve', 'schedule.read']) },
-    ], null]);
-
-    const svc = new DelegationService(pool);
-    const result = await svc.getActiveDelegatedPermissions(20);
-
-    expect(result).toContain('timeoff.approve');
-    expect(result).toContain('schedule.read');
-    expect(result).toHaveLength(2);
-  });
-
-  it('merges codes from multiple active delegations', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[
-      { permission_codes: JSON.stringify(['timeoff.approve']) },
-      { permission_codes: JSON.stringify(['employee.read', 'schedule.write']) },
-    ], null]);
-
-    const svc = new DelegationService(pool);
-    const result = await svc.getActiveDelegatedPermissions(20);
-
-    expect(result).toContain('timeoff.approve');
-    expect(result).toContain('employee.read');
-    expect(result).toContain('schedule.write');
-    expect(result).toHaveLength(3);
-  });
-
-  it('de-duplicates permission codes that appear in multiple delegations', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[
-      { permission_codes: JSON.stringify(['timeoff.approve', 'schedule.read']) },
-      { permission_codes: JSON.stringify(['timeoff.approve', 'employee.read']) },
-    ], null]);
-
-    const svc = new DelegationService(pool);
-    const result = await svc.getActiveDelegatedPermissions(20);
-
-    expect(result.filter((c) => c === 'timeoff.approve')).toHaveLength(1);
-    expect(result).toHaveLength(3);
-  });
-
-  it('queries using delegatee_id of the target user', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-
-    const svc = new DelegationService(pool);
-    await svc.getActiveDelegatedPermissions(77);
-
-    expect(execute.mock.calls[0][1]).toEqual([77]);
   });
 });
 

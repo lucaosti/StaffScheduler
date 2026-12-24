@@ -169,28 +169,6 @@ export class DelegationService {
     return rows.map((r: any) => this.mapRow(r));
   }
 
-  /**
-   * Returns permission codes actively delegated TO userId that have not
-   * expired. Called by RbacService when building effective permissions.
-   */
-  async getActiveDelegatedPermissions(userId: number): Promise<string[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT permission_codes
-         FROM delegations
-        WHERE delegatee_id = ?
-          AND is_active = TRUE
-          AND starts_at <= NOW()
-          AND expires_at > NOW()`,
-      [userId]
-    );
-
-    const codes = new Set<string>();
-    for (const row of rows as any[]) {
-      ValidationUtils.parseStringArray(row.permission_codes).forEach((c) => codes.add(c));
-    }
-    return [...codes];
-  }
-
   async getDelegationById(id: number): Promise<Delegation | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, delegator_id, delegatee_id, permission_codes, scope_org_unit_id,

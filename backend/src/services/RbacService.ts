@@ -43,6 +43,7 @@ export class RbacService {
    * Delegated permissions are capped to what the delegator currently holds at
    * resolution time. If a delegator has had a permission revoked after the
    * delegation was created, the delegatee no longer benefits from that code.
+   * A deactivated delegator hands out nothing.
    */
   async getEffectivePermissions(userId: number): Promise<string[]> {
     const fromRoles = await this.getRolePermissions(userId);
@@ -52,6 +53,7 @@ export class RbacService {
     const [delegRows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT d.delegator_id, d.permission_codes
          FROM delegations d
+         JOIN users u ON u.id = d.delegator_id AND u.is_active = TRUE
         WHERE d.delegatee_id = ?
           AND d.is_active = TRUE
           AND d.starts_at <= NOW()
@@ -446,6 +448,7 @@ export class RbacService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT d.delegator_id, d.permission_codes, d.scope_org_unit_id
          FROM delegations d
+         JOIN users u ON u.id = d.delegator_id AND u.is_active = TRUE
         WHERE d.delegatee_id = ? AND d.is_active = TRUE
           AND d.starts_at <= NOW() AND d.expires_at > NOW()`,
       [userId]

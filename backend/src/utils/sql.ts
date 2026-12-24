@@ -55,6 +55,12 @@ export const SHIFT_ABS_END_SQL = `(
     ) SECOND
 )`;
 
+/**
+ * True for a `schedules` row aliased `sc` that was never published: a draft, or
+ * a draft that was archived. `published_at` records that it once went live.
+ */
+export const UNPUBLISHED_SQL =
+  "(sc.status = 'draft' OR (sc.status = 'archived' AND sc.published_at IS NULL))";
 
 /**
  * A safe `IN (...)` list from ids that must be integers.

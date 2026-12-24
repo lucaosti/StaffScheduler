@@ -91,6 +91,7 @@ const mount = (factoryName: string, modulePath: string, base: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // A planner: anyone else has a schedule looked up to hide drafts, and these routers get no database.
   currentUser = { id: 9, email: 'm@x.y', ...orgWide(['report.read', 'employee.read', 'schedule.read', 'assignment.manage']) };
   hasPermission = true;
   reports.hoursWorkedByUser.mockResolvedValue([{ userId: 1, fullName: 'Rossi', hours: 8 }]);

@@ -923,3 +923,131 @@ describe('delegation scope (#814)', () => {
     expect(all.text).toContain('Dept B');
   });
 });
+
+/**
+ * An employee holds `schedule.read`, so a draft must be refused by its state:
+ * here on every surface that can show a schedule, a shift or an assignment.
+ */
+describe('drafts are hidden from employees (#999)', () => {
+  const NOTE = 'authz-draft-note';
+  let day: string;
+  let draft: { schedule: number; shift: number; mine: number; theirs: number };
+  let live: { schedule: number; mine: number; offer: number };
+
+  const shiftOn = (schedule: number, inDays: number, minStaff = 1) => insert(
+    `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status, notes)
+     VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', ?, 3, 'open', ?)`,
+    [schedule, f.deptA, inDays, minStaff, schedule === draft?.schedule ? NOTE : null]
+  );
+  const assign = (shift: number, user: number) =>
+    insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'pending')`, [shift, user]);
+
+  beforeAll(async () => {
+    const mate = await createUser('authz-mate@example.com', f.unitA, 'Employee');
+    const schedule = (name: string, status: string) => insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, CURDATE(), CURDATE() + INTERVAL 20 DAY, ?, ?, ?)`,
+      [name, f.deptA, status, f.users.admin]
+    );
+    const [[today]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL 9 DAY, '%Y-%m-%d') AS day`
+    );
+    day = today.day;
+    draft = { schedule: await schedule('Draft plan', 'draft'), shift: 0, mine: 0, theirs: 0 };
+    draft.shift = await shiftOn(draft.schedule, 9, 2);
+    draft.mine = await assign(draft.shift, f.empA);
+    draft.theirs = await assign(await shiftOn(draft.schedule, 10), mate);
+    await assign(await shiftOn(draft.schedule, 0), f.empA);
+
+    const liveSchedule = await schedule('Live plan', 'published');
+    live = { schedule: liveSchedule, mine: await assign(await shiftOn(liveSchedule, 12), f.empA), offer: 0 };
+    live.offer = await insert(
+      `INSERT INTO shift_swap_offers (assignment_id, user_id, status) VALUES (?, ?, 'open')`,
+      [await assign(await shiftOn(liveSchedule, 13), mate), mate]
+    );
+  });
+
+  /** Every read that could show the draft; `true` when it does. */
+  const surfaces = (token: string): Array<[string, Probe, (res: request.Response) => boolean]> => {
+    const ok = (res: request.Response) => res.status === 200;
+    const lists = (id: number) => (res: request.Response) => idsOf(res).includes(id);
+    const mentions = (text: string) => (res: request.Response) => res.text.includes(text);
+    return [
+      ['GET /schedules', {}, lists(draft.schedule)],
+      ['GET /schedules/{id}', { params: { id: draft.schedule } }, ok],
+      ['GET /schedules/{id}/shifts', { params: { id: draft.schedule } }, ok],
+      ['GET /schedules/{id}/predecessor-candidates', { params: { id: live.schedule } }, lists(draft.schedule)],
+      ['GET /schedules/department/{departmentId}', { params: { departmentId: f.deptA } }, lists(draft.schedule)],
+      ['GET /schedules/user/{userId}', { params: { userId: f.empA } }, lists(draft.schedule)],
+      ['GET /shifts', {}, lists(draft.shift)],
+      ['GET /shifts/export', {}, mentions(NOTE)],
+      ['GET /shifts/{id}', { params: { id: draft.shift } }, ok],
+      ['GET /shifts/schedule/{scheduleId}', { params: { scheduleId: draft.schedule } }, ok],
+      ['GET /shifts/department/{departmentId}', { params: { departmentId: f.deptA } }, lists(draft.shift)],
+      ['GET /assignments/{id}', { params: { id: draft.mine } }, ok],
+      ['GET /assignments/user/{userId}', { params: { userId: f.empA } }, lists(draft.mine)],
+      ['GET /timeline', { query: { from: day, to: day } }, (res) => res.body.data.bars.length > 0],
+      ['GET /dashboard/attention-items', {}, (res) => res.body.data.understaffedShifts.items.some((i: { id: number }) => i.id === draft.shift)],
+      ['GET /calendar/aggregate.ics', { query: { token } }, mentions(NOTE)],
+      ['GET /calendar/feed.ics', { query: { token } }, mentions(NOTE)],
+    ];
+  };
+
+  const seenBy = async (as: Principal): Promise<string[]> => {
+    const created = await call(as, 'POST /calendar/tokens', { body: { label: 'draft' } });
+    const seen: string[] = [];
+    for (const [op, probe, shows] of surfaces(created.body.data.token)) {
+      if (shows(await call(as, op, probe))) seen.push(op);
+    }
+    return seen;
+  };
+  const allSurfaces = () => surfaces('').map(([op]) => op);
+  const pendingOnDashboard = async (as: Principal) => (await call(as, 'GET /dashboard/stats')).body.data.pendingApprovals as number;
+
+  it('shows the draft to the planner of its unit and to no employee, on any surface', async () => {
+    expect(await seenBy('employee')).toEqual([]);
+    // The planner works no shift of the draft, so only their own feed lacks it.
+    expect(await seenBy('scopedManager')).toEqual(allSurfaces().filter((op) => op !== 'GET /calendar/feed.ics'));
+  });
+
+  it('refuses every employee action on a draft shift as if it did not exist', async () => {
+    const actions: Array<[string, Probe]> = [
+      ['PATCH /assignments/{id}/confirm', { params: { id: draft.mine } }],
+      ['PATCH /assignments/{id}/decline', { params: { id: draft.mine } }],
+      ['GET /assignments/{id}/swap-candidates', { params: { id: draft.mine } }],
+      ['POST /shift-swap', { body: { requesterAssignmentId: draft.mine, targetAssignmentId: draft.theirs } }],
+      ['POST /shift-swap', { body: { requesterAssignmentId: live.mine, targetAssignmentId: draft.theirs } }],
+      ['POST /shift-swap/open', { body: { assignmentId: draft.mine } }],
+      ['POST /shift-swap/open/{id}/claim', { params: { id: live.offer }, body: { assignmentId: draft.mine } }],
+    ];
+    for (const [op, probe] of actions) {
+      const res = await call('employee', op, probe);
+      expect({ op, probe, status: res.status }).toEqual({ op, probe, status: 404 });
+    }
+    const punch = await call('employee', 'POST /attendance/clock-in');
+    expect({ status: punch.status, linkedTo: punch.body.data?.shiftAssignmentId }).toEqual({ status: 201, linkedTo: null });
+  });
+
+  it('keeps a draft archived without being published hidden', async () => {
+    await admin.query(`UPDATE schedules SET status = 'archived' WHERE id = ?`, [draft.schedule]);
+    expect(await seenBy('employee')).toEqual([]);
+    await admin.query(`UPDATE schedules SET status = 'draft' WHERE id = ?`, [draft.schedule]);
+  });
+
+  it('shows it everywhere once it is published', async () => {
+    const candidates = async () =>
+      (await call('employee', 'GET /assignments/{id}/swap-candidates', { params: { id: live.mine } }))
+        .body.data.candidates.map((c: { assignmentId: number }) => c.assignmentId);
+    expect(await candidates()).not.toContain(draft.theirs);
+    const pendingBefore = await pendingOnDashboard('employee');
+
+    const published = await call('scopedManager', 'PATCH /schedules/{id}/publish', { params: { id: draft.schedule } });
+    expect(published.status).toBe(200);
+
+    expect(await seenBy('employee')).toEqual(allSurfaces());
+    expect(await candidates()).toContain(draft.theirs);
+    expect(await pendingOnDashboard('employee')).toBe(pendingBefore + 3);
+    const confirmed = await call('employee', 'PATCH /assignments/{id}/confirm', { params: { id: draft.mine } });
+    expect(confirmed.status).toBe(200);
+  });
+});
