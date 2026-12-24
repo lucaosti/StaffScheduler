@@ -2388,7 +2388,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 
 | Spec | Flow |
 |---|---|
-| `auth.spec.ts` | Invalid credentials show an error (`global-setup.ts` signs in as each demo role before any spec runs) |
+| `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
