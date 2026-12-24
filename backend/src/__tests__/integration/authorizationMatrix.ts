@@ -317,6 +317,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /policies/validate/assignment': unit('assignment.manage'),
 
   'GET /preferences/me': self('the caller\'s own preferences'),
+  'GET /preferences/me/limits': self('the caller\'s own limits'),
   'PUT /preferences/me': self('the caller\'s own preferences'),
   'GET /preferences/{userId}': unit('preferences.manage'),
   'PUT /preferences/{userId}': unit('preferences.manage'),
@@ -380,8 +381,6 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /settings/category/{category}': org(CONFIG, 'settings.manage'),
   'GET /settings/currency': h(org(CONFIG)),
   'PUT /settings/currency': h(org(CONFIG), 'settings.manage'),
-  'GET /settings/time-period': h(org(CONFIG)),
-  'PUT /settings/time-period': h(org(CONFIG), 'settings.manage'),
 
   'GET /shift-swap': h({ requires: [], owner: 'own swaps; shiftswap.approve sees swaps inside their scope', scope: 'filtered' }, 'shiftswap.approve'),
   'POST /shift-swap': self('the caller must own the offered assignment'),

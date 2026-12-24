@@ -3,6 +3,7 @@
  *
  *   GET  /api/preferences/me          read own
  *   PUT  /api/preferences/me          upsert own
+ *   GET  /api/preferences/me/limits   working-time limits that apply to the caller today
  *   GET  /api/preferences/:userId     read another (manager)
  *   PUT  /api/preferences/:userId     upsert another (manager)
  *
@@ -15,6 +16,8 @@ import { authenticate, requirePermission } from '../middleware/auth';
 import { validateParams, validateBody } from '../middleware/validation';
 import { userIdParam, upsertPreferencesBody, upsertOwnPreferencesBody } from '../schemas';
 import { PreferencesService } from '../services/PreferencesService';
+import { WorkingTimeLimitsService } from '../services/WorkingTimeLimitsService';
+import { DateUtils } from '../utils';
 import { accessScope } from '../middleware/accessScope';
 
 export const createPreferencesRouter = (pool: Pool): Router => {
@@ -28,6 +31,14 @@ export const createPreferencesRouter = (pool: Pool): Router => {
   router.get('/me', async (req: Request, res: Response) => {
     const data = await service.getByUserId(req.user!.id);
     res.json({ success: true, data });
+  });
+
+  // Contract, preference, policy and settings resolved, as every schedule check does.
+  router.get('/me/limits', async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const today = DateUtils.toDateString(new Date());
+    const { limits } = await new WorkingTimeLimitsService(pool).resolve([userId], today, today);
+    res.json({ success: true, data: limits.get(userId) });
   });
 
   // Self-service, so no permission gate — and therefore a NARROWER body than

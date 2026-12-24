@@ -2,6 +2,7 @@
  * SystemSettingsService unit tests.
  */
 
+import { ValidationError } from '../errors';
 import { SystemSettingsService } from '../services/SystemSettingsService';
 
 const buildSetting = (overrides: Record<string, unknown> = {}) => ({
@@ -73,6 +74,19 @@ describe('SystemSettingsService.getSetting', () => {
 });
 
 describe('SystemSettingsService.updateSetting', () => {
+  it.each([
+    ['general', 'currency', 'QQQ'],
+    ['general', 'currency', 'eur'],
+    ['scheduling', 'max_hours_per_week', 'forty'],
+    ['scheduling', 'max_hours_per_week', '169'],
+    ['scheduling', 'min_hours_between_shifts', '0'],
+    ['attendance', 'late_clock_in_grace_minutes', ''],
+  ])('refuses %s.%s = "%s" without touching the database', async (category, key, value) => {
+    const { pool, conn } = makePool();
+    await expect(new SystemSettingsService(pool).updateSetting(category, key, value)).rejects.toBeInstanceOf(ValidationError);
+    expect(conn.execute).not.toHaveBeenCalled();
+  });
+
   it('rolls back on a non-editable setting', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[{ id: 1, isEditable: 0 }], null]);
@@ -114,28 +128,5 @@ describe('SystemSettingsService convenience getters', () => {
     execute.mockResolvedValueOnce([[], null]); // getSetting empty
     const service = new SystemSettingsService(pool);
     expect(await service.getCurrency()).toBe('EUR');
-  });
-
-  it('getTimePeriod returns default monthly when the row is missing', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-    const service = new SystemSettingsService(pool);
-    expect(await service.getTimePeriod()).toBe('monthly');
-  });
-});
-
-describe('SystemSettingsService.initializeDefaults', () => {
-  it('inserts each default if missing and commits', async () => {
-    const { pool, conn } = makePool();
-    // Each default triggers a SELECT (missing) + INSERT. There are several
-    // defaults; we generously return [] for every SELECT and { affectedRows: 1 }
-    // for every INSERT.
-    conn.execute.mockImplementation(async (sql: string) => {
-      if (/^SELECT/i.test(sql)) return [[], null];
-      return [{ affectedRows: 1 }, null];
-    });
-    const service = new SystemSettingsService(pool);
-    await service.initializeDefaults();
-    expect(conn.commit).toHaveBeenCalled();
   });
 });

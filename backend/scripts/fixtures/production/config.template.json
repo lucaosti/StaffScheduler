@@ -59,10 +59,8 @@
     }
   ],
   "systemSettings": [
-    { "category": "general", "key": "hospital_name", "value": "TODO_Hospital Name" },
-    { "category": "general", "key": "default_timezone", "value": "Europe/Rome" },
-    { "category": "schedule", "key": "max_hours_per_week", "value": "40" },
-    { "category": "schedule", "key": "min_rest_hours_between_shifts", "value": "11" },
-    { "category": "notifications", "key": "email_enabled", "value": "true" }
+    { "category": "general", "key": "currency", "value": "EUR" },
+    { "category": "scheduling", "key": "max_hours_per_week", "value": "40" },
+    { "category": "scheduling", "key": "min_hours_between_shifts", "value": "11" }
   ]
 }

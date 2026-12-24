@@ -263,7 +263,6 @@
   "attendance.planned": "Planned",
   "attendance.actualApproved": "Actual (approved)",
   "attendance.hoursValue": "{{hours}} h",
-  "attendance.currencyAmount": "€{{amount}}",
   "departments.name": "Name",
   "departments.description": "Description",
   "departments.manager": "Manager",
@@ -607,7 +606,7 @@
   "employees.form.noneOption": "— none —",
   "employees.form.position": "Position",
   "employees.form.positionPlaceholder": "e.g. Engineer, Manager",
-  "employees.form.hourlyRate": "Hourly Rate (€)",
+  "employees.form.hourlyRate": "Hourly Rate",
   "employees.modal.update": "Update Employee",
   "employees.modal.create": "Create Employee",
   "employees.skills.button": "Skills of {{name}}",
@@ -1245,7 +1244,6 @@
   "settings.work.limitsNote": "Your working-time limits are set by your manager. They are shown here because they govern what you can be scheduled for.",
   "settings.work.maxHoursPerWeek": "Max Hours Per Week",
   "settings.work.maxConsecutiveDays": "Max Consecutive Days",
-  "settings.work.noLimits": "No working-time limits are on record for you.",
   "settings.work.loading": "Loading your working-time limits…",
   "dashboard.stats.unavailable": "Unavailable"
 }

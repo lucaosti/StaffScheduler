@@ -1167,12 +1167,17 @@ export const validateAssignmentBody = z.object({
   shiftId: id,
 });
 
-export const updateCurrencyBody = z.object({
-  currency: z.enum(['EUR', 'USD']),
-});
+/** The ISO 4217 codes the platform can format. */
+export const CURRENCY_CODES = Intl.supportedValuesOf('currency');
 
-export const updateTimePeriodBody = z.object({
-  timePeriod: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+const currencyRule = 'Use an ISO 4217 currency code';
+export const currencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, currencyRule)
+  .refine((code) => CURRENCY_CODES.includes(code), currencyRule);
+
+export const updateCurrencyBody = z.object({
+  currency: currencyCode,
 });
 
 export const updateSettingValueBody = z.object({

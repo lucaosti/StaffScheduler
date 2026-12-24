@@ -38,6 +38,7 @@ import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
+import { SETTINGS } from '../../services/settingsRegistry';
 
 const DB = {
   host: process.env.DB_HOST || 'localhost',
@@ -460,6 +461,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/policies',
     '/policies/exceptions',
     '/preferences/me',
+    '/preferences/me/limits',
     '/responsibility-rules',
     '/responsibility-rules/matrix',
     '/responsibility-rules/my-responsibilities',
@@ -467,7 +469,6 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/schedules',
     '/settings',
     '/settings/currency',
-    '/settings/time-period',
     '/shift-swap',
     '/shifts',
     '/shifts/templates',
@@ -689,12 +690,6 @@ describe('mutations run against the real schema', () => {
     { name: 'PATCH /notifications/read-all', method: 'patch', path: '/notifications/read-all' },
     { name: 'PUT /preferences/me', method: 'put', path: '/preferences/me', body: () => ({ maxHoursPerWeek: 40 }) },
     { name: 'PUT /settings/currency', method: 'put', path: '/settings/currency', body: () => ({ currency: 'EUR' }) },
-    {
-      name: 'PUT /settings/time-period',
-      method: 'put',
-      path: '/settings/time-period',
-      body: () => ({ timePeriod: 'monthly' }),
-    },
   ];
 
   it.each(cases().map((c) => [c.name, c] as const))('%s does not fail on the SQL', async (_name, testCase) => {
@@ -1637,6 +1632,48 @@ describe('skills required by a shift or a template (#1024)', () => {
   ])('refuses %s', async (_case, requiredSkills) => {
     const res = await request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send({ requiredSkills });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('system settings (#884)', () => {
+  it('seeds every setting the application reads, and no other', async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CONCAT(category, '.', \`key\`) AS name, default_value AS fallback
+         FROM system_settings WHERE category <> 'runtime'`
+    );
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.fallback]))).toEqual(
+      Object.fromEntries(Object.entries(SETTINGS).map(([name, setting]) => [name, setting.default]))
+    );
+  });
+
+  it('refuses a value the setting cannot have and stores a valid one', async () => {
+    const cookie = await authCookie();
+    const put = (value: string) =>
+      request(app).put('/api/v1/settings/general/currency').set('Cookie', cookie).send({ value });
+    expect((await put('QQQ')).status).toBe(400);
+    expect((await put('GBP')).status).toBe(200);
+    expect((await request(app).get('/api/v1/settings/currency').set('Cookie', cookie)).body.data).toEqual({ currency: 'GBP' });
+    expect((await put('EUR')).status).toBe(200);
+  });
+
+  it('tells a person the limits of the contract in force, not those of their preferences', async () => {
+    const email = `limits-${Date.now()}@example.com`;
+    const [user] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Part', 'Time', 1)`,
+      [email, await bcrypt.hash(ADMIN_PASSWORD, 4)]
+    );
+    await admin.query('INSERT INTO user_preferences (user_id, max_hours_per_week) VALUES (?, 40)', [user.insertId]);
+    const [contract] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES (?, 20)`,
+      [`limits-${Date.now()}`]
+    );
+    await admin.query(
+      `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2020-01-01')`,
+      [user.insertId, contract.insertId]
+    );
+    const res = await request(app).get('/api/v1/preferences/me/limits').set('Cookie', await loginCookie(email, ADMIN_PASSWORD));
+    expect(res.status).toBe(200);
+    expect(res.body.data.maxHoursPerWeek).toBe(20);
   });
 });
 

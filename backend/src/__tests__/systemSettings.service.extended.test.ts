@@ -4,8 +4,7 @@
  *   - getSetting "not found" + value vs defaultValue selection
  *   - updateSetting "not found" + non-editable + happy path
  *   - resetSetting "not found" + happy path
- *   - getCurrency / getTimePeriod default fallbacks + setters bubbling
- *   - initializeDefaults happy + rollback path
+ *   - getCurrency default fallback + setter bubbling
  *
  * @author Luca Ostinelli
  */
@@ -85,39 +84,17 @@ describe('SystemSettingsService.resetSetting paths', () => {
 });
 
 describe('SystemSettingsService convenience getters/setters', () => {
-  it('getCurrency / getTimePeriod fall back on errors', async () => {
+  it('getCurrency falls back on errors', async () => {
     const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('y'));
+    execute.mockRejectedValueOnce(new Error('x'));
     const svc = new SystemSettingsService(pool);
     expect(await svc.getCurrency()).toBe('EUR');
-    expect(await svc.getTimePeriod()).toBe('monthly');
   });
 
-  it('setCurrency / setTimePeriod re-throw on update errors', async () => {
+  it('setCurrency re-throws on update errors', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValueOnce([[], null]);
     const svc = new SystemSettingsService(pool);
     await expect(svc.setCurrency('EUR')).rejects.toThrow(/not found/);
-
-    conn.execute.mockResolvedValueOnce([[], null]);
-    await expect(svc.setTimePeriod('monthly')).rejects.toThrow(/not found/);
-  });
-});
-
-describe('SystemSettingsService.initializeDefaults', () => {
-  it('inserts each default and commits', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
-    const svc = new SystemSettingsService(pool);
-    await svc.initializeDefaults();
-    expect(conn.commit).toHaveBeenCalled();
-  });
-
-  it('rolls back on insert failure', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockRejectedValueOnce(new Error('boom'));
-    const svc = new SystemSettingsService(pool);
-    await expect(svc.initializeDefaults()).rejects.toThrow(/boom/);
-    expect(conn.rollback).toHaveBeenCalled();
   });
 });

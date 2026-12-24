@@ -461,7 +461,6 @@ const handlerGateProbes = (f: Fixtures): Record<string, Probe> => {
     'PUT /settings/{category}/{key}': { ...setting, body: { value: 'EUR' } },
     'POST /settings/{category}/{key}/reset': setting,
     'PUT /settings/currency': { body: { currency: 'EUR' } },
-    'PUT /settings/time-period': { body: { timePeriod: 'monthly' } },
     'GET /shift-swap/{id}': { params: { id: f.swapA } },
     'POST /shift-swap/open/{id}/claim': { params: { id: f.offerB }, body: { assignmentId: f.asgB }, status: 404 },
     'POST /time-off': { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },

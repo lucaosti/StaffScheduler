@@ -1,45 +1,34 @@
 /**
- * System-wide settings hooks (TanStack Query).
- *
- * Currency and default time period are the two fields the System tab
- * exposes; both save together as one action, matching how the form always
- * submitted them (`Promise.all`), so a caller sees one pending/error state
- * for the whole save rather than two independent ones.
+ * The organization's currency (TanStack Query), and the formatter that applies
+ * it. Components format amounts through `useFormatCurrency`, so a change of the
+ * setting reaches every amount on screen.
  *
  * @author Luca Ostinelli
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  getSystemSettings,
-  updateCurrency,
-  updateTimePeriod,
-  type Currency,
-  type SystemSetting,
-  type TimePeriod,
-} from '../services/settingsService';
+import { getCurrency, updateCurrency } from '../services/settingsService';
+import { formatCurrency } from '../utils/format';
 
-// Module-private: nothing outside this file invalidates a system-settings
-// query directly.
-const systemSettingsKey = ['system-settings'] as const;
+const currencyKey = ['system-settings', 'currency'] as const;
 
-/** All system settings rows, as-stored (a free-text key/value table). */
-export function useSystemSettingsQuery() {
+export function useCurrencyQuery() {
   return useQuery({
-    queryKey: systemSettingsKey,
-    queryFn: async (): Promise<SystemSetting[]> => {
-      const res = await getSystemSettings();
-      return res.success && res.data ? res.data : [];
-    },
+    queryKey: currencyKey,
+    queryFn: async (): Promise<string> => (await getCurrency()).data!.currency,
   });
 }
 
-/** Saves currency and default time period together; invalidates the settings list. */
-export function useSaveSystemSettings() {
+export function useSaveCurrency() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ currency, timePeriod }: { currency: Currency; timePeriod: TimePeriod }) =>
-      Promise.all([updateCurrency(currency), updateTimePeriod(timePeriod)]),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: systemSettingsKey }),
+    mutationFn: updateCurrency,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: currencyKey }),
   });
+}
+
+/** Formats an amount in the organization's currency; without a symbol until it is known. */
+export function useFormatCurrency(): (amount: number) => string {
+  const { data: currency } = useCurrencyQuery();
+  return (amount) => formatCurrency(amount, currency);
 }

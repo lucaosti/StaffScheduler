@@ -195,9 +195,8 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/settings/category/general'), 'settings.category');
   ok(await c.get('/settings/general/currency'), 'settings.get');
   ok(await c.put('/settings/currency', { currency: 'EUR' }), 'settings.currency');
-  ok(await c.put('/settings/time-period', { timePeriod: 'monthly' }), 'settings.time_period');
-  ok(await c.put('/settings/scheduling/max_shifts_per_week', { value: '6' }), 'settings.put');
-  ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
+  ok(await c.put('/settings/attendance/late_clock_in_grace_minutes', { value: '15' }), 'settings.put');
+  ok(await c.post('/settings/attendance/late_clock_in_grace_minutes/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
   const org = encodeURIComponent(`SIM Org ${tag}`);
   ok(await c.put(`/modules/on_call/org/${org}`, { isEnabled: false, justification: '[SIM]' }), 'modules.org_override');
