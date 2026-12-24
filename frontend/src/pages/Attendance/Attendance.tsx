@@ -22,6 +22,7 @@ import {
 } from '../../hooks/useAttendance';
 import type { AttendanceRecord } from '../../types';
 import CorrectRecordModal from './CorrectRecordModal';
+import Timesheets from './Timesheets';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -39,7 +40,7 @@ const Attendance: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canApprove = (user?.permissions ?? []).includes('attendance.approve');
-  const canReadCost = (user?.permissions ?? []).includes('attendance.read');
+  const canRead = (user?.permissions ?? []).includes('attendance.read');
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
@@ -47,13 +48,13 @@ const Attendance: React.FC = () => {
   const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
 
   // Server state via TanStack Query; queries are gated by permission so a
-  // non-approver never fetches the queue and a non-cost-reader never fetches
+  // non-approver never fetches the queue and a caller without attendance.read never fetches
   // the estimate. Mutations invalidate the attendance keys, so an action
   // refreshes exactly the affected lists.
   const userId = user?.id ? Number(user.id) : undefined;
   const recordsQuery = useMyAttendanceQuery(userId);
   const reviewQuery = useAttendanceReviewQuery(canApprove, reviewStatus);
-  const costQuery = useAttendanceCostQuery(canReadCost, todayIso(-30), todayIso());
+  const costQuery = useAttendanceCostQuery(canRead, todayIso(-30), todayIso());
   const { clockInMutation, clockOutMutation, decisionMutation, correctMutation } = useAttendanceMutations();
 
   const myRecords = recordsQuery.data ?? [];
@@ -289,7 +290,9 @@ const Attendance: React.FC = () => {
         />
       )}
 
-      {canReadCost && cost && !costError && (
+      {canRead && <Timesheets canClose={canApprove} />}
+
+      {canRead && cost && !costError && (
         <div className="card">
           <div className="card-header">{t('attendance.laborCostTitle')}</div>
           <div className="card-body">

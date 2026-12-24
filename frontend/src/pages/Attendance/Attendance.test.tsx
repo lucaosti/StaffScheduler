@@ -36,6 +36,9 @@ jest.mock('../../services/attendanceService', () => ({
   correctAttendance: (...a: unknown[]) => correctAttendance(...a),
 }));
 
+// Has its own test file.
+jest.mock('./Timesheets', () => ({ __esModule: true, default: () => null }));
+
 const record = (over: Record<string, unknown> = {}) => ({
   id: 1,
   userId: 5,

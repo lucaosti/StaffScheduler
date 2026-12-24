@@ -92,8 +92,8 @@ is applied. Constraints, objective levels and the fallback rules are in
 
 ### Attendance
 
-Clock in and out with optional geofencing, a kiosk mode, manager approval of
-corrections, and export.
+Clock in and out with optional geofencing, a kiosk mode, manager correction and
+approval, timesheets per person, period close, and export of hours by category.
 
 ### Security and access control
 

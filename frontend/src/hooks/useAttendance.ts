@@ -16,7 +16,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AttendanceRecord, AttendanceCostEstimate } from '../types';
+import type { AttendancePeriod, AttendanceRecord, AttendanceCostEstimate, Timesheet } from '../types';
 import {
   clockIn,
   clockOut,
@@ -25,7 +25,12 @@ import {
   rejectAttendance,
   correctAttendance,
   getCostEstimate,
+  getTimesheet,
+  getClosedPeriods,
+  closePeriod,
+  reopenPeriod,
   type AttendanceCorrection,
+  type PeriodInput,
 } from '../services/attendanceService';
 
 const attendanceKeys = {
@@ -33,6 +38,8 @@ const attendanceKeys = {
   records: (userId?: number) => ['attendance', 'records', userId ?? null] as const,
   review: (status: AttendanceRecord['status']) => ['attendance', 'review', status] as const,
   cost: (startDate: string, endDate: string) => ['attendance', 'cost', startDate, endDate] as const,
+  timesheet: (period: PeriodInput) => ['attendance', 'timesheet', period] as const,
+  periods: ['attendance', 'periods'] as const,
 };
 
 /** The current user's attendance records. */
@@ -70,6 +77,22 @@ export function useAttendanceCostQuery(enabled: boolean, startDate: string, endD
   });
 }
 
+/** The hours of a unit; only fetched once a unit and a valid range are chosen. */
+export function useTimesheetQuery(period: PeriodInput) {
+  return useQuery({
+    queryKey: attendanceKeys.timesheet(period),
+    queryFn: async (): Promise<Timesheet | null> => (await getTimesheet(period)).data ?? null,
+    enabled: period.orgUnitId > 0 && period.startDate !== '' && period.startDate <= period.endDate,
+  });
+}
+
+export function useClosedPeriodsQuery() {
+  return useQuery({
+    queryKey: attendanceKeys.periods,
+    queryFn: async (): Promise<AttendancePeriod[]> => (await getClosedPeriods()).data ?? [],
+  });
+}
+
 /** Clock-in / clock-out / approve / reject / correct — each invalidates attendance data. */
 export function useAttendanceMutations() {
   const queryClient = useQueryClient();
@@ -95,4 +118,13 @@ export function useAttendanceMutations() {
   });
 
   return { clockInMutation, clockOutMutation, decisionMutation, correctMutation };
+}
+
+/** Closing and reopening a period, which also changes what can be corrected. */
+export function usePeriodMutations() {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
+  const closeMutation = useMutation({ mutationFn: closePeriod, onSuccess: invalidate });
+  const reopenMutation = useMutation({ mutationFn: reopenPeriod, onSuccess: invalidate });
+  return { closeMutation, reopenMutation };
 }

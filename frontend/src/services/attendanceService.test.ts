@@ -14,6 +14,10 @@ import {
   correctAttendance,
   punchKiosk,
   getCostEstimate,
+  getTimesheet,
+  getClosedPeriods,
+  closePeriod,
+  reopenPeriod,
 } from './attendanceService';
 
 const okJson = (body: unknown): Response =>
@@ -129,5 +133,25 @@ describe('getCostEstimate', () => {
     const [url] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/attendance\/cost-estimate\?/);
     expect(url).toContain('startDate=2026-01-01');
+  });
+});
+
+describe('timesheets and periods', () => {
+  const period = { orgUnitId: 3, startDate: '2026-07-01', endDate: '2026-07-31' };
+
+  it('GETs the hours of a unit in a range', async () => {
+    await getTimesheet(period);
+    expect(fetchMock().mock.calls[0][0]).toContain('/attendance/timesheet?orgUnitId=3&startDate=2026-07-01&endDate=2026-07-31');
+  });
+
+  it('lists, closes and reopens periods', async () => {
+    await getClosedPeriods();
+    await closePeriod(period);
+    await reopenPeriod(5);
+    expect(fetchMock().mock.calls.map(([url, init]) => [String(url).replace(/^.*\/attendance/, ''), init?.method])).toEqual([
+      ['/periods', 'GET'],
+      ['/periods', 'POST'],
+      ['/periods/5', 'DELETE'],
+    ]);
   });
 });

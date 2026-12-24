@@ -151,6 +151,34 @@ export interface AttendanceCostEstimate {
   actualCost: number;
 }
 
+/** Hours of one person in a period; night and Sunday hours are part of the total. */
+export interface TimesheetLine {
+  userId: number;
+  fullName: string;
+  ordinaryHours: number;
+  overtimeHours: number;
+  totalHours: number;
+  nightHours: number;
+  sundayHours: number;
+}
+
+export interface Timesheet {
+  /** The closed period these hours are stored in, or null while it is open. */
+  closedPeriodId: number | null;
+  pendingRecords: number;
+  lines: TimesheetLine[];
+}
+
+export interface AttendancePeriod {
+  id: number;
+  orgUnitId: number;
+  orgUnitName: string;
+  startDate: string;
+  endDate: string;
+  closedBy: number | null;
+  closedAt: string;
+}
+
 // Schedule management types
 
 // API Response types
