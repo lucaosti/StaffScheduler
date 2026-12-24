@@ -1343,7 +1343,7 @@ describe('overnight shifts run against the real schema', () => {
       expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
     });
 
-    it('leaves out a person missing a skill the shift requires', async () => {
+    it('leaves out a person missing a skill the shift requires, or below its level', async () => {
       const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
       const [skill] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
@@ -1354,6 +1354,10 @@ describe('overnight shifts run against the real schema', () => {
 
       await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
       expect(await isOffered(shift)).toBe(true);
+
+      // Held at the default level, 1.
+      await admin.query(`UPDATE shift_skills SET min_proficiency = 2 WHERE shift_id = ?`, [shift]);
+      expect(await isOffered(shift)).toBe(false);
     });
   });
 });
