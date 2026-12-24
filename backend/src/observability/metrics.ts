@@ -21,7 +21,9 @@
  *   - redis_connected / redis_reconnect_attempts_total — the shared Redis
  *     connection's state and its attempts to come back after an outage;
  *   - optimization_withheld_assignments_total — generated assignments the
- *     post-solve compliance check refused, by rule (#963).
+ *     post-solve compliance check refused, by rule (#963);
+ *   - approval_escalations_total and approval_escalation_last_run_timestamp_seconds
+ *     — steps handed over for being overdue, and proof that the check still runs.
  *
  * Route labels use the matched route *pattern* (e.g. `/api/v1/schedules/:id`),
  * never the concrete path, so an id per request cannot explode label
@@ -153,6 +155,24 @@ const withheldAssignments = new client.Counter({
 /** Count one withheld assignment per broken rule. */
 export function recordWithheldAssignment(rule: string): void {
   withheldAssignments.inc({ rule });
+}
+
+const escalations = new client.Counter({
+  name: 'approval_escalations_total',
+  help: 'Overdue approval steps handed to the next manager by the escalation worker',
+  registers: [registry],
+});
+
+const escalationLastRun = new client.Gauge({
+  name: 'approval_escalation_last_run_timestamp_seconds',
+  help: 'When the escalation worker last completed a run, as a Unix timestamp',
+  registers: [registry],
+});
+
+/** Record one completed run of the escalation worker. */
+export function recordEscalationRun(escalated: number): void {
+  escalations.inc(escalated);
+  escalationLastRun.setToCurrentTime();
 }
 
 /** Point the pool gauge at the live mysql2 pool (sampled lazily on each scrape). */

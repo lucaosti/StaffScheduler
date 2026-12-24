@@ -3,7 +3,7 @@
  *   PolicyService         — update: null refresh (line 170)
  *   TwoFactorService      — consumeRecoveryCode: no rows (line 109)
  *   AssignmentService     — createAssignment: null getAssignmentById (line 136)
- *   EmployeeLoanService   — create: pending loan with approverUserId (line 285)
+ *   EmployeeLoanService   — create: who is told about a pending loan
  *   ApproverResolutionService — resolveFirstStep: unknown scope → null (line 303)
  *   ApproverResolutionService — resolveFirstStep: unit_manager_chain empty rows → null (line 330)
  *
@@ -14,6 +14,7 @@ import { PolicyService } from '../services/PolicyService';
 import { TwoFactorService } from '../services/TwoFactorService';
 import { AssignmentService } from '../services/AssignmentService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { NotificationService } from '../services/NotificationService';
 import { ApproverResolutionService } from '../services/ApproverResolutionService';
 
 jest.mock('../services/ComplianceEngine', () => ({
@@ -36,7 +37,7 @@ type Tuple = [unknown, unknown];
 const makePool = () => {
   const execute = jest.fn();
   const conn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -126,11 +127,11 @@ describe('AssignmentService.createAssignment — null after INSERT throws', () =
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EmployeeLoanService — create: pending loan with approverUserId (line 285)
+// EmployeeLoanService — create: who is told about a pending loan
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('EmployeeLoanService.create — pending loan with approverUserId covers fanOut line 285', () => {
-  it('adds approverUserId to notification targets when status is pending and approverUserId is set', async () => {
+describe('EmployeeLoanService.create — notices', () => {
+  it('tells the unit managers except the approver, who was told when the step opened', async () => {
     const { pool, execute } = makePool();
     const loanRow = {
       id: 5,
@@ -153,12 +154,8 @@ describe('EmployeeLoanService.create — pending loan with approverUserId covers
       .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null] as Tuple) // INSERT loan
       .mockResolvedValueOnce([[loanRow], null] as Tuple)              // getById
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)       // audit INSERT for loan.create
-      .mockResolvedValueOnce([[{ id: 1, manager_user_id: null }], null] as Tuple); // fanOut org_units
-    // The fire-and-forget notifyAsync() call races on the microtask queue in
-    // a way that isn't worth pinning to an exact call index; resolve any
-    // further call generically — this test is only about the notification
-    // fan-out.
-    execute.mockImplementation(() => Promise.resolve([{ insertId: 99, affectedRows: 1 }, null]));
+      .mockResolvedValueOnce([[{ id: 1, manager_user_id: 4 }, { id: 2, manager_user_id: 8 }], null] as Tuple); // fanOut org_units
+    const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const svc = new EmployeeLoanService(pool);
     // The step resolves to user 8; see
@@ -190,6 +187,7 @@ describe('EmployeeLoanService.create — pending loan with approverUserId covers
     // loan was created as pending with approverUserId=8
     expect(result.status).toBe('pending');
     expect(result.approverUserId).toBe(8);
+    expect(notifyAsync.mock.calls.map(([notice]) => notice.userId)).toEqual([4]);
   });
 });
 

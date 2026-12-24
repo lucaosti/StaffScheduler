@@ -37,6 +37,7 @@ import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { ScheduleService } from '../services/ScheduleService';
+import { ShiftService } from '../services/ShiftService';
 import { ReplanProposalService } from '../services/ReplanProposalService';
 import {
   enqueueOptimization,
@@ -56,6 +57,7 @@ import {
   createScheduleBody,
   duplicateScheduleBody,
   updateScheduleBody,
+  createShiftsFromTemplateBody,
   scheduleListQuery,
   auditReasonBody,
 } from '../schemas';
@@ -63,6 +65,7 @@ import {
 export const createSchedulesRouter = (pool: Pool) => {
   const router = Router();
   const scheduleService = new ScheduleService(pool);
+  const shiftService = new ShiftService(pool);
   const replanProposals = new ReplanProposalService(pool);
   // Every route touching one schedule (or a department's) holds it to the
   // caller's org-unit scope for the permission that admitted them — see
@@ -113,6 +116,11 @@ router.get('/:id/shifts', authenticate, requirePermission('schedule.read'), vali
   }
 
   res.json({ success: true, data: schedule });
+});
+
+router.post('/:id/shifts/from-template', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(createShiftsFromTemplateBody), scope.reach('shift.manage', 'schedule', 'params.id'), scope.reach('shift.manage', 'shiftTemplate', 'body.templateId'), async (req: Request, res: Response) => {
+  const result = await shiftService.createShiftsFromTemplate(res.locals.params.id, res.locals.body, req.user!.id);
+  res.status(201).json({ success: true, data: result, message: `${result.shiftIds.length} shift(s) created` });
 });
 
 // The body's department is where the schedule will live, so it is held to the

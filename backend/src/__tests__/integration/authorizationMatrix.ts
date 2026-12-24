@@ -363,6 +363,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /schedules/{id}/replan-proposals/{proposalId}/apply': unit('schedule.publish'),
   'POST /schedules/{id}/replan-proposals/{proposalId}/reject': unit('schedule.publish'),
   'GET /schedules/{id}/shifts': unit('schedule.read'),
+  'POST /schedules/{id}/shifts/from-template': unit('shift.manage'),
   'GET /schedules/department/{departmentId}': unit('schedule.read'),
   'GET /schedules/user/{userId}': owned('the user themselves, or schedule.manage over a unit they belong to'),
 
@@ -419,7 +420,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   'GET /time-off': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
   'GET /time-off/export': { requires: [], owner: 'own requests; timeoff.approve sees their scope', scope: 'filtered' },
-  'POST /time-off': self('a request for the caller themselves'),
+  'POST /time-off': owned('a request for the caller themselves, or an absence recorded with timeoff.approve over the person\'s unit'),
   'GET /time-off/{id}': owned('the requester, or timeoff.approve over their unit'),
   'POST /time-off/{id}/approve': unit('timeoff.approve'),
   'POST /time-off/{id}/reject': unit('timeoff.approve'),

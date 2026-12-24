@@ -96,6 +96,18 @@ describe('time-off router', () => {
     expect(res.status).toBe(201);
   });
 
+  it('POST / records an absence for someone else, never for the caller', async () => {
+    const create = ((TimeOffService.prototype.create as jest.Mock) = jest.fn().mockResolvedValue({ id: 1 }));
+    const record = ((TimeOffService.prototype.record as jest.Mock) = jest.fn().mockResolvedValue({ id: 2 }));
+    const app = mountApp('/api/time-off', createTimeOffRouter(fakePool));
+    const dates = { startDate: '2026-05-01', endDate: '2026-05-03' };
+    await request(app).post('/api/time-off').send({ ...dates, userId: 1 }).expect(201);
+    expect(create).toHaveBeenCalledWith({ ...dates, userId: 1 });
+    expect(record).not.toHaveBeenCalled();
+    await request(app).post('/api/time-off').send({ ...dates, userId: 7 }).expect(201);
+    expect(record).toHaveBeenCalledWith({ ...dates, userId: 7 }, 1);
+  });
+
   it('POST /:id/approve returns the approved request', async () => {
     (TimeOffService.prototype.approve as jest.Mock) = jest.fn().mockResolvedValue({ id: 1, status: 'approved' });
     const res = await request(mountApp('/api/time-off', createTimeOffRouter(fakePool)))

@@ -60,7 +60,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ForbiddenError, NotFoundError } from '../../errors';
 import { User } from '../../types';
 import { inClause, UNPUBLISHED_SQL } from '../../utils/sql';
@@ -374,14 +374,18 @@ export class AccessPolicy {
   constructor(private readonly pool: Pool) {}
 
   /** The org units and owner of each existing row among `ids`, in chunked queries. */
-  private async resolve(kind: ScopedKind, ids: number[]): Promise<Map<number, ResolvedRow>> {
+  private async resolve(
+    kind: ScopedKind,
+    ids: number[],
+    db: Pool | PoolConnection = this.pool
+  ): Promise<Map<number, ResolvedRow>> {
     const distinct = [...new Set(ids)];
     const found = new Map<number, ResolvedRow>();
     const resolver = RESOLVERS[kind];
     for (let i = 0; i < distinct.length; i += RESOLVE_CHUNK) {
       const chunk = distinct.slice(i, i + RESOLVE_CHUNK);
       const params = Array.from({ length: resolver.repeat ?? 1 }, () => chunk).flat();
-      const [rows] = await this.pool.execute<RowDataPacket[]>(resolver.sql(chunk.map(() => '?').join(', ')), params);
+      const [rows] = await db.execute<RowDataPacket[]>(resolver.sql(chunk.map(() => '?').join(', ')), params);
       for (const r of rows) {
         const id = r.id as number;
         const row = found.get(id) ?? { parties: new Map(), owner: (r.owner ?? null) as number | null, draft: Boolean(r.draft) };
@@ -421,6 +425,18 @@ export class AccessPolicy {
     const list = Array.isArray(ids) ? ids : [ids];
     const check = await this.reachChecker(user, permissions, kind, list);
     list.forEach(check);
+  }
+
+  /** The rows among `ids` that lie inside `scope`. */
+  async within(
+    kind: ScopedKind,
+    scope: Scope,
+    ids: number[],
+    db: Pool | PoolConnection = this.pool
+  ): Promise<Set<number>> {
+    if (scope === null) return new Set(ids);
+    const rows = await this.resolve(kind, ids, db);
+    return new Set([...rows].filter(([, row]) => rowInScope(kind, scope, row)).map(([id]) => id));
   }
 
   /**

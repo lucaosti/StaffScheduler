@@ -43,7 +43,8 @@
  *     and sign with a public value like the issuer's own public key).
  *   - `iss` and `aud` are verified against the configured provider, so a
  *     validly-signed token from a DIFFERENT client registration on the SAME
- *     IdP cannot be replayed here.
+ *     IdP cannot be replayed here. A token shared by several clients must
+ *     also name this one as its authorized party (`azp`).
  *
  * @author Luca Ostinelli
  */
@@ -52,6 +53,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import crypto from 'crypto';
 import jwt, { JwtHeader, JwtPayload, SigningKeyCallback } from 'jsonwebtoken';
 import type { JwksClient } from 'jwks-rsa';
+import { TwoFactorService } from './TwoFactorService';
 import { UserService } from './UserService';
 import { ConflictError, ForbiddenError } from '../errors';
 import { logger } from '../config/logger';
@@ -63,6 +65,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export interface OidcProfile {
   sub: string;
   email?: string;
+  /** True only when the provider asserts it checked that the person owns the address. */
+  emailVerified?: boolean;
   givenName?: string;
   familyName?: string;
   fullName?: string;
@@ -186,6 +190,10 @@ export class SsoAuthService {
     if (claims.nonce !== expectedNonce) {
       throw new ConflictError('ID token nonce did not match the login attempt');
     }
+    const mustNameClient = claims.azp !== undefined || [claims.aud].flat().length > 1;
+    if (mustNameClient && claims.azp !== provider.clientId) {
+      throw new ConflictError('ID token was issued to a different client');
+    }
     if (!claims.sub) {
       throw new ConflictError('ID token is missing a subject claim');
     }
@@ -193,6 +201,7 @@ export class SsoAuthService {
     return {
       sub: claims.sub,
       email: typeof claims.email === 'string' ? claims.email : undefined,
+      emailVerified: claims.email_verified === true,
       givenName: typeof claims.given_name === 'string' ? claims.given_name : undefined,
       familyName: typeof claims.family_name === 'string' ? claims.family_name : undefined,
       fullName: typeof claims.name === 'string' ? claims.name : undefined,
@@ -210,20 +219,14 @@ export class SsoAuthService {
    *      provisioning enabled — the access-control decision an
    *      administrator opts into per provider, never assumed.
    *
-   * An inactive account is refused at every branch rather than silently
-   * granted a session — successfully authenticating at the IdP is not by
-   * itself a reason to override an administrator having deactivated the
-   * local account.
+   * An inactive account is refused at every branch: authenticating at the
+   * IdP does not override an administrator having deactivated the account.
+   * So is one with two-factor authentication, because this flow has no step
+   * that asks for the code and password login demands it.
    *
-   * TRUST ASSUMPTION IN STEP 2, STATED EXPLICITLY: linking by email trusts
-   * that the identity provider verifies email ownership before asserting an
-   * `email` claim — true of every mainstream IdP (Google, Microsoft Entra
-   * ID, Okta, Auth0) and the reason "Sign in with Google" account-linking
-   * works the same way everywhere. It would NOT be safe for a self-service
-   * IdP that lets a user register any email unverified — an administrator
-   * configuring `sso_providers` is vouching for the IdP's own email
-   * verification when they enable it, the same trust an administrator
-   * already extends by choosing to enable JIT provisioning at all.
+   * Steps 2 and 3 need `email_verified`. Without it, whoever registers a
+   * colleague's address at the IdP would take over that colleague's account,
+   * or create it first and share it once the colleague signs in.
    */
   async findOrCreateUser(provider: SsoProvider, profile: OidcProfile): Promise<User> {
     const userService = new UserService(this.pool);
@@ -233,18 +236,27 @@ export class SsoAuthService {
       [provider.id, profile.sub]
     );
     if (linkedRows.length > 0) {
-      const user = await userService.getUserById(linkedRows[0].user_id as number);
-      if (!user || !user.isActive) throw new ForbiddenError('This account is not active');
-      return user;
+      return this.admit(await userService.getUserById(linkedRows[0].user_id as number));
     }
 
     if (!profile.email) {
       throw new ConflictError('The identity provider did not supply an email address');
     }
+    if (!profile.emailVerified) {
+      throw new ForbiddenError('The identity provider has not verified this email address');
+    }
 
     const existingUser = await userService.getUserByEmail(profile.email);
     if (existingUser) {
-      if (!existingUser.isActive) throw new ForbiddenError('This account is not active');
+      // The email column ignores accents and trailing spaces when it compares,
+      // so the row found may belong to somebody else's address.
+      if (existingUser.email.toLowerCase() !== profile.email.toLowerCase()) {
+        throw new ForbiddenError('No account exists for this identity');
+      }
+      if (provider.organizationName && existingUser.organizationName !== provider.organizationName) {
+        throw new ForbiddenError('This account does not belong to the organization of this identity provider');
+      }
+      await this.admit(existingUser);
       await this.linkIdentity(existingUser.id as number, provider.id, profile);
       return existingUser;
     }
@@ -272,6 +284,17 @@ export class SsoAuthService {
     await this.linkIdentity(created.id as number, provider.id, profile);
     logger.info(`JIT-provisioned user ${created.id} via SSO provider ${provider.id} (${provider.name})`);
     return created;
+  }
+
+  /** Returns the account if SSO alone may open a session for it. */
+  private async admit(user: User | null): Promise<User> {
+    if (!user?.isActive) throw new ForbiddenError('This account is not active');
+    if (await new TwoFactorService(this.pool).hasAnyEnabled(user.id)) {
+      throw new ForbiddenError(
+        'This account uses two-factor authentication. Sign in with your password and code instead'
+      );
+    }
+    return user;
   }
 
   private async linkIdentity(userId: number, providerId: number, profile: OidcProfile): Promise<void> {

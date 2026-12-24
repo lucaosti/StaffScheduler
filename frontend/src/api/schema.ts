@@ -7206,6 +7206,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/{id}/shifts/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create shifts from a template
+         * @description Creates one shift on each chosen weekday (0 is Sunday) of the date range, all of them or none. A day that already has a shift of the template is skipped and reported. Requires `shift.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        templateId: number;
+                        startDate: string;
+                        endDate: string;
+                        daysOfWeek: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The shifts created and the days skipped. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                            data: {
+                                shiftIds: number[];
+                                skippedDates: string[];
+                            };
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule is not a draft (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -8056,7 +8123,12 @@ export interface paths {
                         minStaff: number;
                         maxStaff: number;
                         templateId?: number;
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string;
                     };
                 };
@@ -8072,6 +8144,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8213,6 +8286,12 @@ export interface paths {
                         endTime: string;
                         minStaff: number;
                         maxStaff: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8226,6 +8305,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8283,6 +8363,12 @@ export interface paths {
                         endTime?: string;
                         minStaff?: number;
                         maxStaff?: number;
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                     };
                 };
             };
@@ -8298,6 +8384,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -8380,7 +8467,12 @@ export interface paths {
                         maxStaff?: number;
                         /** @enum {string} */
                         status?: "open" | "assigned" | "confirmed" | "cancelled";
-                        requiredSkillIds?: number[];
+                        requiredSkills?: {
+                            skillId: number;
+                            minProficiency?: number | null;
+                            minQualifiedLevel?: number | null;
+                            minQualifiedStaff?: number | null;
+                        }[];
                         notes?: string | null;
                     };
                 };
@@ -8397,6 +8489,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -8945,7 +9038,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create time-off request */
+        /**
+         * Create time-off request
+         * @description Files a request for the caller. With `userId` of someone else, records their absence as already approved; requires `timeoff.approve` over their org unit.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -8956,6 +9052,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        userId?: number;
                         startDate: string;
                         endDate: string;
                         /** @enum {string} */
@@ -8965,7 +9062,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Request created with status `pending`. */
+                /** @description Request created with status `pending`, or absence recorded with status `approved`. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -8974,6 +9071,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -13097,6 +13196,13 @@ export interface components {
             reviewedAt: string | null;
             reviewNotes: string | null;
             unavailabilityId: number | null;
+            uncoveredShifts?: {
+                shiftId: number;
+                date: string;
+                startTime: string;
+                endTime: string;
+                departmentName: string;
+            }[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

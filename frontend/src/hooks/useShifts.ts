@@ -82,6 +82,15 @@ export function useShiftsPageData() {
   });
 }
 
+/** The stored skills of the shift being edited; nothing is fetched for a new one. */
+export function useShiftRequiredSkills(shiftId?: string | number) {
+  return useQuery({
+    queryKey: [...shiftsPageKey, 'required-skills', shiftId] as const,
+    enabled: shiftId !== undefined,
+    queryFn: async () => (await shiftService.getShift(shiftId!)).data?.requiredSkills ?? [],
+  });
+}
+
 type SaveShiftInput =
   | { id: string | number; data: shiftService.UpdateShiftData }
   | { id?: undefined; data: shiftService.CreateShiftData };

@@ -22,6 +22,7 @@ import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
+import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { inClause } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
@@ -67,6 +68,7 @@ export class ShiftSwapOfferService {
   private workflows: ApprovalWorkflowService;
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
+  private validator: AssignmentValidator;
 
   constructor(
     private pool: Pool,
@@ -78,6 +80,7 @@ export class ShiftSwapOfferService {
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
+    this.validator = new AssignmentValidator(pool);
   }
 
   /**
@@ -239,15 +242,22 @@ export class ShiftSwapOfferService {
     if (offer.userId === claimerUserId) throw new ConflictError('You cannot claim your own open offer');
 
     const [claimerRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT sa.id, sa.user_id
+      `SELECT sa.user_id, sa.shift_id, offered.shift_id AS offered_shift_id
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
+         JOIN shift_assignments offered ON offered.id = ?
         WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
-      [claimerAssignmentId]
+      [offer.assignmentId, claimerAssignmentId]
     );
     if (claimerRows.length === 0) throw new NotFoundError('Claimer assignment not found');
     if (claimerRows[0].user_id !== claimerUserId) {
       throw new ConflictError('Claimer does not own the offered assignment');
+    }
+    if (
+      !(await this.validator.canTake(claimerUserId, claimerRows[0].offered_shift_id)) ||
+      !(await this.validator.canTake(offer.userId, claimerRows[0].shift_id))
+    ) {
+      throw new ConflictError('One of the two cannot take the other shift: absent on its day, or without a skill it requires');
     }
 
     // Resolve the approval gate BEFORE creating the swap request — same dry

@@ -42,10 +42,10 @@ jest.mock('../../services/employeeService', () => ({
   getEmployees: () => Promise.resolve({ success: true, data: [] }),
 }));
 
+const ALL_CODES = ['org_unit.read', 'org_unit.manage', 'employee.manage', 'loan.request', 'loan.approve'];
+let mockPermissions = ALL_CODES;
 jest.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: { id: 1, email: 'admin@x', role: 'admin', permissions: ['org_unit.manage', 'org_unit.read'] },
-  }),
+  useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
 }));
 
 const OrgManagement = require('./OrgManagement').default;
@@ -62,6 +62,7 @@ const createUnit = async (name: string) => {
 
 describe('<OrgManagement />', () => {
   beforeEach(() => {
+    mockPermissions = ALL_CODES;
     mockListUnits.mockResolvedValue(ok([{ id: 10, name: 'ER', parentId: null, managerUserId: 1 }]));
     mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', managerUserId: 1, children: [], isActive: true }]));
     mockListLoans.mockResolvedValue(
@@ -163,6 +164,36 @@ describe('<OrgManagement />', () => {
     expect(mockRejectLoan).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelLoan).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['tree', 'New unit', 'org_unit.manage'],
+    ['members', 'Add member', 'employee.manage'],
+    ['members', 'Make primary', 'employee.manage'],
+    ['members', 'Remove', 'employee.manage'],
+    ['loans', 'Request loan', 'loan.request'],
+    ['loans', 'Approve', 'loan.approve'],
+    ['loans', 'Reject', 'loan.approve'],
+  ])('on the %s tab offers "%s" only to holders of %s', async (tab, button, code) => {
+    const openTab = async (permissions: string[]) => {
+      mockPermissions = permissions;
+      const view = render(<OrgManagement />);
+      if (tab === 'members') {
+        await userEvent.click((await screen.findAllByRole('button', { name: 'Members' }))[0]);
+        await userEvent.selectOptions(screen.getByRole('combobox'), '10');
+      }
+      if (tab === 'loans') await userEvent.click(await screen.findByRole('button', { name: 'Loans' }));
+      await screen.findByRole('table');
+      return view;
+    };
+    const name = new RegExp(`^${button}$`, 'i');
+
+    const { unmount } = await openTab(ALL_CODES.filter((c) => c !== code));
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    unmount();
+
+    await openTab(['org_unit.read', code]);
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
   });
 
   // #561: OrgChart reads the hierarchy from its own key, orgKeys.tree, which used

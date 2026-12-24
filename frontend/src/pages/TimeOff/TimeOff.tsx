@@ -5,7 +5,8 @@
  * splitting the two would mean they visit one screen to ask and another to
  * answer. The queue is simply absent for someone without `timeoff.approve`,
  * so the page is the whole feature for them rather than a stripped version of
- * a manager's page.
+ * a manager's page. The same person can name someone else in the form, which
+ * records that absence (a sick call) instead of requesting one.
  *
  * WHY "REFLECTED IN THE SCHEDULE" IS SHOWN. An approved request is not yet
  * time off: approval writes an unavailability row, and only a schedule
@@ -19,8 +20,12 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
+import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useTimeOffQuery, useTimeOffMutations } from '../../hooks/useTimeOff';
 import type { TimeOffRequest } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -36,30 +41,45 @@ const STATUS_BADGE: Record<string, string> = {
 
 const TYPES = ['vacation', 'sick', 'personal', 'other'] as const;
 
+const describeShift = (s: NonNullable<TimeOffRequest['uncoveredShifts']>[number]): string =>
+  `${s.date} ${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)} ${s.departmentName}`;
 
 const TimeOff: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const canApprove = (user?.permissions ?? []).includes('timeoff.approve');
+  const canApprove = can(user, 'timeoff.approve');
+  const canRecord = canApprove && can(user, 'employee.read');
 
+  const [personId, setPersonId] = useState('');
   const [startDate, setStartDate] = useState(todayIso());
   const [endDate, setEndDate] = useState(todayIso());
   const [type, setType] = useState<(typeof TYPES)[number]>('vacation');
   const [reason, setReason] = useState('');
+  /** The absence this visit approved or recorded last, with the shifts it left open. */
+  const [approved, setApproved] = useState<TimeOffRequest | null>(null);
 
+  const people = usePeopleQuery({ enabled: canRecord });
   const mine = useTimeOffQuery(user?.id ? { userId: Number(user.id) } : {});
   // Only asked for by someone who can act on it: a queue nobody may decide is
   // a list of other people's private business.
   const queue = useTimeOffQuery({ status: 'pending' }, canApprove);
   const { request, approve, reject, cancel } = useTimeOffMutations();
 
+  /** Opens the staffing of a shift on the shifts page. */
+  const staffingPath = (shiftId: number) => `/shifts?staff=${shiftId}`;
+
+  const showApproved = ({ data }: { data?: TimeOffRequest }) =>
+    setApproved(data?.status === 'approved' ? data : null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const userId = personId ? Number(personId) : undefined;
     await act(
-      request.mutateAsync({ startDate, endDate, type, reason: reason || undefined }).then(() => {
+      request.mutateAsync({ userId, startDate, endDate, type, reason: reason || undefined }).then((response) => {
+        setPersonId('');
         setReason('');
+        showApproved(response);
       })
     );
   };
@@ -80,7 +100,42 @@ const TimeOff: React.FC = () => {
         </div>
       )}
 
+      {approved && (
+        <div className="alert alert-info" role="status">
+          {t('timeOff.absenceApproved', { period: period(approved) })}
+          {!!approved.uncoveredShifts?.length && (
+            <>
+              {' '}
+              {t('timeOff.toCover')}
+              <ul className="mb-0">
+                {approved.uncoveredShifts.map((s) => (
+                  <li key={s.shiftId}>
+                    <Link to={staffingPath(s.shiftId)}>
+                      {describeShift(s)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+
       <form className="row g-2 align-items-end mb-4" onSubmit={submit}>
+        {canRecord && (
+          <div className="col-auto">
+            <label className="form-label" htmlFor="timeoff-person">{t('timeOff.person')}</label>
+            <select
+              id="timeoff-person"
+              className="form-select"
+              value={personId}
+              onChange={(e) => setPersonId(e.target.value)}
+            >
+              <option value="">{t('timeOff.myself')}</option>
+              <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
+            </select>
+          </div>
+        )}
         <div className="col-auto">
           <label className="form-label" htmlFor="timeoff-from">{t('timeOff.from')}</label>
           <input
@@ -127,7 +182,7 @@ const TimeOff: React.FC = () => {
         </div>
         <div className="col-auto">
           <button type="submit" className="btn btn-primary" disabled={request.isPending}>
-            {t('timeOff.request')}
+            {personId ? t('timeOff.recordAbsence') : t('timeOff.request')}
           </button>
         </div>
       </form>
@@ -229,7 +284,7 @@ const TimeOff: React.FC = () => {
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-success"
-                            onClick={() => act(approve.mutateAsync({ id: r.id }))}
+                            onClick={() => act(approve.mutateAsync({ id: r.id }).then(showApproved))}
                             disabled={approve.isPending}
                           >
                             {t('timeOff.approve')}

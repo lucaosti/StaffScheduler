@@ -90,6 +90,8 @@ interface Probe {
 
 const D1 = '2031-03-03';
 const D2 = '2031-03-30';
+/** A day without shifts, so that recording an absence changes nothing the other probes use. */
+const ABSENT = '2032-01-05';
 
 /**
  * Cross-unit probes: unit B's ids, as the Manager scoped to unit A. Every `unit`
@@ -195,6 +197,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'POST /schedules/{id}/replan-proposals/{proposalId}/apply': [{ ...sched({ proposalId: 1 }), body: {} }],
     'POST /schedules/{id}/replan-proposals/{proposalId}/reject': [{ ...sched({ proposalId: 1 }), body: {} }],
     'GET /schedules/{id}/shifts': [sched()],
+    'POST /schedules/{id}/shifts/from-template': [
+      { ...sched(), body: { templateId: f.templateA, startDate: D1, endDate: D2, daysOfWeek: [1] } },
+      { params: { id: f.schedA }, body: { templateId: f.templateB, startDate: D1, endDate: D2, daysOfWeek: [1] } },
+    ],
     'GET /schedules/department/{departmentId}': [{ params: { departmentId: f.deptB } }],
     'GET /schedules/user/{userId}': [{ params: { userId: f.empB } }],
 
@@ -209,6 +215,11 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /shifts/schedule/{scheduleId}': [{ params: { scheduleId: f.schedB } }],
     'GET /shifts/staffing-suggestion': [{ query: { departmentId: f.deptB, date: D1, startTime: '09:00', endTime: '17:00' } }],
 
+    'POST /time-off': [
+      { body: { userId: f.empB, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
+      { as: 'employee', body: { userId: f.empB, startDate: ABSENT, endDate: ABSENT, type: 'sick' }, status: 403 },
+      { as: 'delegatee', body: { userId: f.empB, startDate: ABSENT, endDate: ABSENT, type: 'sick' } },
+    ],
     'GET /time-off/{id}': [{ params: { id: f.toB } }],
     'POST /time-off/{id}/approve': [{ params: { id: f.toB }, body: {} }],
     'POST /time-off/{id}/reject': [{ params: { id: f.toB }, body: {} }],
@@ -297,6 +308,7 @@ const unassignedPersonProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['POST /employees/{id}/skills', { params: { id: f.loose }, body: { skillId: f.skill, proficiencyLevel: 3 } }],
   ['POST /on-call/periods/{id}/assign', { params: { id: f.onCallA }, body: { userId: f.loose } }],
   ['POST /assignments', { body: { shiftId: f.shiftA2, userId: f.loose } }],
+  ['POST /time-off', { body: { userId: f.loose, startDate: ABSENT, endDate: ABSENT } }],
   ['POST /employee-pairings', { body: { userId: f.empA, otherUserId: f.loose, kind: 'requires' } }],
   ['GET /employees/{id}', { params: { id: f.loose } }],
 ];
@@ -327,6 +339,7 @@ const inUnitProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['GET /assignments/{id}', { params: { id: f.asgA }, status: 200 }],
   ['GET /employees/{id}', { params: { id: f.empA }, status: 200 }],
   ['GET /time-off/{id}', { params: { id: f.toA }, status: 200 }],
+  ['POST /time-off', { body: { userId: f.empA, startDate: ABSENT, endDate: ABSENT, type: 'sick' }, status: 201 }],
   ['GET /shift-swap/{id}', { params: { id: f.swapA }, status: 200 }],
   ['GET /reports/hours-worked', { query: { startDate: D1, endDate: D2, departmentId: f.deptA }, status: 200 }],
   // A person who belongs nowhere may be placed in one's own unit.

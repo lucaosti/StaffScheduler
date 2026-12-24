@@ -9,6 +9,7 @@
  * real audit_logs table INSERT in the mock pool.
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { AuditLogService } from '../services/AuditLogService';
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -25,6 +26,7 @@ jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
     checkConflicts: jest.fn().mockResolvedValue([]),
     checkUserAvailability: jest.fn().mockResolvedValue(true),
+    canTake: jest.fn().mockResolvedValue(true),
   })),
 }));
 
@@ -43,7 +45,8 @@ const auditSpy = () =>
 
 const makeSimplePool = () => {
   const execute = jest.fn();
-  return { pool: { execute, getConnection: jest.fn() } as never, execute };
+  const conn = { execute, beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
+  return { pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never, execute };
 };
 
 const makeConnPool = () => {
@@ -207,9 +210,8 @@ describe('TimeOffService — audit log', () => {
 
   it('cancel writes time_off.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[timeOffRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[timeOffRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new TimeOffService(pool);
     await service.cancel(1, 7);
@@ -227,19 +229,17 @@ describe('TimeOffService — audit log', () => {
     execute
       .mockResolvedValueOnce([[timeOffRow()], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // wouldBeFinalStep: getPendingApprovalById
-      .mockResolvedValueOnce([[], null] as Tuple); // wouldBeFinalStep: next-step lookup -> none (final)
+      .mockResolvedValueOnce([[timeOffRow({ status: 'approved', unavailability_id: 555 })], null] as Tuple); // final getById
     conn.execute
-      .mockResolvedValueOnce([[timeOffRow()], null] as Tuple) // SELECT ... FOR UPDATE
-      .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
-      .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple); // INSERT user_unavailability
-    execute
-      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // getPendingApprovalById (pre)
+      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
-      .mockResolvedValueOnce([[pendingApprovalRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // UPDATE time_off_requests
-    execute.mockResolvedValueOnce([[timeOffRow({ status: 'approved', unavailability_id: 555 })], null] as Tuple); // final getById
+      .mockResolvedValueOnce([[pendingApprovalRow({ status: 'approved' })], null] as Tuple) // post-decision fetch
+      .mockResolvedValueOnce([[timeOffRow()], null] as Tuple) // SELECT ... FOR UPDATE
+      .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
+      .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
     await service.approve(1, 99, 'OK');
@@ -264,13 +264,13 @@ describe('ShiftSwapService — audit log', () => {
   afterEach(() => spy.mockRestore());
 
   it('create writes shift_swap.create audit', async () => {
-    const { pool, execute, conn } = makeConnPool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute
+    const { pool, execute } = makeSimplePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null] as Tuple)
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple);
-    execute.mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
+      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
+      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple)
+      .mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
 
     const service = new ShiftSwapService(pool);
     await service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 });
@@ -308,9 +308,8 @@ describe('ShiftSwapService — audit log', () => {
 
   it('cancel writes shift_swap.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[swapRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[swapRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new ShiftSwapService(pool);
     await service.cancel(1, 7);
@@ -336,9 +335,8 @@ describe('EmployeeLoanService — audit log', () => {
 
   it('cancel writes loan.cancel audit', async () => {
     const { pool, execute } = makeSimplePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
-      .mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[loanRow({ id: 1, status: 'cancelled' })], null] as Tuple);
 
     const service = new EmployeeLoanService(pool);
     await service.cancel(1, 99);

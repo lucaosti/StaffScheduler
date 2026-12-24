@@ -14,13 +14,16 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
 import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
+import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
+import { DecisionAuthority } from './access/DecisionAuthority';
 
 /** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
 export interface PendingApprovalEntityRef {
@@ -40,6 +43,20 @@ export interface DecidePendingApprovalResult {
 }
 
 const AUTO_APPROVAL_NOTE = 'auto-approved (the requester is the approver)';
+
+const REQUEST_NAMES: Record<keyof PendingApprovalEntityRef, string> = {
+  timeOffRequestId: 'Time-off request',
+  employeeLoanId: 'Loan request',
+  shiftSwapRequestId: 'Shift swap request',
+  policyExceptionId: 'Policy exception request',
+};
+
+const REQUEST_COLUMNS: Record<keyof PendingApprovalEntityRef, string> = {
+  timeOffRequestId: 'time_off_request_id',
+  employeeLoanId: 'employee_loan_id',
+  shiftSwapRequestId: 'shift_swap_request_id',
+  policyExceptionId: 'policy_exception_id',
+};
 
 const mapPendingApprovalRow = (r: any): PendingApproval => ({
   id: r.id,
@@ -65,14 +82,18 @@ const mapPendingApprovalRow = (r: any): PendingApproval => ({
 export class ApprovalDecisionService {
   private resolution: ApproverResolutionService;
   private webhooks: WebhookService;
+  private authority: DecisionAuthority;
+  private notifications: NotificationService;
 
   constructor(private pool: Pool) {
     this.resolution = new ApproverResolutionService(pool);
     this.webhooks = new WebhookService(pool);
+    this.authority = new DecisionAuthority(pool);
+    this.notifications = new NotificationService(pool);
   }
 
-  async getPendingApprovalById(id: number): Promise<PendingApproval | null> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async getPendingApprovalById(id: number, db: Pool | PoolConnection = this.pool): Promise<PendingApproval | null> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       'SELECT * FROM pending_approvals WHERE id = ? LIMIT 1',
       [id]
     );
@@ -86,8 +107,11 @@ export class ApprovalDecisionService {
    * (defaulting `assigned_to_user_id` to that unit's head so it's
    * immediately actionable without requiring an explicit "keep" action).
    * Otherwise resolves a single person exactly as `resolveStepApprover` does.
-   * Returns null when a person-scoped step resolves to nobody (caller should
-   * skip creating an approval gate in that case, matching existing behavior).
+   * Returns null when the step resolves to nobody: the caller must refuse or
+   * undo, since a request without an open step can never be decided.
+   *
+   * The step and the notice to its approver are saved together, in the
+   * caller's transaction when there is one.
    *
    * `autoApprove` is the one evaluation of `autoApproveForOwner`, for every
    * step of every request type; the caller hands it to `approveOwnStep`.
@@ -96,21 +120,46 @@ export class ApprovalDecisionService {
     workflowId: number,
     step: ApprovalStep,
     entityRef: PendingApprovalEntityRef,
-    ctx: ResolveContext
+    ctx: ResolveContext,
+    conn?: PoolConnection
   ): Promise<(PendingApproval & { autoApprove: boolean }) | null> {
-    let assignedToUserId: number | null;
-    let assignedToOrgUnitId: number | null = null;
+    const assignedToUserId = await this.resolution.resolveStepApprover(step, ctx, conn);
+    if (assignedToUserId === null) return null;
+    const isRequester = assignedToUserId === ctx.actorUserId;
 
-    if (step.approverScope === 'unit_structure') {
-      if (!ctx.orgUnitId) throw new ConflictError("A 'unit_structure' step requires an org unit context");
-      assignedToOrgUnitId = ctx.orgUnitId;
-      assignedToUserId = await this.resolution.findUnitManager(ctx.orgUnitId);
-    } else {
-      assignedToUserId = await this.resolution.resolveStepApprover(step, ctx);
-      if (assignedToUserId === null) return null;
-    }
+    const open = async (db: PoolConnection): Promise<PendingApproval | null> => {
+      const id = await this.insertPendingApproval(db, entityRef, {
+        workflowId,
+        stepId: step.id,
+        stepOrder: step.stepOrder,
+        assignedToUserId,
+        assignedToOrgUnitId: step.approverScope === 'unit_structure' ? ctx.orgUnitId! : null,
+      });
+      if (!isRequester) await this.notifyApprover(db, assignedToUserId, entityRef);
+      return this.getPendingApprovalById(id, db);
+    };
+    const created = await (conn ? open(conn) : withTransaction(this.pool, open));
+    return created && { ...created, autoApprove: step.autoApproveForOwner && isRequester };
+  }
 
-    const [result] = await this.pool.execute<ResultSetHeader>(
+  /** Tells `userId` that a step now waits for them. */
+  private async notifyApprover(conn: PoolConnection, userId: number, entityRef: PendingApprovalEntityRef): Promise<void> {
+    const [[kind, id]] = Object.entries(entityRef) as Array<[keyof PendingApprovalEntityRef, number]>;
+    await this.notifications.notifyWithin(conn, {
+      userId,
+      type: 'approval.requested',
+      title: 'Approval requested',
+      body: `${REQUEST_NAMES[kind]} #${id} is waiting for your decision.`,
+      link: '/approvals/pending',
+    });
+  }
+
+  private async insertPendingApproval(
+    conn: PoolConnection,
+    entityRef: PendingApprovalEntityRef,
+    row: Pick<PendingApproval, 'workflowId' | 'stepId' | 'stepOrder' | 'assignedToUserId' | 'assignedToOrgUnitId'>
+  ): Promise<number> {
+    const [result] = await conn.execute<ResultSetHeader>(
       `INSERT INTO pending_approvals
          (time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
           workflow_id, step_id, step_order, assigned_to_user_id, assigned_to_org_unit_id, status)
@@ -120,15 +169,14 @@ export class ApprovalDecisionService {
         entityRef.employeeLoanId ?? null,
         entityRef.shiftSwapRequestId ?? null,
         entityRef.policyExceptionId ?? null,
-        workflowId,
-        step.id,
-        step.stepOrder,
-        assignedToUserId,
-        assignedToOrgUnitId,
+        row.workflowId,
+        row.stepId,
+        row.stepOrder,
+        row.assignedToUserId,
+        row.assignedToOrgUnitId,
       ]
     );
-    const created = await this.getPendingApprovalById(result.insertId);
-    return created && { ...created, autoApprove: step.autoApproveForOwner && assignedToUserId === ctx.actorUserId };
+    return result.insertId;
   }
 
   /**
@@ -147,18 +195,6 @@ export class ApprovalDecisionService {
       logger.info(`Auto-approval not applied, request left pending: ${error.message}`);
       return request;
     }
-  }
-
-  private async isAuthorizedToDecide(pa: PendingApproval, userId: number): Promise<boolean> {
-    if (pa.assignedToUserId === userId) return true;
-    if (pa.openToStructure && pa.assignedToOrgUnitId !== null) {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 1 FROM user_org_units WHERE user_id = ? AND org_unit_id = ? LIMIT 1`,
-        [userId, pa.assignedToOrgUnitId]
-      );
-      return rows.length > 0;
-    }
-    return false;
   }
 
   /** The user who originally filed the entity this pending approval decides. */
@@ -181,11 +217,10 @@ export class ApprovalDecisionService {
 
   /**
    * Who may see a decision's chain of command: broader than who may decide
-   * it — the proposer, the current assignee, whoever already decided it, and
-   * (unlike isAuthorizedToDecide) every member of the assigned structure
-   * regardless of whether it has been opened to the whole team yet, since
-   * "who is this decision with" is exactly what an affected team member
-   * needs to see.
+   * it — the proposer, whoever may or did decide it, and every member of the
+   * assigned structure regardless of whether it has been opened to the whole
+   * team yet, since "who is this decision with" is exactly what an affected
+   * team member needs to see.
    */
   private async isAuthorizedToViewChain(pa: PendingApproval, userId: number): Promise<boolean> {
     if (pa.assignedToUserId === userId || pa.decidedByUserId === userId) return true;
@@ -196,7 +231,7 @@ export class ApprovalDecisionService {
       );
       if (rows.length > 0) return true;
     }
-    return (await this.getProposerUserId(pa)) === userId;
+    return (await this.getProposerUserId(pa)) === userId || this.authority.mayDecide(pa, userId);
   }
 
   private entityRefFromPendingApproval(pa: PendingApproval): PendingApprovalEntityRef {
@@ -208,30 +243,17 @@ export class ApprovalDecisionService {
   }
 
   /**
-   * Read-only check for whether approving this pending approval would be
-   * the workflow's last step (no mutation — safe to call before doing any
-   * entity-specific validation that must not run if a compliance/business
-   * check should block the decision from ever committing).
-   */
-  async wouldBeFinalStep(pendingApprovalId: number): Promise<boolean> {
-    const pa = await this.getPendingApprovalById(pendingApprovalId);
-    if (!pa) throw new NotFoundError('Pending approval not found');
-    const [nextRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id FROM approval_steps WHERE workflow_id = ? AND step_order > ? ORDER BY step_order ASC LIMIT 1`,
-      [pa.workflowId, pa.stepOrder]
-    );
-    return nextRows.length === 0;
-  }
-
-  /**
-   * Decides a pending_approvals row: authorizes the caller (either the
-   * current assignee, or any member of the structure when opened), guards
-   * the status transition against a race the same way
-   * AssignmentOrchestrator already does (WHERE status='pending' on the
-   * UPDATE itself), and — on approval — advances to
-   * the workflow's next step if one exists. Callers (TimeOffService,
-   * EmployeeLoanService, ShiftSwapService, PolicyExceptionService) apply their
-   * own entity-specific side effects only when `isFinalStep` is true.
+   * Decides a pending_approvals row: authorizes the caller (DecisionAuthority)
+   * and, on approval, opens the workflow's next step if one exists. Callers
+   * apply their own entity-specific side effects only when `isFinalStep` is
+   * true.
+   *
+   * Runs in the caller's transaction, so a side effect or a next step that
+   * cannot be applied takes the decision back with it. The row is locked: of
+   * two people deciding at once, the second waits and is refused. Callers lock
+   * their entity row only after this call, always in that order. Every read here
+   * uses `conn`: one that took a second connection from the pool would let as
+   * many decisions as the pool has connections wait for each other forever.
    *
    * `resolveNextStepCtx` supplies the ResolveContext for the next step, if
    * any — entity-specific (e.g. re-deriving the proposer's org unit).
@@ -246,66 +268,64 @@ export class ApprovalDecisionService {
    * webhook.decided event fires for that decision, not an error.
    */
   async decidePendingApproval(
+    conn: PoolConnection,
     pendingApprovalId: number,
     userId: number,
     decision: 'approved' | 'rejected',
     note: string | null,
-    resolveNextStepCtx: (pa: PendingApproval) => Promise<ResolveContext>,
+    resolveNextStepCtx: (conn: PoolConnection) => Promise<ResolveContext>,
     organizationName?: string | null
   ): Promise<DecidePendingApprovalResult> {
-    const pa = await this.getPendingApprovalById(pendingApprovalId);
-    if (!pa) throw new NotFoundError('Pending approval not found');
+    const [locked] = await conn.execute<RowDataPacket[]>(
+      'SELECT * FROM pending_approvals WHERE id = ? FOR UPDATE',
+      [pendingApprovalId]
+    );
+    if (locked.length === 0) throw new NotFoundError('Pending approval not found');
+    const pa = mapPendingApprovalRow(locked[0]);
 
-    const authorized = await this.isAuthorizedToDecide(pa, userId);
-    if (!authorized) throw new ForbiddenError('Not authorized to act on this pending approval');
+    if (pa.status !== 'pending') throw new ConflictError(`Pending approval is already ${pa.status}`);
+    if (!(await this.authority.mayDecide(pa, userId, conn))) {
+      throw new ForbiddenError('Not authorized to act on this pending approval');
+    }
 
-    // Derive the target status through the state machine — the single authority
-    // on legal approval transitions — rather than writing the literal here. A
-    // row not in 'pending' cannot be decided (nextState throws), and the
-    // WHERE-status guard below is the concurrency backstop for the same rule.
-    const targetStatus = nextState('pending', actionForDecision(decision));
-    const [result] = await this.pool.execute<ResultSetHeader>(
+    const targetStatus = nextState(pa.status, actionForDecision(decision));
+    await conn.execute(
       `UPDATE pending_approvals
           SET status = ?, decided_at = CURRENT_TIMESTAMP, decision_note = ?,
               decided_by_user_id = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND status = 'pending'`,
       [targetStatus, note, userId, pendingApprovalId]
     );
-    if (result.affectedRows === 0) {
-      const current = await this.getPendingApprovalById(pendingApprovalId);
-      throw new ConflictError(`Pending approval is already ${current?.status ?? pa.status}`);
-    }
 
     // One event per decision, regardless of entity type (time off, employee
     // loan, shift swap, policy exception all route through this one method) or
     // whether it's the final step of a multi-step workflow — a webhook
     // subscriber cares that a decision was made, not how many more steps
-    // remain. Best-effort, same as ScheduleService/AssignmentService.
-    // `organizationName` is caller-supplied (see this method's header) —
-    // omitted, dispatch is silently skipped rather than looked up here.
+    // remain. Queued on the same connection, so a decision taken back is not
+    // announced. `organizationName` is caller-supplied (see this method's
+    // header) — omitted, dispatch is skipped rather than looked up here.
     if (organizationName) {
-      this.webhooks
-        .dispatch(organizationName, 'approval.decided', {
-          pendingApprovalId,
-          decision,
-          decidedBy: userId,
-        })
-        .catch((err) => logger.warn('Webhook dispatch failed for approval.decided', { error: err }));
+      await this.webhooks.dispatch(
+        organizationName,
+        'approval.decided',
+        { pendingApprovalId, decision, decidedBy: userId },
+        conn
+      );
     }
 
     if (decision === 'rejected') {
-      const updated = await this.getPendingApprovalById(pendingApprovalId);
+      const updated = await this.getPendingApprovalById(pendingApprovalId, conn);
       return { pendingApproval: updated!, decision: 'rejected', isFinalStep: true };
     }
 
-    const [nextRows] = await this.pool.execute<RowDataPacket[]>(
+    const [nextRows] = await conn.execute<RowDataPacket[]>(
       `SELECT id, workflow_id, step_order, approver_scope, approver_role_id,
               approver_user_id, approver_permission_code, auto_approve_for_owner, escalate_after_hours
          FROM approval_steps WHERE workflow_id = ? AND step_order > ? ORDER BY step_order ASC LIMIT 1`,
       [pa.workflowId, pa.stepOrder]
     );
     if (nextRows.length === 0) {
-      const updated = await this.getPendingApprovalById(pendingApprovalId);
+      const updated = await this.getPendingApprovalById(pendingApprovalId, conn);
       return { pendingApproval: updated!, decision: 'approved', isFinalStep: true };
     }
 
@@ -321,10 +341,42 @@ export class ApprovalDecisionService {
       autoApproveForOwner: Boolean(r.auto_approve_for_owner),
       escalateAfterHours: r.escalate_after_hours ?? null,
     };
-    const nextCtx = await resolveNextStepCtx(pa);
-    const next = await this.createPendingApprovalForStep(pa.workflowId, nextStep, this.entityRefFromPendingApproval(pa), nextCtx);
-    const updated = await this.getPendingApprovalById(pendingApprovalId);
-    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false, autoApproveNext: next?.autoApprove };
+    const nextCtx = await resolveNextStepCtx(conn);
+    const next = await this.createPendingApprovalForStep(
+      pa.workflowId,
+      nextStep,
+      this.entityRefFromPendingApproval(pa),
+      nextCtx,
+      conn
+    );
+    if (!next) {
+      throw new ConflictError(
+        'No approver could be resolved for the next step of this request. Ask an administrator to fix the approval workflow or the assignment.'
+      );
+    }
+    const updated = await this.getPendingApprovalById(pendingApprovalId, conn);
+    return { pendingApproval: updated!, decision: 'approved', isFinalStep: false, autoApproveNext: next.autoApprove };
+  }
+
+  /**
+   * Cancels a request together with its open step. `cancelSql` is the guarded
+   * update of the request itself; when it matches no row nothing changes and
+   * the answer is false. The steps are locked first, in the order a decision
+   * locks, so that the two wait for each other instead of deadlocking.
+   */
+  async cancelRequest(entityRef: PendingApprovalEntityRef, cancelSql: string, params: number[]): Promise<boolean> {
+    const [[key, entityId]] = Object.entries(entityRef) as Array<[keyof PendingApprovalEntityRef, number]>;
+    const ofRequest = `${REQUEST_COLUMNS[key]} = ?`;
+    return withTransaction(this.pool, async (conn) => {
+      await conn.execute(`SELECT id FROM pending_approvals WHERE ${ofRequest} FOR UPDATE`, [entityId]);
+      const [cancelled] = await conn.execute<ResultSetHeader>(cancelSql, params);
+      if (cancelled.affectedRows === 0) return false;
+      await conn.execute(`UPDATE pending_approvals SET status = ? WHERE ${ofRequest} AND status = 'pending'`, [
+        nextState('pending', 'skip'),
+        entityId,
+      ]);
+      return true;
+    });
   }
 
   /** Verifies `headUserId` really is the head of the structure this decision is assigned to. */
@@ -375,16 +427,19 @@ export class ApprovalDecisionService {
     );
     if (memberRows.length === 0) throw new ValidationError('targetUserId must be a member of the structure');
 
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE pending_approvals SET assigned_to_user_id = ?, open_to_structure = FALSE WHERE id = ? AND status = 'pending'`,
-      [targetUserId, pendingApprovalId]
-    );
-    if (result.affectedRows === 0) throw new ConflictError('Cannot reassign a decision that was decided concurrently');
-    await this.pool.execute(
-      `INSERT INTO decision_reassignments (pending_approval_id, action, actor_user_id, target_user_id)
-       VALUES (?, 'delegated_to_person', ?, ?)`,
-      [pendingApprovalId, headUserId, targetUserId]
-    );
+    await withTransaction(this.pool, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE pending_approvals SET assigned_to_user_id = ?, open_to_structure = FALSE WHERE id = ? AND status = 'pending'`,
+        [targetUserId, pendingApprovalId]
+      );
+      if (result.affectedRows === 0) throw new ConflictError('Cannot reassign a decision that was decided concurrently');
+      await conn.execute(
+        `INSERT INTO decision_reassignments (pending_approval_id, action, actor_user_id, target_user_id)
+         VALUES (?, 'delegated_to_person', ?, ?)`,
+        [pendingApprovalId, headUserId, targetUserId]
+      );
+      if (targetUserId !== headUserId) await this.notifyApprover(conn, targetUserId, this.entityRefFromPendingApproval(pa));
+    });
     return (await this.getPendingApprovalById(pendingApprovalId))!;
   }
 
@@ -479,28 +534,24 @@ export class ApprovalDecisionService {
   }
 
   /**
-   * Processes all overdue pending_approvals: marks them as 'escalated' and
-   * attempts to find the next approver by walking up the org-unit manager
-   * chain from the current assigned-to user. A new pending_approval row is
-   * created for the escalated approver when one is found.
+   * Hands every overdue pending_approvals row to the manager of its assignee's
+   * unit: the row becomes 'escalated' and a new one opens for that manager. A
+   * row whose assignee has no manager above stays pending, since escalating it
+   * would leave nobody to decide.
    *
-   * Returns a summary of each escalated item. Designed to be called from a
-   * scheduled job (cron) or a manual POST endpoint.
+   * Each row is its own transaction, and the successor is opened only when the
+   * guarded UPDATE took effect, so a parallel run or a decision in between
+   * cannot produce a second one.
    */
   async processEscalations(): Promise<{
     escalated: number;
-    items: Array<{ pendingApprovalId: number; entityRef: PendingApprovalEntityRef; escalatedToUserId: number | null }>;
+    items: Array<{ pendingApprovalId: number; entityRef: PendingApprovalEntityRef; escalatedToUserId: number }>;
   }> {
-    // Find all pending approvals whose escalate_after_hours window has expired.
-    const [overdueRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT pa.id, pa.time_off_request_id, pa.employee_loan_id,
-              pa.shift_swap_request_id, pa.policy_exception_id, pa.workflow_id, pa.step_id, pa.step_order,
-              pa.assigned_to_user_id,
-              ast.escalate_after_hours,
-              u.id AS manager_id
+    const [overdue] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT pa.*, u.id AS manager_id
          FROM pending_approvals pa
          JOIN approval_steps ast ON ast.id = pa.step_id
-         LEFT JOIN users u ON u.id = (
+         JOIN users u ON u.id = (
            SELECT ou.manager_user_id
              FROM user_org_units uou
              JOIN org_units ou ON ou.id = uou.org_unit_id
@@ -512,72 +563,34 @@ export class ApprovalDecisionService {
          )
         WHERE pa.status = 'pending'
           AND ast.escalate_after_hours IS NOT NULL
-          AND DATE_ADD(pa.created_at, INTERVAL ast.escalate_after_hours HOUR) < NOW()`,
-      []
+          AND DATE_ADD(pa.created_at, INTERVAL ast.escalate_after_hours HOUR) < NOW()`
     );
 
-    const rows = overdueRows as any[];
-    if (rows.length === 0) {
-      return { escalated: 0, items: [] };
-    }
-
-    const entityRefOf = (row: any): PendingApprovalEntityRef => {
-      if (row.time_off_request_id !== null) return { timeOffRequestId: row.time_off_request_id };
-      if (row.employee_loan_id !== null) return { employeeLoanId: row.employee_loan_id };
-      if (row.shift_swap_request_id !== null) return { shiftSwapRequestId: row.shift_swap_request_id };
-      return { policyExceptionId: row.policy_exception_id };
-    };
-
-    const items: Array<{ pendingApprovalId: number; entityRef: PendingApprovalEntityRef; escalatedToUserId: number | null }> =
-      rows.map((row) => ({
-        pendingApprovalId: row.id as number,
-        entityRef: entityRefOf(row),
-        escalatedToUserId: (row.manager_id as number | null) ?? null,
-      }));
-
-    // Batch UPDATE — mark all overdue items escalated in one statement. The
-    // target status comes from the state machine (the single authority on legal
-    // transitions) rather than a literal; the WHERE-status guard keeps the same
-    // rule under concurrency.
-    const escalatedStatus = nextState('pending', 'escalate');
-    const paIds = items.map((i) => i.pendingApprovalId);
-    const placeholders = paIds.map(() => '?').join(', ');
-    await this.pool.execute(
-      `UPDATE pending_approvals
-          SET status = ?, escalated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-        WHERE id IN (${placeholders}) AND status = 'pending'`,
-      [escalatedStatus, ...paIds]
-    );
-
-    // Batch INSERT — one row per item that has an identified manager. All
-    // entity FK columns are always included (one set, the others NULL) so
-    // every row shares the same column list regardless of entity type.
-    const escalatable = rows.filter((r) => (r.manager_id as number | null) !== null);
-    if (escalatable.length > 0) {
-      const insertPlaceholders = escalatable.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, \'pending\')').join(', ');
-      const insertValues = escalatable.flatMap((r) => {
-        const ref = entityRefOf(r);
-        return [
-          ref.timeOffRequestId ?? null,
-          ref.employeeLoanId ?? null,
-          ref.shiftSwapRequestId ?? null,
-          ref.policyExceptionId ?? null,
-          r.workflow_id,
-          r.step_id,
-          r.step_order,
-          r.manager_id,
-        ];
+    const items = [];
+    for (const row of overdue) {
+      const pa = mapPendingApprovalRow(row);
+      const entityRef = this.entityRefFromPendingApproval(pa);
+      const escalatedToUserId = row.manager_id as number;
+      const escalated = await withTransaction(this.pool, async (conn) => {
+        const [result] = await conn.execute<ResultSetHeader>(
+          `UPDATE pending_approvals
+              SET status = ?, escalated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status = 'pending'`,
+          [nextState('pending', 'escalate'), pa.id]
+        );
+        if (result.affectedRows === 0) return false;
+        await this.insertPendingApproval(conn, entityRef, {
+          ...pa,
+          assignedToUserId: escalatedToUserId,
+          assignedToOrgUnitId: null,
+        });
+        await this.notifyApprover(conn, escalatedToUserId, entityRef);
+        return true;
       });
-      await this.pool.execute(
-        `INSERT INTO pending_approvals
-           (time_off_request_id, employee_loan_id, shift_swap_request_id, policy_exception_id,
-            workflow_id, step_id, step_order, assigned_to_user_id, status)
-         VALUES ${insertPlaceholders}`,
-        insertValues
-      );
+      if (escalated) items.push({ pendingApprovalId: pa.id, entityRef, escalatedToUserId });
     }
 
-    logger.info(`Escalation run: ${items.length} pending approval(s) escalated`);
+    if (items.length > 0) logger.info(`Escalation run: ${items.length} pending approval(s) escalated`);
     return { escalated: items.length, items };
   }
 }

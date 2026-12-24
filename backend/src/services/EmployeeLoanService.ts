@@ -20,6 +20,7 @@
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
@@ -301,35 +302,36 @@ export class EmployeeLoanService {
     }
     const pendingApprovalId = await this.findPendingApprovalId(id);
     if (pendingApprovalId === null) throw new ConflictError('No pending approval found for this loan');
-    const decision = await this.decisions.decidePendingApproval(
-      pendingApprovalId,
-      reviewerId,
-      'approved',
-      notes,
-      async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-      organizationName
-    );
+    const decision = await withTransaction(this.pool, async (conn) => {
+      const result = await this.decisions.decidePendingApproval(
+        conn,
+        pendingApprovalId,
+        reviewerId,
+        'approved',
+        notes,
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
+        organizationName
+      );
+      if (!result.isFinalStep) return result;
+      const [res] = await conn.execute<ResultSetHeader>(
+        `UPDATE employee_loans
+            SET status = 'approved',
+                approver_user_id = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                review_notes = ?
+          WHERE id = ? AND status = 'pending'`,
+        [reviewerId, notes, id]
+      );
+      if (res.affectedRows === 0) throw new ConflictError('Cannot approve a loan that is no longer pending');
+      return result;
+    });
+    const refreshed = await this.getById(id);
+    if (!refreshed) throw new Error('Failed to refresh loan');
     if (!decision.isFinalStep) {
-      const refreshed = await this.getById(id);
-      if (!refreshed) throw new Error('Failed to refresh loan');
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
         this.approve(id, existing.requestedBy, note, organizationName)
       );
     }
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE employee_loans
-          SET status = 'approved',
-              approver_user_id = ?,
-              reviewed_at = CURRENT_TIMESTAMP,
-              review_notes = ?
-        WHERE id = ? AND status = 'pending'`,
-      [reviewerId, notes, id]
-    );
-    if (res.affectedRows === 0) {
-      throw new ConflictError(`Cannot approve loan in status '${existing.status}'`);
-    }
-    const refreshed = await this.getById(id);
-    if (!refreshed) throw new Error('Failed to refresh loan');
     logger.info(`Loan approved: id=${id} reviewer=${reviewerId}`);
     await this.audit.write({
       actorId: reviewerId,
@@ -362,26 +364,27 @@ export class EmployeeLoanService {
     }
     const pendingApprovalId = await this.findPendingApprovalId(id);
     if (pendingApprovalId === null) throw new ConflictError('No pending approval found for this loan');
-    await this.decisions.decidePendingApproval(
-      pendingApprovalId,
-      reviewerId,
-      'rejected',
-      notes,
-      async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
-      organizationName
-    );
-    const [res] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE employee_loans
-          SET status = 'rejected',
-              approver_user_id = ?,
-              reviewed_at = CURRENT_TIMESTAMP,
-              review_notes = ?
-        WHERE id = ? AND status = 'pending'`,
-      [reviewerId, notes, id]
-    );
-    if (res.affectedRows === 0) {
-      throw new ConflictError(`Cannot reject loan in status '${existing.status}'`);
-    }
+    await withTransaction(this.pool, async (conn) => {
+      await this.decisions.decidePendingApproval(
+        conn,
+        pendingApprovalId,
+        reviewerId,
+        'rejected',
+        notes,
+        async () => ({ actorUserId: existing.requestedBy, orgUnitId: existing.toOrgUnitId }),
+        organizationName
+      );
+      const [res] = await conn.execute<ResultSetHeader>(
+        `UPDATE employee_loans
+            SET status = 'rejected',
+                approver_user_id = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                review_notes = ?
+          WHERE id = ? AND status = 'pending'`,
+        [reviewerId, notes, id]
+      );
+      if (res.affectedRows === 0) throw new ConflictError('Cannot reject a loan that is no longer pending');
+    });
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to refresh loan');
     logger.info(`Loan rejected: id=${id} reviewer=${reviewerId}`);
@@ -404,13 +407,14 @@ export class EmployeeLoanService {
   }
 
   async cancel(id: number, requesterId: number): Promise<EmployeeLoan> {
-    const [res] = await this.pool.execute<ResultSetHeader>(
+    const cancelled = await this.decisions.cancelRequest(
+      { employeeLoanId: id },
       `UPDATE employee_loans
           SET status = 'cancelled'
         WHERE id = ? AND requested_by = ? AND status IN ('pending', 'approved')`,
       [id, requesterId]
     );
-    if (res.affectedRows === 0) {
+    if (!cancelled) {
       const existing = await this.getById(id);
       if (!existing) throw new NotFoundError('Loan not found');
       if (existing.requestedBy !== requesterId) throw new ForbiddenError('Forbidden');
@@ -429,7 +433,7 @@ export class EmployeeLoanService {
     return refreshed;
   }
 
-  /** Notify both unit managers and (when needed) the approver. */
+  /** Tells both unit managers, except the approver: they were told when the step opened. */
   private async fanOutNotifications(loan: EmployeeLoan): Promise<void> {
     const [units] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, manager_user_id FROM org_units WHERE id IN (?, ?)`,
@@ -440,7 +444,7 @@ export class EmployeeLoanService {
       const mgr = u.manager_user_id as number | null;
       if (mgr) targets.add(mgr);
     }
-    if (loan.approverUserId && loan.status === 'pending') targets.add(loan.approverUserId);
+    if (loan.approverUserId && loan.status === 'pending') targets.delete(loan.approverUserId);
 
     for (const userId of targets) {
       this.notifications.notifyAsync({

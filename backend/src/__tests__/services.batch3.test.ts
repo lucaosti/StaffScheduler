@@ -17,6 +17,7 @@
  * @author Luca Ostinelli
  */
 
+import { stubCancel } from './helpers/stubCancel';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { EmployeeService } from '../services/EmployeeService';
@@ -28,7 +29,7 @@ type Tuple = [unknown, unknown];
 const makePool = () => {
   const execute = jest.fn();
   const conn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -87,9 +88,8 @@ const loanPendingApprovalRow = (overrides: Record<string, unknown> = {}) => ({
 describe('PolicyExceptionService.cancel — null refresh', () => {
   it('throws Failed to refresh exception when getById returns null after cancel UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new PolicyExceptionService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Failed to refresh exception');
   });
@@ -116,7 +116,7 @@ describe('EmployeeLoanService.create — post-insert null', () => {
     execute
       .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple)        // membership in the lending unit
       .mockResolvedValueOnce([{ insertId: 10 }, null] as Tuple)  // INSERT loan
-      .mockResolvedValueOnce([[], null] as Tuple);               // getById → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new EmployeeLoanService(pool);
     // Approver resolution has its own suite; this pins only the post-insert null check.
     const { resolution } = svc as unknown as {
@@ -149,7 +149,7 @@ describe('EmployeeLoanService.approve — null paths', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
       .mockResolvedValueOnce([[loanPendingApprovalRow({ status: 'approved' })], null] as Tuple) // post-decision fetch
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE employee_loans
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.approve(1, 8)).rejects.toThrow('Failed to refresh loan');
   });
@@ -165,7 +165,7 @@ describe('EmployeeLoanService.reject — null refresh', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[loanPendingApprovalRow({ status: 'rejected' })], null] as Tuple) // post-decision fetch (rejected, no next-step lookup)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE employee_loans
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+      .mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.reject(1, 8)).rejects.toThrow('Failed to refresh loan');
   });
@@ -174,18 +174,16 @@ describe('EmployeeLoanService.reject — null refresh', () => {
 describe('EmployeeLoanService.cancel — null paths', () => {
   it('throws Loan not found when getById returns null after affectedRows=0', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple) // UPDATE cancel (0 rows)
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById → null
+    stubCancel(false);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Loan not found');
   });
 
   it('throws Failed to refresh loan when getById returns null after cancel UPDATE', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE cancel (1 row)
-      .mockResolvedValueOnce([[], null] as Tuple);                  // getById refresh → null
+    stubCancel(true);
+    execute.mockResolvedValueOnce([[], null] as Tuple); // getById refresh → null
     const svc = new EmployeeLoanService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow('Failed to refresh loan');
   });

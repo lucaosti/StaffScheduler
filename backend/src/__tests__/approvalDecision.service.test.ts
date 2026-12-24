@@ -8,15 +8,34 @@
  * authorization check (assignee, or any member once opened).
  */
 
+import type { PoolConnection } from 'mysql2/promise';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
+import { NotificationService } from '../services/NotificationService';
 import { ConflictError } from '../errors';
 
 type Tuple = [unknown, unknown];
 
+/** The connection answers from the pool's queue, so a test lists the queries in the order they run. */
 const makePool = () => {
   const execute = jest.fn();
-  return { pool: { execute, getConnection: jest.fn() } as never, execute };
+  const conn = {
+    execute,
+    beginTransaction: jest.fn(),
+    commit: jest.fn(),
+    rollback: jest.fn(),
+    release: jest.fn(),
+  };
+  return {
+    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    execute,
+    conn: conn as unknown as PoolConnection,
+  };
 };
+
+// Who is told is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
+beforeEach(() => {
+  jest.spyOn(NotificationService.prototype, 'notifyWithin').mockResolvedValue(1);
+});
 
 const buildPaRow = (overrides: Record<string, unknown> = {}) => ({
   id: 501,
@@ -81,12 +100,16 @@ describe('ApprovalDecisionService.createPendingApprovalForStep', () => {
     expect(insertCall[1]).toContain(30); // assigned_to_user_id (defaulted to head)
   });
 
-  it('throws when a unit_structure step has no org unit context', async () => {
-    const { pool } = makePool();
-    const engine = new ApprovalDecisionService(pool);
+  it.each([
+    ['there is no org unit', { actorUserId: 7 }],
+    ['the unit has no head', { actorUserId: 7, orgUnitId: 3 }],
+  ])('opens nothing for a unit_structure step when %s', async (_case, ctx) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValue([[{ manager_user_id: null }], null]);
     await expect(
-      engine.createPendingApprovalForStep(10, structureStep, { shiftSwapRequestId: 1 }, { actorUserId: 7 })
-    ).rejects.toThrow(/requires an org unit/);
+      new ApprovalDecisionService(pool).createPendingApprovalForStep(10, structureStep, { shiftSwapRequestId: 1 }, ctx)
+    ).resolves.toBeNull();
+    expect(execute.mock.calls.some(([sql]) => String(sql).includes('INSERT'))).toBe(false);
   });
 
   it('assigns directly to the resolved person for a non-structure step, with no org unit', async () => {
@@ -162,7 +185,7 @@ describe('ApprovalDecisionService.approveOwnStep', () => {
 
 describe('ApprovalDecisionService.decidePendingApproval — authorization', () => {
   it('allows the direct assignee to decide', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7 })], null] as Tuple) // getPendingApprovalById
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
@@ -170,61 +193,63 @@ describe('ApprovalDecisionService.decidePendingApproval — authorization', () =
       .mockResolvedValueOnce([[buildPaRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
 
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.decidePendingApproval(501, 7, 'approved', null, async () => ({ actorUserId: 7 }));
+    const result = await engine.decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }));
     expect(result.isFinalStep).toBe(true);
     expect(result.decision).toBe('approved');
   });
 
   it('allows any member of the structure to decide once opened, and records decided_by_user_id', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: null, assigned_to_org_unit_id: 3, open_to_structure: 1 })], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple) // membership check -> user IS a member
+      .mockResolvedValueOnce([[], null] as Tuple) // delegations -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple) // may decide
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup
       .mockResolvedValueOnce([[buildPaRow({ status: 'approved', decided_by_user_id: 55 })], null] as Tuple); // post-decision fetch
 
     const engine = new ApprovalDecisionService(pool);
-    const result = await engine.decidePendingApproval(501, 55, 'approved', null, async () => ({ actorUserId: 55 }));
+    const result = await engine.decidePendingApproval(conn, 501, 55, 'approved', null, async () => ({ actorUserId: 55 }));
     expect(result.isFinalStep).toBe(true);
 
-    const updateCall = execute.mock.calls[2];
+    const updateCall = execute.mock.calls[3];
     expect(updateCall[1]).toContain(55); // decided_by_user_id passed to the guarded UPDATE
   });
 
-  it('refuses a non-member when the decision is not open to the structure', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7, open_to_structure: 0 })], null] as Tuple);
-
-    const engine = new ApprovalDecisionService(pool);
-    await expect(
-      engine.decidePendingApproval(501, 999, 'approved', null, async () => ({ actorUserId: 999 }))
-    ).rejects.toThrow(/Not authorized/);
-  });
-
-  it('refuses a non-member even when opened to the structure', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: null, assigned_to_org_unit_id: 3, open_to_structure: 1 })], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple); // membership check -> not a member
-
-    const engine = new ApprovalDecisionService(pool);
-    await expect(
-      engine.decidePendingApproval(501, 999, 'approved', null, async () => ({ actorUserId: 999 }))
-    ).rejects.toThrow(/Not authorized/);
-  });
-
-  it('throws when the guarded UPDATE matches nothing (already decided)', async () => {
-    const { pool, execute } = makePool();
+  it('refuses anyone else', async () => {
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7 })], null] as Tuple)
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple)
-      .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7, status: 'approved' })], null] as Tuple);
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
 
     const engine = new ApprovalDecisionService(pool);
     await expect(
-      engine.decidePendingApproval(501, 7, 'approved', null, async () => ({ actorUserId: 7 }))
+      engine.decidePendingApproval(conn, 501, 999, 'approved', null, async () => ({ actorUserId: 999 }))
+    ).rejects.toThrow(/Not authorized/);
+  });
+
+  it('refuses a decision already taken', async () => {
+    const { pool, conn, execute } = makePool();
+    execute.mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7, status: 'approved' })], null] as Tuple);
+
+    await expect(
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }))
     ).rejects.toThrow(/already approved/);
+    expect(execute.mock.calls[0][0]).toContain('FOR UPDATE');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an approval whose next step resolves to nobody', async () => {
+    const { pool, conn, execute } = makePool();
+    const nextStep = { id: 21, workflow_id: 10, step_order: 2, approver_scope: 'unit_manager', auto_approve_for_owner: 0 };
+    execute
+      .mockResolvedValueOnce([[buildPaRow({ assigned_to_user_id: 7 })], null] as Tuple) // locked read
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE
+      .mockResolvedValueOnce([[nextStep], null] as Tuple); // next-step lookup
+
+    await expect(
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 501, 7, 'approved', null, async () => ({ actorUserId: 7 }))
+    ).rejects.toThrow(ConflictError);
   });
 });
 
@@ -370,7 +395,8 @@ describe('ApprovalDecisionService.getDecisionChain', () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildPaRow({ assigned_to_org_unit_id: null, assigned_to_user_id: 7 })], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([[{ proposer_user_id: 55 }], null] as Tuple); // getProposerUserId -> shift_swap_requests, not the caller
+      .mockResolvedValueOnce([[{ proposer_user_id: 55 }], null] as Tuple) // getProposerUserId -> shift_swap_requests, not the caller
+      .mockResolvedValue([[], null] as Tuple); // no delegations, may not decide
 
     const engine = new ApprovalDecisionService(pool);
     await expect(engine.getDecisionChain(501, 999)).rejects.toThrow(/Forbidden/);
@@ -480,22 +506,6 @@ describe('reassignment concurrency conflicts', () => {
 });
 
 describe('read-side helpers', () => {
-  it('wouldBeFinalStep: 404 for a missing approval, then true/false by next-step presence', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-    await expect(new ApprovalDecisionService(pool).wouldBeFinalStep(999)).rejects.toThrow(
-      'Pending approval not found'
-    );
-
-    const { pool: p2, execute: e2 } = makePool();
-    e2.mockResolvedValueOnce([[buildPaRow()], null]).mockResolvedValueOnce([[{ id: 21 }], null]);
-    await expect(new ApprovalDecisionService(p2).wouldBeFinalStep(501)).resolves.toBe(false);
-
-    const { pool: p3, execute: e3 } = makePool();
-    e3.mockResolvedValueOnce([[buildPaRow()], null]).mockResolvedValueOnce([[], null]);
-    await expect(new ApprovalDecisionService(p3).wouldBeFinalStep(501)).resolves.toBe(true);
-  });
-
   it('entityRefFromPendingApproval maps each entity kind and rejects an unlinked row', () => {
     const svc = new ApprovalDecisionService(makePool().pool) as unknown as {
       entityRefFromPendingApproval: (pa: Record<string, unknown>) => unknown;
@@ -565,10 +575,10 @@ describe('reassignment happy paths (first time)', () => {
   });
 
   it('decidePendingApproval rejects an unknown pending approval id', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute.mockResolvedValueOnce([[], null]);
     await expect(
-      new ApprovalDecisionService(pool).decidePendingApproval(999, 1, 'approved', null, async () => ({ actorUserId: 1 }))
+      new ApprovalDecisionService(pool).decidePendingApproval(conn, 999, 1, 'approved', null, async () => ({ actorUserId: 1 }))
     ).rejects.toThrow('Pending approval not found');
   });
 });
@@ -606,7 +616,7 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
     workflow_id: 1,
     step_id: 1,
     step_order: 1,
-    // Deciding user IS the assignee — isAuthorizedToDecide's cheap path, no extra query.
+    // Deciding user IS the assignee: no extra query.
     assigned_to_user_id: 9,
     assigned_to_org_unit_id: null,
     open_to_structure: 0,
@@ -621,26 +631,16 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
   });
 
   it('dispatches an approval.decided webhook event on a rejection, given an organization', async () => {
-    const { pool, execute } = makePool();
-    // dispatch() is called without `await` (fire-and-forget, same as the
-    // schedule/assignment call sites) — its own SELECT is issued
-    // synchronously before decidePendingApproval continues to its final
-    // getPendingApprovalById, but the resulting INSERT only happens once
-    // that SELECT's promise resolves, in a later microtask. The mock queue
-    // order below reflects the actual call ORDER, not dispatch's logical
-    // position in the source.
+    const { pool, conn, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[pendingRow()], null]) // getPendingApprovalById (initial)
+      .mockResolvedValueOnce([[pendingRow()], null]) // locked read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE pending_approvals
       .mockResolvedValueOnce([[{ id: 1, event_types: 'approval.decided' }], null]) // dispatch: matching subscriptions
-      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]) // getPendingApprovalById (updated)
-      .mockResolvedValueOnce([{ insertId: 1 }, null]); // INSERT webhook_deliveries (resolves after the method returns)
+      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT webhook_deliveries
+      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]); // getPendingApprovalById (updated)
 
     const svc = new ApprovalDecisionService(pool);
-    const result = await svc.decidePendingApproval(1, 9, 'rejected', null, async () => ({}) as never, 'Acme');
-    // Flush the microtask queue so dispatch's continuation (the INSERT) runs.
-    await Promise.resolve();
-    await Promise.resolve();
+    const result = await svc.decidePendingApproval(conn, 1, 9, 'rejected', null, async () => ({}) as never, 'Acme');
 
     expect(result.decision).toBe('rejected');
     const dispatchInsert = execute.mock.calls.find((c) => /INSERT INTO webhook_deliveries/.test(c[0]));
@@ -649,218 +649,97 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
     expect(JSON.parse(dispatchInsert![1][2])).toMatchObject({ pendingApprovalId: 1, decision: 'rejected' });
   });
 
-  it('does not let a webhook dispatch failure surface — the decision already resolved', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[pendingRow()], null]) // getPendingApprovalById (initial)
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE pending_approvals
-      .mockRejectedValueOnce(new Error('subscriptions table unavailable')) // dispatch's own SELECT
-      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]); // getPendingApprovalById (updated)
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.decidePendingApproval(1, 9, 'rejected', null, async () => ({}) as never, 'Acme');
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(result.decision).toBe('rejected');
-  });
-
   it('does not dispatch when no organization is given', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[pendingRow()], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]);
 
-    await new ApprovalDecisionService(pool).decidePendingApproval(1, 9, 'rejected', null, async () => ({}) as never);
-    await Promise.resolve();
+    await new ApprovalDecisionService(pool).decidePendingApproval(conn, 1, 9, 'rejected', null, async () => ({}) as never);
 
     expect(execute.mock.calls.some((c) => /webhook_deliveries|webhook_subscriptions/.test(c[0]))).toBe(false);
   });
 });
 
-describe('ApprovalDecisionService.processEscalations', () => {
-  it('escalates overdue pending approvals and returns a summary', async () => {
+describe('ApprovalDecisionService.cancelRequest', () => {
+  const cancelSql = 'UPDATE employee_loans';
+
+  it('locks the steps, cancels the request and closes the open step', async () => {
     const { pool, execute } = makePool();
-    // SELECT overdue rows
-    execute.mockResolvedValueOnce([[
-      { id: 1, time_off_request_id: 10, workflow_id: 2, step_id: 3, step_order: 1,
-        assigned_to_user_id: 5, escalate_after_hours: 24, manager_id: 7 },
-    ], null]);
-    execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);  // UPDATE
-    execute.mockResolvedValueOnce([{ insertId: 50 }, null]);     // INSERT
+    execute.mockResolvedValue([{ affectedRows: 1 }, null]);
 
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
+    await expect(new ApprovalDecisionService(pool).cancelRequest({ employeeLoanId: 5 }, cancelSql, [5, 7])).resolves.toBe(true);
 
-    expect(result.escalated).toBe(1);
-    expect(result.items[0]).toMatchObject({
-      pendingApprovalId: 1,
-      entityRef: { timeOffRequestId: 10 },
-      escalatedToUserId: 7,
-    });
+    expect(execute.mock.calls).toEqual([
+      [expect.stringContaining('employee_loan_id = ? FOR UPDATE'), [5]],
+      [cancelSql, [5, 7]],
+      [expect.stringContaining("employee_loan_id = ? AND status = 'pending'"), ['skipped', 5]],
+    ]);
   });
 
-  it('returns { escalated: 0, items: [] } when nothing is overdue', async () => {
+  it('leaves the step alone when there was nothing to cancel', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
+    execute.mockResolvedValue([{ affectedRows: 0 }, null]);
 
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(0);
-    expect(result.items).toHaveLength(0);
+    await expect(new ApprovalDecisionService(pool).cancelRequest({ employeeLoanId: 5 }, cancelSql, [5, 7])).resolves.toBe(false);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
-});
-describe('ApprovalDecisionService.processEscalations — default now', () => {
-  it('returns empty result when no overdue items exist', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(0);
-    expect(result.items).toHaveLength(0);
-    // Uses NOW() in SQL so no timestamp param is needed
-    expect(execute.mock.calls[0][1]).toEqual([]);
-  });
-
-  it('returns multiple overdue items', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[
-        { id: 1, time_off_request_id: 5, workflow_id: 1, step_id: 1, step_order: 1, assigned_to_user_id: 10, escalate_after_hours: 24, manager_id: 11 },
-        { id: 2, time_off_request_id: 6, workflow_id: 2, step_id: 3, step_order: 1, assigned_to_user_id: 20, escalate_after_hours: 48, manager_id: null },
-      ], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // UPDATE row 1
-      .mockResolvedValueOnce([{ insertId: 10 }, null])     // INSERT escalated for row 1
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // UPDATE row 2 (no manager → no INSERT)
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(2);
-    expect(result.items).toHaveLength(2);
-    expect(result.items[0].pendingApprovalId).toBe(1);
-    expect(result.items[1].pendingApprovalId).toBe(2);
-  });
-});
-
-afterEach(() => jest.clearAllMocks());
-
-// Helper: build a pending_approvals row as returned by the escalation query.
-const overdueRow = (overrides: Record<string, unknown> = {}) => ({
-  id: 1,
-  time_off_request_id: 10,
-  workflow_id: 2,
-  step_id: 3,
-  step_order: 1,
-  assigned_to_user_id: 5,
-  escalate_after_hours: 24,
-  manager_id: 7,
-  ...overrides,
 });
 
 describe('ApprovalDecisionService.processEscalations', () => {
-  it('returns empty result when no overdue pending approvals exist', async () => {
+  const overdueRow = (id: number, request: Record<string, number>) => ({
+    ...buildPaRow({ id, shift_swap_request_id: null, policy_exception_id: null, ...request }),
+    manager_id: 70,
+  });
+
+  it('returns an empty result when nothing is overdue', async () => {
     const { pool, execute } = makePool();
-    // The SELECT query returns empty.
     execute.mockResolvedValueOnce([[], null]);
 
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(0);
-    expect(result.items).toHaveLength(0);
-    // Only the SELECT was called — no UPDATE or INSERT.
+    await expect(new ApprovalDecisionService(pool).processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
-  it('marks the pending_approval as escalated and creates a new row for the manager', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[overdueRow()], null]) // SELECT overdue
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // UPDATE pending_approvals status
-      .mockResolvedValueOnce([{ insertId: 99 }, null]);    // INSERT new pending_approval
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(1);
-    expect(result.items[0]).toMatchObject({
-      pendingApprovalId: 1,
-      entityRef: { timeOffRequestId: 10 },
-      escalatedToUserId: 7,
-    });
-
-    // UPDATE must set the escalated status — now supplied as a bound parameter
-    // derived from the approval state machine, not an inline literal.
-    const updateCall = execute.mock.calls[1];
-    expect(updateCall[0]).toContain('SET status = ?');
-    expect(updateCall[0]).toContain("AND status = 'pending'");
-    expect(updateCall[1][0]).toBe('escalated'); // state machine: pending --escalate--> escalated
-    expect(updateCall[1]).toContain(1); // pending_approval id
-
-    // INSERT must assign to manager (id=7).
-    const insertCall = execute.mock.calls[2];
-    expect(insertCall[0]).toContain('INSERT INTO pending_approvals');
-    expect(insertCall[1]).toContain(7); // manager user id
-  });
-
-  it('marks as escalated but creates no new row when manager_id is null', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[overdueRow({ manager_id: null })], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE only
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(1);
-    expect(result.items[0].escalatedToUserId).toBeNull();
-    // UPDATE called once; no INSERT.
-    expect(execute).toHaveBeenCalledTimes(2);
-  });
-
-  it('processes multiple overdue items in one run', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[overdueRow({ id: 1 }), overdueRow({ id: 2, time_off_request_id: 11 })], null])
-      .mockResolvedValueOnce([{ affectedRows: 2 }, null])  // batch UPDATE all items
-      .mockResolvedValueOnce([{ insertId: 50 }, null]);    // batch INSERT all manager rows
-
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.processEscalations();
-
-    expect(result.escalated).toBe(2);
-    expect(result.items).toHaveLength(2);
-    expect(execute).toHaveBeenCalledTimes(3); // 1 SELECT + 1 batch UPDATE + 1 batch INSERT
-  });
-
-  it.each([
-    ['time_off_request_id', 'timeOffRequestId'],
-    ['employee_loan_id', 'employeeLoanId'],
-    ['shift_swap_request_id', 'shiftSwapRequestId'],
-  ])('classifies an overdue %s decision under the right entity ref', async (column, refKey) => {
+  it('marks each overdue row escalated and opens a new one for the manager, for every request type', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([
         [
-          overdueRow({
-            time_off_request_id: null,
-            employee_loan_id: null,
-            shift_swap_request_id: null,
-            [column]: 33,
-          }),
+          overdueRow(1, { time_off_request_id: 10 }),
+          overdueRow(2, { employee_loan_id: 11 }),
+          overdueRow(3, { shift_swap_request_id: 12 }),
+          overdueRow(4, { policy_exception_id: 13 }),
         ],
         null,
       ])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ insertId: 99 }, null]);
+      .mockResolvedValue([{ affectedRows: 1, insertId: 99 }, null]);
 
     const result = await new ApprovalDecisionService(pool).processEscalations();
 
-    expect(result.items[0].entityRef).toEqual({ [refKey]: 33 });
+    expect(result).toEqual({
+      escalated: 4,
+      items: [
+        { pendingApprovalId: 1, entityRef: { timeOffRequestId: 10 }, escalatedToUserId: 70 },
+        { pendingApprovalId: 2, entityRef: { employeeLoanId: 11 }, escalatedToUserId: 70 },
+        { pendingApprovalId: 3, entityRef: { shiftSwapRequestId: 12 }, escalatedToUserId: 70 },
+        { pendingApprovalId: 4, entityRef: { policyExceptionId: 13 }, escalatedToUserId: 70 },
+      ],
+    });
+    const [, update, insert] = execute.mock.calls;
+    expect(update[0]).toContain("AND status = 'pending'");
+    expect(update[1]).toEqual(['escalated', 1]);
+    expect(insert[0]).toContain('INSERT INTO pending_approvals');
+    expect(insert[1]).toEqual([10, null, null, null, 10, 20, 1, 70, null]);
+  });
+
+  it('opens nothing for a row decided since it was read', async () => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[overdueRow(1, { time_off_request_id: 10 })], null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+
+    await expect(new ApprovalDecisionService(pool).processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 });
