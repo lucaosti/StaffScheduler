@@ -213,8 +213,6 @@ export const userSchema = z.object({
   roles: z.array(userRoleAssignmentSchema).optional(),
   /** Flattened, de-duplicated effective permission codes (e.g. `schedule.manage`). */
   permissions: z.array(z.string()).optional(),
-  /** Named org for per-org module overrides; null when the user has none. */
-  organizationName: z.string().nullable().optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
 });
@@ -582,7 +580,6 @@ export type PaginationMeta = z.infer<typeof paginationMetaSchema>;
 
 export const webhookSubscriptionSchema = z.object({
   id: z.number().int(),
-  organizationName: z.string(),
   url: z.string(),
   eventTypes: z.array(z.enum(['schedule.published', 'assignment.confirmed', 'approval.decided'])),
   isActive: z.boolean(),

@@ -127,6 +127,15 @@ function parseOptimizationTimeout(raw: string | undefined): number {
   return value;
 }
 
+/** The key that encrypts SSO client secrets, or null when unset, which keeps SSO off. */
+function parseSsoSecretKey(raw: string | undefined): Buffer | null {
+  if (!raw) return null;
+  if (!/^[0-9a-f]{64}$/i.test(raw)) {
+    throw new Error('[config] SSO_SECRET_KEY must be 64 hexadecimal digits, as openssl rand -hex 32 prints');
+  }
+  return Buffer.from(raw, 'hex');
+}
+
 const corsAllowedOrigins = parseOriginList(process.env.CORS_ORIGIN, 'http://localhost:3000');
 requireHttpOrigin(corsAllowedOrigins[0]);
 
@@ -218,18 +227,9 @@ export const config = {
     // (e.g. to report abuse) — the VAPID spec requires a mailto: or https: URL.
     vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@staffscheduler.com',
   },
-  gusto: {
-    // No production credentials ship with this repository — `isGustoConfigured()`
-    // (see GustoProvider.ts) gates on these being set, mirroring
-    // `isEmailConfigured()`. An operator wires their own Gusto account in via
-    // their runtime `.env`, the same as email/push.
-    apiKey: process.env.GUSTO_API_KEY,
-    companyId: process.env.GUSTO_COMPANY_ID,
-    apiBaseUrl: process.env.GUSTO_API_BASE_URL || 'https://api.gusto.com',
-  },
   nativePush: {
     // Native (Capacitor) push, gated by `isNativePushConfigured()` (see
-    // NativePushService.ts) — same posture as `gusto` above: no production
+    // NativePushService.ts) — same posture as email: no production
     // credentials ship with this repository, and either transport can be
     // configured independently since a deployment may ship only one platform
     // at first. Android delivers through FCM's legacy HTTP API (a single
@@ -296,6 +296,9 @@ export const config = {
     // mobile shells).
     origin: corsAllowedOrigins[0],
     allowedOrigins: corsAllowedOrigins,
+  },
+  sso: {
+    secretKey: parseSsoSecretKey(process.env.SSO_SECRET_KEY),
   },
   redis: {
     // On by default: the shared caches (JTI blacklist, auth-context, module

@@ -9,46 +9,41 @@ import {
   deleteFieldPolicy,
   listFieldPolicies,
   saveFieldPolicy,
-  type FieldPolicyInput,
+  type FieldPolicy,
   type FieldPolicySet,
 } from '../services/fieldPolicyService';
 
 // Module-private: nothing outside this file invalidates a field-policy query
 // directly (unlike rbacKeys, which a related page reaches for after a role
 // mutation). Exporting it now would be a public surface with no caller.
-const fieldPolicyKeys = {
-  // Keyed by organization: an administrator switching between their own
-  // organization and the global fallback must not read one from the other's
-  // cache entry, which is exactly the confusion the two rows already invite.
-  list: (organizationName: string | null) => ['field-policies', organizationName] as const,
-};
+const fieldPoliciesKey = ['field-policies'] as const;
 
-export function useFieldPoliciesQuery(organizationName: string | null) {
+export function useFieldPoliciesQuery() {
   return useQuery({
-    queryKey: fieldPolicyKeys.list(organizationName),
+    queryKey: fieldPoliciesKey,
     queryFn: async (): Promise<FieldPolicySet> => {
-      const res = await listFieldPolicies(organizationName ?? undefined);
+      const res = await listFieldPolicies();
       return (res.data as FieldPolicySet) ?? { policies: [], governableCoreFields: [] };
     },
   });
 }
 
-export function useSaveFieldPolicy(organizationName: string | null) {
+export function useSaveFieldPolicy() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: FieldPolicyInput) => saveFieldPolicy(input),
+    mutationFn: (input: FieldPolicy) => saveFieldPolicy(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: fieldPolicyKeys.list(organizationName) });
+      queryClient.invalidateQueries({ queryKey: fieldPoliciesKey });
     },
   });
 }
 
-export function useDeleteFieldPolicy(organizationName: string | null) {
+export function useDeleteFieldPolicy() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (fieldKey: string) => deleteFieldPolicy(fieldKey, organizationName),
+    mutationFn: (fieldKey: string) => deleteFieldPolicy(fieldKey),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: fieldPolicyKeys.list(organizationName) });
+      queryClient.invalidateQueries({ queryKey: fieldPoliciesKey });
     },
   });
 }

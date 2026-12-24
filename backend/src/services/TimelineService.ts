@@ -60,7 +60,8 @@ export interface TimelineBar {
   end: string;
   label: string;
   source: string;
-  status: string;
+  /** Only a shift assignment has one. */
+  status?: string;
 }
 
 export interface Timeline {
@@ -89,7 +90,7 @@ interface SourceRow extends RowDataPacket {
   start_time: string;
   end_time: string;
   label: string;
-  status: string;
+  status?: string;
 }
 
 interface TimelineSource {
@@ -135,14 +136,12 @@ const SOURCES: TimelineSource[] = [
         `SELECT oca.user_id,
                 CONCAT(u.first_name, ' ', u.last_name) AS user_name,
                 ocp.date, ocp.start_time, ocp.end_time,
-                CONCAT('On call — ', d.name) AS label,
-                oca.status
+                CONCAT('On call — ', d.name) AS label
            FROM on_call_assignments oca
            JOIN on_call_periods ocp ON ocp.id = oca.period_id
            JOIN departments d ON d.id = ocp.department_id
            JOIN users u ON u.id = oca.user_id
-          WHERE oca.status IN ('pending', 'confirmed')
-            AND ocp.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
+          WHERE ocp.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
           ORDER BY ocp.date, ocp.start_time`,
         [from, to]
       );

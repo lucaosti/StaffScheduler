@@ -5,14 +5,7 @@
  */
 
 import { ApiError } from './apiUtils';
-import {
-  listEnabledModules,
-  listModules,
-  listModulesForOrg,
-  setModuleEnabled,
-  setModuleOrgOverride,
-  removeModuleOrgOverride,
-} from './moduleService';
+import { listEnabledModules, listModules, setModuleEnabled } from './moduleService';
 
 const okJson = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -57,14 +50,6 @@ describe('listEnabledModules', () => {
   });
 });
 
-describe('listModulesForOrg', () => {
-  it('GETs /modules/org/:org, escaping the org string', async () => {
-    await listModulesForOrg('acme/co');
-    const [url] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/modules\/org\/acme%2Fco$/);
-  });
-});
-
 describe('setModuleEnabled', () => {
   it('PUTs isEnabled and justification to /modules/:code', async () => {
     await setModuleEnabled('attendance', true, 'rollout');
@@ -78,30 +63,5 @@ describe('setModuleEnabled', () => {
     await setModuleEnabled('attendance', false);
     const [, init] = fetchMock().mock.calls[0];
     expect(JSON.parse(String(init?.body))).toEqual({ isEnabled: false, justification: null });
-  });
-});
-
-describe('setModuleOrgOverride', () => {
-  it('PUTs to /modules/:code/org/:org', async () => {
-    await setModuleOrgOverride('attendance', 'acme', true, 'pilot');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/modules\/attendance\/org\/acme$/);
-    expect(init?.method).toBe('PUT');
-    expect(JSON.parse(String(init?.body))).toEqual({ isEnabled: true, justification: 'pilot' });
-  });
-
-  it('sends null justification when none is given', async () => {
-    await setModuleOrgOverride('attendance', 'acme', false);
-    const [, init] = fetchMock().mock.calls[0];
-    expect(JSON.parse(String(init?.body))).toEqual({ isEnabled: false, justification: null });
-  });
-});
-
-describe('removeModuleOrgOverride', () => {
-  it('DELETEs /modules/:code/org/:org', async () => {
-    await removeModuleOrgOverride('attendance', 'acme');
-    const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/modules\/attendance\/org\/acme$/);
-    expect(init?.method).toBe('DELETE');
   });
 });

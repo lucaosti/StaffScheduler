@@ -16,6 +16,12 @@ import { ShiftSwapService } from '../services/ShiftSwapService';
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
 import * as Compliance from '../services/ComplianceEngine';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
@@ -244,6 +250,7 @@ describe('TimeOffService — audit log', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple) // not on call on those days
       .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);

@@ -12,6 +12,12 @@
 
 import { stubCancel } from './helpers/stubCancel';
 import { TimeOffService } from '../services/TimeOffService';
+import { WebhookService } from '../services/WebhookService';
+
+// Webhooks have their own tests; their query would shift the queued answers here.
+beforeEach(() => {
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
+});
 
 type Tuple = [unknown, unknown];
 
@@ -153,6 +159,7 @@ describe('TimeOffService.approve extra paths', () => {
       .mockResolvedValueOnce([[], null]) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[], null]); // no shifts on those days
     const svc = new TimeOffService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Failed to retrieve approved request/);

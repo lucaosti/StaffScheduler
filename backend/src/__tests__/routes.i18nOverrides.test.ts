@@ -1,19 +1,17 @@
 /**
- * Organization translation-override routes (`routes/i18nOverrides.ts`).
+ * Translation-override routes (`routes/i18nOverrides.ts`).
  *
  * The gating case that matters: `GET /overrides` needs only authentication —
- * it is what every signed-in user's own frontend calls, scoped to their own
- * organization — while every admin CRUD endpoint under `/overrides/admin`
- * needs `settings.manage` on top.
+ * it is what every signed-in user's own frontend calls — while every admin
+ * CRUD endpoint under `/overrides/admin` needs `settings.manage` on top.
  */
 
 import express from 'express';
 import request from 'supertest';
 
-let currentUser: { id: number; permissions: string[]; organizationName: string | null } = {
+let currentUser: { id: number; permissions: string[] } = {
   id: 1,
   permissions: [],
-  organizationName: 'Acme',
 };
 
 jest.mock('../middleware/auth', () => ({
@@ -61,11 +59,11 @@ const mountUnauthApp = (): express.Express => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  currentUser = { id: 1, permissions: [], organizationName: 'Acme' };
+  currentUser = { id: 1, permissions: [] };
 });
 
 describe('authentication', () => {
-  it('401s every endpoint without a token, including the own-organization read', async () => {
+  it('401s every endpoint without a token, including the plain read', async () => {
     const res = await request(mountUnauthApp()).get('/api/i18n/overrides?locale=en');
     expect(res.status).toBe(401);
   });
@@ -77,9 +75,9 @@ describe('authentication', () => {
 });
 
 describe('GET /overrides', () => {
-  it('does not require settings.manage — any authenticated user may read their own organization\'s overrides', async () => {
+  it('does not require settings.manage — any authenticated user may read the overrides', async () => {
     currentUser.permissions = [];
-    (TranslationOverrideService.prototype.resolveForOrganization as jest.Mock) = jest
+    (TranslationOverrideService.prototype.forLocale as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ 'auth.signIn': 'Enter' });
     const res = await request(mountApp()).get('/api/i18n/overrides?locale=en');
@@ -87,24 +85,16 @@ describe('GET /overrides', () => {
     expect(res.body.data).toEqual({ 'auth.signIn': 'Enter' });
   });
 
-  it('scopes the lookup to the caller\'s own organization from req.user', async () => {
+  it('looks up the requested locale', async () => {
     const resolve = jest.fn().mockResolvedValue({});
-    (TranslationOverrideService.prototype.resolveForOrganization as jest.Mock) = resolve;
+    (TranslationOverrideService.prototype.forLocale as jest.Mock) = resolve;
     await request(mountApp()).get('/api/i18n/overrides?locale=it');
-    expect(resolve).toHaveBeenCalledWith('Acme', 'it');
+    expect(resolve).toHaveBeenCalledWith('it');
   });
 
   it('400s when locale is missing', async () => {
     const res = await request(mountApp()).get('/api/i18n/overrides');
     expect(res.status).toBe(400);
-  });
-
-  it('falls back to null when the caller has no organization', async () => {
-    currentUser.organizationName = null;
-    const resolve = jest.fn().mockResolvedValue({});
-    (TranslationOverrideService.prototype.resolveForOrganization as jest.Mock) = resolve;
-    await request(mountApp()).get('/api/i18n/overrides?locale=en');
-    expect(resolve).toHaveBeenCalledWith(null, 'en');
   });
 });
 
@@ -118,7 +108,7 @@ describe('GET /overrides/admin', () => {
     currentUser.permissions = ['settings.manage'];
     (TranslationOverrideService.prototype.list as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 1, organizationName: null, locale: 'en', overrides: {} }]);
+      .mockResolvedValue([{ id: 1, locale: 'en', overrides: {} }]);
     const res = await request(mountApp()).get('/api/i18n/overrides/admin');
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
@@ -139,7 +129,7 @@ describe('GET /overrides/admin/:id', () => {
   it('returns the row when found', async () => {
     (TranslationOverrideService.prototype.getById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 1, organizationName: 'Acme', locale: 'en', overrides: { a: 'b' } });
+      .mockResolvedValue({ id: 1, locale: 'en', overrides: { a: 'b' } });
     const res = await request(mountApp()).get('/api/i18n/overrides/admin/1');
     expect(res.status).toBe(200);
     expect(res.body.data.overrides).toEqual({ a: 'b' });
@@ -147,7 +137,7 @@ describe('GET /overrides/admin/:id', () => {
 });
 
 describe('POST /overrides/admin', () => {
-  const validBody = { organizationName: 'Acme', locale: 'en', overrides: { 'auth.signIn': 'Enter' } };
+  const validBody = { locale: 'en', overrides: { 'auth.signIn': 'Enter' } };
 
   it('refuses without settings.manage', async () => {
     const res = await request(mountApp()).post('/api/i18n/overrides/admin').send(validBody);
@@ -186,7 +176,7 @@ describe('PUT /overrides/admin/:id', () => {
     currentUser.permissions = ['settings.manage'];
     (TranslationOverrideService.prototype.update as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 1, organizationName: 'Acme', locale: 'en', overrides: { a: 'b' } });
+      .mockResolvedValue({ id: 1, locale: 'en', overrides: { a: 'b' } });
     const res = await request(mountApp())
       .put('/api/i18n/overrides/admin/1')
       .send({ overrides: { a: 'b' } });
