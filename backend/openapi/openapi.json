@@ -4303,7 +4303,7 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`."
+        "description": "Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`. `monthlyCostByDepartment` lists the cost of each department and its target, the share of its cost plans that falls in the month (null without a plan); it is null in the same case as `monthlyCost`. `coverageRate` is the share of the shifts of the month, cancelled ones aside, that have at least their minimum staff."
       }
     },
     "/delegations": {

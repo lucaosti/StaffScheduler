@@ -40,9 +40,12 @@ export const defaultDashboardStats = {
   todayShifts: 7,
   monthlyHours: 1280,
   monthlyCost: 24600,
-  monthlyCostPlan: 25000,
+  monthlyCostByDepartment: [
+    { departmentId: 1, departmentName: 'Ward', cost: 20600, target: 25000 },
+    { departmentId: 2, departmentName: 'Laboratory', cost: 4000, target: 3000 },
+    { departmentId: 3, departmentName: 'Archive', cost: 0, target: null },
+  ],
   coverageRate: 92.0,
-  employeeSatisfaction: 4.4,
 };
 
 const defaultAttentionItems = {

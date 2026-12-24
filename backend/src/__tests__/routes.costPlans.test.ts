@@ -2,7 +2,7 @@
  * The cost-plan admin endpoints.
  *
  * The gating case that matters: reading a plan needs `report.read` (the same
- * gate `/dashboard/stats`' `monthlyCost`/`monthlyCostPlan` sit behind), while
+ * gate `/dashboard/stats`' cost figures sit behind), while
  * creating, updating or deleting one needs the stronger `report.manage` —
  * deciding what the organization is measured against is a different act from
  * viewing the measurement.

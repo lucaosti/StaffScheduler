@@ -130,7 +130,7 @@ renders, and a re-render silently undoes them (#840).
 | `org_units` | Hierarchical organizational tree (self-referencing via `parent_id`) |
 | `schedules` | Period-based plan for a department (draft → published → archived) |
 | `shifts` | Single time-slot within a schedule; has min/max staffing |
-| `shift_assignments` | User assigned to a shift (pending / confirmed / cancelled) |
+| `shift_assignments` | User assigned to a shift (pending / confirmed / completed / cancelled) |
 | `roles` | Configurable bundles of permissions (data, not code) |
 | `permissions` | Fixed capability codes that application code checks |
 | `user_roles` | Scoped, time-bound role grants to users |
@@ -379,7 +379,7 @@ or request a page.
 
 **`GET /api/dashboard/attention-items`** is a shortlist, not a report: shifts in the next two weeks below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Understaffed shifts, like the counters of `GET /api/dashboard/stats`, cover the scope of `report.read` for whoever holds it, and the org units the caller belongs to (their own subtree) for anyone else. Pending-approval aging needs no separate scoping: it is built directly on `PendingApprovalService.listForUser`, which already answers "assigned to this person, or their structure" — reusing it rather than re-deriving the same visibility rule a second time. Both lists are capped (20 items) with a `truncated` flag on the shift list when more matched; `/api/reports` and `/api/shifts` are where the full picture behind each figure lives. The SPA's Pending Approvals card shows this caller-scoped count; its quick actions are gated on the permissions the server checks for the action (`shift.manage`, `employee.manage`, `schedule.optimize`, `report.read`), and the recent-activity panel is fetched and shown only with `audit.read` (#894).
 
-**Cost plans (decision-support: cost vs. plan).** A cost plan is a fixed labor-cost target an administrator sets for one department over one period (`start_date`/`end_date`, the same period shape `schedules` already uses) — a manager-entered budget figure, not derived from headcount or contracted hours. `POST /api/cost-plans` creates one; `PUT /api/cost-plans/{id}` edits its target amount; `GET /api/cost-plans` / `GET /api/cost-plans/{id}` list or read one; `DELETE /api/cost-plans/{id}` removes one. A duplicate department+period is a `409`. Reading requires `report.read`; writing requires `report.manage`, a separate, stronger permission — deciding what the organization is measured against is a different act from viewing the measurement, the same read/write split `payroll.manage` draws against its own read-side gates. `GET /api/dashboard/stats` folds the other half of the comparison into its existing response: `monthlyCostPlan` is the sum of every cost plan whose period overlaps the current month, across departments, computed in the same route alongside `monthlyCost` and gated behind the identical `report.read` check — null under the exact same condition `monthlyCost` is null.
+**Cost plans (decision-support: cost vs. plan).** A cost plan is a fixed labor-cost target an administrator sets for one department over one period (`start_date`/`end_date`, the same period shape `schedules` already uses) — a manager-entered budget figure, not derived from headcount or contracted hours. `POST /api/cost-plans` creates one; `PUT /api/cost-plans/{id}` edits its target amount; `GET /api/cost-plans` / `GET /api/cost-plans/{id}` list or read one; `DELETE /api/cost-plans/{id}` removes one. A duplicate department+period is a `409`. Reading requires `report.read`; writing requires `report.manage`, a separate, stronger permission — deciding what the organization is measured against is a different act from viewing the measurement, the same read/write split `payroll.manage` draws against its own read-side gates. `GET /api/dashboard/stats` makes the comparison: `monthlyCostByDepartment` lists each department that has a cost or a plan this month, with its cost and its `target`. A plan counts by the share of its days that falls in the month, so a yearly plan adds about a twelfth of its amount; without a plan the target is null. The list is null without `report.read`, as `monthlyCost` is.
 
 **Batch endpoints (#316)**: `POST /api/employees/batch` and `POST /api/assignments/batch` accept up to 200 rows per request and report one outcome per row instead of aborting the whole batch on the first failure — the shape a high-volume integration needs to retry only what actually failed. Both return HTTP 207 with the shared envelope from `packages/shared/src/batch.ts`:
 
@@ -758,7 +758,7 @@ proposed** (#963). Both engines are held to the validator, which proves only tha
 they obeyed the problem they were given; this check guards against the problem
 itself having left out work ComplianceEngine counts. So it reads nothing the
 problem was built from: `generatedScheduleCompliance.ts` loads, with its own
-query, every pending/confirmed assignment of the people the run assigns within
+query, every active assignment of the people the run assigns within
 14 days of each candidate, resolves their limits through WorkingTimeLimitsService
 on the candidate's own date, and runs ComplianceEngine's own `checkCompliance`
 over every assignment the run would add — exactly what `evaluateAssignmentCompliance`
@@ -766,8 +766,8 @@ does for a manual assignment, with **one documented difference**: rows on a
 same-department schedule that never happened (a draft other than this one and its
 chosen predecessor, or an archived schedule never published) are excluded, since a
 department's drafts are alternative versions of a period and at most one happens.
-On a published schedule its own rows are excluded too, as its proposal replaces
-them. An assignment the check refuses is **withheld**, never written, and the run
+On a published schedule its own open rows are excluded too, as its proposal
+replaces them; its completed rows count, because nothing replaces a worked shift. An assignment the check refuses is **withheld**, never written, and the run
 reports `degraded: true` with a `degradedReason` naming the first five (user,
 shift, rule), logs the first twenty with the total, and counts each on
 `optimization_withheld_assignments_total{rule}`. Withholding was chosen over
@@ -1276,6 +1276,8 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
 
 **Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
+
+**Which assignments count.** Two fragments in `backend/src/utils/sql.ts` hold the answer. `ACTIVE_ASSIGNMENT` (pending, confirmed, completed) is what takes a seat and a person's time: capacity, overlaps, rest, consecutive days, weekly hours, generation, calendars. `WORKED_ASSIGNMENT` (confirmed, completed) is what the hours and cost reports and the dashboard hours add up. A query names statuses itself only where the row can still be changed, as in swaps and re-plans.
 
 **Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. When someone declines a shift they had confirmed, the department manager is told as well. An on-call assignment sends its own notice. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
 
