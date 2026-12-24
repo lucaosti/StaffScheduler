@@ -11,7 +11,7 @@
  */
 
 import { ShiftService } from '../services/ShiftService';
-import { assertPlaceable, lockPersons } from '../services/placement';
+import { assertPlaceable, findUnplaceable, lockPersons } from '../services/placement';
 import { NotFoundError, PlacementRefusedError } from '../errors';
 import { driverDate } from './helpers/driverDate';
 
@@ -21,7 +21,12 @@ jest.mock('../services/shiftNotices', () => ({
 }));
 
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
+jest.mock('../services/placement', () => ({
+  lockShifts: jest.fn(),
+  lockPersons: jest.fn(),
+  findUnplaceable: jest.fn(async () => []),
+  assertPlaceable: jest.fn(),
+}));
 
 type Tuple = [unknown, unknown];
 
@@ -143,6 +148,8 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[STORED], null]) // the shift, locked
       .mockResolvedValueOnce([[{ id: 40, user_id: 7 }, { id: 41, user_id: 8 }], null]) // its people
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    const before = [{ userId: 7, shiftId: 1, message: 'already absent', violations: [] }];
+    (findUnplaceable as jest.Mock).mockResolvedValueOnce(before);
     execute
       .mockResolvedValueOnce([[buildShiftRow()], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
@@ -158,16 +165,18 @@ describe('ShiftService.updateShift', () => {
       notes: 'note',
     } as never);
     expect(r.id).toBe(1);
-    // Moved, so its people are locked before anything is read, and must still fit it.
+    // Moved, so its people are locked before anything is read, and are judged
+    // against how they fitted before the update.
     expect(lockPersons).toHaveBeenCalledWith(conn, [7, 8]);
-    expect(assertPlaceable).toHaveBeenCalledWith(
-      conn,
-      [
-        { userId: 7, shiftId: 1 },
-        { userId: 8, shiftId: 1 },
-      ],
-      { moving: [40, 41] }
-    );
+    const people = [
+      { userId: 7, shiftId: 1 },
+      { userId: 8, shiftId: 1 },
+    ];
+    expect(findUnplaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41] });
+    expect(assertPlaceable).toHaveBeenCalledWith(conn, people, { moving: [40, 41], before });
+    const update = conn.execute.mock.invocationCallOrder[2];
+    expect((findUnplaceable as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(update);
+    expect((assertPlaceable as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(update);
   });
 
   it.each([
@@ -182,7 +191,7 @@ describe('ShiftService.updateShift', () => {
       .mockResolvedValueOnce([[], null] as Tuple);
     await new ShiftService(pool).updateShift(1, edit);
     expect(lockPersons).not.toHaveBeenCalled();
-    expect(assertPlaceable).toHaveBeenCalledWith(conn, [], { moving: [] });
+    expect(assertPlaceable).toHaveBeenCalledWith(conn, [], { moving: [], before: [] });
   });
 
   it('takes the move back when someone no longer fits', async () => {

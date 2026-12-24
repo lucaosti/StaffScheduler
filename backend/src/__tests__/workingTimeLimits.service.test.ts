@@ -112,6 +112,18 @@ describe('the global policy is a ceiling', () => {
   });
 });
 
+describe('a policy value in the wrong shape', () => {
+  it('is ignored', async () => {
+    const limits = await resolve({
+      policies: [
+        { policy_key: 'max_hours_week', policy_value: 'not-an-object' },
+        { policy_key: 'min_rest_hours', policy_value: { hours: 0 } },
+      ],
+    });
+    expect(limits).toEqual({ maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 });
+  });
+});
+
 describe('a contract covering only part of the period', () => {
   it('cannot loosen the days it does not cover', async () => {
     // A 48 h contract that ends mid-month, with the setting at 30 h for the

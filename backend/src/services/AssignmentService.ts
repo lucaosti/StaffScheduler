@@ -1,16 +1,13 @@
 /**
  * Assignment service — the public API for putting a person on a shift.
  *
- * WHY THIS IS THREE CLASSES AND NOT ONE. `AssignmentService` had grown to hold
- * conflict checking, status-transition SQL and cross-cutting concerns in the
- * same file, which made every one of them harder to test in isolation. The
- * split is drawn along ONE line, and it is worth stating because the file names
- * alone do not reveal it:
+ * WHY THIS IS SPLIT. `AssignmentService` had grown to hold conflict checking,
+ * status-transition SQL and cross-cutting concerns in the same file, which made
+ * every one of them harder to test in isolation. The split is drawn along ONE
+ * line, and it is worth stating because the file names alone do not reveal it:
  *
- *   - {@link AssignmentValidator} answers read-only questions — does this
- *     person already work an overlapping shift, are they available that day.
- *     No writes, no transactions, so it can be exercised against a fixture
- *     database without setting anything up to tear down.
+ *   - `findUnplaceable` (placement.ts) decides whether a person fits a shift,
+ *     for a booking here as for every other writer that places people (#1225).
  *   - {@link AssignmentOrchestrator} owns the status-lifecycle SQL (confirm,
  *     cancel, decline, complete) and the read-only aggregates over
  *     `shift_assignments`. It is deliberately ACTOR-UNAWARE: its methods take
@@ -43,23 +40,16 @@ import { usingConnection, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { AssignmentRuleViolationError, ConflictError, NotFoundError, ValidationError } from '../errors';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { logger } from '../config/logger';
-import {
-  evaluateAssignmentCompliance,
-  recordComplianceViolations,
-  type ComplianceViolation,
-} from './ComplianceEngine';
+import { recordComplianceViolations, type ComplianceViolation } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
-import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
-import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
-import { lockPersons } from './placement';
+import { findUnplaceable, lockPersons, lockShifts, type Refusal } from './placement';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
@@ -115,16 +105,23 @@ const buildAssignmentFilters = (
   return { where: conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '', params };
 };
 
+/** A refused booking as the errors its clients read, by code. */
+const bookingError = ({ message, violations }: Refusal): Error => {
+  const [first] = violations;
+  if (first.code === 'SHIFT_GONE') return new NotFoundError('Shift not found');
+  if (first.code === 'NOT_ACTIVE') return new NotFoundError('User not found or inactive');
+  if (!('details' in first)) return new ConflictError(message);
+  return new AssignmentRuleViolationError(`Compliance violation: ${first.message}`, `COMPLIANCE_${first.code}`, violations);
+};
+
 export class AssignmentService {
   private policyValidator: PolicyValidator;
-  private validator: AssignmentValidator;
   private orchestrator: AssignmentOrchestrator;
   private audit: AuditLogService;
   private webhooks: WebhookService;
 
   constructor(private pool: Pool) {
     this.policyValidator = new PolicyValidator(pool);
-    this.validator = new AssignmentValidator(pool);
     this.orchestrator = new AssignmentOrchestrator(pool);
     this.audit = new AuditLogService(pool);
     this.webhooks = new WebhookService(pool);
@@ -144,79 +141,19 @@ export class AssignmentService {
     let refused: ComplianceViolation[] = [];
     try {
       const assignmentId = await withTransaction(this.pool, async (connection) => {
-        // Every check below reads, then inserts, so nobody may insert what it looks
-        // for before the commit (#829). The shift row makes the capacity check
-        // sound; the person's row makes the overlap and limit checks sound. Both
-        // are locked before any plain read, because the first one fixes what this
-        // transaction sees, and always shift then person, so two bookings cannot
-        // deadlock. Every read uses this connection: a second one may never come
-        // when the waiting bookings hold them all.
-        const [shiftRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT * FROM shifts WHERE id = ? FOR UPDATE',
-          [assignmentData.shiftId]
-        );
-
-        if (shiftRows.length === 0) throw new NotFoundError('Shift not found');
-
-        const shift = shiftRows[0];
-
-        const active = await lockPersons(connection, [assignmentData.userId]);
-        if (active.length === 0) throw new NotFoundError('User not found or inactive');
-
-        const [countRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT COUNT(*) AS current_assignments
-             FROM shift_assignments
-            WHERE shift_id = ? AND status IN ('pending', 'confirmed')`,
-          [assignmentData.shiftId]
-        );
-        const currentAssignments = Number((countRows[0] as any).current_assignments);
-
-        if (currentAssignments >= shift.max_staff) throw new ConflictError('Shift is already at maximum capacity');
-
-        const conflicts = await this.validator.checkConflicts(
-          assignmentData.userId,
-          shift.date,
-          shift.start_time,
-          shift.end_time,
-          connection
-        );
-
-        if (conflicts.length > 0) {
-          throw new ConflictError(`User has conflicting assignment: ${conflicts[0].shiftDate} ${conflicts[0].startTime}-${conflicts[0].endTime}`);
-        }
-
-        const isAvailable = await this.validator.checkUserAvailability(
-          assignmentData.userId,
-          shift.date,
-          connection
-        );
-
-        if (!isAvailable) throw new ConflictError('User is not available during this time');
-
-        const [lacking] = await connection.execute<RowDataPacket[]>(
-          `SELECT 1 FROM users u WHERE u.id = ? AND ${LACKS_REQUIRED_SKILL_SQL}`,
-          [assignmentData.userId, assignmentData.shiftId]
-        );
-        if (lacking.length > 0) {
-          throw new ConflictError('User does not have all required skills for this shift at the required level');
-        }
-
-        // Block the assignment if it would exceed configured compliance limits.
-        const compliance = await evaluateAssignmentCompliance(connection, assignmentData.userId, {
-          date:
-            typeof shift.date === 'string' ? shift.date : DateUtils.fromMySQLDate(shift.date),
-          startTime: shift.start_time,
-          endTime: shift.end_time,
-        });
-        // Typed 409s carrying the rule (#830): a plain Error with an ad-hoc
-        // `code` reached the client as 500 INTERNAL_ERROR with no rule named.
-        if (!compliance.ok) {
-          refused = compliance.violations;
-          throw new AssignmentRuleViolationError(
-            `Compliance violation: ${refused[0].message}`,
-            `COMPLIANCE_${refused[0].code}`,
-            refused
-          );
+        // The locks keep what the check reads true until the commit (#829); their
+        // order and why they come before any read: placement.ts. Every read uses
+        // this connection: a second one may never come when the waiting bookings
+        // hold them all.
+        await lockShifts(connection, [assignmentData.shiftId]);
+        await lockPersons(connection, [assignmentData.userId]);
+        const [refusal] = await findUnplaceable(connection, [
+          { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
+        ]);
+        if (refusal) {
+          // Working-time rules come last, so when one is first they are all there is.
+          if ('details' in refusal.violations[0]) refused = refusal.violations as ComplianceViolation[];
+          throw bookingError(refusal);
         }
 
         const policyValidation = await this.policyValidator.validateAssignment(
@@ -516,16 +453,6 @@ export class AssignmentService {
       }
     }
     return created;
-  }
-
-  // ── Delegated to AssignmentValidator ──────────────────────────────────────
-
-  async checkConflicts(userId: number, date: string | Date, startTime: string, endTime: string): Promise<any[]> {
-    return this.validator.checkConflicts(userId, date, startTime, endTime);
-  }
-
-  async checkUserAvailability(userId: number, date: string): Promise<boolean> {
-    return this.validator.checkUserAvailability(userId, date);
   }
 
   // ── Delegated to AssignmentOrchestrator ───────────────────────────────────

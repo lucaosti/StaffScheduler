@@ -51,6 +51,8 @@ interface Context {
    * everything the schedule holds now.
    */
   plan?: { scheduleId: number; replaces: boolean };
+  /** What was wrong before the change: only what is new, or worse, is refused. */
+  before?: Refusal[];
 }
 
 /** ComplianceEngine's lookback and lookahead around a shift, in days. */
@@ -193,6 +195,22 @@ const overlap = (a: ShiftTimes, b: ShiftTimes): boolean => {
 const describeShift = (shift: ShiftTimes): string =>
   `${shift.date} ${shift.start_time.slice(0, 5)}-${shift.end_time.slice(0, 5)}`;
 
+/** How far past its limit a working-time violation is; 0 for a rule that is only kept or broken. */
+const excessOf = (violation: Violation): number => {
+  if (!('details' in violation)) return 0;
+  const { consecutiveDays, restHours, totalHours, limit } = violation.details;
+  return Math.abs(Number(consecutiveDays ?? restHours ?? totalHours) - Number(limit));
+};
+
+/** Whether `violation` was there before, as bad as now. An overlap is the same one only with the same shift. */
+const wasThere = (violation: Violation, before: Violation[]): boolean =>
+  before.some(
+    (old) =>
+      old.code === violation.code &&
+      (old.code !== 'OVERLAP' || old.message === violation.message) &&
+      excessOf(old) >= excessOf(violation)
+  );
+
 /** The placements that no longer fit, and why. */
 export const findUnplaceable = async (
   db: Pool | PoolConnection,
@@ -226,6 +244,7 @@ export const findUnplaceable = async (
   const limits = await readLimits(db, candidates, shifts);
   const addsSeats = !context.moving;
   const accepted = new Map<number, number>();
+  const before = new Map(context.before?.map((refusal) => [keyOf(refusal), refusal.violations]));
 
   const violationsOf = ({ userId, shiftId, shift }: (typeof candidates)[number]): Violation[] => {
     const person = people.get(keyOf({ userId, shiftId }));
@@ -233,27 +252,31 @@ export const findUnplaceable = async (
     const taken = seats.get(shiftId) ?? [];
     const own = taken.find((row) => row.user_id === userId);
     if (own) return [{ code: 'ALREADY_ASSIGNED', message: `there is already a ${own.status} assignment for them on it` }];
+    const violations: Violation[] = [];
     const live = taken.filter((row) => isLive(row.status)).length + (accepted.get(shiftId) ?? 0);
-    if (addsSeats && live >= shift.maxStaff) return [{ code: 'SHIFT_FULL', message: 'it is already at maximum capacity' }];
-    if (person.absent) return [{ code: 'ABSENT', message: 'they are absent that day' }];
+    if (addsSeats && live >= shift.maxStaff) violations.push({ code: 'SHIFT_FULL', message: 'it is already at maximum capacity' });
+    if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent that day' });
     if (person.unskilled) {
-      return [{ code: 'MISSING_SKILL', message: 'they lack a required skill, or hold it at too low a level' }];
+      violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill, or hold it at too low a level' });
     }
     const held = work.get(userId) ?? [];
-    const clash = held.find((other) => overlap(shift, other));
-    if (clash) return [{ code: 'OVERLAP', message: `it overlaps their shift on ${describeShift(clash)}` }];
-    return checkCompliance({
+    for (const clash of held.filter((other) => overlap(shift, other))) {
+      violations.push({ code: 'OVERLAP', message: `it overlaps their shift on ${describeShift(clash)}` });
+    }
+    const compliance = checkCompliance({
       candidate: { date: shift.date, startTime: shift.start_time, endTime: shift.end_time },
       existing: held
         .filter((other) => Math.abs(dateToMs(other.date) - dateToMs(shift.date)) <= WINDOW_DAYS * DAY_MS)
         .map((other, id) => ({ id, date: other.date, startTime: other.start_time, endTime: other.end_time })),
       policy: limits.get(shift.date)!.get(userId)!,
-    }).violations;
+    });
+    return [...violations, ...compliance.violations];
   };
 
   for (const candidate of candidates) {
     const { userId, shiftId, shift } = candidate;
-    const violations = violationsOf(candidate);
+    const known = before.get(keyOf(candidate)) ?? [];
+    const violations = violationsOf(candidate).filter((violation) => !wasThere(violation, known));
     if (violations.length > 0) {
       const who = people.get(keyOf(candidate))?.name ?? `User ${userId}`;
       const message = `${who} cannot take the shift on ${describeShift(shift)}: ${violations[0].message}`;

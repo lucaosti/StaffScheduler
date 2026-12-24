@@ -426,7 +426,7 @@ export class AutoScheduleInputLoader {
 
     // Assignments this employee already holds elsewhere, within reach of this
     // schedule's rolling-window checks (±14 days, matching
-    // ComplianceEngine.evaluateAssignmentCompliance's own lookback/lookahead).
+    // the placement check's own lookback/lookahead).
     // Without this, back-to-back schedule periods are optimized in total
     // isolation from each other — each can look individually compliant while
     // an employee assigned late in period N and early in period N+1 quietly

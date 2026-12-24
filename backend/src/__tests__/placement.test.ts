@@ -134,6 +134,19 @@ describe('findUnplaceable', () => {
     expect(refusals[0]).toMatchObject({ userId: 1, message });
   });
 
+  it('names every reason, the working-time rules last', async () => {
+    limitsFor({ maxHoursPerWeek: 8 });
+    const { db } = dbWith({
+      shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],
+      seats: [{ id: 5, shift_id: 10, user_id: 8, status: 'confirmed' }],
+      people: [{ ...ANN, absent: 1, unskilled: 1 }],
+      work: [work(1, '2026-05-01', '07:00', '09:00'), work(1, '2026-05-01', '15:00', '17:00')],
+    });
+    expect(codes(await findUnplaceable(db, [on(10)]))).toEqual([
+      [10, ['SHIFT_FULL', 'ABSENT', 'MISSING_SKILL', 'OVERLAP', 'OVERLAP', 'MAX_WEEKLY_HOURS']],
+    ]);
+  });
+
   it('refuses a shift that is gone, and still judges the others', async () => {
     const { db } = dbWith({ shifts: [MORNING] });
     const refusals = await findUnplaceable(db, [on(99), on(10)]);
@@ -203,6 +216,39 @@ describe('findUnplaceable', () => {
       [[1], '2026-05-01', '2026-05-01'],
       [[1, 2], '2026-05-03', '2026-05-03'],
     ]);
+  });
+
+  describe('for a change to people already placed', () => {
+    /** What is refused when the shift moves from one time to another, all else staying the same. */
+    const afterMove = async (from: Row, to: Row, rows: Parameters<typeof dbWith>[0]) => {
+      const before = await findUnplaceable(dbWith({ ...rows, shifts: [from] }).db, [on(10)]);
+      expect(before).toHaveLength(1);
+      return codes(await findUnplaceable(dbWith({ ...rows, shifts: [to] }).db, [on(10)], { before }));
+    };
+    const at = (start: string, end: string) => shift(10, '2026-05-01', start, end);
+
+    it.each<[string, string, string, Array<[number, string[]]>]>([
+      ['more rest, though still too little', '07:00', '11:00', []],
+      ['as much rest as before', '08:00', '12:00', []],
+      ['less rest', '09:00', '13:00', [[10, ['MIN_REST_HOURS']]]],
+      ['an overlap instead', '14:00', '18:00', [[10, ['OVERLAP']]]],
+    ])('with too little rest after it: %s', async (_case, start, end, refused) => {
+      const rows = { work: [work(1, '2026-05-01', '17:00', '21:00')] };
+      expect(await afterMove(at('08:00', '12:00'), at(start, end), rows)).toEqual(refused);
+    });
+
+    it('refuses an overlap with another shift than the one it already overlapped', async () => {
+      const rows = { work: [work(1, '2026-05-01', '07:00', '09:00'), work(1, '2026-05-01', '15:00', '17:00')] };
+      expect(await afterMove(at('08:00', '10:00'), at('07:30', '09:30'), rows)).toEqual([]);
+      expect(await afterMove(at('08:00', '10:00'), at('08:30', '15:30'), rows)).toEqual([[10, ['OVERLAP']]]);
+    });
+
+    it('does not hold an absence against the edit, but still names what is new', async () => {
+      const rows = { people: [{ ...ANN, absent: 1 }] };
+      expect(await afterMove(MORNING, at('09:00', '17:00'), rows)).toEqual([]);
+      limitsFor({ maxHoursPerWeek: 8 });
+      expect(await afterMove(MORNING, at('08:00', '17:00'), rows)).toEqual([[10, ['MAX_WEEKLY_HOURS']]]);
+    });
   });
 
   describe('for the plan of a schedule', () => {

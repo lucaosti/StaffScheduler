@@ -4553,8 +4553,7 @@ describe('a module that is off leaves the core alone (#755)', () => {
  *
  * Each case below is judged exactly as the simulation judged it: every live
  * assignment on the generated schedule is re-checked with
- * `evaluateAssignmentCompliance`, the ComplianceEngine entry point a manual
- * assignment goes through.
+ * `findUnplaceable`, the check a manual assignment goes through.
  */
 describe('generated schedules satisfy ComplianceEngine (#963)', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
@@ -4652,31 +4651,24 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     };
   };
 
-  /** The simulation's re-check: every live assignment on the schedule through ComplianceEngine. */
+  /** The simulation's re-check: every live assignment on the schedule, as if it were booked now. */
   const complianceViolations = async (id: number): Promise<string[]> => {
-    const { evaluateAssignmentCompliance } =
-      require('../../services/ComplianceEngine') as typeof import('../../services/ComplianceEngine');
-    const { DateUtils } = require('../../utils') as typeof import('../../utils');
+    const { findUnplaceable } = require('../../services/placement') as typeof import('../../services/placement');
     const { database } = require('../../config/database');
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
-      `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
+      `SELECT sa.id, sa.user_id, sa.shift_id
          FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
         WHERE s.schedule_id = ? AND sa.status IN ('pending', 'confirmed')`,
       [id]
     );
     const found: string[] = [];
     for (const row of rows) {
-      const result = await evaluateAssignmentCompliance(
+      const [refusal] = await findUnplaceable(
         database.getPool(),
-        row.user_id as number,
-        {
-          date: DateUtils.toDateString(row.date as Date),
-          startTime: row.start_time as string,
-          endTime: row.end_time as string,
-        },
-        { excludeAssignmentId: row.id as number }
+        [{ userId: row.user_id as number, shiftId: row.shift_id as number }],
+        { moving: [row.id as number] }
       );
-      for (const v of result.violations) found.push(`assignment ${row.id}: ${v.code} ${v.message}`);
+      for (const v of refusal?.violations ?? []) found.push(`assignment ${row.id}: ${v.code} ${v.message}`);
     }
     return found;
   };

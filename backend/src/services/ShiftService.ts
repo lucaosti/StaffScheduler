@@ -32,7 +32,7 @@ import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { withShiftNotices } from './shiftNotices';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import { assertNoRecords } from './assignmentRecords';
-import { assertPlaceable, lockPersons } from './placement';
+import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
 import {
   Shift,
   CreateShiftRequest,
@@ -375,6 +375,9 @@ export class ShiftService {
     try {
       await withTransaction(this.pool, async (connection) => {
         const assigned = await this.lockForMove(connection, id, shiftData);
+        const placements = assigned.map((a) => ({ userId: a.user_id as number, shiftId: id }));
+        const moving = assigned.map((a) => a.id as number);
+        const before = await findUnplaceable(connection, placements, { moving });
 
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
@@ -428,11 +431,7 @@ export class ShiftService {
         }
 
         await replaceRequiredSkills(connection, 'shift', id, shiftData.requiredSkills);
-        await assertPlaceable(
-          connection,
-          assigned.map((a) => ({ userId: a.user_id as number, shiftId: id })),
-          { moving: assigned.map((a) => a.id as number) }
-        );
+        await assertPlaceable(connection, placements, { moving, before });
       });
 
       logger.info(`Shift updated successfully: ${id}`);
@@ -451,7 +450,7 @@ export class ShiftService {
 
   /**
    * Locks a shift and, when the edit moves it, the people assigned to it, whose
-   * assignments it returns: they must still fit once it has moved.
+   * assignments it returns: the move must not leave them worse placed.
    */
   private async lockForMove(connection: PoolConnection, id: number, edit: UpdateShiftRequest): Promise<RowDataPacket[]> {
     const [[stored]] = await connection.execute<RowDataPacket[]>(
