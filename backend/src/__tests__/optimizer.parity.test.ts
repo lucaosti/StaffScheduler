@@ -44,6 +44,7 @@ import {
   type ValidatedAssignment,
 } from '../optimization/constraintValidator';
 import { exceedsHours, formatHours, shiftBoundsMs, shiftHours, shiftMinutes } from '../optimization/shiftTime';
+import type { ContractTerms } from '../optimization/types';
 import { allFixtures, fairnessBystanderFixture, feasibleFixtures } from './fixtures/optimizerFixtures';
 import { buildOptimizationProblem } from '../services/autoScheduleProblem';
 
@@ -219,7 +220,7 @@ describe('daysOffShortfalls', () => {
   const problem = (rate?: number) => ({
     shifts: week,
     employees: [
-      { id: 'e1', max_hours_per_week: 60, skills: [], unavailable_dates: [], ...(rate ? { min_days_off_per_period: rate } : {}) },
+      { id: 'e1', max_hours_per_week: 60, skills: [], unavailable_dates: [], ...(rate ? { contract_terms: [{ min_days_off_per_period: rate }] } : {}) },
     ],
     constraints: {},
   });
@@ -1299,7 +1300,7 @@ describeOrtools('CP-SAT engine explains an over-committed employee', () => {
         {
           ...overCommitted.employees[0],
           max_hours_per_week: 40,
-          max_hours_per_day: 8,
+          contract_terms: [{ max_hours_per_day: 8 }],
           existing_assignments: [{ date: '2033-03-01', start_time: '08:00', end_time: '16:30' }],
         },
         overCommitted.employees[1],
@@ -1325,7 +1326,7 @@ describeOrtools('CP-SAT engine explains an over-committed employee', () => {
           ...overCommitted.employees[0],
           // Within the daily cap, but seven of them bust the week.
           max_hours_per_week: 20,
-          max_hours_per_day: 24,
+          contract_terms: [{ max_hours_per_day: 24 }],
           existing_assignments: [1, 2, 3, 4, 5].map((d) => ({
             date: `2033-03-0${d}`,
             start_time: '09:00',
@@ -1344,7 +1345,7 @@ describeOrtools('CP-SAT engine explains an over-committed employee', () => {
         {
           ...overCommitted.employees[0],
           max_hours_per_week: 200,
-          max_hours_per_day: 24,
+          contract_terms: [{ max_hours_per_day: 24 }],
           max_consecutive_days: 3,
           existing_assignments: [1, 2, 3, 4, 5].map((d) => ({
             date: `2033-03-0${d}`,
@@ -1524,7 +1525,7 @@ describeOrtools('CP-SAT engine gives rest in blocks, not scattered days', () => 
     min_hours_between_shifts: 8,
     skills: [],
     unavailable_dates: [],
-    ...(restDays ? { min_consecutive_days_off: restDays } : {}),
+    ...(restDays ? { contract_terms: [{ min_consecutive_days_off: restDays }] } : {}),
   });
 
   const problem = (restDays?: number) => ({
@@ -2279,7 +2280,7 @@ describe('zero-length shifts are read consistently', () => {
       employees: [{
         id: 'e1',
         max_hours_per_week: 40,
-        max_hours_per_day: 8,
+        contract_terms: [{ max_hours_per_day: 8 }],
         max_consecutive_days: 7,
         min_hours_between_shifts: 8,
         skills: [],
@@ -2346,7 +2347,7 @@ describe('per-employee rest reaches both engines', () => {
       pinned: [],
       held: [],
       pairings: [],
-      contractLimits: new Map(),
+      contracts: new Map(),
       workingTimeLimits: new Map([
         [7, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: restHours }],
       ]),
@@ -2389,6 +2390,98 @@ describe('per-employee rest reaches both engines', () => {
 });
 
 /**
+ * A contract's own limits bind on the days it is in force and on no other
+ * (#934). A contract ending on the 15th used to cap the whole month.
+ */
+describe('a contract binds only while it is in force', () => {
+  const DAYS = Array.from({ length: 14 }, (_, i) => `2026-03-${String(i + 2).padStart(2, '0')}`);
+  const worked = (days: string[]) => days.map((day) => ({ employeeId: 'e1', shiftId: day }));
+  const problem = (terms: ContractTerms[], days = DAYS) => ({
+    // One 8 h shift a day.
+    shifts: days.map((date) => ({
+      id: date,
+      date,
+      start_time: '09:00',
+      end_time: '17:00',
+      min_staff: 1,
+      max_staff: 1,
+    })),
+    employees: [
+      {
+        id: 'e1',
+        max_hours_per_week: 60,
+        max_consecutive_days: 14,
+        contract_terms: terms,
+        skills: [],
+        unavailable_dates: [],
+      },
+    ],
+    constraints: {},
+  });
+
+  // Too short for the 8 h shift on the first two days, in force on them only.
+  const capped = problem([{ to: DAYS[1], max_hours_per_day: 6 }], DAYS.slice(0, 4));
+
+  it('the validator caps the days of the contract only', () => {
+    const violations = findConstraintViolations(capped, worked(DAYS.slice(0, 4)));
+    expect(violations.map((v) => [v.rule, v.shiftIds])).toEqual([
+      ['daily-hours', [DAYS[0]]],
+      ['daily-hours', [DAYS[1]]],
+    ]);
+  });
+
+  it('the greedy engine staffs the days after it ends', async () => {
+    const assignments = toValidated(await new ScheduleOptimizer().generateGreedySchedule(capped));
+    expect(assignments.map((a) => a.shiftId).sort()).toEqual(DAYS.slice(2, 4));
+  });
+
+  it('work held elsewhere is over the cap only while it is in force', () => {
+    const holding = (date: string) => ({
+      ...capped,
+      employees: [
+        { ...capped.employees[0], existing_assignments: [{ date, start_time: '09:00', end_time: '17:00' }] },
+      ],
+    });
+    expect(findOverCommitments(holding(DAYS[1])).map((f) => f.rule)).toEqual(['daily-hours']);
+    expect(findOverCommitments(holding(DAYS[2]))).toEqual([]);
+  });
+
+  it('asks for a rest block only in the weeks the contract covers', () => {
+    const shortfalls = restShortfalls(
+      problem([{ from: DAYS[6], min_consecutive_days_off: 2 }]),
+      worked(DAYS)
+    );
+    expect(shortfalls.map((s) => s.windowStart)).toEqual([DAYS[6], DAYS[7]]);
+  });
+
+  it('counts days off over the days the contract covers', () => {
+    const terms = [
+      { to: DAYS[3], min_days_off_per_period: 2 },
+      // Starts after the schedule ends: nothing to measure.
+      { from: '2026-04-01', min_days_off_per_period: 2 },
+    ];
+    // Works through the contract; the ten free days after it do not make up for it.
+    expect(daysOffShortfalls(problem(terms), worked(DAYS.slice(0, 4)))).toEqual([
+      { employeeId: 'e1', periodDays: 4, required: 2, actual: 0 },
+    ]);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it('staffs the days after it ends', () => {
+      expect(runPython(capped).map((a) => a.shiftId).sort()).toEqual(DAYS.slice(2, 4));
+    });
+
+    it('gives a rest block in the weeks the contract covers', () => {
+      const one = problem([{ from: DAYS[6], min_consecutive_days_off: 2 }]);
+      const shared = { ...one, employees: [one.employees[0], { ...one.employees[0], id: 'e2' }] };
+      const assignments = runPython(shared);
+      expect(assignments).toHaveLength(DAYS.length);
+      expect(restShortfalls(shared, assignments)).toEqual([]);
+    });
+  });
+});
+
+/**
  * Work already held on a draft reaches both engines as fixed work (#963).
  *
  * The builder used to leave a draft's live assignments out of the problem
@@ -2413,7 +2506,7 @@ describe("a draft's held work reaches both engines", () => {
       pinned: [],
       held: [{ employee_id: '7', shift_id: '2' }],
       pairings: [],
-      contractLimits: new Map(),
+      contracts: new Map(),
       workingTimeLimits: new Map(
         [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
       ),
@@ -2464,7 +2557,7 @@ describe('a held qualified person reaches both engines', () => {
       pinned: [],
       held: [{ employee_id: '7', shift_id: '1', skill_levels: 'Nursing:2' }],
       pairings: [],
-      contractLimits: new Map(),
+      contracts: new Map(),
       workingTimeLimits: new Map([[8, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }]]),
       unavailableByUser: new Map(),
       externalAssignmentsByUser: new Map(),
@@ -2515,7 +2608,7 @@ describe.each([
     pinned: [],
     held: [{ employee_id: '7', shift_id: '1' }],
     pairings: [pairing],
-    contractLimits: new Map(),
+    contracts: new Map(),
     workingTimeLimits: new Map(
       [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
     ),
@@ -2559,7 +2652,7 @@ describe('conflict cliques match the pairwise rule', () => {
   const employee = (id: string, rest: number) => ({
     id,
     max_hours_per_week: 168,
-    max_hours_per_day: 24,
+    contract_terms: [{ max_hours_per_day: 24 }],
     min_hours_between_shifts: rest,
     skills: [],
     unavailable_dates: [],
