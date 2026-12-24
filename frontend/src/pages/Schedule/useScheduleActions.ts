@@ -19,6 +19,7 @@ import {
   useFinishedOptimizationRefresh,
   useScheduleMutations,
   type OptimizationOutcome,
+  type ReplanDecision,
 } from '../../hooks/useSchedulePage';
 import type { CreateScheduleValues } from '../Schedule/CreateScheduleModal';
 
@@ -45,6 +46,8 @@ export function useScheduleActions() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | number | null>(null);
+  const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
+  const [replanError, setReplanError] = useState<string | null>(null);
 
   // Optimization polling outlives a render but not the page: leaving it
   // aborts the poll instead of letting it run until the job ends against
@@ -61,6 +64,11 @@ export function useScheduleActions() {
     setGenerateError(null);
     setSelectedScheduleId(scheduleId);
     setShowGenerateModal(true);
+  };
+
+  const openReplanReview = (scheduleId: string | number) => {
+    setReplanError(null);
+    setReviewedScheduleId(scheduleId);
   };
 
   // Values arrive already validated against the shared createScheduleBody schema
@@ -124,6 +132,12 @@ export function useScheduleActions() {
         },
       });
       setShowGenerateModal(false);
+      if (outcome?.status === 'PROPOSED') {
+        setError(null);
+        setInfo(t('schedule.replan.created'));
+        openReplanReview(selectedScheduleId);
+        return;
+      }
       const { message, degraded } = describeOutcome(outcome);
       // Surface a degraded (draft) run in the prominent page-level alert so it
       // stays visible after the modal closes and is impossible to miss; an
@@ -133,6 +147,18 @@ export function useScheduleActions() {
     } catch (err) {
       if (isAbort(err)) return; // the page went away; nobody to tell
       setGenerateError(failureMessage(err, t('schedule.generateFailed')));
+    }
+  };
+
+  const handleDecideReplan = async (decision: ReplanDecision) => {
+    setReplanError(null);
+    try {
+      await mutations.decideReplan.mutateAsync(decision);
+      setReviewedScheduleId(null);
+      setError(null);
+      setInfo(t(decision.decision === 'apply' ? 'schedule.replan.applied' : 'schedule.replan.rejected'));
+    } catch (err) {
+      setReplanError(failureMessage(err, t('schedule.replan.failed')));
     }
   };
 
@@ -169,6 +195,12 @@ export function useScheduleActions() {
     isGenerating: mutations.generate.isPending,
     selectedScheduleId,
     setSelectedScheduleId,
+    reviewedScheduleId,
+    replanError,
+    isDecidingReplan: mutations.decideReplan.isPending,
+    openReplanReview,
+    closeReplanReview: () => setReviewedScheduleId(null),
+    handleDecideReplan,
     openCreateModal,
     openGenerateModal,
     closeCreateModal: () => setShowCreateModal(false),
