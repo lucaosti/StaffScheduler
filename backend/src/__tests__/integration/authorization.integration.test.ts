@@ -1434,6 +1434,8 @@ describe('drafts are hidden from employees (#999)', () => {
   });
 
   it('lets a colleague of the unit claim an open offer, with their own shift only (#1171)', async () => {
+    // The head of the offerer's unit decides the swap; without one it cannot be asked for.
+    await admin.query('UPDATE org_units SET manager_user_id = ? WHERE id = ?', [f.users.scopedManager, f.unitA]);
     const claim = (assignmentId: number) =>
       call('employee', 'POST /shift-swap/open/{id}/claim', { params: { id: live.offer }, body: { assignmentId } });
     expect((await claim(draft.theirs)).status).toBe(409);

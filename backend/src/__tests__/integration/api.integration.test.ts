@@ -5015,7 +5015,7 @@ describe('status changes (#986)', () => {
 
   it('completing does not overwrite a cancellation that commits first', async () => {
     const { assignmentId } = await makeAssignment('published', 'confirmed');
-    const conn = await mysql.createConnection(DB);
+    const conn = await mysql.createConnection({ ...DB, database: ITEST_DB });
     try {
       await conn.beginTransaction();
       await conn.query(`UPDATE shift_assignments SET status = 'cancelled' WHERE id = ?`, [assignmentId]);
