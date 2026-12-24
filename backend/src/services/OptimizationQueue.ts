@@ -228,16 +228,11 @@ export const getOptimizationStatus = async (
  * and `'cancelling'` when a running job was asked to stop; throws
  * `OptimizationNotCancellableError` (409) for a job that already finished.
  *
- * WHY A RUNNING JOB IS ASKED, NOT REMOVED. `job.remove()` on an active job
- * rejects — BullMQ will not remove a job "locked by another worker" — and
- * that rejection used to reach the client as a 500. Nor would removal stop
- * anything: the solve runs in the worker's process, possibly on another
- * replica. So the request is a Redis key every replica can see; the worker
- * running the job polls it and aborts the run's cancellation signal, which
- * kills the solver child and stops the run before it persists (see
- * optimization/cancellation.ts). Rejected: BullMQ's own `Worker.cancelJob`,
- * which only reaches a job held by the worker object it is called on — that
- * is, only when the request lands on the replica running the job.
+ * A running job is asked, not removed: BullMQ does not remove an active job,
+ * and the solve may be on another replica. The request is a Redis key; the
+ * worker running the job polls it and aborts the run before it persists (see
+ * optimization/cancellation.ts). BullMQ's own `Worker.cancelJob` reaches only
+ * the replica it is called on.
  *
  * A waiting job that is picked up between the state read and the removal
  * makes `remove()` reject the same way; it is then running, and is asked to
