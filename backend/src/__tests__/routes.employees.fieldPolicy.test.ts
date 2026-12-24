@@ -49,6 +49,7 @@ jest.mock('../services/access/UserAuthorityService', () => ({
   UserAuthorityService: jest.fn().mockImplementation(() => ({
     assertCanAssignRoles: jest.fn().mockResolvedValue(undefined),
     assertCanManageUser: jest.fn().mockResolvedValue(undefined),
+    assertCanSetDepartments: jest.fn().mockResolvedValue(undefined),
   })),
 }));
 

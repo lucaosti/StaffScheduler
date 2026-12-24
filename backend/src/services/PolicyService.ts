@@ -117,13 +117,13 @@ export class PolicyService {
   }
 
   /**
-   * Returns all active policies that may apply to a given target context.
-   * A schedule-scoped policy only matches when scopeId equals the schedule id.
+   * Active policies that apply to one assignment: the global ones, and those
+   * of its schedule, its template and every org unit the person belongs to.
    */
   async listApplicable(ctx: {
-    orgUnitId?: number | null;
-    scheduleId?: number | null;
-    shiftTemplateId?: number | null;
+    orgUnitIds: number[];
+    scheduleId: number | null;
+    shiftTemplateId: number | null;
   }): Promise<Policy[]> {
     const all = await this.list(true);
     return all.filter((p) => {
@@ -131,15 +131,11 @@ export class PolicyService {
         case 'global':
           return true;
         case 'org_unit':
-          return ctx.orgUnitId !== undefined && ctx.orgUnitId !== null && p.scopeId === ctx.orgUnitId;
+          return p.scopeId !== null && ctx.orgUnitIds.includes(p.scopeId);
         case 'schedule':
-          return ctx.scheduleId !== undefined && ctx.scheduleId !== null && p.scopeId === ctx.scheduleId;
+          return p.scopeId !== null && p.scopeId === ctx.scheduleId;
         case 'shift_template':
-          return (
-            ctx.shiftTemplateId !== undefined &&
-            ctx.shiftTemplateId !== null &&
-            p.scopeId === ctx.shiftTemplateId
-          );
+          return p.scopeId !== null && p.scopeId === ctx.shiftTemplateId;
       }
     });
   }
