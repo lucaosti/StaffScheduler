@@ -1241,7 +1241,7 @@
   "schedule.generateFailed": "Failed to generate schedule.",
   "schedule.optimizationFailedDefault": "Optimization failed.",
   "schedule.optimizationTimedOut": "Optimization timed out.",
-  "schedule.draftOutcome": "Schedule generated as a DRAFT using the greedy fallback — the optimal OR-Tools engine was unavailable{{reason}}. Re-run once it is available for an optimal schedule.",
+  "schedule.draftOutcome": "Schedule generated as a DRAFT, not as an optimal schedule{{reason}}. Review it before publishing.",
   "schedule.greedyOutcome": "Schedule generated with the greedy draft engine.",
   "schedule.optimalOutcome": "Schedule generation completed with the optimal engine.",
   "schedule.publishSuccess": "Schedule published.",

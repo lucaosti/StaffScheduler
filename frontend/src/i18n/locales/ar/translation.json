@@ -1241,7 +1241,7 @@
   "schedule.generateFailed": "تعذّر توليد الجدول.",
   "schedule.optimizationFailedDefault": "فشل التحسين.",
   "schedule.optimizationTimedOut": "انتهت مهلة التحسين.",
-  "schedule.draftOutcome": "تم توليد الجدول كمسودة باستخدام المحرك الاحتياطي البسيط — محرك OR-Tools الأمثل لم يكن متاحًا{{reason}}. أعد التشغيل عند توفره للحصول على جدول أمثل.",
+  "schedule.draftOutcome": "تم توليد الجدول كمسودة وليس كجدول أمثل{{reason}}. راجعه قبل نشره.",
   "schedule.greedyOutcome": "تم توليد الجدول بالمحرك الاحتياطي البسيط.",
   "schedule.optimalOutcome": "اكتمل توليد الجدول بالمحرك الأمثل.",
   "schedule.publishSuccess": "تم نشر الجدول.",
