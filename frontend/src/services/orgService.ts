@@ -69,6 +69,8 @@ export type CreateUnitInput =
 export type UpdateUnitInput = NonNullable<
   paths['/org/units/{id}']['put']['requestBody']
 >['content']['application/json'];
+/** What the unit form holds, to create a unit or to change one. */
+export type UnitInput = CreateUnitInput & Pick<UpdateUnitInput, 'isActive'>;
 export type AddMemberInput = NonNullable<
   paths['/org/units/{id}/members']['post']['requestBody']
 >['content']['application/json'];

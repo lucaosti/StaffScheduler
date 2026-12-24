@@ -103,12 +103,16 @@ describe('<OrgTree />', () => {
     await renderTree();
     await userEvent.click(screen.getByRole('button', { name: 'New unit' }));
     await userEvent.type(screen.getByLabelText('Unit name'), 'ICU');
+    await userEvent.type(screen.getByLabelText('Description'), 'Intensive care');
+    expect(screen.queryByLabelText('Active unit')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Parent unit'), 'Hospital');
     await userEvent.selectOptions(screen.getByLabelText('Manager'), 'Bruno Bianchi');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(orgService.createUnit).toHaveBeenCalledWith({ name: 'ICU', parentId: 1, managerUserId: 43 });
+    expect(orgService.createUnit).toHaveBeenCalledWith({
+      name: 'ICU', description: 'Intensive care', parentId: 1, managerUserId: 43,
+    });
   });
 
   it('refuses a unit without a name before sending anything', async () => {
@@ -119,29 +123,36 @@ describe('<OrgTree />', () => {
     expect(orgService.createUnit).not.toHaveBeenCalled();
   });
 
-  it('edits the name, parent and manager of a unit, starting from its current values', async () => {
+  it('edits every field of a unit, starting from its current values', async () => {
     await renderTree();
     await userEvent.click(within(row('Ward')).getByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Unit name')).toHaveValue('Ward');
     expect(screen.getByLabelText('Parent unit')).toHaveDisplayValue('Hospital');
     expect(screen.getByLabelText('Manager')).toHaveDisplayValue('Anna Rossi');
+    expect(screen.getByLabelText('Active unit')).toBeChecked();
 
     await userEvent.type(screen.getByLabelText('Unit name'), ' B');
     await userEvent.selectOptions(screen.getByLabelText('Parent unit'), 'Clinic');
     await userEvent.selectOptions(screen.getByLabelText('Manager'), 'No manager');
+    await userEvent.type(screen.getByLabelText('Description'), 'Closed in May');
+    await userEvent.click(screen.getByLabelText('Active unit'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(orgService.updateUnit).toHaveBeenCalledWith(2, { name: 'Ward B', parentId: 4, managerUserId: null });
+    expect(orgService.updateUnit).toHaveBeenCalledWith(2, {
+      name: 'Ward B', description: 'Closed in May', parentId: 4, managerUserId: null, isActive: false,
+    });
   });
 
-  it('keeps the parent and manager when only the name changes', async () => {
+  it('keeps the rest when only the name changes', async () => {
     await renderTree();
     await userEvent.click(within(row('Ward')).getByRole('button', { name: 'Edit' }));
     await userEvent.type(screen.getByLabelText('Unit name'), ' B');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(orgService.updateUnit).toHaveBeenCalledWith(2, { name: 'Ward B', parentId: 1, managerUserId: 42 })
+      expect(orgService.updateUnit).toHaveBeenCalledWith(2, {
+        name: 'Ward B', description: '', parentId: 1, managerUserId: 42, isActive: true,
+      })
     );
   });
 
