@@ -278,7 +278,7 @@ const Schedule: React.FC = () => {
       {actions.error && <ErrorAlert message={actions.error} />}
       {actions.info && (
         <div className="alert alert-success" role="alert">
-          <i className="bi bi-check-circle me-2"></i>
+          <i className="bi bi-check-circle me-2" aria-hidden="true"></i>
           {actions.info}
         </div>
       )}

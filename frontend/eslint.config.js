@@ -121,6 +121,14 @@ module.exports = [
         },
       ],
       'react/no-unescaped-entities': 'off',
+      // Without it the character of the icon font becomes part of the accessible name.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXOpeningElement[name.name="i"]:not(:has(JSXAttribute[name.name="aria-hidden"]))',
+          message: 'Icons are decorative: add aria-hidden="true" and name the control with text or aria-label.',
+        },
+      ],
     },
   },
   {

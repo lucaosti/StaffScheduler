@@ -105,7 +105,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => onGenerate(schedule)}
                   >
-                    <i className="bi bi-magic me-1"></i>{t('schedule.generate')}
+                    <i className="bi bi-magic me-1" aria-hidden="true"></i>{t('schedule.generate')}
                   </button>
                 )}
                 {schedule.status === 'published' && onReviewReplan && (
@@ -114,7 +114,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => onReviewReplan(schedule.id)}
                   >
-                    <i className="bi bi-arrow-left-right me-1"></i>{t('schedule.replan.review')}
+                    <i className="bi bi-arrow-left-right me-1" aria-hidden="true"></i>{t('schedule.replan.review')}
                   </button>
                 )}
                 {schedule.status === 'draft' && onPublish && (
@@ -123,7 +123,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => onPublish(schedule.id)}
                   >
-                    <i className="bi bi-cloud-upload me-1"></i>{t('schedule.list.publish')}
+                    <i className="bi bi-cloud-upload me-1" aria-hidden="true"></i>{t('schedule.list.publish')}
                   </button>
                 )}
                 {schedule.status !== 'archived' && onArchive && (
@@ -132,7 +132,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => setArchiving(schedule)}
                   >
-                    <i className="bi bi-archive me-1"></i>{t('schedule.list.archive')}
+                    <i className="bi bi-archive me-1" aria-hidden="true"></i>{t('schedule.list.archive')}
                   </button>
                 )}
                 {schedule.status !== 'archived' && onEdit && (
@@ -141,7 +141,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => onEdit(schedule)}
                   >
-                    <i className="bi bi-pencil me-1"></i>{t('common.edit')}
+                    <i className="bi bi-pencil me-1" aria-hidden="true"></i>{t('common.edit')}
                   </button>
                 )}
                 {onDuplicate && (
@@ -150,7 +150,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => onDuplicate(schedule)}
                   >
-                    <i className="bi bi-copy me-1"></i>{t('schedule.list.duplicate')}
+                    <i className="bi bi-copy me-1" aria-hidden="true"></i>{t('schedule.list.duplicate')}
                   </button>
                 )}
                 {schedule.status === 'draft' && onDelete && (
@@ -159,7 +159,7 @@ const ScheduleList: React.FC<Props> = ({
                     type="button"
                     onClick={() => setDeleting(schedule)}
                   >
-                    <i className="bi bi-trash me-1"></i>{t('common.delete')}
+                    <i className="bi bi-trash me-1" aria-hidden="true"></i>{t('common.delete')}
                   </button>
                 )}
               </div>

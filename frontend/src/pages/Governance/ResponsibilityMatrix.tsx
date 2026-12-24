@@ -80,7 +80,7 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
         <h5 className="mb-0">{t('governance.matrix.activeRules')}</h5>
         {canManage && (
           <button className="btn btn-primary btn-sm" onClick={() => setShowRuleForm(!showRuleForm)}>
-            <i className="bi bi-plus-lg me-1" />
+            <i className="bi bi-plus-lg me-1" aria-hidden="true" />
             {t('governance.matrix.addRule')}
           </button>
         )}
@@ -203,16 +203,18 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
                         onClick={() => handleToggleRule(rule)}
                         disabled={busy}
                         title={rule.isActive ? t('governance.matrix.deactivate') : t('governance.matrix.activate')}
+                        aria-label={rule.isActive ? t('governance.matrix.deactivate') : t('governance.matrix.activate')}
                       >
-                        <i className={`bi ${rule.isActive ? 'bi-toggle-on' : 'bi-toggle-off'}`} />
+                        <i className={`bi ${rule.isActive ? 'bi-toggle-on' : 'bi-toggle-off'}`} aria-hidden="true" />
                       </button>
                       <button
                         className="btn btn-sm btn-outline-danger"
                         onClick={() => handleDeleteRule(rule.id)}
                         disabled={busy}
                         title={t('common.delete')}
+                        aria-label={t('common.delete')}
                       >
-                        <i className="bi bi-trash" />
+                        <i className="bi bi-trash" aria-hidden="true" />
                       </button>
                     </td>
                   )}

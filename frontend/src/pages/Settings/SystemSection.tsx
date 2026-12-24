@@ -168,7 +168,7 @@ const SystemSection: React.FC = () => {
                       </>
                     ) : (
                       <>
-                        <i className="bi bi-check me-2"></i>
+                        <i className="bi bi-check me-2" aria-hidden="true"></i>
                         Save System Settings
                       </>
                     )}
