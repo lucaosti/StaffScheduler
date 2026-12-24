@@ -14,7 +14,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import { SsoAuthService } from '../services/SsoAuthService';
-import type { SsoProvider } from '../services/SsoProviderService';
+import type { SsoSignInProvider } from '../services/SsoProviderService';
 import { UserService } from '../services/UserService';
 import { TwoFactorService } from '../services/TwoFactorService';
 import { ConflictError, ForbiddenError } from '../errors';
@@ -43,11 +43,12 @@ jest.mock('jwks-rsa', () =>
   }))
 );
 
-const provider: SsoProvider = {
+const provider: SsoSignInProvider = {
   id: 1,
   name: 'Test IdP',
   issuer: 'https://idp.example.com',
   clientId: 'client-123',
+  hasClientSecret: true,
   clientSecret: 'secret-abc',
   authorizationUrl: 'https://idp.example.com/authorize',
   tokenUrl: 'https://idp.example.com/token',

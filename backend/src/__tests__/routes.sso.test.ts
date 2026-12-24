@@ -49,13 +49,11 @@ describe('authorization', () => {
 });
 
 describe('GET /providers', () => {
-  it('lists every configured provider, including the client secret', async () => {
-    (SsoProviderService.prototype.list as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([{ id: 1, name: 'Test IdP', clientSecret: 'shh' }]);
+  it('lists every configured provider', async () => {
+    (SsoProviderService.prototype.list as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1, name: 'Test IdP' }]);
     const res = await request(mountApp()).get('/api/sso/providers');
     expect(res.status).toBe(200);
-    expect(res.body.data[0].clientSecret).toBe('shh');
+    expect(res.body.data).toEqual([{ id: 1, name: 'Test IdP' }]);
   });
 });
 

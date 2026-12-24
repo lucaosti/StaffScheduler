@@ -13,6 +13,8 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { createSsoAuthRouter } from '../routes/authSso';
 import { config } from '../config';
+import { NotFoundError } from '../errors';
+import { errorHandler } from '../middleware/errorHandler';
 
 jest.mock('../middleware/auth', () => ({
   ...jest.requireActual('../middleware/auth'),
@@ -40,6 +42,7 @@ const buildApp = (prefix = '/api/v1/auth') => {
   app.use(express.json());
   app.use(cookieParser());
   app.use(prefix, createSsoAuthRouter({} as never));
+  app.use(errorHandler);
   return app;
 };
 
@@ -48,6 +51,7 @@ const activeProvider = {
   name: 'Test IdP',
   issuer: 'https://idp.example.com',
   clientId: 'client-123',
+  hasClientSecret: true,
   clientSecret: 'secret-abc',
   authorizationUrl: 'https://idp.example.com/authorize',
   tokenUrl: 'https://idp.example.com/token',
@@ -95,22 +99,14 @@ describe('GET /sso/providers', () => {
 });
 
 describe('GET /sso/:id/login', () => {
-  it('404s for an unknown provider', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(null);
+  it('404s for a provider that is unknown or off', async () => {
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockRejectedValue(new NotFoundError('SSO provider not found'));
     const res = await request(buildApp()).get('/api/v1/auth/sso/99/login');
     expect(res.status).toBe(404);
   });
 
-  it('404s for a provider that exists but is inactive', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue({ ...activeProvider, isActive: false });
-    const res = await request(buildApp()).get('/api/v1/auth/sso/1/login');
-    expect(res.status).toBe(404);
-  });
-
   it('redirects to the identity provider and sets state/nonce cookies', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest
       .fn()
       .mockReturnValue('https://idp.example.com/authorize?state=abc');
@@ -128,7 +124,7 @@ describe('GET /sso/:id/login', () => {
   });
 
   it('scopes the state/nonce cookies to this provider\'s own callback path, derived from the mount prefix', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest.fn().mockReturnValue('https://idp.example.com/authorize');
 
     const res = await request(buildApp()).get('/api/v1/auth/sso/1/login');
@@ -145,7 +141,7 @@ describe('GET /sso/:id/login', () => {
    * attempt. `Lax` is what makes the round trip actually work.
    */
   it('sets the state/nonce cookies as SameSite=Lax, not Strict', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest.fn().mockReturnValue('https://idp.example.com/authorize');
 
     const res = await request(buildApp()).get('/api/v1/auth/sso/1/login');
@@ -159,7 +155,7 @@ describe('GET /sso/:id/login', () => {
   });
 
   it('builds the authorization URL with a redirect_uri derived from the mount prefix', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const buildAuthorizationUrl = (SsoAuthService.prototype.buildAuthorizationUrl as jest.Mock) = jest
       .fn()
       .mockReturnValue('https://idp.example.com/authorize');
@@ -176,7 +172,7 @@ describe('GET /sso/:id/callback', () => {
     req.set('Cookie', [`sso_state=${state}`, `sso_nonce=${nonce}`]);
 
   it('404s for an unknown provider and still clears any state cookie', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(null);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockRejectedValue(new NotFoundError('SSO provider not found'));
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=s1'),
       's1',
@@ -188,14 +184,14 @@ describe('GET /sso/:id/callback', () => {
   });
 
   it('400s when no code/state cookie was set (the callback was not started here)', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=s1');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('SSO_STATE_MISMATCH');
   });
 
   it('400s when the returned state does not match the cookie', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=attacker-state'),
       'real-state',
@@ -205,7 +201,7 @@ describe('GET /sso/:id/callback', () => {
   });
 
   it('400s when no authorization code was returned', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?state=s1'),
       's1',
@@ -215,7 +211,7 @@ describe('GET /sso/:id/callback', () => {
   });
 
   it('clears the state/nonce cookies once the callback resolves, on both success and failure', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     const res = await withStateCookies(
       request(buildApp()).get('/api/v1/auth/sso/1/callback?code=abc&state=wrong'),
       'real-state',
@@ -226,7 +222,7 @@ describe('GET /sso/:id/callback', () => {
   });
 
   it('on success, exchanges the code, verifies the token, issues session cookies, and redirects to the frontend', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.exchangeCodeForIdToken as jest.Mock) = jest.fn().mockResolvedValue('id-token-xyz');
     (SsoAuthService.prototype.verifyIdToken as jest.Mock) = jest
       .fn()
@@ -258,7 +254,7 @@ describe('GET /sso/:id/callback', () => {
   });
 
   it('propagates a rejection (e.g. nonce mismatch) to the central error handler rather than issuing a session', async () => {
-    (SsoProviderService.prototype.getById as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
+    (SsoProviderService.prototype.getForSignIn as jest.Mock) = jest.fn().mockResolvedValue(activeProvider);
     (SsoAuthService.prototype.exchangeCodeForIdToken as jest.Mock) = jest.fn().mockResolvedValue('id-token-xyz');
     (SsoAuthService.prototype.verifyIdToken as jest.Mock) = jest
       .fn()

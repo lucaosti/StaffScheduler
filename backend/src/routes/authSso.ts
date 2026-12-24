@@ -104,10 +104,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    * @route GET /api/auth/sso/:id/login
    */
   router.get('/sso/:id/login', validateParams(idParam), async (req: Request, res: Response) => {
-    const provider = await ssoProviders.getById(res.locals.params.id);
-    if (!provider || !provider.isActive) {
-      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'SSO provider not found' } });
-    }
+    const provider = await ssoProviders.getForSignIn(res.locals.params.id);
 
     const state = crypto.randomUUID();
     const nonce = crypto.randomUUID();
@@ -140,16 +137,12 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    */
   router.get('/sso/:id/callback', validateParams(idParam), validateQuery(ssoCallbackQuery), async (req: Request, res: Response) => {
     const providerId = res.locals.params.id as number;
-    const provider = await ssoProviders.getById(providerId);
-    if (!provider || !provider.isActive) {
-      clearSsoCookies(req, res, providerId);
-      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'SSO provider not found' } });
-    }
+    clearSsoCookies(req, res, providerId);
+    const provider = await ssoProviders.getForSignIn(providerId);
 
     const { code, state } = res.locals.query as { code?: string; state?: string };
     const cookieState = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
     const cookieNonce = req.cookies?.[NONCE_COOKIE_NAME] as string | undefined;
-    clearSsoCookies(req, res, provider.id);
 
     // Constant-time-adjacent is not the concern here — `state` is a random
     // UUID with no secret comparison timing to leak; a plain equality check

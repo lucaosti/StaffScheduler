@@ -8967,7 +8967,7 @@ export interface paths {
         };
         /**
          * List SSO providers
-         * @description Every configured provider, including the client secret — administration only.
+         * @description Every configured provider. `hasClientSecret` says whether the server holds a client secret it can read; no response carries the secret.
          */
         get: {
             parameters: {
@@ -9027,6 +9027,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -9108,6 +9115,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description `SSO_NOT_CONFIGURED`: a client secret was sent and the server has no `SSO_SECRET_KEY`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };

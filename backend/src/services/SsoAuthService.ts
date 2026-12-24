@@ -57,7 +57,7 @@ import { UserService } from './UserService';
 import { ConflictError, ForbiddenError } from '../errors';
 import { logger } from '../config/logger';
 import type { User } from '../types';
-import type { SsoProvider } from './SsoProviderService';
+import type { SsoProvider, SsoSignInProvider } from './SsoProviderService';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -114,7 +114,7 @@ export class SsoAuthService {
 
   /** Exchanges an authorization code for an ID token at the provider's token endpoint. */
   async exchangeCodeForIdToken(
-    provider: SsoProvider,
+    provider: SsoSignInProvider,
     code: string,
     redirectUri: string
   ): Promise<string> {

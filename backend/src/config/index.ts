@@ -127,6 +127,15 @@ function parseOptimizationTimeout(raw: string | undefined): number {
   return value;
 }
 
+/** The key that encrypts SSO client secrets, or null when unset, which keeps SSO off. */
+function parseSsoSecretKey(raw: string | undefined): Buffer | null {
+  if (!raw) return null;
+  if (!/^[0-9a-f]{64}$/i.test(raw)) {
+    throw new Error('[config] SSO_SECRET_KEY must be 64 hexadecimal digits, as openssl rand -hex 32 prints');
+  }
+  return Buffer.from(raw, 'hex');
+}
+
 const corsAllowedOrigins = parseOriginList(process.env.CORS_ORIGIN, 'http://localhost:3000');
 requireHttpOrigin(corsAllowedOrigins[0]);
 
@@ -296,6 +305,9 @@ export const config = {
     // mobile shells).
     origin: corsAllowedOrigins[0],
     allowedOrigins: corsAllowedOrigins,
+  },
+  sso: {
+    secretKey: parseSsoSecretKey(process.env.SSO_SECRET_KEY),
   },
   redis: {
     // On by default: the shared caches (JTI blacklist, auth-context, module

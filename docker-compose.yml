@@ -198,6 +198,7 @@ services:
       APNS_TEAM_ID:
       APNS_PRIVATE_KEY:
       APNS_BUNDLE_ID:
+      SSO_SECRET_KEY:
       GUSTO_API_KEY:
       GUSTO_COMPANY_ID:
       GUSTO_API_BASE_URL:
