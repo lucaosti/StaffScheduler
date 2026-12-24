@@ -7622,6 +7622,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/{id}/shifts/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create shifts from a template
+         * @description Creates one shift on each chosen weekday (0 is Sunday) of the date range, all of them or none. A day that already has a shift of the template is skipped and reported. Requires `shift.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        templateId: number;
+                        startDate: string;
+                        endDate: string;
+                        daysOfWeek: number[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The shifts created and the days skipped. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                            data: {
+                                shiftIds: number[];
+                                skippedDates: string[];
+                            };
+                        };
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule is not a draft (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;

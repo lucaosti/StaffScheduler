@@ -196,6 +196,18 @@ export const createShiftBody = z.object({
   notes: z.string().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+export const createShiftsFromTemplateBody = z.object({
+  templateId: z.number().int().positive(),
+  startDate: dateString,
+  endDate: dateString,
+  /** 0 is Sunday. */
+  daysOfWeek: z
+    .array(z.number().int().min(0).max(6))
+    .min(1, 'Choose at least one weekday')
+    .refine((days) => new Set(days).size === days.length, 'Weekdays must not repeat'),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+export type CreateShiftsFromTemplateRequest = z.infer<typeof createShiftsFromTemplateBody>;
+
 export const createAssignmentBody = z.object({
   shiftId: z.number().int().positive(),
   userId: z.number().int().positive(),

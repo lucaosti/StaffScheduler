@@ -35,8 +35,8 @@ Every item below is implemented. Known gaps are tracked as
   `archived` lifecycle; duplicate a schedule onto a new period; a schedule can
   continue from a chosen predecessor.
 - **Shifts** with time window, minimum and maximum staffing and required
-  skills, including overnight shifts. **Shift templates** are maintained as
-  reusable definitions.
+  skills, including overnight shifts. **Shift templates** hold a
+  reusable definition, and fill a draft schedule over a date range.
 - **Assignments** validated before they are written: double-booking, skills,
   availability, working-time limits and compliance rules. Bulk creation with
   per-row results. Employees confirm or decline their own.

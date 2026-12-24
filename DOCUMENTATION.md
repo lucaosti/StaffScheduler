@@ -349,6 +349,7 @@ or request a page.
 | `/api/employees` | Staff roster (scoped by org unit) | `employee.read` / `employee.manage` |
 | `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive) | `schedule.manage` |
+| `/api/schedules/:id/shifts/from-template` | One shift per chosen weekday of a range, from a template of the schedule's department. Drafts only, within the schedule's period, at most 366 at once, all or none. A day that already has a shift of that template is skipped and returned in `skippedDates` | `shift.manage` |
 | `/api/shifts` | Shift CRUD, templates | `shift.manage` |
 | `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
 | `/api/roles` | Role CRUD + permission assignment | `role.manage` |

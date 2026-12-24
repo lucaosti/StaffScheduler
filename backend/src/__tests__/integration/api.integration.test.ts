@@ -1317,6 +1317,63 @@ describe('overnight shifts run against the real schema', () => {
   });
 });
 
+describe('creating shifts from a template (#752)', () => {
+  it('fills the weekdays of a four-week draft once, however often it is asked', async () => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const name = `from-template-${Date.now()}`;
+    const dept = await insert(`INSERT INTO departments (name, is_active) VALUES (?, 1)`, [name]);
+    const schedule = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2046-01-01', '2046-01-28', ?, 'draft', ?)`,
+      [name, dept, userId]
+    );
+    const template = await insert(
+      `INSERT INTO shift_templates (name, department_id, start_time, end_time, min_staff, max_staff)
+       VALUES (?, ?, '22:00:00', '06:00:00', 2, 4)`,
+      [name, dept]
+    );
+    const skill = await insert(`INSERT INTO skills (name, is_active) VALUES (?, 1)`, [name]);
+    await insert(`INSERT INTO shift_template_skills (template_id, skill_id) VALUES (?, ?)`, [template, skill]);
+
+    const cookie = await authCookie();
+    const fill = () =>
+      request(app)
+        .post(`/api/v1/schedules/${schedule}/shifts/from-template`)
+        .set('Cookie', cookie)
+        .send({ templateId: template, startDate: '2046-01-01', endDate: '2046-01-28', daysOfWeek: [1, 2, 3, 4, 5] });
+
+    // 1 January 2046 is a Monday.
+    const weekdays = [1, 8, 15, 22].flatMap((monday) =>
+      [0, 1, 2, 3, 4].map((offset) => `2046-01-${String(monday + offset).padStart(2, '0')}`)
+    );
+    const [first, second] = await Promise.all([fill(), fill()]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const [filled, repeated] = first.body.data.shiftIds.length ? [first, second] : [second, first];
+    expect(filled.body.data).toEqual({ shiftIds: expect.any(Array), skippedDates: [] });
+    expect(repeated.body.data).toEqual({ shiftIds: [], skippedDates: weekdays });
+
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(s.date, '%Y-%m-%d') AS day, s.start_time, s.end_time, s.min_staff, s.max_staff,
+              s.department_id, s.template_id, ss.skill_id
+         FROM shifts s JOIN shift_skills ss ON ss.shift_id = s.id
+        WHERE s.schedule_id = ? ORDER BY s.date`,
+      [schedule]
+    );
+    expect(rows).toEqual(
+      weekdays.map((day) => ({
+        day, start_time: '22:00:00', end_time: '06:00:00', min_staff: 2, max_staff: 4,
+        department_id: dept, template_id: template, skill_id: skill,
+      }))
+    );
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT user_id FROM audit_logs WHERE action = 'shift.created_from_template' AND entity_id = ?`,
+      [schedule]
+    );
+    expect(audit).toEqual([{ user_id: userId }, { user_id: userId }]);
+  });
+});
+
 /**
  * Working-time limits must not be self-settable, verified against real MySQL.
  *
