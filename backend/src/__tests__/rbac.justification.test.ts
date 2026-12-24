@@ -14,7 +14,8 @@ const MockedAuditLogService = AuditLogService as jest.MockedClass<typeof AuditLo
 
 const makePool = () => {
   const execute = jest.fn();
-  return { pool: { execute, getConnection: jest.fn() } as unknown as import('mysql2/promise').Pool, execute };
+  const conn = { execute, beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn() };
+  return { pool: { execute, getConnection: jest.fn(async () => conn) } as unknown as import('mysql2/promise').Pool, execute };
 };
 
 beforeEach(() => {

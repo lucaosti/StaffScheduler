@@ -51,7 +51,8 @@ describe('sendLink', () => {
 
     const [base, token] = link!.split('#token=');
     expect(base).toBe(`${config.cors.origin}/set-password`);
-    const [userId, hash, expiresAt] = paramsOf('INSERT INTO password_tokens') as [number, string, Date];
+    const [userId, hash, expiresAt, handedOver] = paramsOf('INSERT INTO password_tokens') as [number, string, Date, boolean];
+    expect(handedOver).toBe(true);
     expect(userId).toBe(7);
     expect(hash).toBe(sha256(token));
     expect(Math.abs(expiresAt.getTime() - Date.now() - config.security.invitationTtlMs)).toBeLessThan(5_000);
@@ -100,7 +101,8 @@ describe('composeEmail', () => {
     const email = await service.composeEmail(7, 'reset');
     expect(email.to).toBe('anna@example.com');
     const token = email.text.match(/#token=([0-9a-f]{64})/)![1];
-    const [, hash, expiresAt] = paramsOf('INSERT INTO password_tokens') as [number, string, Date];
+    const [, hash, expiresAt, handedOver] = paramsOf('INSERT INTO password_tokens') as [number, string, Date, boolean];
+    expect(handedOver).toBe(false);
     expect(hash).toBe(sha256(token));
     expect(Math.abs(expiresAt.getTime() - Date.now() - config.security.passwordResetTtlMs)).toBeLessThan(5_000);
     expect(email.text).toContain(expiresAt.toUTCString());

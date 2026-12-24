@@ -5386,6 +5386,71 @@ describe('password links (#732)', () => {
     expect((await confirm(tokenIn(user.invitationLink!))).status).toBe(200);
   });
 
+  describe('when the account gains a role (#1299)', () => {
+    const roleId = async (name: string): Promise<number> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM roles WHERE name = ?', [name]);
+      return rows[0].id;
+    };
+    const edit = async (id: number, roles: string[]) =>
+      request(app).put(`/api/v1/users/${id}`).set('Cookie', await authCookie()).send({ roleIds: await Promise.all(roles.map(roleId)) });
+    const grant = async (id: number, body: object = {}) =>
+      request(app).post(`/api/v1/roles/users/${id}`).set('Cookie', await authCookie())
+        .send({ roleId: await roleId('Administrator'), ...body });
+    const grantToMany = async (id: number) =>
+      request(app).post('/api/v1/roles/bulk-assign').set('Cookie', await authCookie())
+        .send({ roleId: await roleId('Administrator'), userIds: [id] });
+
+    it.each([
+      ['an edit of the account', (id: number) => edit(id, ['Administrator'])],
+      ['a grant', (id: number) => grant(id)],
+      ['a grant to several people', grantToMany],
+    ])('refuses a handed-over link after %s, and a new link works', async (_how, give) => {
+      const user = await invite();
+      expect((await give(user.id)).status).toBeLessThan(300);
+
+      expect((await confirm(tokenIn(user.invitationLink!))).status).toBe(400);
+      expect((await login(user.email, NEW_PASSWORD)).status).toBe(401);
+      expect((await confirm(tokenIn((await sendLink(user.id)).body.data.passwordLink))).status).toBe(200);
+    });
+
+    it('refuses it after an expired role is given again', async () => {
+      const user = await invite();
+      expect((await grant(user.id, { scopeOrgUnitId: orgUnitId })).status).toBe(201);
+      await admin.query('UPDATE user_roles SET expires_at = NOW() - INTERVAL 1 HOUR WHERE user_id = ?', [user.id]);
+      const link = (await sendLink(user.id)).body.data.passwordLink;
+
+      expect((await grant(user.id, { scopeOrgUnitId: orgUnitId })).status).toBe(201);
+      expect((await confirm(tokenIn(link))).status).toBe(400);
+    });
+
+    it('keeps the first link of an account created with a role, also after an edit that adds none', async () => {
+      const created = await request(app).post('/api/v1/users').set('Cookie', await authCookie()).send({
+        email: newEmail(), firstName: 'Link', lastName: 'User', orgUnitId, sendInvitation: true,
+        roleIds: [await roleId('Manager'), await roleId('Employee')],
+      });
+      expect(created.status).toBe(201);
+      const { id, invitationLink } = created.body.data;
+      const roles = async () => (await admin.query<mysql.RowDataPacket[]>(
+        'SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? ORDER BY r.name', [id]
+      ))[0].map((row) => row.name);
+
+      expect((await edit(id, ['Manager', 'Employee'])).status).toBe(200);
+      expect(await roles()).toEqual(['Employee', 'Manager']);
+      expect((await edit(id, ['Employee'])).status).toBe(200);
+      expect(await roles()).toEqual(['Employee']);
+      expect((await confirm(tokenIn(invitationLink))).status).toBe(200);
+    });
+
+    it('keeps an emailed link working', async () => {
+      enableEmail();
+      const user = await invite();
+      const token = tokenIn(await deliver(user.email));
+
+      expect((await grant(user.id)).status).toBe(201);
+      expect((await confirm(token)).status).toBe(200);
+    });
+  });
+
   it.each([
     ['/api/v1/import/employees', (email: string) => ({ csv: `email,firstName,lastName,role\n${email},Link,User,Employee\n` })],
     ['/api/v1/directory/import-vcard', (email: string) => ({ vcf: `BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Link User\r\nEMAIL:${email}\r\nEND:VCARD\r\n` })],

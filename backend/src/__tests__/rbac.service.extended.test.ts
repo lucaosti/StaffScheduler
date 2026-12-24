@@ -533,89 +533,35 @@ describe('RbacService.deleteRole', () => {
 });
 
 // ---------------------------------------------------------------------------
-// setUserRoles
-// ---------------------------------------------------------------------------
-
-describe('RbacService.setUserRoles', () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it('deletes existing unscoped roles then inserts the new ones', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 2 }, null])  // DELETE
-      .mockResolvedValueOnce([{ affectedRows: 2 }, null]); // batch INSERT IGNORE
-
-    const svc = new RbacService(pool);
-    await expect(svc.setUserRoles(7, [10, 11])).resolves.toBeUndefined();
-    expect(conn.execute).toHaveBeenCalledTimes(2);
-    expect(conn.commit).toHaveBeenCalled();
-  });
-
-  it('only deletes when roleIds is empty', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 3 }, null]); // DELETE only
-
-    const svc = new RbacService(pool);
-    await svc.setUserRoles(7, []);
-
-    expect(conn.execute).toHaveBeenCalledTimes(1);
-    expect(conn.commit).toHaveBeenCalled();
-  });
-
-  it('rolls back on DB error', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockRejectedValueOnce(new Error('lock timeout'));
-
-    const svc = new RbacService(pool);
-    await expect(svc.setUserRoles(1, [5])).rejects.toThrow('lock timeout');
-    expect(conn.rollback).toHaveBeenCalled();
-    expect(conn.release).toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // assignRole
 // ---------------------------------------------------------------------------
 
 describe('RbacService.assignRole', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('inserts the role grant with upsert semantics', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // INSERT ... ON DUPLICATE KEY
-      .mockResolvedValueOnce([{ insertId: 1 }, null]);    // audit write
+  it.each([
+    ['everywhere, for good', null, null],
+    ['with an org-unit scope and an expiry', 10, new Date('2027-01-01T00:00:00Z')],
+  ])('grants the role %s, and cancels a handed-over password link with it (#1299)', async (_how, unit, expiry) => {
+    const { pool, execute, conn } = makePool();
+    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValue([{ insertId: 1 }, null]); // audit write
 
-    const svc = new RbacService(pool);
-    await expect(svc.assignRole(1, 2, null, null)).resolves.toBeUndefined();
-    expect(execute).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO user_roles'),
-      [1, 2, null, null]
-    );
+    await new RbacService(pool).assignRole(3, 5, unit, expiry);
+
+    expect(conn.execute.mock.calls).toEqual([
+      [expect.stringContaining('INSERT INTO user_roles'), [3, 5, unit, expiry]],
+      ['DELETE FROM password_tokens WHERE handed_over = 1 AND user_id IN (3)'],
+    ]);
+    expect(conn.commit).toHaveBeenCalled();
   });
 
-  it('accepts org-unit scope and expiry', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([{ insertId: 2 }, null]);
+  it('propagates DB errors, and keeps nothing', async () => {
+    const { pool, conn } = makePool();
+    conn.execute.mockRejectedValueOnce(new Error('constraint violation'));
 
-    const svc = new RbacService(pool);
-    const expiry = new Date('2027-01-01T00:00:00Z');
-    await svc.assignRole(3, 5, 10, expiry);
-
-    expect(execute).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO user_roles'),
-      [3, 5, 10, expiry]
-    );
-  });
-
-  it('propagates DB errors', async () => {
-    const { pool, execute } = makePool();
-    execute.mockRejectedValueOnce(new Error('constraint violation'));
-
-    const svc = new RbacService(pool);
-    await expect(svc.assignRole(1, 2)).rejects.toThrow('constraint violation');
+    await expect(new RbacService(pool).assignRole(1, 2)).rejects.toThrow('constraint violation');
+    expect(conn.rollback).toHaveBeenCalled();
   });
 });
 
@@ -912,8 +858,11 @@ describe('RbacService.bulkAssignRole', () => {
     const result = await new RbacService(pool).bulkAssignRole([5, 6], 2, 3, expiry, 1, 'seasonal staff');
 
     expect(result).toEqual({ assigned: 2 });
-    expect(conn.execute).toHaveBeenCalledTimes(2);
-    expect(conn.execute.mock.calls[0][1]).toEqual([5, 2, 3, expiry]);
+    expect(conn.execute.mock.calls).toEqual([
+      [expect.stringContaining('INSERT INTO user_roles'), [5, 2, 3, expiry]],
+      [expect.stringContaining('INSERT INTO user_roles'), [6, 2, 3, expiry]],
+      ['DELETE FROM password_tokens WHERE handed_over = 1 AND user_id IN (5,6)'],
+    ]);
     expect(conn.commit).toHaveBeenCalled();
     // Audit rows are written on the pool AFTER the commit: an audit failure
     // must never roll back an already-granted role.

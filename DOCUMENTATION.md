@@ -573,6 +573,13 @@ Both are one mechanism, `PasswordTokenService`: a one-time link to
   An invalid, expired, replaced or used link, and one of a deactivated account,
   all answer the same 400. Changing the password or the email address of an
   account also drops its outstanding link.
+- **A link that was handed over** also stops working when the account gains a
+  role, in the transaction that grants it: whoever holds the link could
+  otherwise sign in with that role. Granting a role the person already holds
+  counts too, except in an account edit that leaves the roles as they were. The
+  roles an account is created with do not cancel its first link, and no role
+  cancels a link that was emailed, which only the owner of the address reads.
+  Whoever grants the role can create a new link.
 - **`POST /auth/password-reset/request`** answers before it looks the address
   up, so neither the body nor the timing tells whether an account exists. Both
   public endpoints allow 10 calls per 15 minutes per client address, and one

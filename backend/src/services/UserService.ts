@@ -403,18 +403,26 @@ export class UserService {
           );
           if (updated.affectedRows === 0) throw new NotFoundError('User not found, or its data was erased');
         }
-        // Replace unscoped role grants when roleIds is provided.
+        // Replaces the unscoped grants. A lasting one that stays is left alone,
+        // so that what is inserted is a role the account gains.
         if (userData.roleIds !== undefined) {
+          const { roleIds } = userData;
+          const ph = roleIds.map(() => '?').join(', ');
           await connection.execute(
-            'DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL',
-            [id]
+            `DELETE FROM user_roles WHERE user_id = ? AND scope_org_unit_id IS NULL
+               ${roleIds.length > 0 ? `AND (expires_at IS NOT NULL OR role_id NOT IN (${ph}))` : ''}`,
+            [id, ...roleIds]
           );
-          if (userData.roleIds.length > 0) {
-            const ph = userData.roleIds.map(() => '(?, ?, NULL)').join(', ');
-            await connection.execute(
-              `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES ${ph}`,
-              userData.roleIds.flatMap(roleId => [id, roleId])
+          if (roleIds.length > 0) {
+            const [gained] = await connection.execute<ResultSetHeader>(
+              `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id)
+               SELECT ?, r.id, NULL FROM roles r
+                WHERE r.id IN (${ph})
+                  AND NOT EXISTS (SELECT 1 FROM user_roles ur
+                                   WHERE ur.user_id = ? AND ur.role_id = r.id AND ur.scope_org_unit_id IS NULL)`,
+              [id, ...roleIds, id]
             );
+            if (gained.affectedRows > 0) await this.passwordTokens.revokeHandedOver([id], connection);
           }
         }
         if (userData.departmentIds !== undefined) {

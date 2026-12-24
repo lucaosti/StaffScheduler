@@ -17,6 +17,7 @@ import bcrypt from 'bcrypt';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { config } from '../config';
 import { ConflictError, ValidationError } from '../errors';
+import { inClause } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { AuditLogService } from './AuditLogService';
 import { invalidateAuthContext } from './cacheStore';
@@ -66,6 +67,7 @@ export class PasswordTokenService {
   private async issue(
     userId: number,
     purpose: PasswordLinkPurpose,
+    handedOver: boolean,
     executor: SqlExecutor
   ): Promise<{ email: string; link: string; expiresAt: Date }> {
     const [rows] = await executor.execute<RowDataPacket[]>(
@@ -76,9 +78,9 @@ export class PasswordTokenService {
     const token = randomToken();
     const expiresAt = new Date(Date.now() + ttlMs(purpose));
     await executor.execute(
-      `INSERT INTO password_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), expires_at = VALUES(expires_at)`,
-      [userId, hashToken(token), expiresAt]
+      `INSERT INTO password_tokens (user_id, token_hash, expires_at, handed_over) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), expires_at = VALUES(expires_at), handed_over = VALUES(handed_over)`,
+      [userId, hashToken(token), expiresAt, handedOver]
     );
     return { email: rows[0].email, link: `${config.cors.origin}/set-password#token=${token}`, expiresAt };
   }
@@ -117,14 +119,14 @@ export class PasswordTokenService {
    * returning it for the administrator to hand over.
    */
   async sendLink(userId: number, purpose: PasswordLinkPurpose, executor: SqlExecutor): Promise<string | null> {
-    if (!isEmailConfigured()) return (await this.issue(userId, purpose, executor)).link;
+    if (!isEmailConfigured()) return (await this.issue(userId, purpose, true, executor)).link;
     if (!(await this.queueEmail(purpose, 'id', userId, executor))) throw noLink();
     return null;
   }
 
   /** Builds a queued email with a fresh link, addressed to the current address. */
   async composeEmail(userId: number, purpose: PasswordLinkPurpose): Promise<OutgoingEmail> {
-    const { email, link, expiresAt } = await withTransaction(this.pool, (conn) => this.issue(userId, purpose, conn));
+    const { email, link, expiresAt } = await withTransaction(this.pool, (conn) => this.issue(userId, purpose, false, conn));
     return {
       to: email,
       subject: SUBJECT[purpose],
@@ -135,6 +137,15 @@ export class PasswordTokenService {
   /** Drops the person's outstanding link, inside the caller's transaction. */
   async revoke(userId: number, executor: SqlExecutor): Promise<void> {
     await executor.execute('DELETE FROM password_tokens WHERE user_id = ?', [userId]);
+  }
+
+  /**
+   * Drops the links that were handed over, for accounts that gain a role:
+   * whoever holds one could sign in with it (#1299). An emailed link is read by
+   * its owner only. To call after the role is stored, in its transaction.
+   */
+  async revokeHandedOver(userIds: number[], executor: SqlExecutor): Promise<void> {
+    await executor.execute(`DELETE FROM password_tokens WHERE handed_over = 1 AND user_id IN (${inClause(userIds)})`);
   }
 
   /** Stores a password and ends every session of the account. */
