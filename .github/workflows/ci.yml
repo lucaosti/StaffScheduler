@@ -374,6 +374,10 @@ jobs:
           # Lets a spec sign in under its own address, see apiLogin in
           # frontend/e2e/helpers.ts.
           TRUST_PROXY_HOPS: 1
+          # An identity provider sends the browser back to this origin, and its
+          # client secret is stored encrypted with this key (sso.spec.ts).
+          CORS_ORIGIN: http://127.0.0.1:3000
+          SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: |
           nohup npm run dev > ../backend.log 2>&1 &
           for i in {1..60}; do
@@ -451,6 +455,7 @@ jobs:
           TRUST_PROXY_HOPS: 2
           RATE_LIMIT_MAX_REQUESTS: 5000
           RATE_LIMIT_ORG_MAX_REQUESTS: 5000
+          SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: ./scripts/demo.sh up
 
       - name: Set up Node
@@ -475,6 +480,8 @@ jobs:
           E2E_BASE_URL: http://localhost:3000
           REACT_APP_API_URL: http://localhost:3000/api/v1
           E2E_SKIP_WEB_SERVER: '1'
+          # The runner, as a container sees it: Docker's default bridge.
+          E2E_HOST: 172.17.0.1
         run: npm run test:e2e -- --project=chromium
 
       - name: Dump backend log on failure

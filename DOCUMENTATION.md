@@ -2534,7 +2534,7 @@ npx playwright install --with-deps chromium   # one-time
 npm run test:e2e
 ```
 
-Environment variables: `E2E_BASE_URL` (default `http://localhost:3000`), `REACT_APP_API_URL` (default `http://localhost:3001/api/v1`), `E2E_SKIP_WEB_SERVER` (reuse an already running dev server), and `E2E_ADMIN_*` / `E2E_MANAGER_*` to override the seeded credentials.
+Environment variables: `E2E_BASE_URL` (default `http://localhost:3000`), `REACT_APP_API_URL` (default `http://localhost:3001/api/v1`), `E2E_SKIP_WEB_SERVER` (reuse an already running dev server), `E2E_HOST` (the address of this machine for a backend in a container, default `127.0.0.1`; `sso.spec.ts` and `webhooks.spec.ts` start a server on it), and `E2E_ADMIN_*` / `E2E_MANAGER_*` to override the seeded credentials.
 
 Demo credentials: `admin@demo.staffscheduler.local / demo1234`.
 
@@ -2550,6 +2550,8 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `schedule-lifecycle.spec.ts` | Manager creates, staffs, generates, reviews and publishes a schedule; the assigned person sees the shift |
 | `session.spec.ts` | A new employee keeps working past the access token's life, turns on two-factor sign-in, signs out (the old cookies are refused), signs in with a code, and uses a recovery code once |
+| `sso.spec.ts` | Admin sets up an identity provider, a person signs in with it, somebody without an account is told so, and a deleted provider is not offered |
+| `webhooks.spec.ts` | Admin adds a webhook, publishing a schedule sends its address a signed request, and the delivery is listed with the answer |
 | `theme.spec.ts` | Theme toggle cycles between light and dark |
 
 ### Backend integration tests (real MySQL)

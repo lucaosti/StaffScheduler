@@ -156,7 +156,10 @@ trap stop_backend EXIT
 
 start_backend() {
   cd "$ROOT/backend"
-  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 TRUST_PROXY_HOPS=1 nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
+  # CORS_ORIGIN and SSO_SECRET_KEY are for sso.spec.ts, as in ci.yml.
+  DB_NAME=staff_scheduler NODE_ENV=development PORT=3001 TRUST_PROXY_HOPS=1 \
+    CORS_ORIGIN=http://127.0.0.1:3000 SSO_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    nohup npm run dev >"$ROOT/backend/logs/verify-backend.log" 2>&1 </dev/null &
   BACKEND_PID=$!
   cd "$ROOT"
   local i
