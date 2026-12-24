@@ -14,14 +14,12 @@ const METHOD_LABELS: Record<TwoFactorMethodType, string> = {
   totp: 'Authenticator app',
   webauthn: 'Passkey',
   email: 'Email code',
-  sms: 'SMS',
 };
 
 const METHOD_DESCRIPTIONS: Record<TwoFactorMethodType, string> = {
   totp: 'A time-based code from an authenticator app (Google Authenticator, 1Password, etc.).',
   webauthn: 'A passkey stored on this device or a security key.',
   email: 'A one-time code sent to your account email.',
-  sms: 'A one-time code sent by text message.',
 };
 
 interface Props {

@@ -9,7 +9,6 @@
  *   - verifyPassword + validatePassword paths (incl. inactive, mismatch, error)
  *   - getUsersByDepartment / getUsersByRole forwarding
  *   - getUserStatistics
- *   - getUsersForManager (admin + manager + error)
  *
  * @author Luca Ostinelli
  */
@@ -482,22 +481,5 @@ describe('UserService getters / stats', () => {
     expect(s.inactive).toBe(2);
     expect(s.byRole[0].role).toBe('admin');
     await expect(svc.getUserStatistics()).rejects.toThrow(/boom/);
-  });
-
-  it('getUsersForManager admin path returns all users', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[userRow], null] as Tuple);
-    const svc = new UserService(pool);
-    expect((await svc.getUsersForManager({ id: 1, email: 'a@x', isActive: true, permissions: ['settings.manage'] } as never)).length).toBe(1);
-  });
-
-  it('getUsersForManager manager path filters by manager and bubbles errors', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[userRow], null] as Tuple)
-      .mockRejectedValueOnce(new Error('boom'));
-    const svc = new UserService(pool);
-    expect((await svc.getUsersForManager({ id: 1, email: 'm@x', isActive: true, permissions: [] } as never)).length).toBe(1);
-    await expect(svc.getUsersForManager({ id: 1, email: 'm@x', isActive: true, permissions: [] } as never)).rejects.toThrow(/boom/);
   });
 });

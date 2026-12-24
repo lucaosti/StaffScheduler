@@ -47,7 +47,6 @@ const METHOD_LABEL_KEYS: Record<TwoFactorMethodType, string> = {
   totp: 'auth.methods.totp',
   webauthn: 'auth.methods.webauthn',
   email: 'auth.methods.email',
-  sms: 'auth.methods.sms',
 };
 
 /** Methods whose code must be requested from the server before it can be entered/produced. TOTP computes its own. */

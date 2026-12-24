@@ -1,6 +1,7 @@
 import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { updateShiftBody } from '@staff-scheduler/shared';
 
 const mockGetShifts = jest.fn();
 const mockCreateShift = jest.fn();
@@ -245,6 +246,30 @@ describe('<Shifts />', () => {
     };
     await expectForm(0, '2026-04-02', '07:00', '15:00');
     await expectForm(1, '2026-04-05', '22:00', '06:00');
+  });
+
+  it('shows schedule and department read-only when editing, and sends only what the update saves', async () => {
+    render(<Shifts />);
+    await openShiftMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
+    expect(screen.getByLabelText(/^schedule \*/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^department \*/i)).toBeDisabled();
+
+    await userEvent.clear(screen.getByLabelText(/notes/i));
+    await userEvent.click(screen.getByRole('button', { name: /update shift/i }));
+
+    await waitFor(() => expect(mockUpdateShift).toHaveBeenCalled());
+    const [id, sent] = mockUpdateShift.mock.calls[0];
+    expect(id).toBe(5);
+    expect(sent).toEqual({
+      date: '2026-04-02',
+      startTime: '22:00',
+      endTime: '06:00',
+      minStaff: 2,
+      maxStaff: 3,
+      notes: null,
+    });
+    expect(updateShiftBody.parse(sent)).toEqual(sent);
   });
 
   /**

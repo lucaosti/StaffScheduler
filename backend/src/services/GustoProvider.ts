@@ -6,8 +6,8 @@
  * than an enterprise partner agreement — see the issue this closes for the
  * comparison. No production credentials ship with this repository; every
  * export attempt checks `isGustoConfigured()` first and fails loudly rather
- * than silently, the same posture `EmailCodeProvider`/`SmsCodeProvider` take
- * for their own "nothing to send with yet" case.
+ * than silently, the same posture `EmailCodeProvider` takes
+ * for its own "nothing to send with yet" case.
  *
  * The exact request/response shape below targets Gusto's documented
  * Bearer-token REST conventions (JSON body, `company_id` in the path) as of
