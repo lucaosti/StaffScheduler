@@ -137,8 +137,8 @@ interface TimeOffExportRow {
 export const timeOffColumns: readonly CsvColumn<TimeOffExportRow>[] = [
   { header: 'ID', value: (r) => r.id },
   { header: 'Employee ID', value: (r) => r.userId },
-  { header: 'Start Date', value: (r) => dateOnly(r.startDate) },
-  { header: 'End Date', value: (r) => dateOnly(r.endDate) },
+  { header: 'Start Date', value: (r) => r.startDate },
+  { header: 'End Date', value: (r) => r.endDate },
   { header: 'Type', value: (r) => r.type },
   { header: 'Status', value: (r) => r.status },
   { header: 'Reason', value: (r) => r.reason },
