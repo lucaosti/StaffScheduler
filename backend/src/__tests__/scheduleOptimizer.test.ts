@@ -452,6 +452,7 @@ describe('ScheduleOptimizer.optimize degrades on a non-success solver status', (
         0,
         JSON.stringify({
           status: 'FEASIBLE',
+          optimality_gap: 0.25,
           // The script's real output shape (schedule_optimizer.py _extract_solution):
           // snake_case keys. A camelCase double here is what hid #919.
           assignments: [
@@ -465,6 +466,7 @@ describe('ScheduleOptimizer.optimize degrades on a non-success solver status', (
     const result = await new ScheduleOptimizer().optimize(problem());
 
     expect(result.status).toBe('FEASIBLE');
+    expect(result.optimalityGap).toBe(0.25);
     expect(result.assignments).toEqual([
       { employeeId: 'e1', shiftId: 's1', date: '2026-03-02', startTime: '09:00', endTime: '17:00', hours: 8 },
     ]);

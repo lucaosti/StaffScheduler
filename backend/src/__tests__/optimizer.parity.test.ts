@@ -699,6 +699,8 @@ describeOrtools('CP-SAT results through optimize()', () => {
     const result = await new ScheduleOptimizer().optimize(fixture.problem);
 
     expect(['OPTIMAL', 'FEASIBLE']).toContain(result.status);
+    // The gap is zero exactly when the solver proved the optimum (#980).
+    expect(result.optimalityGap === 0).toBe(result.status === 'OPTIMAL');
     expect(result.assignments.length).toBeGreaterThan(0);
     const shiftIds = new Set(fixture.problem.shifts.map((s) => s.id));
     const employeeIds = new Set(fixture.problem.employees.map((e) => e.id));
