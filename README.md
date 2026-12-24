@@ -26,22 +26,23 @@ TypeScript greedy fallback.
 
 ## Features
 
-Every item below is implemented. Known gaps are tracked as
-[issues](https://github.com/lucaosti/StaffScheduler/issues), not listed here.
+The core is always on. [Optional modules](#optional-modules) are off on a new
+installation. "API only" marks what has no page in the app. Open defects are
+tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 
 ### Scheduling
 
-- **Schedules** per department and date range with a `draft` → `published` →
-  `archived` lifecycle; duplicate a schedule onto a new period; a schedule can
-  continue from a chosen predecessor.
-- **Shifts** with time window, minimum and maximum staffing and required
-  skills, including overnight shifts. **Shift templates** are maintained as
-  reusable definitions.
-- **Assignments** validated before they are written: double-booking, skills,
-  availability, working-time limits and compliance rules. Bulk creation with
-  per-row results. Employees confirm or decline their own.
-- **On-call periods** per department with capacity limits.
-- **Timeline** view of shifts, on-call and absences across org units.
+- Schedules per department and date range, which move from `draft` to
+  `published` to `archived`. Duplicating a schedule and choosing its
+  predecessor are API only.
+- Shifts with a time window, minimum and maximum staffing and required skills,
+  including overnight shifts, and reusable shift templates.
+- Assignments checked before they are written for double-booking, skills,
+  availability, working-time limits and compliance rules. Employees confirm or
+  decline their own.
+- A timeline of shifts, on-call duties and absences across org units.
+- Re-planning of a published schedule as a proposal to review before it is
+  applied (API only).
 
 ### Automatic scheduling
 
@@ -50,92 +51,100 @@ constraint definition by a parity test suite:
 
 | Engine | Role | Requires |
 |---|---|---|
-| OR-Tools CP-SAT (Python) | default; optimal | Python with the pinned `ortools` |
+| OR-Tools CP-SAT (Python) | default, searches for the optimum | Python with the pinned `ortools` |
 | Greedy (TypeScript) | draft engine and signalled fallback | nothing |
 
 When the solver is unavailable the run degrades to greedy and says so
 (`engine: "greedy"`, `degraded: true`, a reason), and the UI marks the result
 as a draft. With Redis configured, generation runs as a background job.
-Replanning a published schedule produces a proposal that is reviewed before it
-is applied. Constraints, objective levels and the fallback rules are in
+Constraints, objective levels and the fallback rules are in
 [`DOCUMENTATION.md` §6](./DOCUMENTATION.md#6-scheduling-engine).
 
 ### Requests and approvals
 
-- **Time off** — request, approve or reject, cancel while pending; approved
-  absences are respected by both the optimizer and manual assignment.
-- **Shift swaps** — the colleague whose shift is involved accepts first, then
-  a manager approves; an open-shift board lets a shift be offered and claimed.
-- **Policy exceptions**, **employee loans** between org units, and **change
-  requests**, all routed through configurable multi-step **approval
-  workflows** with approver scopes resolved from the org structure
-  (`policy_owner`, `unit_manager`, `unit_manager_chain`, `company_role`,
-  `company_user`, `responsibility_rule`, `unit_structure`), delegation of
-  decisions, and escalation of overdue steps when the escalation endpoint is
-  invoked.
+- Time off: request, approve or reject, cancel while pending. The optimizer and
+  manual assignment both respect approved absences.
+- Shift swaps: the colleague accepts first, then a manager approves. An
+  open-shift board lets a shift be offered and claimed.
+- Multi-step approval workflows, with approvers resolved from the org
+  structure, and delegation of decisions. Overdue steps escalate only when the
+  escalation endpoint is called: nothing in the application schedules it.
 
 ### Workforce
 
-- **Employees** with skills, hourly rate, position and contact data;
-  deactivation instead of deletion; configurable per-organization field
-  policies.
-- **Employment contracts** — effective-dated working-time limits shared by
-  name; **pairing rules** between employees.
-- **Departments** and an arbitrary **org-unit tree** with memberships, manager
-  chains, an org chart and an authority view.
-- **Directory** with custom fields and vCard export (single card or a
-  multi-card `.vcf`) and import with preview.
-- **Skills catalogue** and **skill-gap analysis** per department.
-- **CSV import** of employees and shifts with per-row validation.
-- **Preferences** — preferred and avoided shifts and notes, set by the
-  employee; working-time limits are set by a manager.
+- Employees with skills, hourly rate, position and contact data. They are
+  deactivated, never deleted. Each organization can set its own field rules.
+- Employment contracts with working-time limits and an effective date. Pairing
+  rules between employees are API only.
+- Departments, and an org-unit tree with memberships and an org chart.
+- A directory with custom fields and vCard import and export.
+- A skills catalogue. The skill-gap analysis per department is API only.
+- CSV import of employees and shifts, with a result per row (API only).
+- Preferences for shifts, set by the employee. Working-time limits are set by a
+  manager.
 
 ### Attendance
 
-Clock in and out with optional geofencing, a kiosk mode, manager approval of
-corrections, and export.
+Employees clock in and out, a manager approves or rejects each record, and the
+records can be exported.
 
 ### Security and access control
 
-- **Sessions** — short-lived access token and rotating refresh token in
-  httpOnly cookies, with reuse detection and server-side revocation.
-- **Two-factor authentication** — TOTP with recovery codes, passkeys
-  (WebAuthn), and one-time codes by email.
-- **Single sign-on** through OIDC providers.
-- **RBAC** — configurable roles and permission codes resolved from the
-  database on every request, scoped to org units; temporary, expiring
-  **delegations**; a role history timeline.
-- **Audit log** of privileged actions, filterable and exportable.
-- **Module switches** for attendance, payroll, notifications, audit, reporting
-  and integrations: a disabled module's routes answer 404.
-- **Rate limiting** per caller and per organization, counted once for the
-  whole deployment.
+- A short-lived access token and a rotating refresh token in httpOnly cookies,
+  with reuse detection and revocation on the server.
+- Two-factor authentication with TOTP and recovery codes, passkeys (WebAuthn)
+  or one-time codes by email.
+- Configurable roles and permission codes, resolved from the database and
+  scoped to org units, and temporary delegations that expire.
+- An audit log of privileged actions, which can be filtered and exported.
+- A rate limit counted once for the whole deployment. Each request counts
+  against one budget: the caller's organization, or else the user, or else the
+  IP address.
 
-### Notifications and integrations
+### Notifications and calendar
 
-- **In-app notifications** and a live **Server-Sent Events** stream.
-- **Email** through a transactional outbox, **Web Push**, and native push for
-  the mobile app (FCM, APNs) — each active only when configured.
-- **Calendar feeds** — personal, per-department and aggregate iCal
-  subscriptions with named, individually revocable tokens.
-- **Outbound webhooks** with signed deliveries and retries.
-- **Payroll export** with a Gusto provider.
+- Notifications in the app. The live Server-Sent Events stream is API only.
+- Email through a transactional outbox and Web Push, each active only when
+  configured.
+- Personal, department and aggregate iCal feeds, with named tokens that can be
+  revoked one by one.
 
 ### Reporting
 
-Dashboard KPIs, hours, cost and fairness reports with charts, cost plans
-against actuals, a compliance-violation trend, and CSV/XLSX exports.
+Dashboard figures, and reports on hours, cost and fairness with charts and CSV
+export (XLSX is API only). The compliance-violation trend and the attendance anomalies
+are API only.
+
+### Optional modules
+
+An administrator turns a module on in Settings → Modules, for everyone or for
+one organization. While it is off, its API routes answer 404.
+
+| Module | What it adds | State |
+|---|---|---|
+| On-call | on-call periods per department with capacity limits | |
+| Employee loans | lending a person to another org unit, with approval | |
+| Policy exceptions | requesting and approving an exception to a policy | |
+| Kiosk and geofence | a shared tablet for clocking in, and clock-in bound to a place | the mobile app does not ask for the location permission, so people in a geofenced department cannot clock in from it |
+| Budgets | cost plans, planned against actual labor cost, staffing averages | |
+| Governance | responsibility rules, authority view, role history | |
+| Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
+| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has open defects ([#826](https://github.com/lucaosti/StaffScheduler/issues/826), [#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
-- **Internationalization** — English, Italian, Spanish and Arabic (RTL), with
-  per-organization translation overrides.
-- **Mobile app** — a Capacitor wrapper of the SPA for iOS and Android.
-- **API documentation** — OpenAPI 3.1 served as Swagger UI at
+- English, Italian, Spanish and Arabic (right to left), with translation
+  overrides per organization.
+- A Capacitor project that wraps the app for iOS and Android. It has not been
+  run on a device or simulator yet
+  ([#961](https://github.com/lucaosti/StaffScheduler/issues/961)).
+- An OpenAPI 3.1 contract, served as Swagger UI at
   `http://localhost:3001/api/docs`.
-- **Operations** — Prometheus metrics, OpenTelemetry tracing, optional
-  Grafana/Loki stack, scheduled backups with a tested restore, horizontal
-  scaling behind nginx, optional read replica.
+- Prometheus metrics and OpenTelemetry tracing.
+- Scheduled backups. CI restores one on every change to the backup scripts or
+  the schema, and on a schedule.
+- Scripts for the Grafana and Loki stack, horizontal scaling behind nginx,
+  rolling deploys and a read replica. CI does not run them.
 
 ## How it works
 
@@ -150,8 +159,8 @@ against actuals, a compliance-violation trend, and CSV/XLSX exports.
 4. **Run the day-to-day** — employees confirm assignments, request time off
    and swaps, and clock in; managers decide requests through the approval
    workflows and watch coverage from the dashboard and reports.
-5. **Govern and audit** — privileged actions land in the audit log, modules
-   can be switched off at runtime, and delegations cover absences without
+5. **Govern and audit** — privileged actions land in the audit log, optional
+   modules are switched on and off at runtime, and delegations cover absences without
    permanent role changes.
 
 ## Install with Docker
@@ -356,11 +365,14 @@ npm run test:scripts          # tests of the audit gate and the mobile build che
 ### Docker
 
 ```bash
-./start.sh                    # all services, production mode
-./start-dev.sh                # development mode with volume mounts
-./stop.sh                     # stop; -c also removes containers, -p deletes volumes (asks first)
-./build.sh
+docker compose up --detach --build --wait   # build and start the production stack
+docker compose stop                          # stop it; `up` starts it again
+docker compose down                          # remove the containers, keep the data
+./scripts/verify-in-docker.sh serve          # development servers with hot reload and demo data
 ```
+
+`docker compose down --volumes` also deletes the database. The files in
+`BACKUP_HOST_DIR` stay.
 
 ```bash
 docker compose --profile dev up -d      # the stack plus phpMyAdmin
@@ -399,7 +411,7 @@ Defaults worth knowing:
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
 
-Email, push, SSO, payroll, tracing, metrics authentication and the read
+Email, push, payroll, tracing, metrics authentication and the read
 replica are off until their variables are set; each is described where it is
 documented in [`DOCUMENTATION.md`](./DOCUMENTATION.md).
 
