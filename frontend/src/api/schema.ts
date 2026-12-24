@@ -8433,6 +8433,14 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -8780,6 +8788,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -13774,6 +13789,7 @@ export interface components {
             departmentId: number;
             departmentName?: string;
             templateId?: number;
+            templateName?: string;
             /** Format: date-time */
             date: string;
             startTime: string;
@@ -13986,6 +14002,7 @@ export interface components {
                 departmentId: number;
                 departmentName?: string;
                 templateId?: number;
+                templateName?: string;
                 date: string;
                 startTime: string;
                 endTime: string;
