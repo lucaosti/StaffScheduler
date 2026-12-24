@@ -1101,7 +1101,7 @@
   "admin.approvalWorkflows.modal.save": "Salva",
   "admin.approvalWorkflows.deleteModal.title": "Elimina flusso",
   "admin.approvalWorkflows.deleteModal.confirmPrefix": "Elimina il flusso",
-  "admin.approvalWorkflows.deleteModal.warning": "Verranno rimosse anche tutte le sue fasi e l'operazione non può essere annullata.",
+  "admin.approvalWorkflows.deleteModal.warning": "Le nuove richieste di questo tipo saranno rifiutate finché non ricrei il flusso. Le richieste già aperte mantengono le loro fasi.",
   "admin.approvalWorkflows.deleteModal.confirmAriaLabel": "Conferma eliminazione flusso {{changeType}}",
   "admin.approvalWorkflows.deleteModal.deleting": "Eliminazione…",
   "admin.approvalWorkflows.scopes.policyOwner": "Proprietario policy",

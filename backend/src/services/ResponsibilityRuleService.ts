@@ -164,8 +164,11 @@ export class ResponsibilityRuleService {
   }> {
     const [[permissions], [departments], [roles]] = await Promise.all([
       this.pool.execute<RowDataPacket[]>(
-        `SELECT DISTINCT approver_permission_code AS code FROM approval_steps
-          WHERE approver_scope = 'responsibility_rule' AND approver_permission_code IS NOT NULL
+        `SELECT DISTINCT s.approver_permission_code AS code
+           FROM approval_steps s
+           JOIN approval_workflows w ON w.id = s.workflow_id
+          WHERE w.change_type IS NOT NULL
+            AND s.approver_scope = 'responsibility_rule' AND s.approver_permission_code IS NOT NULL
           ORDER BY code`
       ),
       this.pool.execute<RowDataPacket[]>('SELECT id, name, is_active FROM departments ORDER BY name'),

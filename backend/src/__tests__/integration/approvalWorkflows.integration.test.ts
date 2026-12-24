@@ -30,6 +30,7 @@ interface Services {
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
   authority: import('../../services/AuthorityService').AuthorityService;
   assignments: import('../../services/AssignmentService').AssignmentService;
+  workflows: import('../../services/ApprovalWorkflowService').ApprovalWorkflowService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
 let services: Services;
@@ -121,6 +122,7 @@ beforeAll(async () => {
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
   const { AuthorityService } = require('../../services/AuthorityService');
   const { AssignmentService } = require('../../services/AssignmentService');
+  const { ApprovalWorkflowService } = require('../../services/ApprovalWorkflowService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
@@ -133,6 +135,7 @@ beforeAll(async () => {
     inbox: new PendingApprovalService(pool),
     authority: new AuthorityService(pool),
     assignments: new AssignmentService(pool),
+    workflows: new ApprovalWorkflowService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
   const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
@@ -1042,6 +1045,92 @@ describe('what a request is about', () => {
   });
 });
 
+describe('changing a workflow that has requests (#901)', () => {
+  const by = (stepOrder: number, approverUserId: number) => ({ stepOrder, approverScope: 'company_user' as const, approverUserId });
+  const fileException = async () =>
+    services.exceptions.create({
+      policyId: policy,
+      shiftId: await makeShift(),
+      userId: colleague,
+      requestedByUserId: employee,
+    });
+  const exceptionStatus = async (id: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT status FROM policy_exception_requests WHERE id = ?', [id]);
+    return rows[0].status;
+  };
+  const decideException = async (id: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM pending_approvals WHERE policy_exception_id = ? AND status = 'pending'`,
+      [id]
+    );
+    await services.decide(rows[0].id, manager, 'approved');
+  };
+
+  it('lets an open request finish on its own steps, and gives the new ones to the next request', async () => {
+    await setApprovers(colleague, manager);
+    const open = await fileTimeOff(nextDate(), employee);
+    const { id } = (await services.workflows.getWorkflowByChangeType('TimeOff.Request'))!;
+
+    // Twice: the request must not lose its steps to the second change either.
+    await services.workflows.updateWorkflow(id, { steps: [by(1, manager)] });
+    const changed = await services.workflows.updateWorkflow(id, { steps: [by(1, standIn), by(2, colleague)] });
+    expect(changed).toMatchObject({ id, steps: [by(1, standIn), by(2, colleague)] });
+
+    expect((await services.timeOff.approve(open.id, colleague)).status).toBe('pending');
+    expect((await services.timeOff.approve(open.id, manager)).status).toBe('approved');
+    expect(await stepsOf(open.id)).toEqual([
+      expect.objectContaining({ status: 'approved', assignee: colleague }),
+      expect.objectContaining({ status: 'approved', assignee: manager }),
+    ]);
+
+    const next = await fileTimeOff(nextDate(), employee);
+    await services.timeOff.approve(next.id, standIn);
+    expect(await stepsOf(next.id)).toEqual([
+      expect.objectContaining({ status: 'approved', assignee: standIn }),
+      expect.objectContaining({ status: 'pending', assignee: colleague }),
+    ]);
+  });
+
+  it('escalates an open request by the deadline it was filed under', async () => {
+    await setApprovers(colleague);
+    await admin.query('UPDATE approval_steps SET escalate_after_hours = 1');
+    const open = await fileTimeOff(nextDate(), employee);
+    const { id } = (await services.workflows.getWorkflowByChangeType('TimeOff.Request'))!;
+    await services.workflows.updateWorkflow(id, { steps: [by(1, standIn)] });
+    await admin.query('UPDATE pending_approvals SET created_at = NOW() - INTERVAL 2 HOUR WHERE time_off_request_id = ?', [open.id]);
+
+    await services.decisions.processEscalations();
+    expect(await stepsOf(open.id)).toEqual([
+      expect.objectContaining({ status: 'escalated', assignee: colleague }),
+      expect.objectContaining({ status: 'pending', assignee: manager }),
+    ]);
+  });
+
+  it('can be deleted and created again; the open request is still decided and the decided one stays', async () => {
+    const before = (await services.workflows.getWorkflowByChangeType('Policy.Exception'))!;
+    const decided = await fileException();
+    await decideException(decided.id);
+    const open = await fileException();
+
+    await services.workflows.deleteWorkflow(before.id);
+    expect((await services.workflows.listWorkflows()).map((w) => w.changeType)).toEqual([
+      'Loan.Request',
+      'ShiftSwap.Request',
+      'TimeOff.Request',
+    ]);
+    await expect(fileException()).rejects.toMatchObject({ status: 409 });
+    await expect(services.workflows.deleteWorkflow(before.id)).rejects.toMatchObject({ status: 404 });
+    await expect(services.workflows.updateWorkflow(before.id, { steps: before.steps })).rejects.toMatchObject({ status: 404 });
+
+    const created = await services.workflows.createWorkflow({ changeType: 'Policy.Exception', steps: before.steps });
+    expect(created.id).not.toBe(before.id);
+    await decideException(open.id);
+    expect(await exceptionStatus(open.id)).toBe('approved');
+    expect(await exceptionStatus(decided.id)).toBe('approved');
+    expect((await fileException()).status).toBe('pending');
+  });
+});
+
 /**
  * Last in this file, because it replaces the steps of every workflow. The
  * manager files each request, and people of a unit they do not belong to decide.
@@ -1139,7 +1228,9 @@ describe.each(['department', 'role'])('a responsibility rule on a %s (#1279)', (
     const codes = async () => (await new ResponsibilityRuleService(admin).getOptions()).permissionCodes;
     await setSteps('responsibility_rule');
     expect(await codes()).toEqual([permission]);
-    await setSteps('company_user');
+    for (const { id } of await services.workflows.listWorkflows()) {
+      await services.workflows.updateWorkflow(id, { steps: [{ stepOrder: 1, approverScope: 'company_user', approverUserId: employee }] });
+    }
     expect(await codes()).toEqual([]);
   });
 });

@@ -1101,7 +1101,7 @@
   "admin.approvalWorkflows.modal.save": "Guardar",
   "admin.approvalWorkflows.deleteModal.title": "Eliminar flujo",
   "admin.approvalWorkflows.deleteModal.confirmPrefix": "Eliminar flujo",
-  "admin.approvalWorkflows.deleteModal.warning": "Esto también eliminará todos sus pasos y no se puede deshacer.",
+  "admin.approvalWorkflows.deleteModal.warning": "Las nuevas solicitudes de este tipo se rechazarán hasta que vuelvas a crear el flujo. Las solicitudes ya abiertas conservan sus pasos.",
   "admin.approvalWorkflows.deleteModal.confirmAriaLabel": "Confirmar eliminación del flujo {{changeType}}",
   "admin.approvalWorkflows.deleteModal.deleting": "Eliminando…",
   "admin.approvalWorkflows.scopes.policyOwner": "Propietario de la política",

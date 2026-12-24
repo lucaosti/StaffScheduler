@@ -6,10 +6,10 @@
  *   - getWorkflowByChangeType: returns null when not found
  *   - createWorkflow: full happy path through transaction
  *   - createWorkflow: rolls back on error
- *   - updateWorkflow: patches fields and replaces steps
- *   - updateWorkflow: throws when workflow not found after update
+ *   - updateWorkflow: patches fields and replaces steps, keeping the old ones
+ *   - updateWorkflow: throws when the workflow does not exist
  *   - deleteWorkflow: throws when workflow does not exist
- *   - deleteWorkflow: executes DELETE on success
+ *   - deleteWorkflow: takes the change type away on success
  *   - processEscalations: uses current time when no arg supplied
  */
 
@@ -180,12 +180,15 @@ describe('ApprovalWorkflowService.createWorkflow', () => {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('ApprovalWorkflowService.updateWorkflow', () => {
-  it('patches description and replaces steps', async () => {
+  it('patches description and replaces steps, keeping the old ones', async () => {
     const { pool, execute, mockConnection } = makePool();
     mockConnection.execute
+      // locked read
+      .mockResolvedValueOnce([[{ id: 1 }], null])
       // UPDATE approval_workflows
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      // DELETE steps
+      // INSERT the row that keeps the old steps, then move them there
+      .mockResolvedValueOnce([{ insertId: 9 }, null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       // INSERT new step
       .mockResolvedValueOnce([{ insertId: 20, affectedRows: 1 }, null]);
@@ -202,6 +205,19 @@ describe('ApprovalWorkflowService.updateWorkflow', () => {
 
     expect(mockConnection.commit).toHaveBeenCalled();
     expect(result).not.toBeNull();
+    expect(mockConnection.execute.mock.calls[3]).toEqual([
+      'UPDATE approval_steps SET workflow_id = ? WHERE workflow_id = ?',
+      [9, 1],
+    ]);
+  });
+
+  it('throws when the workflow does not exist', async () => {
+    const { pool, mockConnection } = makePool();
+    mockConnection.execute.mockResolvedValueOnce([[], null]);
+
+    await expect(new ApprovalWorkflowService(pool).updateWorkflow(999, { steps: [] })).rejects.toThrow('Workflow not found');
+    expect(mockConnection.execute).toHaveBeenCalledTimes(1);
+    expect(mockConnection.rollback).toHaveBeenCalled();
   });
 
   it('rolls back and rethrows when an error occurs during update', async () => {
@@ -224,23 +240,21 @@ describe('ApprovalWorkflowService.updateWorkflow', () => {
 describe('ApprovalWorkflowService.deleteWorkflow', () => {
   it('throws when the workflow does not exist', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]);
+    execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
 
     const svc = new ApprovalWorkflowService(pool);
     await expect(svc.deleteWorkflow(999)).rejects.toThrow('Workflow not found');
   });
 
-  it('executes DELETE when the workflow exists', async () => {
+  it('takes the change type away and deletes nothing', async () => {
     const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[{ id: 1 }], null])  // SELECT
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);  // DELETE
+    execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
 
     const svc = new ApprovalWorkflowService(pool);
     await expect(svc.deleteWorkflow(1)).resolves.toBeUndefined();
 
-    expect(execute).toHaveBeenCalledTimes(2);
-    expect(execute.mock.calls[1][0]).toContain('DELETE FROM approval_workflows');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][0]).toContain('SET change_type = NULL');
   });
 });
 

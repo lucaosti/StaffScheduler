@@ -2307,6 +2307,7 @@
           "Approval Workflows"
         ],
         "summary": "Update an approval workflow",
+        "description": "Steps given here replace all the current ones, for requests filed from now on. A request already open is decided by the steps it was filed under.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -2424,7 +2425,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "A step of the workflow is still in use."
+            "description": "Two steps have the same order."
           }
         }
       },
@@ -2433,6 +2434,7 @@
           "Approval Workflows"
         ],
         "summary": "Delete an approval workflow",
+        "description": "New requests of its type are refused until the workflow is created again. A request already open is decided by the steps it was filed under.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -2453,9 +2455,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "A step of the workflow is still in use."
           }
         }
       }

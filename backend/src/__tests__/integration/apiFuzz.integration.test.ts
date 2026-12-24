@@ -566,7 +566,7 @@ const loadFixtures = async (): Promise<void> => {
   };
   await strings('permission', 'SELECT code AS v FROM permissions ORDER BY id');
   await strings('organization', 'SELECT DISTINCT organization_name AS v FROM users WHERE organization_name IS NOT NULL');
-  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows');
+  await strings('changeType', 'SELECT DISTINCT change_type AS v FROM approval_workflows WHERE change_type IS NOT NULL');
   await strings('module', 'SELECT code AS v FROM modules ORDER BY id');
   await strings('fieldKey', 'SELECT DISTINCT field_key AS v FROM user_custom_fields');
   await strings('setting', "SELECT CONCAT(category, '/', `key`) AS v FROM system_settings ORDER BY id");

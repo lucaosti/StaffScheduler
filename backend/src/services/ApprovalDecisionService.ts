@@ -303,11 +303,14 @@ export class ApprovalDecisionService {
       return { pendingApproval: updated!, decision: 'rejected', isFinalStep: true };
     }
 
+    // Beside the step just decided: the workflow may have new steps since the request was filed.
     const [nextRows] = await conn.execute<RowDataPacket[]>(
       `SELECT id, workflow_id, step_order, approver_scope, approver_role_id,
               approver_user_id, approver_permission_code, auto_approve_for_owner, escalate_after_hours
-         FROM approval_steps WHERE workflow_id = ? AND step_order > ? ORDER BY step_order ASC LIMIT 1`,
-      [pa.workflowId, pa.stepOrder]
+         FROM approval_steps
+        WHERE workflow_id = (SELECT workflow_id FROM approval_steps WHERE id = ?) AND step_order > ?
+        ORDER BY step_order ASC LIMIT 1`,
+      [pa.stepId, pa.stepOrder]
     );
     if (nextRows.length === 0) {
       const updated = await this.getPendingApprovalById(pendingApprovalId, conn);

@@ -1101,7 +1101,7 @@
   "admin.approvalWorkflows.modal.save": "Save",
   "admin.approvalWorkflows.deleteModal.title": "Delete Workflow",
   "admin.approvalWorkflows.deleteModal.confirmPrefix": "Delete workflow",
-  "admin.approvalWorkflows.deleteModal.warning": "This will also remove all its steps and cannot be undone.",
+  "admin.approvalWorkflows.deleteModal.warning": "New requests of this type are refused until you create the workflow again. Requests already open keep their steps.",
   "admin.approvalWorkflows.deleteModal.confirmAriaLabel": "Confirm delete workflow {{changeType}}",
   "admin.approvalWorkflows.deleteModal.deleting": "Deleting…",
   "admin.approvalWorkflows.scopes.policyOwner": "Policy Owner",

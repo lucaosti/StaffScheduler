@@ -1101,7 +1101,7 @@
   "admin.approvalWorkflows.modal.save": "حفظ",
   "admin.approvalWorkflows.deleteModal.title": "حذف سير العمل",
   "admin.approvalWorkflows.deleteModal.confirmPrefix": "حذف سير العمل",
-  "admin.approvalWorkflows.deleteModal.warning": "سيؤدي هذا أيضًا إلى إزالة جميع خطواته ولا يمكن التراجع عنه.",
+  "admin.approvalWorkflows.deleteModal.warning": "ستُرفض الطلبات الجديدة من هذا النوع حتى تنشئ سير العمل من جديد. تحتفظ الطلبات المفتوحة بخطواتها.",
   "admin.approvalWorkflows.deleteModal.confirmAriaLabel": "تأكيد حذف سير العمل {{changeType}}",
   "admin.approvalWorkflows.deleteModal.deleting": "جارٍ الحذف…",
   "admin.approvalWorkflows.scopes.policyOwner": "مالك السياسة",

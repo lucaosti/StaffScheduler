@@ -127,7 +127,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update an approval workflow */
+        /**
+         * Update an approval workflow
+         * @description Steps given here replace all the current ones, for requests filed from now on. A request already open is decided by the steps it was filed under.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -166,7 +169,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description A step of the workflow is still in use. */
+                /** @description Two steps have the same order. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -176,7 +179,10 @@ export interface paths {
             };
         };
         post?: never;
-        /** Delete an approval workflow */
+        /**
+         * Delete an approval workflow
+         * @description New requests of its type are refused until the workflow is created again. A request already open is decided by the steps it was filed under.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -199,13 +205,6 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description A step of the workflow is still in use. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
             };
         };
         options?: never;
