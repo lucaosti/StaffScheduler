@@ -250,6 +250,20 @@ describe('<RbacManagement />', () => {
     expect(await screen.findByText(/granted successfully/i)).toBeInTheDocument();
   }, 10000);
 
+  it('warns that a role held everywhere undoes the limit of a role for one unit', async () => {
+    render(<RbacManagement />);
+    await screen.findByText('Admin');
+    await userEvent.click(screen.getByRole('button', { name: /user role grants/i }));
+    await userEvent.type(screen.getByLabelText(/search/i), 'Ali');
+    await userEvent.click(await screen.findByRole('option'));
+    await screen.findByText('Never');
+
+    await userEvent.selectOptions(screen.getByLabelText(/^role/i), '1');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/^scope/i), '10');
+    expect(screen.getByRole('alert')).toHaveTextContent('Held for the whole organization: Viewer.');
+  }, 10000);
+
   it('calls removeRole after revoke confirm', async () => {
     render(<RbacManagement />);
     await screen.findByText('Admin');
