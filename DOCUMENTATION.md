@@ -2761,10 +2761,12 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `cost-plans.spec.ts` | Admin sets a cost plan for a department; the dashboard compares its share of this month with the cost of the confirmed work, before and after the plan is changed, and drops the comparison when it is removed |
 | `csv-import.spec.ts` | Admin imports a CSV file with a wrong row, sees its number and reason, corrects it, and an imported person signs in |
 | `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name, who is notified and approves it; an approver who is away delegates time-off decisions for the unit to a deputy, who decides until the delegation is revoked |
 | `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
 | `live-updates.spec.ts` | With the app open, a person sees the bell announce a shift just assigned to them, without a reload; once read, it stays read |
+| `loans.spec.ts` | Admin asks to lend a person for one day and the manager of the borrowing unit approves; a planner of that unit alone can put them on its shift of that day, not of the next, and no longer once the loan is ended |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |
@@ -2871,9 +2873,10 @@ reproducing request and its seed, and only then asserts.
 Defects found but not yet fixed are listed in `KNOWN_FAILURES` in the test,
 each signature against its open issue. An unlisted signature fails the run;
 in the default configuration a listed one fails it as well when the operation
-answered with that status and the failure did not appear, so the entry is
-deleted in the PR that fixes it. If the status never came back, the run says
-nothing about the entry and it stays.
+answered with that status and the failure did not appear, or when the
+operation is no longer in the spec, so the entry is deleted in the PR that
+fixes it. If the status never came back, the run says nothing about the entry
+and it stays.
 
 The default run (seed 908, one request per class, operation and actor) is
 sized for CI. A larger campaign, inside `./scripts/verify-in-docker.sh shell`:
