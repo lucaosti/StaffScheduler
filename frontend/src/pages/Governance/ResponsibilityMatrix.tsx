@@ -14,22 +14,16 @@ import type {
   ResponsibilitySubjectType,
 } from '../../services/responsibilityService';
 import {
+  SUBJECT_TYPE_LABEL_KEYS,
   useResponsibilityRulesQuery,
   useResponsibilityRuleMutations,
   useRuleOptionsQuery,
+  useRuleSubjects,
 } from '../../hooks/useGovernance';
-import { useOrgUnitsQuery } from '../../hooks/useOrg';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import ErrorAlert from '../../components/ErrorAlert';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import QueryState from '../../components/QueryState';
-
-const SUBJECT_TYPE_LABEL_KEYS: Record<ResponsibilitySubjectType, string> = {
-  org_unit: 'governance.subjectTypes.orgUnit',
-  department: 'governance.subjectTypes.department',
-  role: 'governance.subjectTypes.role',
-  all: 'governance.subjectTypes.all',
-};
 
 interface Props {
   canManage: boolean;
@@ -50,16 +44,8 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
   const rulesQuery = useResponsibilityRulesQuery(true);
   const rules = rulesQuery.data ?? [];
   const optionsQuery = useRuleOptionsQuery();
-  const { permissionCodes = [], departments = [], roles = [] } = optionsQuery.data ?? {};
-  const unitsQuery = useOrgUnitsQuery();
-  const subjects: Record<ResponsibilitySubjectType, Array<{ id: number; name: string }>> = {
-    org_unit: unitsQuery.data?.units ?? [],
-    department: departments,
-    role: roles,
-    all: [],
-  };
-  const nameOf = (type: ResponsibilitySubjectType, id: number): string =>
-    subjects[type].find((subject) => subject.id === id)?.name ?? `#${id}`;
+  const { permissionCodes = [], departments = [] } = optionsQuery.data ?? {};
+  const { subjects, nameOf } = useRuleSubjects();
   // A department no longer in use keeps its name in the table but is not offered.
   const offered = ruleForm.subjectType === 'department' ? departments.filter((d) => d.isActive) : subjects[ruleForm.subjectType];
   const { create: createRule, update: updateRule, remove: removeRule } = useResponsibilityRuleMutations();
