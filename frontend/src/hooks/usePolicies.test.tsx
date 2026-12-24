@@ -23,7 +23,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   (listPolicies as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
   (listExceptions as jest.Mock).mockResolvedValue({ data: [{ id: 2 }] });
-  (listPresets as jest.Mock).mockResolvedValue({ data: [{ code: 'eu_working_time_directive' }] });
+  (listPresets as jest.Mock).mockResolvedValue({ data: [{ code: 'eu_basic_limits' }] });
 });
 
 describe('usePoliciesPageData', () => {
@@ -33,7 +33,7 @@ describe('usePoliciesPageData', () => {
     expect(result.current.data).toEqual({
       policies: [{ id: 1 }],
       exceptions: [{ id: 2 }],
-      presets: [{ code: 'eu_working_time_directive' }],
+      presets: [{ code: 'eu_basic_limits' }],
     });
   });
 

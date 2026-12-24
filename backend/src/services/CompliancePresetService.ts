@@ -17,7 +17,7 @@
  * through the same CRUD every other policy uses. Loading a preset never
  * enforces anything on its own — the resulting rows are enforced the same
  * way any admin-authored policy is, and can be adjusted or deleted the same
- * way. Nothing about "EU Working Time Directive" is a special case in code
+ * way. Nothing about "EU basic limits" is a special case in code
  * beyond the seed values below.
  *
  * @author Luca Ostinelli
@@ -48,11 +48,11 @@ export interface CompliancePresetDefinition {
  * (`min_rest_hours`, `max_hours_week`, `max_consecutive_days`).
  */
 export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
-  eu_working_time_directive: {
-    key: 'eu_working_time_directive',
-    name: 'EU Working Time Directive',
+  eu_basic_limits: {
+    key: 'eu_basic_limits',
+    name: 'EU basic limits',
     description:
-      'Baseline rest and weekly-hours limits from Directive 2003/88/EC. A starting template — edit or remove any individual rule after loading.',
+      'Three limits based on Directive 2003/88/EC. Average weekly hours, breaks and night work are not checked, so this does not cover the directive.',
     rules: [
       {
         policyKey: 'min_rest_hours',
@@ -62,7 +62,7 @@ export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
       {
         policyKey: 'max_hours_week',
         policyValue: { hours: 48 },
-        description: 'Maximum average 48-hour working week (Art. 6).',
+        description: 'At most 48 hours in any 7 days. Stricter than Art. 6, which limits the average.',
       },
       {
         policyKey: 'max_consecutive_days',

@@ -32,7 +32,7 @@ describe('CompliancePresetService.apply', () => {
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
 
     const service = new CompliancePresetService({} as never);
-    const applied = await service.apply('eu_working_time_directive', 7);
+    const applied = await service.apply('eu_basic_limits', 7);
 
     expect(applied).toHaveLength(3);
     expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
@@ -57,7 +57,7 @@ describe('CompliancePresetService.apply', () => {
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
 
     const service = new CompliancePresetService({} as never);
-    await service.apply('eu_working_time_directive', 7);
+    await service.apply('eu_basic_limits', 7);
 
     expect(PolicyService.prototype.update).toHaveBeenCalledWith(
       3,
@@ -79,7 +79,7 @@ describe('CompliancePresetService.apply', () => {
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
 
     const service = new CompliancePresetService({} as never);
-    await service.apply('eu_working_time_directive', 7);
+    await service.apply('eu_basic_limits', 7);
 
     expect(PolicyService.prototype.update).not.toHaveBeenCalled();
     expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
