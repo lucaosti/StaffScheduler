@@ -12,6 +12,7 @@ import request from 'supertest';
 const authState = { mode: 'pass' as 'pass' | 'reject401' | 'reject403' };
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, res: any, next: any) => {
     if (authState.mode === 'reject401') {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No token' } });
@@ -320,11 +321,11 @@ describe('responsibility rules GET /resolve', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('splits departmentIds/roleIds CSV lists into numbers, dropping junk', async () => {
+  it('splits departmentIds/roleIds CSV lists into numbers', async () => {
     (ResponsibilityRuleService.prototype.resolveResponsibleUsers as jest.Mock).mockResolvedValue([4, 5]);
 
     const res = await request(mountApp()).get(
-      '/api/responsibility-rules/resolve?permissionCode=timeoff.approve&orgUnitId=3&departmentIds=1,2,x&roleIds=9'
+      '/api/responsibility-rules/resolve?permissionCode=timeoff.approve&orgUnitId=3&departmentIds=1,2&roleIds=9'
     );
 
     expect(res.status).toBe(200);

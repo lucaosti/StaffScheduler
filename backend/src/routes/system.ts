@@ -4,9 +4,9 @@
  * Public endpoint (no authentication) returning runtime metadata that the
  * frontend uses to decide chrome-level UI choices, e.g. the demo banner.
  *
- * The only field reported today is `mode`, sourced from
- * `system_settings(category='runtime', key='mode')`. Defaults to
- * `production` when the row is missing.
+ * `mode` comes from `system_settings(category='runtime', key='mode')` and
+ * defaults to `production` when the row is missing. `passwordResetAvailable`
+ * tells the login page whether a reset email can be sent at all.
  *
  * @author Luca Ostinelli
  */
@@ -14,6 +14,7 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { Router } from 'express';
 import { logger } from '../config/logger';
+import { isEmailConfigured } from '../services/MailerService';
 
 type RuntimeMode = 'production' | 'demo' | 'development';
 
@@ -34,7 +35,7 @@ export const createSystemRouter = (pool: Pool): Router => {
 
     res.json({
       success: true,
-      data: { mode },
+      data: { mode, passwordResetAvailable: isEmailConfigured() },
     });
   });
 

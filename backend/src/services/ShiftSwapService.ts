@@ -26,7 +26,7 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import {
@@ -39,6 +39,7 @@ import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
+import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -98,6 +99,7 @@ export class ShiftSwapService {
   private workflows: ApprovalWorkflowService;
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
+  private validator: AssignmentValidator;
 
   constructor(private pool: Pool, notifications?: NotificationService) {
     this.notifications = notifications ?? new NotificationService(pool);
@@ -105,6 +107,7 @@ export class ShiftSwapService {
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
+    this.validator = new AssignmentValidator(pool);
   }
 
   /**
@@ -114,6 +117,23 @@ export class ShiftSwapService {
    * belongs to a different user, and resolves the target user from the row.
    */
   async create(input: CreateSwapInput): Promise<ShiftSwapRequest> {
+    const publishedAssignment = `SELECT sa.id, sa.user_id
+         FROM shift_assignments sa
+         JOIN shifts s ON s.id = sa.shift_id
+        WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`;
+    const [reqRows] = await this.pool.execute<RowDataPacket[]>(publishedAssignment, [input.requesterAssignmentId]);
+    if (reqRows.length === 0) throw new NotFoundError('Requester assignment not found');
+    if (reqRows[0].user_id !== input.requesterUserId) {
+      throw new ConflictError('Requester does not own the requester assignment');
+    }
+
+    const [tgtRows] = await this.pool.execute<RowDataPacket[]>(publishedAssignment, [input.targetAssignmentId]);
+    if (tgtRows.length === 0) throw new NotFoundError('Target assignment not found');
+    const targetUserId = tgtRows[0].user_id as number;
+    if (targetUserId === input.requesterUserId) {
+      throw new ConflictError('Target assignment must belong to a different user');
+    }
+
     // Resolve the approval gate BEFORE inserting the request: a swap whose
     // configured workflow cannot attach an approver (e.g. the requester has
     // no primary org unit for a unit-scoped step) would otherwise ask the
@@ -132,49 +152,20 @@ export class ShiftSwapService {
       }
     }
 
-    const created = await usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
-
-        const publishedAssignment = `SELECT sa.id, sa.user_id
-             FROM shift_assignments sa
-             JOIN shifts s ON s.id = sa.shift_id
-            WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`;
-        const [reqRows] = await conn.execute<RowDataPacket[]>(publishedAssignment, [input.requesterAssignmentId]);
-        if (reqRows.length === 0) throw new NotFoundError('Requester assignment not found');
-        if (reqRows[0].user_id !== input.requesterUserId) {
-          throw new ConflictError('Requester does not own the requester assignment');
-        }
-
-        const [tgtRows] = await conn.execute<RowDataPacket[]>(publishedAssignment, [input.targetAssignmentId]);
-        if (tgtRows.length === 0) throw new NotFoundError('Target assignment not found');
-        const targetUserId = tgtRows[0].user_id as number;
-        if (targetUserId === input.requesterUserId) {
-          throw new ConflictError('Target assignment must belong to a different user');
-        }
-
-        const [insert] = await conn.execute<ResultSetHeader>(
-          `INSERT INTO shift_swap_requests
-            (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, notes, status)
-         VALUES (?, ?, ?, ?, ?, 'pending_target')`,
-          [
-            input.requesterUserId,
-            input.requesterAssignmentId,
-            targetUserId,
-            input.targetAssignmentId,
-            input.notes ?? null,
-          ]
-        );
-        await conn.commit();
-
-        const row = await this.getById(insert.insertId);
-        if (!row) throw new Error('Failed to retrieve created swap request');
-        return row;
-      } catch (err) {
-        await conn.rollback();
-        throw err;
-      }
-    });
+    const [insert] = await this.pool.execute<ResultSetHeader>(
+      `INSERT INTO shift_swap_requests
+        (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, notes, status)
+       VALUES (?, ?, ?, ?, ?, 'pending_target')`,
+      [
+        input.requesterUserId,
+        input.requesterAssignmentId,
+        targetUserId,
+        input.targetAssignmentId,
+        input.notes ?? null,
+      ]
+    );
+    const created = await this.getById(insert.insertId);
+    if (!created) throw new Error('Failed to retrieve created swap request');
 
     logger.info(`Shift swap created: id=${created.id} requester=${input.requesterUserId} target=${created.targetUserId}`);
     await this.audit.write({
@@ -414,6 +405,15 @@ export class ShiftSwapService {
       const dup = dupRows[0];
       const who = dup.user_id === swap.requesterUserId ? 'Requester' : 'Target';
       throw new ConflictError(`${who} is already assigned to the other party's shift (assignment #${dup.id})`);
+    }
+
+    for (const [who, userId, shiftId] of [
+      ['Requester', swap.requesterUserId, tgtRow.shift_id],
+      ['Target', swap.targetUserId, reqRow.shift_id],
+    ] as const) {
+      if (!(await this.validator.canTake(userId, shiftId, conn))) {
+        throw new ConflictError(`${who} cannot take the other shift: absent on its day, or without a skill it requires`);
+      }
     }
 
     // Compliance: requester would be working the target shift, target the requester's.

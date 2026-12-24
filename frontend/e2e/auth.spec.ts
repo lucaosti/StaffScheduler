@@ -1,10 +1,6 @@
 /**
- * Smoke: the login form, for a valid and an invalid account.
- *
- * Confirms the JWT auth contract (frontend → backend → frontend) by completing
- * a real form submission and asserting the post-login redirect. The other
- * accounts sign in through the same form in global-setup.ts; repeating them
- * here would spend the login budget it describes.
+ * Smoke: the login form, for a valid and an invalid account. The other specs
+ * use the sessions `global-setup.ts` saves.
  *
  * @author Luca Ostinelli
  */

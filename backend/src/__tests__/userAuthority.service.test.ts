@@ -13,9 +13,10 @@ import { RbacService } from '../services/RbacService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { User } from '../types';
+import { scopesOf } from './helpers/permissions';
 
-const actor = (permissions: string[], allowedOrgUnitIds: number[] | null = null): User =>
-  ({ id: 10, permissions, allowedOrgUnitIds } as unknown as User);
+const actor = (permissions: string[], orgUnitIds: number[] | null = null): User =>
+  ({ id: 10, permissions, permissionScopes: { ...scopesOf(permissions, orgUnitIds), 'user.manage': orgUnitIds } } as unknown as User);
 
 const makeService = (orgUnitRows: Array<{ org_unit_id: number }> = []) => {
   const execute = jest.fn().mockResolvedValue([orgUnitRows, null]);
@@ -67,11 +68,12 @@ describe('assertCanAssignRoles', () => {
 
   it('treats a missing permission list as holding nothing, on either side', async () => {
     const { service } = makeService();
-    await expect(service.assertCanAssignRoleNames({ id: 10 } as User, ['Employee'])).rejects.toThrow(ForbiddenError);
+    const nobody = { id: 10, permissionScopes: { 'user.manage': null } } as unknown as User;
+    await expect(service.assertCanAssignRoleNames(nobody, ['Employee'])).rejects.toThrow(ForbiddenError);
     getRoleById.mockResolvedValue({ id: 4 });
-    await expect(service.assertCanAssignRoles({ id: 10 } as User, [4])).resolves.toBeUndefined();
+    await expect(service.assertCanAssignRoles(nobody, [4])).resolves.toBeUndefined();
     getEffectivePermissions.mockResolvedValue(['employee.read']);
-    await expect(service.assertCanManageUser({ id: 10 } as User, 20)).rejects.toThrow(ForbiddenError);
+    await expect(service.assertCanManageUser(nobody, 20)).rejects.toThrow(ForbiddenError);
   });
 
   it('refuses an unknown role id', async () => {

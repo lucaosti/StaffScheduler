@@ -1603,6 +1603,10 @@ class ScheduleOptimizerORTools:
         
         # Extract solution if found
         if status in [cp_model.OPTIMAL, cp_model.FEASIBLE]:
+            objective, bound = solver.ObjectiveValue(), solver.BestObjectiveBound()
+            result['objective_bound'] = bound
+            # CP-SAT's own relative gap: 0 once the optimum is proven.
+            result['optimality_gap'] = abs(bound - objective) / max(1.0, abs(objective))
             result['assignments'] = self._extract_solution(solver)
             result['statistics']['total_assigned_shifts'] = len(result['assignments'])
             result['statistics']['coverage_stats'] = self._calculate_coverage_stats(result['assignments'])

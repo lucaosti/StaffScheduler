@@ -16,9 +16,11 @@ import { ForbiddenError, NotFoundError } from '../errors';
 export {};
 
 const checkConflicts = jest.fn();
+const canTake = jest.fn();
 jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
     checkConflicts: (...args: unknown[]) => checkConflicts(...args),
+    canTake: (...args: unknown[]) => canTake(...args),
   })),
 }));
 
@@ -50,6 +52,7 @@ const candidateRow = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   checkConflicts.mockReset().mockResolvedValue([]);
+  canTake.mockReset().mockResolvedValue(true);
 });
 
 describe('ownership', () => {
@@ -162,6 +165,17 @@ describe('which assignments are offered', () => {
     const out = await new SwapCandidateService(pool).forAssignment(1, 5, null);
     // A swap that breaks the person receiving it is not a swap either.
     expect(out.candidates).toEqual([]);
+  });
+
+  it.each([
+    ['the caller', 5, 11],
+    ['the other person', 9, 10],
+  ])('drops a candidate when %s cannot take the other shift', async (_who, userId, shiftId) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([[candidateRow()], []]);
+    canTake.mockImplementation(async (user, shift) => !(user === userId && shift === shiftId));
+
+    expect((await new SwapCandidateService(pool).forAssignment(1, 5, null)).candidates).toEqual([]);
   });
 
   it('discounts the clash each person has with the shift being exchanged', async () => {

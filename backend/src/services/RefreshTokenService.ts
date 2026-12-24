@@ -216,11 +216,13 @@ export class RefreshTokenService {
   }
 
   /**
-   * Revokes every active token for a user — on a password change and on
-   * deactivation (#818). Pass the transaction `connection` as `executor` so
+   * Ends every session of a user, access tokens included — on a password
+   * change and on deactivation (#818, #911). Pass the transaction `connection` as `executor` so
    * the revocation commits or rolls back with the change that warrants it.
    */
   async revokeAllForUser(userId: number, executor: SqlExecutor = this.pool): Promise<void> {
+    // The users row first: rotation takes the same order (see rotate).
+    await executor.execute('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [userId]);
     await executor.execute<ResultSetHeader>(
       `UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP
         WHERE user_id = ? AND revoked_at IS NULL`,

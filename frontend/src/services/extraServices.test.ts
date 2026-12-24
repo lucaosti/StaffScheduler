@@ -196,7 +196,7 @@ describe('policyService', () => {
   });
 
   it('exception lifecycle', async () => {
-    await policyService.createException({ policyId: 1, targetType: 'a', targetId: 2 });
+    await policyService.createException({ policyId: 1, targetType: 'a', targetId: 2, userId: 3 });
     expect(lastInit().method).toBe('POST');
 
     fetchMock().mockClear();
@@ -292,6 +292,16 @@ describe('authService extra', () => {
     expect(lastUrl()).toMatch(/\/auth\/login$/);
     const body = JSON.parse(lastInit().body as string);
     expect(body.email).toBe('user@x.com');
+  });
+
+  it.each([
+    ['requestPasswordReset', () => authService.requestPasswordReset({ email: 'a@x.com' }), 'request', { email: 'a@x.com' }],
+    ['setPasswordWithToken', () => authService.setPasswordWithToken({ token: 't', password: 'secret-1' }), 'confirm', { token: 't', password: 'secret-1' }],
+  ])('%s POSTs its body', async (_name, call, action, body) => {
+    await call();
+    expect(lastInit().method).toBe('POST');
+    expect(lastUrl()).toMatch(new RegExp(`/auth/password-reset/${action}$`));
+    expect(JSON.parse(lastInit().body as string)).toEqual(body);
   });
 
   it('verifyToken GETs /auth/verify', async () => {

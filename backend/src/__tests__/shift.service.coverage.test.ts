@@ -11,6 +11,11 @@
 
 import { ShiftService } from '../services/ShiftService';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const shiftRow = {
@@ -54,9 +59,9 @@ describe('ShiftService.createShift post-insert empty', () => {
   it('throws when getShiftById returns null after insert', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[{ id: 1 }], null])     // schedule check
       .mockResolvedValueOnce([[{ id: 1 }], null])     // dept check
-      .mockResolvedValueOnce([{ insertId: 10 }, null]) // INSERT shift
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // INSERT skills (none — requiredSkillIds empty)
+      .mockResolvedValueOnce([{ insertId: 10 }, null]); // INSERT shift
     // getShiftById calls pool.execute (not conn.execute)
     execute
       .mockResolvedValueOnce([[], null] as Tuple); // getShiftById returns empty
@@ -178,6 +183,7 @@ describe('ShiftService.deleteShift affectedRows 0', () => {
   it('throws Shift not found when delete hits no rows', async () => {
     const { pool, conn } = makePool();
     conn.execute
+      .mockResolvedValueOnce([[], null])                    // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])  // DELETE shift_skills
       .mockResolvedValueOnce([{ affectedRows: 0 }, null]); // DELETE shifts — 0 rows

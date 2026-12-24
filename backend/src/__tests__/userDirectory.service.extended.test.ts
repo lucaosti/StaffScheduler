@@ -49,6 +49,7 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
     conn.execute.mockResolvedValueOnce([[], null]);
     conn.execute.mockResolvedValueOnce([{ insertId: 5 }, null]);
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
 
     const vcf =
       'BEGIN:VCARD\r\n' +
@@ -59,11 +60,11 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
       'END:VCARD\r\n';
 
     const service = new UserDirectoryService(pool);
-    const out = await service.importVcf(vcf, { defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
+    const out = await service.importVcf(vcf, { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
 
     expect(out.inserted).toBe(1);
     expect(out.skipped).toEqual([]);
-    expect(conn.execute).toHaveBeenCalledTimes(3);
+    expect(conn.execute).toHaveBeenCalledTimes(4);
     const cfCall = conn.execute.mock.calls[2];
     expect(cfCall[0]).toMatch(/INSERT INTO user_custom_fields/);
     expect(cfCall[1]).toContain('department');
@@ -86,11 +87,11 @@ describe('UserDirectoryService.importVcf — custom X- fields are persisted', ()
       'END:VCARD\r\n';
 
     const service = new UserDirectoryService(pool);
-    const out = await service.importVcf(vcf, { defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
+    const out = await service.importVcf(vcf, { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
 
     expect(out.inserted).toBe(1);
-    // 3 calls: duplicate check, INSERT user, INSERT IGNORE user_roles
-    expect(conn.execute).toHaveBeenCalledTimes(3);
+    // 4 calls: duplicate check, INSERT user, INSERT IGNORE user_roles, INSERT user_org_units
+    expect(conn.execute).toHaveBeenCalledTimes(4);
     // No custom_fields INSERT should have been called (X-ROLE and X-EMPLOYEE-ID are reserved).
     expect(conn.execute.mock.calls.some((c: any[]) =>
       typeof c[0] === 'string' && c[0].includes('user_custom_fields')
@@ -112,7 +113,7 @@ describe('UserDirectoryService.importVcf — DB error handling', () => {
       'END:VCARD\r\n';
 
     const service = new UserDirectoryService(pool);
-    const out = await service.importVcf(vcf, { defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
+    const out = await service.importVcf(vcf, { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR });
 
     expect(out.inserted).toBe(0);
     expect(out.skipped).toHaveLength(1);

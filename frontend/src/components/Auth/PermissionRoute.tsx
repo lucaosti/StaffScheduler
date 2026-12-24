@@ -3,11 +3,8 @@
  *
  * Extends authentication protection with per-permission route guards.
  * Authenticated users who lack the required permission are redirected
- * to the dashboard instead of seeing the page.
- *
- * Fail-open policy: if user.permissions is undefined or empty the guard
- * treats the user as having access, preserving backward compatibility with
- * accounts that pre-date the RBAC system.
+ * to the dashboard instead of seeing the page. The page of a module that is
+ * off behaves like an unknown address.
  *
  * @author Luca Ostinelli
  */
@@ -15,6 +12,9 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useEnabledModules } from '../../hooks/useModules';
+import { can } from '../../utils/permissions';
+import LoadingSpinner from '../LoadingSpinner';
 import ProtectedRoute from './ProtectedRoute';
 
 /**
@@ -23,32 +23,10 @@ import ProtectedRoute from './ProtectedRoute';
 interface PermissionRouteProps {
   /** Child components to render when the user holds the required permission */
   children: React.ReactNode;
-  /**
-   * Permission code that must be present in user.permissions.
-   *
-   * An array means ANY of them, not all: some routes are reachable by two
-   * different codes that are alternatives rather than a hierarchy — delegation
-   * is the first, where `delegation.manage` (an administered act) and
-   * `delegation.self` (each person passes on their own authority) both admit
-   * the caller and the server accepts either. Requiring all of them would be
-   * the wrong reading and there is no route that wants it.
-   */
-  permission: string | string[];
-}
-
-/**
- * Returns true when the user holds ANY of the given permissions, or when the
- * permissions array is absent / empty (fail-open for backward compat).
- */
-function hasPermission(
-  permissions: string[] | undefined,
-  permission: string | string[]
-): boolean {
-  if (!permissions || permissions.length === 0) {
-    return true;
-  }
-  const accepted = Array.isArray(permission) ? permission : [permission];
-  return accepted.some((code) => permissions.includes(code));
+  /** Any one of these codes admits; without it every signed-in user may enter. */
+  anyOf?: string[];
+  /** The optional module the page belongs to. */
+  module?: string;
 }
 
 /**
@@ -57,18 +35,24 @@ function hasPermission(
  * the permission check on top.
  *
  * @param children   - Components to render when access is granted
- * @param permission - Permission code to check against user.permissions
+ * @param anyOf - Permission codes, any of which admits
+ * @param module - Optional module that must be on
  */
 const PermissionRoute: React.FC<PermissionRouteProps> = ({
   children,
-  permission,
+  anyOf,
+  module,
 }) => {
   const { user } = useAuth();
+  const { isPending, isModuleOn } = useEnabledModules();
   const location = useLocation();
+
+  if (module && isPending) return <LoadingSpinner />;
+  if (!isModuleOn(module)) return <Navigate to="/dashboard" replace />;
 
   return (
     <ProtectedRoute>
-      {hasPermission(user?.permissions, permission) ? (
+      {!anyOf || can(user, ...anyOf) ? (
         <>{children}</>
       ) : (
         <Navigate

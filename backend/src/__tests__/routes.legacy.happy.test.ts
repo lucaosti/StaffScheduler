@@ -13,8 +13,9 @@ import express from 'express';
 import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, permissions: require('./helpers/permissions').ALL_PERMISSIONS };
+    req.user = { id: 1, email: 'admin@example', role: 'admin', isActive: true, ...require('./helpers/permissions').grantsForRole('admin') };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
@@ -254,7 +255,7 @@ describe('departments router happy paths', () => {
   });
 
   it('GET /:id returns 404 for missing', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     const app = mountApp('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app).get('/api/departments/99');
     expect(res.status).toBe(404);

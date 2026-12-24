@@ -113,7 +113,7 @@ describe('global error middleware', () => {
 
 jest.mock('../middleware/auth', () => ({
   // An unscoped caller: list routes read the caller's scope off req.user.
-  authenticate: (req: any, _res: any, next: any) => { req.user = { id: 1, permissions: [], allowedOrgUnitIds: null }; next(); },
+  authenticate: (req: any, _res: any, next: any) => { req.user = { id: 1, ...require('./helpers/permissions').orgWide(['schedule.read']) }; next(); },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
   requireModule: () => (_req: any, _res: any, next: any) => next(),
   requireModuleForUser: () => (_req: any, _res: any, next: any) => next(),

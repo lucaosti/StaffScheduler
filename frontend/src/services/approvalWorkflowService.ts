@@ -42,7 +42,7 @@ export interface ApprovalStep extends ApprovalStepInput {
 
 export interface ApprovalWorkflow {
   id: number;
-  changeType: string;
+  changeType: CreateWorkflowBody['changeType'];
   description: string | null;
   steps: ApprovalStep[];
   createdAt: string;

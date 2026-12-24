@@ -30,7 +30,7 @@ import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
 import { shiftColumns } from '../services/exportColumns';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { draftUnits, scopeFilter } from '../services/access/AccessPolicy';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
@@ -174,7 +174,7 @@ router.get('/export', authenticate, requirePermission('schedule.read'), validate
 });
 
 // Before `/:id`, so "staffing-suggestion" is not read as a shift id.
-router.get('/staffing-suggestion', authenticate, requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
+router.get('/staffing-suggestion', authenticate, requireModuleForUser('budgets'), requirePermission('schedule.read'), validateQuery(staffingSuggestionQuery), scope.reach('schedule.read', 'department', 'query.departmentId'), async (_req: Request, res: Response) => {
   const suggestion = await forecastService.suggestMinStaff(res.locals.query);
   res.json({ success: true, data: suggestion });
 });
@@ -206,10 +206,10 @@ router.post('/', authenticate, requirePermission('shift.manage'), validateBody(c
   });
 });
 
-router.put('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftBody), scope.reach('shift.manage', 'shift', 'params.id'), async (_req: Request, res: Response) => {
+router.put('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), validateBody(updateShiftBody), scope.reach('shift.manage', 'shift', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  const shift = await shiftService.updateShift(id, res.locals.body);
+  const shift = await shiftService.updateShift(id, res.locals.body, req.user!.id);
   res.json({
     success: true,
     data: shift,
@@ -217,10 +217,10 @@ router.put('/:id', authenticate, requirePermission('shift.manage'), validatePara
   });
 });
 
-router.delete('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shift', 'params.id'), async (_req: Request, res: Response) => {
+router.delete('/:id', authenticate, requirePermission('shift.manage'), validateParams(idParam), scope.reach('shift.manage', 'shift', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
-  await shiftService.deleteShift(id);
+  await shiftService.deleteShift(id, req.user!.id);
   res.json({
     success: true,
     message: 'Shift deleted successfully'

@@ -33,9 +33,11 @@ import type {
   TimeOffRequest,
   ShiftSwapRequest,
   ShiftAssignment,
+  ReplanProposal,
   EmployeeSkill,
-  ScheduleAssignment,
   ScheduleWithShifts,
+  GenerationResult,
+  AvailableEmployee,
   Geofence,
   GeoPoint,
   KioskDevice,
@@ -54,9 +56,11 @@ export type {
   TimeOffRequest,
   ShiftSwapRequest,
   ShiftAssignment,
+  ReplanProposal,
   EmployeeSkill,
-  ScheduleAssignment,
   ScheduleWithShifts,
+  GenerationResult,
+  AvailableEmployee,
   Geofence,
   GeoPoint,
   KioskDevice,
@@ -153,6 +157,34 @@ export interface AttendanceCostEstimate {
   actualCost: number;
 }
 
+/** Hours of one person in a period; night and Sunday hours are part of the total. */
+interface TimesheetLine {
+  userId: number;
+  fullName: string;
+  ordinaryHours: number;
+  overtimeHours: number;
+  totalHours: number;
+  nightHours: number;
+  sundayHours: number;
+}
+
+export interface Timesheet {
+  /** The closed period these hours are stored in, or null while it is open. */
+  closedPeriodId: number | null;
+  pendingRecords: number;
+  lines: TimesheetLine[];
+}
+
+export interface AttendancePeriod {
+  id: number;
+  orgUnitId: number;
+  orgUnitName: string;
+  startDate: string;
+  endDate: string;
+  closedBy: number | null;
+  closedAt: string;
+}
+
 // Schedule management types
 
 // API Response types
@@ -176,6 +208,14 @@ export interface ApiResponse<T = unknown> {
   };
 }
 
+/** How a new account first signs in; exactly one, as `createUserBody` requires. */
+export type InitialCredential = { password: string } | { sendInvitation: true };
+
+/** An answer that may carry an invitation: `null` when it was emailed, otherwise the one-time link to hand over. */
+export interface Invited {
+  invitationLink?: string | null;
+}
+
 // Authentication types
 export interface LoginRequest {
   email: string;
@@ -191,7 +231,6 @@ export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
   todayShifts: number;
-  pendingApprovals: number;
   monthlyHours: number;
   /** Labor cost for the month; null when the caller lacks `report.read`. */
   monthlyCost: number | null;

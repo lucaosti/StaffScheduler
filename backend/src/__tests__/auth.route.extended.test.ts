@@ -276,8 +276,7 @@ describe('POST /api/auth/refresh/logout — server-side revocation', () => {
     (database.getPool as jest.Mock).mockReturnValue({});
     (RbacService.prototype.getEffectivePermissions as jest.Mock) = jest.fn().mockResolvedValue([]);
     (RbacService.prototype.getUserRoles as jest.Mock) = jest.fn().mockResolvedValue([]);
-    (RbacService.prototype.computeAllowedOrgUnitIds as jest.Mock) = jest.fn().mockResolvedValue(null);
-    (RbacService.prototype.getEffectiveDelegationScopes as jest.Mock) = jest.fn().mockResolvedValue([]);
+    (RbacService.prototype.getPermissionScopes as jest.Mock) = jest.fn().mockResolvedValue({});
   });
 
   it('blacklists the token JTI so the same token stops working immediately', async () => {

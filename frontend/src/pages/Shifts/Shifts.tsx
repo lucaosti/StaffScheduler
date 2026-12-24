@@ -13,6 +13,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
+import type { RequiredSkill } from '@staff-scheduler/shared';
 import { Shift } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import ShiftTable from '../Shifts/ShiftTable';
@@ -23,6 +24,7 @@ import ErrorAlert from '../../components/ErrorAlert';
 import { useShiftsPageData, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
 import { useFinishedOptimizationRefresh } from '../../hooks/useSchedulePage';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import ShiftAssignmentPanel from '../Assignments/ShiftAssignmentPanel';
 import ExportCsvLink from '../../components/ExportCsvLink';
 
@@ -41,7 +43,7 @@ const Shifts: React.FC = () => {
   const { user } = useAuth();
   // Assigning people is `assignment.manage`; editing the shift itself is not.
   // The menu entry is omitted without it rather than shown and refused.
-  const canAssign = (user?.permissions ?? []).includes('assignment.manage');
+  const canAssign = can(user, 'assignment.manage');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -119,7 +121,7 @@ const Shifts: React.FC = () => {
     return matchesSearch && matchesDepartment;
   }), [shifts, debouncedSearch, selectedDepartment]);
 
-  const handleSubmitShift = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitShift = async (event: React.FormEvent<HTMLFormElement>, requiredSkills?: RequiredSkill[]) => {
     event.preventDefault();
     setFormError(null);
     const formData = new FormData(event.currentTarget);
@@ -147,6 +149,7 @@ const Shifts: React.FC = () => {
       endTime,
       minStaff: Number(minStaffRaw),
       maxStaff: maxStaffRaw ? Number(maxStaffRaw) : Number(minStaffRaw),
+      requiredSkills,
     };
 
     if (editingShift && !editingShift.id) {

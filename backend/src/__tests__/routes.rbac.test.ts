@@ -319,7 +319,7 @@ describe('rbac POST /roles/users/:userId', () => {
       .send({ roleId: 2 });
 
     expect(res.status).toBe(201);
-    expect(res.body.success).toBe(true);
+    expect(res.body).toEqual({ success: true, data: { assigned: 1 } });
     expect(RbacService.prototype.assignRole).toHaveBeenCalledWith(7, 2, null, null, 1, null);
   });
 
@@ -333,7 +333,7 @@ describe('rbac POST /roles/users/:userId', () => {
       .send({ roleId: 3, scopeOrgUnitId: 5, expiresAt: '2027-01-01T00:00:00Z' });
 
     expect(res.status).toBe(201);
-    expect(RbacService.prototype.assignRole).toHaveBeenCalledWith(7, 3, 5, '2027-01-01T00:00:00Z', 1, null);
+    expect(RbacService.prototype.assignRole).toHaveBeenCalledWith(7, 3, 5, new Date('2027-01-01T00:00:00Z'), 1, null);
   });
 
   it('returns 400 when roleId is missing', async () => {
@@ -430,7 +430,7 @@ describe('rbac POST /roles/bulk-assign', () => {
       });
 
     expect(RbacService.prototype.bulkAssignRole).toHaveBeenCalledWith(
-      [10, 20], 5, 3, '2027-06-01T00:00:00Z', 1, 'Coverage assignment'
+      [10, 20], 5, 3, new Date('2027-06-01T00:00:00Z'), 1, 'Coverage assignment'
     );
   });
 

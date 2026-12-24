@@ -17,6 +17,11 @@ import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AssignmentService } from '../services/AssignmentService';
 import * as Compliance from '../services/ComplianceEngine';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 jest.mock('../services/ComplianceEngine', () => ({
   ...jest.requireActual('../services/ComplianceEngine'),
   evaluateAssignmentCompliance: jest.fn(),
@@ -26,6 +31,7 @@ jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
     checkConflicts: jest.fn().mockResolvedValue([]),
     checkUserAvailability: jest.fn().mockResolvedValue(true),
+    canTake: jest.fn().mockResolvedValue(true),
   })),
 }));
 
@@ -263,13 +269,13 @@ describe('ShiftSwapService — audit log', () => {
   afterEach(() => spy.mockRestore());
 
   it('create writes shift_swap.create audit', async () => {
-    const { pool, execute, conn } = makeConnPool();
-    execute.mockResolvedValueOnce([[], null] as Tuple); // getWorkflowByChangeType -> not found (checked before insert)
-    conn.execute
+    const { pool, execute } = makeSimplePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null] as Tuple)
-      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple);
-    execute.mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
+      .mockResolvedValueOnce([[], null] as Tuple) // getWorkflowByChangeType -> not found
+      .mockResolvedValueOnce([{ insertId: 42 }, null] as Tuple)
+      .mockResolvedValueOnce([[swapRow({ id: 42 })], null] as Tuple); // getById
 
     const service = new ShiftSwapService(pool);
     await service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 });
@@ -364,8 +370,10 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute, conn } = makeConnPool();
     // getAssignmentById (snapshot)
     execute.mockResolvedValueOnce([[assignmentRow()], null] as Tuple);
-    // DELETE inside transaction
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
+    // Records check, then DELETE inside transaction
+    conn.execute
+      .mockResolvedValueOnce([[], null] as Tuple)
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
     const service = new AssignmentService(pool);
     await service.deleteAssignment(1, 5, 'Wrong shift');
@@ -384,17 +392,17 @@ describe('AssignmentService — audit log', () => {
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
-      .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple); // getAssignmentById refresh
+      .mockResolvedValueOnce([[assignmentRow({ notes: 'Bring keys' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);
-    await service.updateAssignment(1, { status: 'confirmed', actorId: 5, reason: 'Manual confirm' });
+    await service.updateAssignment(1, { notes: 'Bring keys', actorId: 5, reason: 'Reminder' });
 
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({
       action: 'assignment.update',
       entityType: 'shift_assignment',
       entityId: 1,
       actorId: 5,
-      justification: 'Manual confirm',
+      justification: 'Reminder',
     }));
   });
 

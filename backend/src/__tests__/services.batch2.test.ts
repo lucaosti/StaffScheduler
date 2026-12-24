@@ -209,6 +209,8 @@ describe('ShiftSwapService.approve — error paths', () => {
         { assignment_id: 200, user_id: 20, date: '2026-05-02', start_time: '09:00', end_time: '17:00' },
       ], null])
       .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the target can too
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE swap status

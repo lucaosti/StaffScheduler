@@ -10,6 +10,7 @@ import {
   mapShiftRows,
   parseCsv,
 } from '../services/BulkImportService';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { ADMIN_ACTOR } from './helpers/permissions';
 
 describe('parseCsv', () => {
@@ -185,7 +186,7 @@ describe('BulkImportService.importEmployees', () => {
   it('returns parse errors without touching the DB', async () => {
     const { pool, conn } = makePool();
     const service = new BulkImportService(pool);
-    const out = await service.importEmployees('garbage', 'pw', ADMIN_ACTOR);
+    const out = await service.importEmployees('garbage', 4, 'pw', ADMIN_ACTOR);
     expect(out.inserted).toBe(0);
     expect(out.errors.length).toBeGreaterThan(0);
     expect(conn.beginTransaction).not.toHaveBeenCalled();
@@ -197,7 +198,7 @@ describe('BulkImportService.importEmployees', () => {
     conn.execute.mockResolvedValueOnce([[{ id: 1 }], null]);
 
     const service = new BulkImportService(pool);
-    const out = await service.importEmployees(csv, 'pw', ADMIN_ACTOR);
+    const out = await service.importEmployees(csv, 4, 'pw', ADMIN_ACTOR);
     expect(out.inserted).toBe(0);
     expect(out.errors[0].message).toMatch(/already exists/);
     expect(conn.rollback).toHaveBeenCalled();
@@ -211,7 +212,7 @@ describe('BulkImportService.importEmployees', () => {
       .mockResolvedValueOnce([[], null]); // role lookup: not found
 
     const service = new BulkImportService(pool);
-    const out = await service.importEmployees(csv, 'pw', ADMIN_ACTOR);
+    const out = await service.importEmployees(csv, 4, 'pw', ADMIN_ACTOR);
     expect(out.inserted).toBe(0);
     expect(out.errors[0].message).toMatch(/Unknown role/);
     expect(conn.rollback).toHaveBeenCalled();
@@ -228,15 +229,35 @@ describe('BulkImportService.importEmployees', () => {
       .mockResolvedValueOnce([[{ id: 3 }], null])               // role lookup row 1
       .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null]) // INSERT user row 1
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])       // INSERT IGNORE user_roles row 1
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])       // INSERT user_org_units row 1
       .mockResolvedValueOnce([[], null])                         // email check row 2
       .mockResolvedValueOnce([[{ id: 2 }], null])               // role lookup row 2
       .mockResolvedValueOnce([{ insertId: 2, affectedRows: 1 }, null]) // INSERT user row 2
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);      // INSERT IGNORE user_roles row 2
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])       // INSERT IGNORE user_roles row 2
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);      // INSERT user_org_units row 2
 
     const service = new BulkImportService(pool);
-    const out = await service.importEmployees(csv, 'pw', ADMIN_ACTOR);
+    const out = await service.importEmployees(csv, 4, 'pw', ADMIN_ACTOR);
     expect(out.inserted).toBe(2);
     expect(out.errors).toHaveLength(0);
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the link of each person when it cannot be emailed', 'https://app.example/l', [{ email: 'a@x.com', link: 'https://app.example/l' }]],
+    ['no link when the invitation was emailed', null, []],
+  ])('without a default password invites everyone and returns %s', async (_label, link, invitationLinks) => {
+    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue(link);
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[], null])
+      .mockResolvedValueOnce([[{ id: 3 }], null])
+      .mockResolvedValueOnce([{ insertId: 1, affectedRows: 1 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+
+    const out = await new BulkImportService(pool).importEmployees('email,firstName,lastName,role\na@x.com,A,A,Employee\n', 4, undefined, ADMIN_ACTOR);
+
+    expect(invite).toHaveBeenCalledWith(1, conn);
+    expect(out).toEqual({ inserted: 1, errors: [], invitationLinks });
   });
 });

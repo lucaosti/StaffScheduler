@@ -7,6 +7,9 @@
  *   2. Employee clocks themselves out on their own open record.
  *   3. A reviewer (`attendance.approve`) approves or rejects the completed
  *      punch. Only approved records count toward the actual-cost estimate.
+ *   4. A reviewer can correct the times of any record but their own; the record
+ *      then goes through step 3 again. A record of a closed period is refused
+ *      (see `TimesheetService`).
  *
  * Punches are free-standing: they are not required to reference a planned
  * shift. `shift_assignment_id` is set on a best-effort basis at clock-in time
@@ -24,7 +27,9 @@ import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
-import { SHIFT_ABS_END_SQL } from '../utils/sql';
+import { DateUtils } from '../utils';
+import { SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
+import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
@@ -58,6 +63,12 @@ interface AttendanceRecord {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface AttendanceCorrection {
+  clockIn: Date;
+  clockOut: Date;
+  reason: string;
 }
 
 interface ListAttendanceFilters {
@@ -126,13 +137,6 @@ const DEFAULT_ANOMALY_THRESHOLDS: AttendanceAnomalyThresholds = {
   lateClockInGraceMinutes: 10,
   earlyClockOutGraceMinutes: 10,
 };
-
-const HOURS_EXPR = `
-  CASE
-    WHEN s.end_time > s.start_time THEN TIMESTAMPDIFF(MINUTE, s.start_time, s.end_time) / 60
-    ELSE (TIMESTAMPDIFF(MINUTE, s.start_time, '24:00:00') + TIMESTAMPDIFF(MINUTE, '00:00:00', s.end_time)) / 60
-  END
-`;
 
 const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   id: row.id as number,
@@ -425,6 +429,69 @@ export class AttendanceService {
   }
 
   /**
+   * Replaces the times of a record. It is pending again afterwards, whatever
+   * it was, so corrected hours count only once they are approved.
+   */
+  async correct(id: number, reviewerId: number, { clockIn, clockOut, reason }: AttendanceCorrection): Promise<AttendanceRecord> {
+    if (clockOut.getTime() > Date.now()) throw new ValidationError('Clock-out cannot be in the future');
+    const target = await this.getById(id);
+    if (!target) throw new NotFoundError('Attendance record not found');
+    if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
+
+    await withTransaction(this.pool, async (conn) => {
+      // All of the person's records are locked, so that neither another
+      // correction nor the closing of a period can pass its checks meanwhile.
+      const [rows] = await conn.execute<RowDataPacket[]>(
+        `SELECT * FROM attendance_records WHERE user_id = ? FOR UPDATE`,
+        [target.userId]
+      );
+      const records = rows.map(mapRow);
+      const original = records.find((r) => r.id === id)!;
+      const days = [new Date(original.clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
+      const [closed] = await conn.execute<RowDataPacket[]>(
+        `SELECT p.id FROM attendance_periods p
+           JOIN attendance_period_lines l ON l.period_id = p.id
+          WHERE l.user_id = ? AND (? BETWEEN p.start_date AND p.end_date OR ? BETWEEN p.start_date AND p.end_date)
+          LIMIT 1`,
+        [target.userId, ...days]
+      );
+      if (closed.length > 0) throw new ConflictError('These days are in a closed attendance period');
+      const overlaps = records.some(
+        (r) =>
+          r.id !== id &&
+          r.status !== 'rejected' &&
+          new Date(r.clockIn) < clockOut &&
+          (r.clockOut === null || new Date(r.clockOut) > clockIn)
+      );
+      if (overlaps) throw new ConflictError('These times overlap another attendance record of this person');
+
+      await conn.execute(
+        `UPDATE attendance_records
+            SET clock_in = ?, clock_out = ?, status = 'pending',
+                reviewer_id = NULL, reviewed_at = NULL, review_notes = NULL
+          WHERE id = ?`,
+        [clockIn, clockOut, id]
+      );
+      await this.audit.write(
+        {
+          actorId: reviewerId,
+          action: 'attendance.correct',
+          entityType: 'attendance_record',
+          entityId: id,
+          description: 'Attendance record corrected',
+          justification: reason,
+          before: { clockIn: original.clockIn, clockOut: original.clockOut, status: original.status },
+          after: { clockIn, clockOut, status: 'pending' },
+          throwOnFailure: true,
+        },
+        conn
+      );
+    });
+    logger.info(`Attendance record corrected: id=${id} reviewer=${reviewerId}`);
+    return (await this.getById(id))!;
+  }
+
+  /**
    * Planned cost (from the schedule, same computation as
    * `ReportsService.costByDepartment`) versus actual cost (from approved
    * attendance punches), both priced at `users.hourly_rate`.
@@ -439,8 +506,8 @@ export class AttendanceService {
     plannedParams.push(...(units?.params ?? []));
 
     const [plannedRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT COALESCE(SUM(${HOURS_EXPR}), 0) AS hours,
-              COALESCE(SUM(${HOURS_EXPR} * COALESCE(u.hourly_rate, 0)), 0) AS cost
+      `SELECT COALESCE(SUM(${SHIFT_HOURS_SQL}), 0) AS hours,
+              COALESCE(SUM(${SHIFT_HOURS_SQL} * COALESCE(u.hourly_rate, 0)), 0) AS cost
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
          JOIN users u ON u.id = sa.user_id

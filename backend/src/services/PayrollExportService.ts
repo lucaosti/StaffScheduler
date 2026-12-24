@@ -2,17 +2,15 @@
  * Payroll export jobs: builds the batch a provider sends, and owns the
  * `payroll_export_jobs` queue rows `PayrollExportWorker` delivers.
  *
- * WHY THE BATCH IS REBUILT, NOT STORED ON THE JOB ROW. The source data
- * (`shift_assignments`, `users.hourly_rate`) already exists and stays
- * authoritative if it changes before the job runs — storing a snapshot would
- * mean deciding whether a late correction should retroactively change an
- * already-queued export, a question this design avoids by never asking it.
+ * The hours come from closed attendance periods, which nothing can change while
+ * they are closed. They are sent by category: pay is calculated by the payroll
+ * system, never here (#1030).
  *
  * @author Luca Ostinelli
  */
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { SHIFT_HOURS_SQL } from '../utils/sql';
+import { ConflictError } from '../errors';
 import type { PayrollBatch, PayrollLineItem } from './PayrollProvider';
 
 type PayrollExportStatus = 'pending' | 'sent' | 'failed';
@@ -48,36 +46,34 @@ const mapRow = (row: RowDataPacket): PayrollExportJob => ({
 export class PayrollExportService {
   constructor(private pool: Pool) {}
 
-  /**
-   * Hours and gross pay per employee over the range, from confirmed/completed
-   * assignments and `users.hourly_rate` — the same source and the same
-   * overnight-safe hours expression `ReportsService`/`AttendanceService` use.
-   * Employees with zero hours in the range are omitted rather than sent as a
-   * zero-pay line.
-   */
+  /** Hours per person, summed over the periods closed inside the range. */
   async buildBatch(rangeStart: string, rangeEnd: string): Promise<PayrollBatch> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT u.id AS user_id,
               CONCAT(u.first_name, ' ', u.last_name) AS full_name,
               u.email,
-              COALESCE(SUM(${SHIFT_HOURS_SQL}), 0) AS hours,
-              COALESCE(SUM(${SHIFT_HOURS_SQL} * COALESCE(u.hourly_rate, 0)), 0) AS gross_pay
-         FROM users u
-         JOIN shift_assignments sa ON sa.user_id = u.id
-         JOIN shifts s ON s.id = sa.shift_id
-        WHERE sa.status IN ('pending', 'confirmed', 'completed')
-          AND s.date BETWEEN ? AND ?
+              SUM(l.total_hours) AS total_hours,
+              SUM(l.overtime_hours) AS overtime_hours,
+              SUM(l.night_hours) AS night_hours,
+              SUM(l.sunday_hours) AS sunday_hours
+         FROM attendance_period_lines l
+         JOIN attendance_periods p ON p.id = l.period_id
+         JOIN users u ON u.id = l.user_id
+        WHERE p.start_date >= ? AND p.end_date <= ?
         GROUP BY u.id, full_name, u.email
-       HAVING hours > 0
+       HAVING SUM(l.total_hours) > 0
         ORDER BY full_name`,
       [rangeStart, rangeEnd]
     );
-    const lines: PayrollLineItem[] = rows.map((r: any) => ({
+    if (rows.length === 0) throw new ConflictError('No closed attendance period with hours in this range');
+    const lines: PayrollLineItem[] = rows.map((r) => ({
       userId: r.user_id,
       fullName: r.full_name,
       email: r.email,
-      hours: Number(r.hours) || 0,
-      grossPay: Number(r.gross_pay) || 0,
+      totalHours: Number(r.total_hours),
+      overtimeHours: Number(r.overtime_hours),
+      nightHours: Number(r.night_hours),
+      sundayHours: Number(r.sunday_hours),
     }));
     return { rangeStart, rangeEnd, lines };
   }
@@ -88,6 +84,8 @@ export class PayrollExportService {
     rangeEnd: string,
     createdBy: number
   ): Promise<PayrollExportJob> {
+    // Refuses a range without closed hours now, not when the worker delivers it.
+    await this.buildBatch(rangeStart, rangeEnd);
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO payroll_export_jobs (provider, range_start, range_end, created_by)
        VALUES (?, ?, ?, ?)`,

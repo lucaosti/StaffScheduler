@@ -17,6 +17,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useSkillsQuery, useSkillMutations } from '../../hooks/useSkills';
 import type { Skill } from '../../services/skillService';
@@ -29,7 +30,7 @@ const Skills: React.FC = () => {
   // Retire and Delete and every click came back 403 — controls that exist only
   // to fail teach the reader that the app is broken, not that they lack the
   // permission.
-  const canManage = (user?.permissions ?? []).includes('employee.manage');
+  const canManage = can(user, 'employee.manage');
   const skills = useSkillsQuery();
   const { create, update, remove } = useSkillMutations();
 

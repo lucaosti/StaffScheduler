@@ -23,16 +23,18 @@
  */
 
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router';
+import { Link, useNavigate, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiError } from '../../services/apiUtils';
 import { internalPathOr } from '../../utils/internalPath';
 import { TwoFactorMethodType, requestLoginChallenge } from '../../services/twoFactorService';
 import { runWebAuthnAuthentication } from '../../services/webAuthnClient';
+import AuthCard from '../../components/Auth/AuthCard';
 import ErrorAlert from '../../components/ErrorAlert';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import ButtonSpinner from '../../components/ButtonSpinner';
+import { usePasswordResetAvailable } from '../../hooks/usePasswordReset';
 
 /**
  * Interface for location state with redirect information
@@ -72,6 +74,7 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const resetAvailable = usePasswordResetAvailable();
 
   // The path the visitor originally asked for, which reached router state
   // from the URL, so it is input and is validated before navigating to it.
@@ -152,168 +155,157 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-vh-100 d-flex align-items-center justify-content-center bg-body-tertiary">
-      <div className="container">
-        <div className="row justify-content-center">
-          <div className="col-md-6 col-lg-4">
-            <div className="card shadow">
-              <div className="card-body p-4">
-                <div className="text-center mb-4">
-                  <i className="bi bi-calendar-check-fill text-primary" style={{ fontSize: '3rem' }}></i>
-                  <h3 className="mt-2">{t('app.title')}</h3>
-                  <p className="text-muted">{t('auth.subtitle')}</p>
-                </div>
+    <AuthCard subtitle={t('auth.subtitle')}>
+      {error && <ErrorAlert message={error} />}
 
-                {error && <ErrorAlert message={error} />}
+      <form onSubmit={handleSubmit}>
+        <div className="mb-3">
+          <label htmlFor="email" className="form-label">
+            {t('auth.email')}
+          </label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            className="form-control"
+            value={credentials.email}
+            onChange={handleChange}
+            required
+            autoFocus
+            autoComplete="username"
+            disabled={Boolean(availableMethods)}
+          />
+        </div>
 
-                <form onSubmit={handleSubmit}>
-                  <div className="mb-3">
-                    <label htmlFor="email" className="form-label">
-                      {t('auth.email')}
-                    </label>
-                    <input
-                      type="email"
-                      id="email"
-                      name="email"
-                      className="form-control"
-                      value={credentials.email}
-                      onChange={handleChange}
-                      required
-                      autoFocus
-                      autoComplete="username"
-                      disabled={Boolean(availableMethods)}
-                    />
-                  </div>
+        <div className="mb-4">
+          <label htmlFor="password" className="form-label">
+            {t('auth.password')}
+          </label>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            className="form-control"
+            value={credentials.password}
+            onChange={handleChange}
+            required
+            autoComplete="current-password"
+            disabled={Boolean(availableMethods)}
+          />
+        </div>
 
-                  <div className="mb-4">
-                    <label htmlFor="password" className="form-label">
-                      {t('auth.password')}
-                    </label>
-                    <input
-                      type="password"
-                      id="password"
-                      name="password"
-                      className="form-control"
-                      value={credentials.password}
-                      onChange={handleChange}
-                      required
-                      autoComplete="current-password"
-                      disabled={Boolean(availableMethods)}
-                    />
-                  </div>
-
-                  {availableMethods && availableMethods.length > 1 && (
-                    <div className="mb-3">
-                      <label className="form-label">{t('auth.twoFactorMethod')}</label>
-                      <div className="btn-group w-100" role="group">
-                        {availableMethods.map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            className={`btn btn-sm ${selectedMethod === m ? 'btn-primary' : 'btn-outline-primary'}`}
-                            onClick={() => handleSelectMethod(m)}
-                          >
-                            {t(METHOD_LABEL_KEYS[m])}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {availableMethods && selectedMethod && !NEEDS_CHALLENGE[selectedMethod] && (
-                    <div className="mb-4">
-                      <label htmlFor="code" className="form-label">
-                        {t('auth.twoFactorCode')}
-                      </label>
-                      <input
-                        type="text"
-                        id="code"
-                        name="code"
-                        className="form-control"
-                        value={credentials.code}
-                        onChange={handleChange}
-                        autoComplete="one-time-code"
-                        inputMode="numeric"
-                        required
-                        autoFocus
-                      />
-                      <div className="form-text">
-                        {t('auth.twoFactorCodeHelp')}
-                      </div>
-                    </div>
-                  )}
-
-                  {availableMethods && selectedMethod === 'email' && !challengeRequested && (
-                    <div className="mb-4">
-                      <button
-                        type="button"
-                        className="btn btn-outline-primary w-100"
-                        onClick={() => void requestChallenge('email')}
-                        disabled={isLoading}
-                      >
-                        {t('auth.sendEmailCode')}
-                      </button>
-                    </div>
-                  )}
-
-                  {availableMethods && selectedMethod === 'email' && challengeRequested && (
-                    <div className="mb-4">
-                      <label htmlFor="code" className="form-label">
-                        {t('auth.emailCode')}
-                      </label>
-                      <input
-                        type="text"
-                        id="code"
-                        name="code"
-                        className="form-control"
-                        value={credentials.code}
-                        onChange={handleChange}
-                        autoComplete="one-time-code"
-                        inputMode="numeric"
-                        required
-                        autoFocus
-                      />
-                    </div>
-                  )}
-
-                  {availableMethods && selectedMethod === 'webauthn' && (
-                    <div className="mb-4">
-                      <button
-                        type="button"
-                        className="btn btn-outline-primary w-100"
-                        onClick={() => void requestChallenge('webauthn')}
-                        disabled={isLoading}
-                      >
-                        {t('auth.continueWithPasskey')}
-                      </button>
-                    </div>
-                  )}
-
-                  {(!availableMethods ||
-                    (selectedMethod && !NEEDS_CHALLENGE[selectedMethod]) ||
-                    (selectedMethod === 'email' && challengeRequested)) && (
-                    <button
-                      type="submit"
-                      className="btn btn-primary w-100"
-                      disabled={isLoading}
-                    >
-                      {isLoading ? (
-                        <>
-                          <ButtonSpinner className="me-2" />
-                          {t('auth.signingIn')}
-                        </>
-                      ) : (
-                        t('auth.signIn')
-                      )}
-                    </button>
-                  )}
-                </form>
-              </div>
+        {availableMethods && availableMethods.length > 1 && (
+          <div className="mb-3">
+            <label className="form-label">{t('auth.twoFactorMethod')}</label>
+            <div className="btn-group w-100" role="group">
+              {availableMethods.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`btn btn-sm ${selectedMethod === m ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => handleSelectMethod(m)}
+                >
+                  {t(METHOD_LABEL_KEYS[m])}
+                </button>
+              ))}
             </div>
           </div>
+        )}
+
+        {availableMethods && selectedMethod && !NEEDS_CHALLENGE[selectedMethod] && (
+          <div className="mb-4">
+            <label htmlFor="code" className="form-label">
+              {t('auth.twoFactorCode')}
+            </label>
+            <input
+              type="text"
+              id="code"
+              name="code"
+              className="form-control"
+              value={credentials.code}
+              onChange={handleChange}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              required
+              autoFocus
+            />
+            <div className="form-text">
+              {t('auth.twoFactorCodeHelp')}
+            </div>
+          </div>
+        )}
+
+        {availableMethods && selectedMethod === 'email' && !challengeRequested && (
+          <div className="mb-4">
+            <button
+              type="button"
+              className="btn btn-outline-primary w-100"
+              onClick={() => void requestChallenge('email')}
+              disabled={isLoading}
+            >
+              {t('auth.sendEmailCode')}
+            </button>
+          </div>
+        )}
+
+        {availableMethods && selectedMethod === 'email' && challengeRequested && (
+          <div className="mb-4">
+            <label htmlFor="code" className="form-label">
+              {t('auth.emailCode')}
+            </label>
+            <input
+              type="text"
+              id="code"
+              name="code"
+              className="form-control"
+              value={credentials.code}
+              onChange={handleChange}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              required
+              autoFocus
+            />
+          </div>
+        )}
+
+        {availableMethods && selectedMethod === 'webauthn' && (
+          <div className="mb-4">
+            <button
+              type="button"
+              className="btn btn-outline-primary w-100"
+              onClick={() => void requestChallenge('webauthn')}
+              disabled={isLoading}
+            >
+              {t('auth.continueWithPasskey')}
+            </button>
+          </div>
+        )}
+
+        {(!availableMethods ||
+          (selectedMethod && !NEEDS_CHALLENGE[selectedMethod]) ||
+          (selectedMethod === 'email' && challengeRequested)) && (
+          <button
+            type="submit"
+            className="btn btn-primary w-100"
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <>
+                <ButtonSpinner className="me-2" />
+                {t('auth.signingIn')}
+              </>
+            ) : (
+              t('auth.signIn')
+            )}
+          </button>
+        )}
+      </form>
+      {resetAvailable && (
+        <div className="text-center mt-3">
+          <Link to="/forgot-password">{t('auth.forgotPassword')}</Link>
         </div>
-      </div>
-    </div>
+      )}
+    </AuthCard>
   );
 };
 

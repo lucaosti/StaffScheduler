@@ -2,6 +2,7 @@
  * UserDirectoryService tests (F22).
  */
 
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { UserDirectoryService } from '../services/UserDirectoryService';
 import { ADMIN_ACTOR } from './helpers/permissions';
 
@@ -64,13 +65,16 @@ describe('UserDirectoryService.getProfile', () => {
 });
 
 describe('UserDirectoryService.setFields', () => {
-  it('rejects keys with invalid characters', async () => {
+  it('saves no field when one of them fails', async () => {
     const { pool, conn } = makePool();
+    const failure = new Error('connection lost');
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]).mockRejectedValueOnce(failure);
     const service = new UserDirectoryService(pool);
     await expect(
-      service.setFields(7, [{ key: 'has space', value: 'x' }])
-    ).rejects.toThrow(/Invalid field key/);
-    expect(conn.rollback).toHaveBeenCalled();
+      service.setFields(7, [{ key: 'badge', value: 'A1' }, { key: 'locker', value: '42' }])
+    ).rejects.toBe(failure);
+    expect(conn.rollback).toHaveBeenCalledTimes(1);
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   it('upserts every field in a single transaction', async () => {
@@ -155,7 +159,7 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'hash', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(1);
     expect(out.skipped).toEqual([]);
@@ -167,7 +171,7 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:X\r\nEMAIL:dup@x.com\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(0);
     expect(out.skipped[0]).toMatchObject({ email: 'dup@x.com', reason: 'email already exists' });
@@ -178,10 +182,22 @@ describe('UserDirectoryService.importVcf', () => {
     const service = new UserDirectoryService(pool);
     const out = await service.importVcf(
       'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:No Email\r\nEND:VCARD\r\n',
-      { defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
+      { orgUnitId: 4, defaultPasswordHash: 'h', createdBy: 1, actor: ADMIN_ACTOR }
     );
     expect(out.inserted).toBe(0);
     expect(out.skipped[0].reason).toBe('missing email');
+  });
+
+  it('invites the people it creates when asked to, returning the link', async () => {
+    const invite = jest.spyOn(PasswordTokenService.prototype, 'invite').mockResolvedValue('https://app.example/l');
+    const { pool, conn } = makePool();
+    conn.execute.mockResolvedValueOnce([[], null]).mockResolvedValueOnce([{ insertId: 5 }, null]);
+    const out = await new UserDirectoryService(pool).importVcf(
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bruno Demo\r\nEMAIL:bruno@example.local\r\nEND:VCARD\r\n',
+      { orgUnitId: 4, defaultPasswordHash: 'hash', sendInvitations: true, createdBy: 1, actor: ADMIN_ACTOR }
+    );
+    expect(invite).toHaveBeenCalledWith(5, conn);
+    expect(out.invitationLinks).toEqual([{ email: 'bruno@example.local', link: 'https://app.example/l' }]);
   });
 });
 

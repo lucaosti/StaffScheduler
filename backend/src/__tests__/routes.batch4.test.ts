@@ -15,13 +15,13 @@ import express from 'express';
 import request from 'supertest';
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = {
       id: 1,
       email: 'a@x',
       isActive: true,
-      permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-      allowedOrgUnitIds: null,
+      ...require('./helpers/permissions').grantsForRole('admin'),
     };
     next();
   },
@@ -49,7 +49,7 @@ import { createShiftSwapRouter } from '../routes/shiftSwap';
 import { createSkillGapRouter } from '../routes/skillGap';
 import { createDirectoryRouter } from '../routes/directory';
 import { createDepartmentsRouter } from '../routes/departments';
-import { NotFoundError, ValidationError } from '../errors';
+import { NotFoundError } from '../errors';
 import { errorHandler } from '../middleware/errorHandler';
 
 const fakePool = {} as never;
@@ -117,11 +117,8 @@ describe('directory route — GET /users/:id null profile', () => {
   });
 });
 
-describe('directory route — PUT /users/:id/fields catch', () => {
-  it('returns 400 VALIDATION_ERROR when setFields throws', async () => {
-    (UserDirectoryService.prototype.setFields as jest.Mock).mockRejectedValueOnce(
-      new ValidationError("Invalid field key 'bad key!'")
-    );
+describe('directory route — PUT /users/:id/fields', () => {
+  it('returns 400 VALIDATION_ERROR for a key with other characters', async () => {
     const app = mount('/api/directory', createDirectoryRouter(fakePool));
     const res = await request(app)
       .put('/api/directory/users/1/fields')
@@ -133,7 +130,7 @@ describe('directory route — PUT /users/:id/fields catch', () => {
 
 // ─── routes/departments.ts ────────────────────────────────────────────────────
 
-describe('departments route — POST /:id/users department.manage canManage=false', () => {
+describe('departments route — POST /:id/users department.manage, not its head', () => {
   const authMock = require('../middleware/auth');
   const ORIGINAL = authMock.authenticate;
   afterAll(() => { authMock.authenticate = ORIGINAL; });
@@ -144,15 +141,11 @@ describe('departments route — POST /:id/users department.manage canManage=fals
         id: 10,
         email: 'mgr@x',
         isActive: true,
-        permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
+        ...require('./helpers/permissions').orgWide(['department.manage']),
       };
       next();
     };
-    // getDepartmentsForUser returns dept with different managerId → canManage = false
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock).mockResolvedValueOnce([
-      { id: 1, managerId: 99 }, // managerId 99 ≠ user.id 10
-    ]);
+    (DepartmentService.prototype.getDepartmentById as jest.Mock).mockResolvedValueOnce({ id: 1, managerId: 99 });
     const app = mount('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app)
       .post('/api/departments/1/users')
@@ -162,7 +155,7 @@ describe('departments route — POST /:id/users department.manage canManage=fals
   });
 });
 
-describe('departments route — DELETE /:id/users/:userId department.manage canManage=false', () => {
+describe('departments route — DELETE /:id/users/:userId department.manage, not its head', () => {
   const authMock = require('../middleware/auth');
   const ORIGINAL = authMock.authenticate;
   afterAll(() => { authMock.authenticate = ORIGINAL; });
@@ -173,14 +166,11 @@ describe('departments route — DELETE /:id/users/:userId department.manage canM
         id: 10,
         email: 'mgr@x',
         isActive: true,
-        permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
+        ...require('./helpers/permissions').orgWide(['department.manage']),
       };
       next();
     };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock).mockResolvedValueOnce([
-      { id: 1, managerId: 99 },
-    ]);
+    (DepartmentService.prototype.getDepartmentById as jest.Mock).mockResolvedValueOnce({ id: 1, managerId: 99 });
     const app = mount('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app).delete('/api/departments/1/users/5');
     expect(res.status).toBe(403);

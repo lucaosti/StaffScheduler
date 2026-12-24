@@ -1,4 +1,4 @@
-import { screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import { toLocalDateString } from '../../utils/format';
@@ -7,6 +7,9 @@ import type { ScheduleWithShifts } from '../../types';
 const mockGetSchedules = jest.fn();
 const mockGetScheduleWithShifts = jest.fn();
 const mockCreateSchedule = jest.fn();
+const mockUpdateSchedule = jest.fn();
+const mockDuplicateSchedule = jest.fn();
+const mockDeleteSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
@@ -20,6 +23,9 @@ jest.mock('../../services/scheduleService', () => ({
   getSchedules: (...args: unknown[]) => mockGetSchedules(...args),
   getScheduleWithShifts: (...args: unknown[]) => mockGetScheduleWithShifts(...args),
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
+  updateSchedule: (...args: unknown[]) => mockUpdateSchedule(...args),
+  duplicateSchedule: (...args: unknown[]) => mockDuplicateSchedule(...args),
+  deleteSchedule: (...args: unknown[]) => mockDeleteSchedule(...args),
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
   publishSchedule: (...args: unknown[]) => mockPublish(...args),
   archiveSchedule: (...args: unknown[]) => mockArchive(...args),
@@ -39,6 +45,13 @@ jest.mock('../../services/departmentService', () => ({
   __esModule: true,
   getDepartments: (...args: unknown[]) => mockGetDepartments(...args),
 }));
+
+let mockPermissions: string[];
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 1, permissions: mockPermissions } }),
+}));
+
+const ALL_CODES = ['schedule.read', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
 
 const Schedule = require('./Schedule').default;
 
@@ -85,6 +98,7 @@ describe('<Schedule />', () => {
   });
 
   beforeEach(() => {
+    mockPermissions = ALL_CODES;
     const today = new Date();
     // The LOCAL calendar day, which is what the page keys its cells on. The
     // UTC day (`toISOString()`) differs from it for the offset's worth of
@@ -119,7 +133,7 @@ describe('<Schedule />', () => {
     mockGetShifts.mockResolvedValue(ok([monthShiftFixture]));
 
     // Wide enough to cover whatever week a test shows: the page loads only
-    // the assignments of schedules overlapping the visible week (#844).
+    // the shifts of schedules overlapping the visible week (#844).
     mockGetSchedules.mockResolvedValue(
       ok([
         {
@@ -137,9 +151,51 @@ describe('<Schedule />', () => {
     mockGetScheduleWithShifts.mockResolvedValue(ok(scheduleWithAssignment(1, todayIso)));
 
     mockCreateSchedule.mockResolvedValue(ok({ id: 2 }));
+    mockUpdateSchedule.mockResolvedValue(ok({ id: 1 }));
+    mockDuplicateSchedule.mockResolvedValue(ok({ id: 2 }));
+    mockDeleteSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockGenerateSchedule.mockResolvedValue(ok({ message: 'done' }));
     mockPublish.mockResolvedValue(ok({ id: 1 }));
     mockArchive.mockResolvedValue(ok({ id: 1 }));
+  });
+
+  it.each([
+    ['New Schedule', 'schedule.manage'],
+    ['Archive', 'schedule.manage'],
+    ['Edit', 'schedule.manage'],
+    ['Duplicate', 'schedule.manage'],
+    ['Delete', 'schedule.manage'],
+    ['Generate', 'schedule.optimize'],
+    ['Publish', 'schedule.publish'],
+  ])('offers "%s" only to holders of %s', async (button, code) => {
+    mockPermissions = ALL_CODES.filter((c) => c !== code);
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: 'Recent Schedules' });
+    expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read', code];
+    render(<Schedule />);
+    expect((await screen.findAllByRole('button', { name: button })).length).toBeGreaterThan(0);
+  });
+
+  it('invites only those who may assign people to staff an empty cell', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+    const schedule = scheduleWithAssignment(1, '2026-08-06');
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({ ...schedule, shifts: [{ ...schedule.shifts[0], assignedStaff: 0, assignments: [] }] })
+    );
+
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    await screen.findByText('2026-08-06');
+    expect(screen.queryByText('Assign Staff')).not.toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read', 'assignment.manage'];
+    render(<Schedule />);
+    expect(await screen.findByText('Assign Staff')).toBeInTheDocument();
   });
 
   it('covers create modal validation + success path', async () => {
@@ -172,6 +228,59 @@ describe('<Schedule />', () => {
     await userEvent.type(screen.getByLabelText(/end date \*/i), '2026-04-11');
     await userEvent.click(screen.getByRole('button', { name: /create schedule/i }));
     await waitFor(() => expect(mockCreateSchedule).toHaveBeenCalled());
+  });
+
+  describe('correcting a schedule', () => {
+    beforeEach(() => {
+      mockGetSchedules.mockResolvedValue(
+        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short' }])
+      );
+      render(<Schedule />);
+    });
+
+    it('edits it in the create form, filled with its values', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      expect(screen.getByLabelText('Start Date *')).toHaveValue('2026-05-01');
+      expect(screen.queryByLabelText('Department *')).not.toBeInTheDocument();
+
+      await userEvent.type(screen.getByLabelText('Name *'), ' 2026');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText('Schedule "May 2026" saved.')).toBeInTheDocument();
+      expect(mockUpdateSchedule).toHaveBeenCalledWith(7, {
+        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short',
+      });
+    });
+
+    it('keeps the form open with the reason when the server refuses', async () => {
+      mockUpdateSchedule.mockResolvedValue({ success: false, error: { code: 'CONFLICT', message: 'Period taken' } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await within(screen.getByRole('dialog')).findByText('Period taken')).toBeInTheDocument();
+    });
+
+    it('copies it to a period the planner chooses', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+      expect(screen.getByLabelText('Start Date *')).toHaveValue('');
+
+      await userEvent.type(screen.getByLabelText('Start Date *'), '2026-06-01');
+      await userEvent.type(screen.getByLabelText('End Date *'), '2026-06-30');
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate Schedule' }));
+
+      await waitFor(() =>
+        expect(mockDuplicateSchedule).toHaveBeenCalledWith(7, {
+          name: 'May', startDate: '2026-06-01', endDate: '2026-06-30',
+        })
+      );
+    });
+
+    it('deletes it only once confirmed', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      expect(mockDeleteSchedule).not.toHaveBeenCalled();
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Schedule deleted.')).toBeInTheDocument();
+      expect(mockDeleteSchedule).toHaveBeenCalledWith(7);
+    });
   });
 
   it('renders assignments and covers view toggles + generate modal guard', async () => {
@@ -258,10 +367,47 @@ describe('<Schedule />', () => {
 
   // #891: the API's `HH:MM:SS` times were printed as-is ("07:00:00 - 15:00:00").
   it('shows shift times without seconds in the week view', async () => {
-    mockGetShifts.mockResolvedValue(ok([{ ...monthShiftFixture, startTime: '07:00:00', endTime: '15:00:00' }]));
     render(<Schedule />);
-    expect(await screen.findByText('07:00 - 15:00')).toBeInTheDocument();
-    expect(screen.queryByText(/07:00:00/)).not.toBeInTheDocument();
+    expect(await screen.findByText('08:00 - 16:00')).toBeInTheDocument();
+    expect(screen.queryByText(/08:00:00/)).not.toBeInTheDocument();
+  });
+
+  // #946: every shift there is was a row of every week.
+  it("lists only the week's shifts, with a night shift that runs into it on the first day", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+    const schedule = scheduleWithAssignment(1, '2026-08-06');
+    const [shift] = schedule.shifts;
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({
+        ...schedule,
+        shifts: [
+          { ...shift, id: 1, date: '2026-08-01', startTime: '22:00:00', endTime: '06:00:00' }, // Saturday night
+          { ...shift, id: 2, date: '2026-08-01' }, // Saturday, over before the week starts
+          shift,
+          { ...shift, id: 3, date: '2026-09-25' },
+        ],
+      })
+    );
+
+    render(<Schedule />);
+
+    await screen.findByText('2026-08-06');
+    const [, ...rows] = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    const [night, sunday] = within(rows[0]).getAllByRole('cell');
+    expect(night).toHaveTextContent('2026-08-01');
+    expect(night).toHaveTextContent('22:00 - 06:00');
+    expect(sunday).toHaveTextContent('Grace Hopper');
+    expect(within(rows[0]).getAllByText('Grace Hopper')).toHaveLength(1);
+    expect(screen.queryByText(/assign staff/i)).not.toBeInTheDocument();
+  });
+
+  it('says so when the week could not be loaded, instead of showing it as empty', async () => {
+    mockGetScheduleWithShifts.mockRejectedValue(new Error('unreachable'));
+    render(<Schedule />);
+    expect(await screen.findByText('unreachable')).toBeInTheDocument();
+    expect(screen.queryByText(/no shifts to display/i)).not.toBeInTheDocument();
   });
 
   const findChevron = (className: string): HTMLElement => {

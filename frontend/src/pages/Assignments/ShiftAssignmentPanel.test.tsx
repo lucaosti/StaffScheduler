@@ -39,7 +39,7 @@ beforeEach(() => {
   );
   getAvailableEmployees
     .mockReset()
-    .mockImplementation(() => okResponse([{ id: 9, firstName: 'Grace', lastName: 'Hopper' }]));
+    .mockImplementation(() => okResponse([{ userId: 9, firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' }]));
   createAssignment.mockReset().mockImplementation(() => okResponse({ id: 2 }));
   deleteAssignment.mockReset().mockImplementation(() => okResponse(undefined));
 });

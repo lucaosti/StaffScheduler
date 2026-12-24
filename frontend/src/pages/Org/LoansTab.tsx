@@ -9,23 +9,28 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { OrgUnit } from '../../types';
+import { Employee, OrgUnit } from '../../types';
 import * as orgService from '../../services/orgService';
 import type { EmployeeLoan } from '../../services/orgService';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
+import { personName } from '../../utils/personName';
 import EmptyState from '../../components/EmptyState';
+import PersonOptions from '../../components/PersonOptions';
 
 interface Props {
   units: OrgUnit[];
   loans: EmployeeLoan[];
-  isManager: boolean;
+  people: Employee[];
   refreshLoans: () => void;
   setError: (message: string | null) => void;
 }
 
-const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setError }) => {
+const LoansTab: React.FC<Props> = ({ units, loans, people, refreshLoans, setError }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canRequest = can(user, 'loan.request');
+  const canDecide = can(user, 'loan.approve');
   const [busy, setBusy] = useState(false);
   const [loanForm, setLoanForm] = useState({
     userId: '',
@@ -38,7 +43,6 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
 
   const handleCreateLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isManager) return;
     setBusy(true);
     setError(null);
     try {
@@ -101,17 +105,19 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
   return (
     <div className="card">
       <div className="card-body">
-        {isManager && (
+        {canRequest && (
           <form className="row g-2 mb-3" onSubmit={handleCreateLoan}>
             <div className="col-md-2">
-              <input
-                type="number"
-                className="form-control"
-                placeholder={t('orgManagement.loans.userIdPlaceholder')}
+              <select
+                className="form-select"
+                aria-label={t('departments.person')}
                 value={loanForm.userId}
                 onChange={(e) => setLoanForm({ ...loanForm, userId: e.target.value })}
                 required
-              />
+              >
+                <option value="">{t('departments.choosePerson')}</option>
+                <PersonOptions people={people} />
+              </select>
             </div>
             <div className="col-md-2">
               <select
@@ -197,7 +203,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
             <tbody>
               {loans.map((l) => (
                 <tr key={l.id}>
-                  <td>{l.userId}</td>
+                  <td>{personName(people, l.userId)}</td>
                   <td>
                     {t('orgManagement.loans.fromToValue', { from: l.fromOrgUnitId, to: l.toOrgUnitId })}
                   </td>
@@ -218,7 +224,7 @@ const LoansTab: React.FC<Props> = ({ units, loans, isManager, refreshLoans, setE
                     </span>
                   </td>
                   <td className="text-end">
-                    {l.status === 'pending' && isManager && (
+                    {l.status === 'pending' && canDecide && (
                       <>
                         <button
                           className="btn btn-sm btn-outline-success me-1"

@@ -149,25 +149,27 @@ const AggregateFeedBuilder: React.FC<Props> = ({ tokens, departments, roles }) =
             </select>
           </div>
 
-          <div className="col-md-3">
-            <label className="form-label" htmlFor="agg-roles">
-              Roles
-            </label>
-            <select
-              id="agg-roles"
-              className="form-select"
-              multiple
-              size={4}
-              value={roleIds.map(String)}
-              onChange={(e) => setRoleIds(selectedIds(e.target))}
-            >
-              {roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {roles.length > 0 && (
+            <div className="col-md-3">
+              <label className="form-label" htmlFor="agg-roles">
+                Roles
+              </label>
+              <select
+                id="agg-roles"
+                className="form-select"
+                multiple
+                size={4}
+                value={roleIds.map(String)}
+                onChange={(e) => setRoleIds(selectedIds(e.target))}
+              >
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="col-md-3">
             <label className="form-label" htmlFor="agg-past">

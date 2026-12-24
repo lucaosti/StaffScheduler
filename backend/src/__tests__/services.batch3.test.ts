@@ -24,6 +24,11 @@ import { EmployeeService } from '../services/EmployeeService';
 import { mapEmployeeRows, mapShiftRows } from '../services/BulkImportService';
 import { AssignmentOrchestrator } from '../services/AssignmentOrchestrator';
 
+// The orchestrator's own rules are the subject here, not who is told about a change.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 type Tuple = [unknown, unknown];
 
 const makePool = () => {
@@ -227,22 +232,12 @@ describe('BulkImportService pure helpers — empty rows early return', () => {
 // AssignmentOrchestrator — post-confirm and post-cancel null checks
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('AssignmentOrchestrator — null fetch after confirm/cancel', () => {
-  it('throws Assignment not found after confirmation when fetchById returns null', async () => {
+describe('AssignmentOrchestrator — null fetch around a status change', () => {
+  it.each(['before', 'after'])('throws Assignment not found when the row is gone %s the change', async (when) => {
     const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE confirm
-    execute.mockResolvedValueOnce([[], null] as Tuple);              // fetchById → null
-    const svc = new AssignmentOrchestrator(pool);
-    await expect(svc.confirmAssignment(1)).rejects.toThrow('Assignment not found after confirmation');
-    expect(conn.rollback).toHaveBeenCalled();
-  });
-
-  it('throws Assignment not found after cancellation when fetchById returns null', async () => {
-    const { pool, conn, execute } = makePool();
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE cancel
-    execute.mockResolvedValueOnce([[], null] as Tuple);              // fetchById → null
-    const svc = new AssignmentOrchestrator(pool);
-    await expect(svc.cancelAssignment(1)).rejects.toThrow('Assignment not found after cancellation');
-    expect(conn.rollback).toHaveBeenCalled();
+    if (when === 'after') execute.mockResolvedValueOnce([[{ id: 1, shift_id: 10, status: 'pending' }], null] as Tuple);
+    execute.mockResolvedValueOnce([[], null] as Tuple);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    await expect(new AssignmentOrchestrator(pool).cancelAssignment(1)).rejects.toThrow('Assignment not found');
   });
 });

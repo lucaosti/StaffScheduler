@@ -64,8 +64,17 @@ export const permissionsForRole = (role?: string): string[] => {
   return [];
 };
 
+/** `User.permissionScopes` for someone holding each of `codes` for the same org units. */
+export const scopesOf = (codes: string[], orgUnitIds: number[] | null): Record<string, number[] | null> =>
+  Object.fromEntries(codes.map((code) => [code, orgUnitIds]));
+
+/** The permission fields of a user holding each of `codes` for the whole organization. */
+export const orgWide = (codes: string[]) => ({ permissions: codes, permissionScopes: scopesOf(codes, null) });
+
+export const grantsForRole = (role?: string) => orgWide(permissionsForRole(role));
+
 /**
  * An actor holding every permission, for tests of import mechanics that now
  * pass through the role-grant authority check (#809) without being about it.
  */
-export const ADMIN_ACTOR = { id: 1, permissions: ALL_PERMISSIONS } as unknown as User;
+export const ADMIN_ACTOR = { id: 1, ...orgWide(ALL_PERMISSIONS) } as unknown as User;

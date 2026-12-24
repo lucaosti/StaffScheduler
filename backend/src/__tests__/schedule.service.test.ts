@@ -42,7 +42,7 @@ const makePool = () => {
 describe('ScheduleService.createSchedule', () => {
   it('rejects when end_date is before start_date', async () => {
     const { pool, conn } = makePool();
-    // Service starts a transaction immediately, then validates createdBy + dates.
+    conn.execute.mockResolvedValueOnce([[{ id: 3 }], null]); // department exists
     const service = new ScheduleService(pool);
     await expect(
       service.createSchedule({
@@ -105,6 +105,17 @@ describe('ScheduleService.publishSchedule', () => {
     const service = new ScheduleService(pool);
     await expect(service.publishSchedule(1)).rejects.toThrow(/no shifts/);
     expect(conn.rollback).toHaveBeenCalled();
+  });
+
+  it('refuses a schedule that is not a draft, before pinning or telling anyone', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ shift_count: 5 }], null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
+    await expect(new ScheduleService(pool).publishSchedule(1)).rejects.toMatchObject({ status: 409 });
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('marks status = published when at least one shift exists', async () => {
@@ -291,8 +302,7 @@ describe('ScheduleService predecessor', () => {
   it('refuses a schedule continuing from itself', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'draft' }], null]) // current status
-      .mockResolvedValueOnce([[{ department_id: 3, start_date: '2026-05-01' }], null]); // self
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, start_date: '2026-05-01' }], null]);
 
     await expect(
       new ScheduleService(pool).updateSchedule(9, { previousScheduleId: 9 })
@@ -425,7 +435,7 @@ describe('ScheduleService.deleteSchedule', () => {
 });
 
 describe('ScheduleService.generateOptimizedSchedule', () => {
-  it('delegates to AutoScheduleService.generate and wraps the result', async () => {
+  it('delegates to AutoScheduleService.generate', async () => {
     const { pool } = makePool();
     // The lazy require pattern in the service makes mocking via jest.mock
     // tricky; we use a property override to inject a fake AutoScheduleService.
@@ -447,7 +457,6 @@ describe('ScheduleService.generateOptimizedSchedule', () => {
     const { ScheduleService: Reloaded } = require('../services/ScheduleService');
     const service = new Reloaded(pool);
     const out = await service.generateOptimizedSchedule(1, 99);
-    expect(out.success).toBe(true);
     expect(out.assignmentsCreated).toBe(25);
   });
 });

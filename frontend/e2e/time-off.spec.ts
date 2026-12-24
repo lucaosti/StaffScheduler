@@ -7,7 +7,8 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { PEDIATRICS, dayFromNow, inboxRow, managerPage, sessionPage } from './helpers';
+import { todayIso } from '../src/utils/format';
+import { PEDIATRICS, inboxRow, managerPage, sessionPage } from './helpers';
 
 test.describe('time off', () => {
   let employee: Page;
@@ -32,7 +33,7 @@ test.describe('time off', () => {
   const request = async (week: number) => {
     const { project, retry } = test.info();
     const firstDay = 70 + week * 7 + (project.name === 'webkit' ? 42 : 0) + retry * 21;
-    const [from, to] = [dayFromNow(firstDay), dayFromNow(firstDay + 2)];
+    const [from, to] = [todayIso(firstDay), todayIso(firstDay + 2)];
 
     await employee.goto('/time-off');
     await employee.getByLabel('From', { exact: true }).fill(from);

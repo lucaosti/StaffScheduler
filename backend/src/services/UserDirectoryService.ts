@@ -12,9 +12,9 @@
 
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
-import { ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { buildVcfFile, parseVcf, VCard } from '../utils/vcard';
+import { InvitationLink, PasswordTokenService } from './PasswordTokenService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { User } from '../types';
 
@@ -98,9 +98,6 @@ export class UserDirectoryService {
       try {
         await conn.beginTransaction();
         for (const f of fields) {
-          if (!/^[A-Za-z0-9_-]{1,64}$/.test(f.key)) {
-            throw new ValidationError(`Invalid field key '${f.key}'`);
-          }
           await conn.execute<ResultSetHeader>(
             `INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public)
              VALUES (?, ?, ?, ?)
@@ -160,13 +157,18 @@ export class UserDirectoryService {
 
   /**
    * Imports vCards as new users. Existing emails are skipped (returned as
-   * errors). Custom fields prefixed with X- are stored as user_custom_fields
-   * rows.
+   * errors). Everyone created belongs to `orgUnitId`. Custom fields prefixed
+   * with X- are stored as user_custom_fields rows. With `sendInvitations`,
+   * `invitationLinks` holds the links that could not be emailed.
    */
   async importVcf(
     vcfText: string,
-    options: { defaultPasswordHash: string; createdBy: number; actor: User }
-  ): Promise<{ inserted: number; skipped: Array<{ email: string; reason: string }> }> {
+    options: { orgUnitId: number; defaultPasswordHash: string; sendInvitations?: boolean; createdBy: number; actor: User }
+  ): Promise<{
+    inserted: number;
+    skipped: Array<{ email: string; reason: string }>;
+    invitationLinks: InvitationLink[];
+  }> {
     const cards = parseVcf(vcfText);
     // X-ROLE grants roles by name: the whole file is held to the
     // anti-escalation rule before any card is written (#809).
@@ -176,6 +178,8 @@ export class UserDirectoryService {
     );
     let inserted = 0;
     const skipped: Array<{ email: string; reason: string }> = [];
+    const invitations = new PasswordTokenService(this.pool);
+    const invitationLinks: InvitationLink[] = [];
 
     for (const card of cards) {
       if (!card.email) {
@@ -229,8 +233,14 @@ export class UserDirectoryService {
             [userId, cleanKey, v]
           );
         }
+        await conn.execute(
+          'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
+          [userId, options.orgUnitId]
+        );
+        const link = options.sendInvitations ? await invitations.invite(userId, conn) : null;
         await conn.commit();
         inserted++;
+        if (link) invitationLinks.push({ email: card.email, link });
       } catch (err) {
         await conn.rollback();
         skipped.push({
@@ -242,7 +252,7 @@ export class UserDirectoryService {
       }
     }
     logger.info(`vCard import: inserted=${inserted} skipped=${skipped.length}`);
-    return { inserted, skipped };
+    return { inserted, skipped, invitationLinks };
   }
 
   /**

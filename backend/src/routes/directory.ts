@@ -26,6 +26,7 @@ import {
   idAndKeyParam,
   vcardQuery,
 } from '../schemas';
+import { unusablePassword } from '../services/PasswordTokenService';
 import { UserDirectoryService } from '../services/UserDirectoryService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { accessScope } from '../middleware/accessScope';
@@ -89,12 +90,9 @@ export const createDirectoryRouter = (pool: Pool): Router => {
       .send(vcf);
   });
 
-  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (_req: Request, res: Response) => {
-    const ids = (res.locals.query.ids as string)
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => Number.isFinite(n) && n > 0);
-    if (ids.length === 0) return error(res, 400, 'VALIDATION_ERROR', 'ids query param is required');
+  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (req: Request, res: Response) => {
+    const { ids } = res.locals.query;
+    await scope.policy.assertReach(req.user!, 'user.read', 'user', ids);
     const vcf = await service.exportVcf(ids);
     res
       .status(200)
@@ -118,11 +116,19 @@ export const createDirectoryRouter = (pool: Pool): Router => {
     '/import-vcard',
     requirePermission('user.manage'),
     validateBody(importVcardBody),
+    scope.reach('user.manage', 'orgUnit', 'body.orgUnitId'),
     async (req: Request, res: Response) => {
-      const { vcf, defaultPassword } = res.locals.body as { vcf: string; defaultPassword: string };
-      const passwordHash = await bcrypt.hash(defaultPassword, config.security.bcryptRounds);
+      const { vcf, orgUnitId, defaultPassword, sendInvitation } = res.locals.body as {
+        vcf: string;
+        orgUnitId: number;
+        defaultPassword?: string;
+        sendInvitation?: boolean;
+      };
+      const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
       const out = await service.importVcf(vcf, {
+        orgUnitId,
         defaultPasswordHash: passwordHash,
+        sendInvitations: sendInvitation,
         createdBy: req.user!.id,
         actor: req.user!,
       });

@@ -36,8 +36,7 @@ beforeEach(() => {
     .mockResolvedValue({ id: 1, email: 'u@x', isActive: true });
   (RbacService.prototype.getEffectivePermissions as jest.Mock) = jest.fn().mockResolvedValue([]);
   (RbacService.prototype.getUserRoles as jest.Mock) = jest.fn().mockResolvedValue([]);
-  (RbacService.prototype.computeAllowedOrgUnitIds as jest.Mock) = jest.fn().mockResolvedValue(null);
-  (RbacService.prototype.getEffectiveDelegationScopes as jest.Mock) = jest.fn().mockResolvedValue([]);
+  (RbacService.prototype.getPermissionScopes as jest.Mock) = jest.fn().mockResolvedValue({});
 });
 
 const authApp = () => {

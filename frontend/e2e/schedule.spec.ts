@@ -8,7 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE_FILE, dayFromNow } from './helpers';
+import { ADMIN_STATE_FILE } from './helpers';
 
 // Signed in through the run's one shared login (see global-setup.ts): with
 // two browser projects, per-spec logins exceed the backend's login limit.
@@ -32,10 +32,16 @@ test('admin can create a schedule via the UI', async ({ page }) => {
   // with the week the first run had just created.
   const { project, retry } = test.info();
   const runOffset = (project.name === 'webkit' ? 60 : 0) + retry * 14;
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(today.getDate() + 60 + runOffset);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 7);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
 
   await modal.getByLabel(/^name/i).fill(`E2E smoke ${stamp}`);
-  await modal.getByLabel(/start date/i).fill(dayFromNow(60 + runOffset));
-  await modal.getByLabel(/end date/i).fill(dayFromNow(67 + runOffset));
+  await modal.getByLabel(/start date/i).fill(iso(start));
+  await modal.getByLabel(/end date/i).fill(iso(end));
 
   const departmentSelect = modal.getByLabel(/^department/i);
   const optionValues = await departmentSelect.locator('option:not([disabled])').evaluateAll(

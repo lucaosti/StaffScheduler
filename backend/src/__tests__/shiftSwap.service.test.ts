@@ -90,19 +90,18 @@ const queueDecideNoNextStep = (execute: jest.Mock, finalStatus: 'approved' | 're
 
 describe('ShiftSwapService.create', () => {
   it('refuses if the requester does not own the requester assignment', async () => {
-    const { pool, conn } = makePool();
-    conn.execute.mockResolvedValueOnce([[{ id: 100, user_id: 999 }], null]);
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ id: 100, user_id: 999 }], null]);
 
     const service = new ShiftSwapService(pool);
     await expect(
       service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
     ).rejects.toThrow(/does not own/);
-    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('refuses if the target assignment belongs to the same user', async () => {
-    const { pool, conn } = makePool();
-    conn.execute
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null])
       .mockResolvedValueOnce([[{ id: 200, user_id: 7 }], null]);
 
@@ -113,13 +112,13 @@ describe('ShiftSwapService.create', () => {
   });
 
   it('inserts the swap as pending_target and returns the persisted row (no workflow configured)', async () => {
-    const { pool, conn, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null]); // getWorkflowByChangeType('ShiftSwap.Request') -> not found (checked before insert)
-    conn.execute
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null])
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null])
-      .mockResolvedValueOnce([{ insertId: 42 }, null]);
-    execute.mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
+      .mockResolvedValueOnce([[], null]) // getWorkflowByChangeType('ShiftSwap.Request') -> not found
+      .mockResolvedValueOnce([{ insertId: 42 }, null])
+      .mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
 
     const service = new ShiftSwapService(pool);
     const created = await service.create({
@@ -131,13 +130,14 @@ describe('ShiftSwapService.create', () => {
     expect(created.id).toBe(42);
     expect(created.targetUserId).toBe(8);
     expect(created.status).toBe('pending_target');
-    expect(conn.execute.mock.calls[2][0]).toContain(`'pending_target'`);
-    expect(conn.commit).toHaveBeenCalled();
+    expect(execute.mock.calls[3][0]).toContain(`'pending_target'`);
   });
 
   it('rejects creation when the workflow exists but the requester has no primary org unit', async () => {
-    const { pool, conn, execute } = makePool();
+    const { pool, execute } = makePool();
     execute
+      .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null])
+      .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null])
       .mockResolvedValueOnce([[{ id: 10, change_type: 'ShiftSwap.Request', description: null }], null]) // getWorkflowByChangeType
       .mockResolvedValueOnce([
         [
@@ -161,8 +161,7 @@ describe('ShiftSwapService.create', () => {
     await expect(
       service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
     ).rejects.toThrow(/No approver could be resolved/);
-    // Rejected before the transaction ever opens — no swap row inserted.
-    expect(conn.beginTransaction).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalledWith(expect.stringContaining('INSERT'), expect.anything());
   });
 });
 
@@ -213,7 +212,9 @@ describe('ShiftSwapService.approve', () => {
         ],
         null,
       ]) // checkSwapCompliance: assignment pair read
-      .mockResolvedValueOnce([[], null]); // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]); // the target can too
 
     const service = new ShiftSwapService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Requester would violate compliance/);
@@ -264,6 +265,8 @@ describe('ShiftSwapService.approve', () => {
         null,
       ]) // checkSwapCompliance: assignment pair read
       .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the target can too
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
@@ -344,12 +347,12 @@ const workflowFixture = {
 
 describe('ShiftSwapService.create — approver dry run', () => {
   it('checks the approval gate but does NOT attach a pending approval at creation (#522)', async () => {
-    const { pool, conn, execute } = makePool();
-    conn.execute
+    const { pool, execute } = makePool();
+    execute
       .mockResolvedValueOnce([[{ id: 100, user_id: 7 }], null])
       .mockResolvedValueOnce([[{ id: 200, user_id: 8 }], null])
-      .mockResolvedValueOnce([{ insertId: 42 }, null]);
-    execute.mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
+      .mockResolvedValueOnce([{ insertId: 42 }, null])
+      .mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
 
     const service = new ShiftSwapService(pool);
     const engine = engineOf(service);

@@ -14,7 +14,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse } from '../types';
+import { ApiResponse, Invited } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -24,6 +24,7 @@ export interface UserAccount {
   firstName: string;
   lastName: string;
   isActive: boolean;
+  lastLogin?: string | null;
   position?: string | null;
   roles?: Array<{ id: number; name: string }>;
 }
@@ -41,14 +42,18 @@ export const getUserAccounts = (
 ): Promise<ApiResponse<UserAccount[]>> =>
   apiClient.get<UserAccount[], '/users'>('/users', { query: filters });
 
-export const createUserAccount = (body: CreateUserBody): Promise<ApiResponse<UserAccount>> =>
-  apiClient.post<UserAccount, '/users'>('/users', body);
+export const createUserAccount = (body: CreateUserBody): Promise<ApiResponse<UserAccount & Invited>> =>
+  apiClient.post<UserAccount & Invited, '/users'>('/users', body);
 
 export const updateUserAccount = (
   id: number,
   body: UpdateUserBody
 ): Promise<ApiResponse<UserAccount>> =>
   apiClient.put<UserAccount, '/users/{id}'>('/users/{id}', body, { params: { id } });
+
+/** Invites an account that has never signed in; an earlier link stops working. */
+export const inviteUserAccount = (id: number): Promise<ApiResponse<Invited>> =>
+  apiClient.post<Invited, '/users/{id}/invitation'>('/users/{id}/invitation', undefined, { params: { id } });
 
 /**
  * Deactivates an account. The endpoint is `DELETE`, the effect is not: the row
