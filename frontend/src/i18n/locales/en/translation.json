@@ -52,6 +52,7 @@
   "credential.passwordHelp": "At least 8 characters.",
   "orgUnitSelect.label": "Org unit",
   "orgUnitSelect.choose": "Choose an org unit",
+  "orgUnitSelect.none": "No org units yet: create one on the Organization page first.",
   "invitation.emailed": "A link to choose a password is on its way to {{email}}.",
   "invitation.handOver": "This system does not send email. Give {{email}} this one-time link; it is shown only now.",
   "invitation.send": "Send invitation",
