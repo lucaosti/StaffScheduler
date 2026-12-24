@@ -39,7 +39,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
   including overnight shifts. A skill can ask for a level from everyone, or for
   a number of people at a higher one.
 - Reusable shift templates, which carry the same requirements. "From
-  template" on a draft schedule fills a date range with one.
+  template" on a draft schedule fills a date range with one, and a new shift
+  can start from one.
 - Assignments checked before they are written for double-booking, skills,
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
