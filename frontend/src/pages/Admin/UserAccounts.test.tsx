@@ -27,7 +27,7 @@ const getUserAccounts = jest.fn();
 const createUserAccount = jest.fn();
 const updateUserAccount = jest.fn();
 const deactivateUserAccount = jest.fn();
-const inviteUserAccount = jest.fn();
+const sendPasswordLink = jest.fn();
 
 jest.mock('../../services/userAccountService', () => ({
   __esModule: true,
@@ -35,7 +35,7 @@ jest.mock('../../services/userAccountService', () => ({
   createUserAccount: (...a: unknown[]) => createUserAccount(...a),
   updateUserAccount: (...a: unknown[]) => updateUserAccount(...a),
   deactivateUserAccount: (...a: unknown[]) => deactivateUserAccount(...a),
-  inviteUserAccount: (id: number) => inviteUserAccount(id),
+  sendPasswordLink: (id: number) => sendPasswordLink(id),
 }));
 
 jest.mock('../../hooks/useRbac', () => ({
@@ -139,7 +139,7 @@ describe('creating', () => {
     );
     await fillGrace();
     await submit();
-    expect(await screen.findByText('An invitation is on its way to grace@example.com.')).toBeInTheDocument();
+    expect(await screen.findByText('A link to choose a password is on its way to grace@example.com.')).toBeInTheDocument();
   });
 
   it('sends an initial password instead when asked to', async () => {
@@ -159,7 +159,7 @@ describe('creating', () => {
       orgUnitId: 4,
       password: 'correct-horse',
     });
-    expect(screen.queryByText(/invitation is on its way/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is on its way/i)).not.toBeInTheDocument();
   });
 
   it('requires an org unit, and offers only the active ones', async () => {
@@ -191,23 +191,32 @@ describe('creating', () => {
   });
 });
 
-describe('inviting again', () => {
-  it('sends a new invitation to an account that has never signed in', async () => {
-    inviteUserAccount.mockImplementation(() => okResponse({ invitationLink: null }));
+describe('sending a link to set a password', () => {
+  it('is an invitation until the person has signed in', async () => {
+    sendPasswordLink.mockImplementation(() => okResponse({ passwordLink: null }));
     render(<UserAccounts />);
     await userEvent.click(await screen.findByRole('button', { name: 'Send invitation' }));
-    expect(await screen.findByText('An invitation is on its way to ada@example.com.')).toBeInTheDocument();
-    expect(inviteUserAccount).toHaveBeenCalledWith(1);
+    expect(await screen.findByText('A link to choose a password is on its way to ada@example.com.')).toBeInTheDocument();
+    expect(sendPasswordLink).toHaveBeenCalledWith(1);
+  });
+
+  it('is a reset afterwards, and shows the link when the system sends no email', async () => {
+    const link = 'https://app.example/set-password#token=t';
+    getUserAccounts.mockImplementation(() => okResponse([account({ lastLogin: '2026-01-01T08:00:00.000Z' })]));
+    sendPasswordLink.mockImplementation(() => okResponse({ passwordLink: link }));
+    render(<UserAccounts />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Password link' }));
+    expect(await screen.findByLabelText(/give ada@example\.com this one-time link/i)).toHaveValue(link);
   });
 
   it.each([
-    ['has signed in', { lastLogin: '2026-01-01T08:00:00.000Z' }],
-    ['is deactivated', { isActive: false }],
-  ])('is not offered for an account that %s', async (_why, over) => {
+    ['deactivated', { isActive: false }],
+    ['the administrator\'s own', { id: 5 }],
+  ])('is not offered for an account that is %s', async (_why, over) => {
     getUserAccounts.mockImplementation(() => okResponse([account(over)]));
     render(<UserAccounts />);
     await screen.findByRole('cell', { name: 'Ada Lovelace' });
-    expect(screen.queryByRole('button', { name: 'Send invitation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /invitation|password link/i })).not.toBeInTheDocument();
   });
 });
 

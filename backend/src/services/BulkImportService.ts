@@ -279,7 +279,7 @@ export class BulkImportService {
             [userRes.insertId, orgUnitId]
           );
           if (defaultPassword === undefined) {
-            const link = await invitations.invite(userRes.insertId, conn);
+            const link = await invitations.sendLink(userRes.insertId, 'invitation', conn);
             if (link) invitationLinks.push({ email: r.email, link });
           }
           inserted++;

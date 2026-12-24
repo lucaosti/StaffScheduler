@@ -54,7 +54,7 @@ const UserAccounts: React.FC = () => {
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
   const rbac = useRolesAndPermissionsQuery(canListRoles);
-  const { create, update, deactivate, invite } = useUserAccountMutations();
+  const { create, update, deactivate, sendLink } = useUserAccountMutations();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,16 +208,20 @@ const UserAccounts: React.FC = () => {
                 </td>
                 {canManage && (
                   <td className="text-end">
-                    {a.isActive && !a.lastLogin && (
+                    {a.isActive && a.id !== user?.id && (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-secondary me-2"
                         onClick={() =>
-                          act(invite.mutateAsync(a.id).then(({ data }) => setInvited({ email: a.email, ...data })))
+                          act(
+                            sendLink.mutateAsync(a.id).then(({ data }) =>
+                              setInvited({ email: a.email, invitationLink: data?.passwordLink })
+                            )
+                          )
                         }
-                        disabled={invite.isPending}
+                        disabled={sendLink.isPending}
                       >
-                        {t('invitation.send')}
+                        {a.lastLogin ? t('admin.userAccounts.passwordLink') : t('invitation.send')}
                       </button>
                     )}
                     {a.isActive ? (

@@ -7,7 +7,7 @@
 import { ApiError } from './apiUtils';
 import {
   getUserAccounts,
-  inviteUserAccount,
+  sendPasswordLink,
   createUserAccount,
   updateUserAccount,
   deactivateUserAccount,
@@ -84,11 +84,11 @@ describe('deactivateUserAccount', () => {
   });
 });
 
-describe('inviteUserAccount', () => {
-  it('POSTs to /users/:id/invitation', async () => {
-    await inviteUserAccount(8);
+describe('sendPasswordLink', () => {
+  it('POSTs to /users/:id/password-link', async () => {
+    await sendPasswordLink(8);
     const [url, init] = fetchMock().mock.calls[0];
-    expect(url).toMatch(/\/users\/8\/invitation$/);
+    expect(url).toMatch(/\/users\/8\/password-link$/);
     expect(init?.method).toBe('POST');
   });
 });

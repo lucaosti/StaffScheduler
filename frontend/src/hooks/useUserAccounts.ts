@@ -13,7 +13,7 @@ import {
   createUserAccount,
   deactivateUserAccount,
   getUserAccounts,
-  inviteUserAccount,
+  sendPasswordLink,
   UserAccount,
   UserFilters,
   updateUserAccount,
@@ -46,7 +46,7 @@ export function useUserAccountMutations() {
         updateUserAccount(id, body),
       onSuccess: invalidate,
     }),
-    invite: useMutation({ mutationFn: inviteUserAccount }),
+    sendLink: useMutation({ mutationFn: sendPasswordLink }),
     deactivate: useMutation({
       mutationFn: (id: number) => deactivateUserAccount(id),
       onSuccess: invalidate,

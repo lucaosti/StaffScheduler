@@ -60,7 +60,8 @@ export class UserService {
         if (existingUsers.length > 0) {
           throw new ConflictError('Email already exists');
         }
-        const passwordHash = await bcrypt.hash(userData.password ?? unusablePassword(), config.security.bcryptRounds);
+        const password = userData.sendInvitation ? unusablePassword() : userData.password;
+        const passwordHash = password === undefined ? null : await bcrypt.hash(password, config.security.bcryptRounds);
         const [result] = await connection.execute<ResultSetHeader>(
           'INSERT INTO users (email, password_hash, first_name, last_name, phone, employee_id, position, hourly_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           [userData.email, passwordHash, userData.firstName, userData.lastName, userData.phone || null, userData.employeeId || null, userData.position || null, userData.hourlyRate ?? null]
@@ -97,7 +98,7 @@ export class UserService {
           );
         }
         const invitationLink = userData.sendInvitation
-          ? await this.passwordTokens.invite(userId, connection)
+          ? await this.passwordTokens.sendLink(userId, 'invitation', connection)
           : undefined;
         await connection.commit();
         logger.info('User created: ' + userId);
@@ -361,11 +362,6 @@ export class UserService {
           updates.push('email = ?');
           values.push(userData.email);
         }
-        if (userData.password !== undefined) {
-          const passwordHash = await bcrypt.hash(userData.password, config.security.bcryptRounds);
-          updates.push('password_hash = ?');
-          values.push(passwordHash);
-        }
         if (userData.firstName !== undefined) {
           updates.push('first_name = ?');
           values.push(userData.firstName);
@@ -431,20 +427,20 @@ export class UserService {
             if (inserted.affectedRows !== departmentIds.length) throw new NotFoundError('User or department not found');
           }
         }
-        // A new password or a deactivation must end every existing session
-        // (#818): a reset is how an administrator locks out whoever holds a
-        // compromised account, and leaving its refresh tokens alive kept them
-        // in for up to 30 days. Revoked in the same transaction, so the
-        // credential and the sessions it vouched for never disagree.
-        const endsSessions = userData.password !== undefined || userData.isActive === false;
-        if (endsSessions) await this.refreshTokens.revokeAllForUser(id, connection);
-        if (userData.isActive === false) await this.revokeFeedsAndDelegations(id, connection);
-        // A link sent to the old address, or before this password, must not work.
-        if (userData.password !== undefined || emailChanges) await this.passwordTokens.revoke(id, connection);
+        // A deactivation must end every existing session (#818): it is how an
+        // administrator locks out whoever holds a compromised account. Revoked
+        // in the same transaction, so the account and its sessions never disagree.
+        const deactivates = userData.isActive === false;
+        if (deactivates) {
+          await this.refreshTokens.revokeAllForUser(id, connection);
+          await this.revokeFeedsAndDelegations(id, connection);
+        }
+        // A link sent to the old address must not work.
+        if (emailChanges) await this.passwordTokens.revoke(id, connection);
         await connection.commit();
-        // After the commit: invalidating first would let a concurrent request
-        // re-cache the still-active account before the change landed.
-        if (endsSessions) await invalidateAuthContext(id);
+        // Every edit, since the cached context holds the account itself. After the
+        // commit: a concurrent request could re-cache the old one before it.
+        await invalidateAuthContext(id);
         logger.info('User updated: ' + id);
         const updatedUser = await this.getUserById(id);
         if (!updatedUser) throw new NotFoundError('User not found after update');
@@ -469,24 +465,23 @@ export class UserService {
   }
 
   /**
-   * Sends an account that has never signed in a new invitation, replacing any
-   * earlier one. Answers like `CreatedUser.invitationLink`.
+   * Sends a person a link to set a password, replacing any earlier one: a new
+   * invitation until they have signed in, a reset afterwards. Answers like
+   * `CreatedUser.invitationLink`.
    */
-  async inviteUser(id: number, actorId: number): Promise<string | null> {
+  async sendPasswordLink(id: number, actorId: number): Promise<string | null> {
     const user = await this.getUserById(id);
     if (!user) throw new NotFoundError('User not found');
-    if (!user.isActive || user.lastLogin) {
-      throw new ConflictError('Only an active account that has never signed in can be invited');
-    }
-    const invitationLink = await withTransaction(this.pool, (conn) => this.passwordTokens.invite(id, conn));
+    const purpose = user.lastLogin ? 'reset' : 'invitation';
+    const link = await withTransaction(this.pool, (conn) => this.passwordTokens.sendLink(id, purpose, conn));
     await this.audit.write({
       actorId,
-      action: 'user.invite',
+      action: 'user.password_link',
       entityType: 'user',
       entityId: id,
-      description: `User invited: ${user.email}`,
+      description: `Password link (${purpose}) created for ${user.email}`,
     });
-    return invitationLink;
+    return link;
   }
 
   async deleteUser(id: number, actorId?: number | null): Promise<boolean> {
@@ -582,9 +577,13 @@ export class UserService {
     if (!user || !user.isActive) return null;
     const isValid = await this.verifyPassword(user.id, password);
     if (!isValid) return null;
-    await this.pool.execute('UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?', [user.id]);
+    await this.recordLogin(user.id);
     logger.info('User logged in: ' + email);
     return user;
+  }
+
+  async recordLogin(userId: number): Promise<void> {
+    await this.pool.execute('UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?', [userId]);
   }
 
   async getUsersByDepartment(departmentId: number): Promise<User[]> {

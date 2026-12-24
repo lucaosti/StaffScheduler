@@ -28,6 +28,7 @@ import { validateParams, validateQuery } from '../middleware/validation';
 import { idParam, ssoProvidersPublicQuery, ssoCallbackQuery } from '../schemas';
 import { SsoProviderService } from '../services/SsoProviderService';
 import { SsoAuthService } from '../services/SsoAuthService';
+import { UserService } from '../services/UserService';
 import { config } from '../config';
 import { createSessionCookies } from './authSession';
 
@@ -37,6 +38,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
   const router = Router();
   const ssoProviders = new SsoProviderService(pool);
   const ssoAuth = new SsoAuthService(pool);
+  const userService = new UserService(pool);
   const { setAccessCookie, setRefreshCookie } = createSessionCookies(pool);
 
   const STATE_COOKIE_NAME = 'sso_state';
@@ -170,6 +172,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
     const idToken = await ssoAuth.exchangeCodeForIdToken(provider, code, ssoRedirectUri(req, provider.id));
     const profile = await ssoAuth.verifyIdToken(provider, idToken, cookieNonce);
     const user = await ssoAuth.findOrCreateUser(provider, profile);
+    await userService.recordLogin(user.id);
 
     setAccessCookie(res, user);
     await setRefreshCookie(req, res, user.id);

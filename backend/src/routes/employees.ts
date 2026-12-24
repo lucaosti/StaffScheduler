@@ -28,7 +28,7 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'mysql2/promise';
 import { EmployeeService } from '../services/EmployeeService';
-import { authenticate, requirePermission, invalidateAuthContext } from '../middleware/auth';
+import { authenticate, requirePermission } from '../middleware/auth';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { z } from 'zod';
@@ -208,8 +208,6 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   await authority.assertCanSetDepartments(req.user!, id, res.locals.body.departmentIds);
   await enforceFieldPolicy(req, res.locals.body, true);
   const employee = await employeeService.updateEmployee(id, res.locals.body);
-  // Role changes must not linger in the auth-context cache.
-  if (res.locals.body.roleIds !== undefined) await invalidateAuthContext(id);
   res.json({
     success: true,
     data: employee,

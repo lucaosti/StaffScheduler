@@ -269,8 +269,7 @@ export class SsoAuthService {
     const [givenFallback, ...familyFallback] = (profile.fullName ?? 'SSO User').split(' ');
     const created = await userService.createUser({
       email: profile.email,
-      // No password: this account authenticates through the IdP, so createUser
-      // stores one nobody knows.
+      // No password: this account authenticates through the IdP alone.
       firstName: profile.givenName || givenFallback || 'SSO',
       lastName: profile.familyName || familyFallback.join(' ') || 'User',
       roleIds: provider.defaultRoleId ? [provider.defaultRoleId] : undefined,

@@ -34,7 +34,7 @@ import AuthCard from '../../components/Auth/AuthCard';
 import ErrorAlert from '../../components/ErrorAlert';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import ButtonSpinner from '../../components/ButtonSpinner';
-import { usePasswordResetAvailable } from '../../hooks/usePasswordReset';
+import { usePasswordResetAvailable } from '../../hooks/usePassword';
 
 /**
  * Interface for location state with redirect information

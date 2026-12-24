@@ -51,9 +51,13 @@ export const updateUserAccount = (
 ): Promise<ApiResponse<UserAccount>> =>
   apiClient.put<UserAccount, '/users/{id}'>('/users/{id}', body, { params: { id } });
 
-/** Invites an account that has never signed in; an earlier link stops working. */
-export const inviteUserAccount = (id: number): Promise<ApiResponse<Invited>> =>
-  apiClient.post<Invited, '/users/{id}/invitation'>('/users/{id}/invitation', undefined, { params: { id } });
+/** Sends a person a link to set a password; an earlier one stops working. `null` once it is on its way by email. */
+export const sendPasswordLink = (id: number): Promise<ApiResponse<{ passwordLink: string | null }>> =>
+  apiClient.post<{ passwordLink: string | null }, '/users/{id}/password-link'>(
+    '/users/{id}/password-link',
+    undefined,
+    { params: { id } }
+  );
 
 /**
  * Deactivates an account. The endpoint is `DELETE`, the effect is not: the row

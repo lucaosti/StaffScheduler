@@ -458,8 +458,9 @@ describe('SsoAuthService.findOrCreateUser', () => {
     expect(createUser).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'anna@example.com', firstName: 'Anna', lastName: 'Demo', roleIds: [3], orgUnitId: null })
     );
-    // createUser then stores a password nobody knows.
-    expect(createUser.mock.calls[0][0].password).toBeUndefined();
+    // The account belongs to its provider.
+    expect(createUser.mock.calls[0][0]).not.toHaveProperty('password');
+    expect(createUser.mock.calls[0][0]).not.toHaveProperty('sendInvitation');
     expect(updateUser).toHaveBeenCalledWith(99, { organizationName: 'Acme Inc' });
     expect(execute.mock.calls[1][1]).toEqual([99, provider.id, profile.sub, JSON.stringify(profile)]);
   });

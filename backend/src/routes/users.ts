@@ -28,8 +28,9 @@ import { Pool } from 'mysql2/promise';
 import { UserService } from '../services/UserService';
 import { scopeFilter } from '../services/access/AccessPolicy';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
-import { authenticate, requirePermission, userHasPermission, invalidateAuthContext } from '../middleware/auth';
+import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
+import { ForbiddenError } from '../errors';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import { idParam, createUserBody, updateUserBody, userListQuery } from '../schemas';
@@ -120,11 +121,9 @@ export const createUsersRouter = (pool: Pool) => {
     const updateData: UpdateUserRequest = res.locals.body;
 
     // Self-service editors are limited to a small set of profile fields.
-    // Check raw req.body keys so Zod-stripped unknown fields are still caught.
     if (!canManageUsers) {
       const allowedFields = ['firstName', 'lastName', 'phone'];
-      const submittedFields = Object.keys(req.body ?? {});
-      const invalidFields = submittedFields.filter(field => !allowedFields.includes(field));
+      const invalidFields = Object.keys(updateData).filter(field => !allowedFields.includes(field));
 
       if (invalidFields.length > 0) {
         return res.status(403).json({
@@ -142,9 +141,6 @@ export const createUsersRouter = (pool: Pool) => {
 
     const updatedUser = await userService.updateUser(userId, updateData, user.id);
 
-    // Role changes must not linger in the auth-context cache.
-    if (updateData.roleIds !== undefined) await invalidateAuthContext(userId);
-
     if (!updatedUser) {
       return res.status(404).json({
         success: false,
@@ -155,12 +151,13 @@ export const createUsersRouter = (pool: Pool) => {
     res.json({ success: true, data: updatedUser });
   });
 
-  // Invite again an account that has never signed in.
-  router.post('/:id/invitation', authenticate, requirePermission('user.manage'), validateParams(idParam), async (req, res) => {
+  // Send someone else a link to set a password; one's own takes the current one.
+  router.post('/:id/password-link', authenticate, requirePermission('user.manage'), validateParams(idParam), async (req, res) => {
     const user = req.user as User;
     const userId = res.locals.params.id;
+    if (user.id === userId) throw new ForbiddenError('Change your own password in Settings');
     await authority.assertCanManageUser(user, userId);
-    res.json({ success: true, data: { invitationLink: await userService.inviteUser(userId, user.id) } });
+    res.json({ success: true, data: { passwordLink: await userService.sendPasswordLink(userId, user.id) } });
   });
 
   // Delete user

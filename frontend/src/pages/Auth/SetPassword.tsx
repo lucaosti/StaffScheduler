@@ -17,7 +17,8 @@ import { passwordResetConfirmBody } from '@staff-scheduler/shared';
 import AuthCard from '../../components/Auth/AuthCard';
 import ButtonSpinner from '../../components/ButtonSpinner';
 import ErrorAlert from '../../components/ErrorAlert';
-import { useSetPassword } from '../../hooks/usePasswordReset';
+import PasswordField from '../../components/PasswordField';
+import { useSetPassword } from '../../hooks/usePassword';
 import { ApiError } from '../../services/apiUtils';
 
 const setPasswordForm = passwordResetConfirmBody
@@ -66,37 +67,20 @@ const SetPassword: React.FC = () => {
         noValidate
       >
         {setPassword.isError && <ErrorAlert error={setPassword.error} />}
-        <div className="mb-3">
-          <label htmlFor="password" className="form-label">{t('auth.setPassword.password')}</label>
-          <input
-            id="password"
-            type="password"
-            className={`form-control${errors.password ? ' is-invalid' : ''}`}
-            autoComplete="new-password"
-            autoFocus
-            aria-invalid={Boolean(errors.password)}
-            aria-describedby="password-help"
-            {...register('password')}
-          />
-          <div id="password-help" className={errors.password ? 'invalid-feedback' : 'form-text'}>
-            {t('credential.passwordHelp')}
-          </div>
-        </div>
-        <div className="mb-4">
-          <label htmlFor="confirmation" className="form-label">{t('auth.setPassword.confirmation')}</label>
-          <input
-            id="confirmation"
-            type="password"
-            className={`form-control${errors.confirmation ? ' is-invalid' : ''}`}
-            autoComplete="new-password"
-            aria-invalid={Boolean(errors.confirmation)}
-            aria-describedby="confirmation-error"
-            {...register('confirmation')}
-          />
-          <div id="confirmation-error" className="invalid-feedback">
-            {errors.confirmation && t('auth.setPassword.mismatch')}
-          </div>
-        </div>
+        <PasswordField
+          label={t('auth.setPassword.password')}
+          field={register('password')}
+          autoComplete="new-password"
+          error={errors.password && t('credential.passwordHelp')}
+          help={t('credential.passwordHelp')}
+          autoFocus
+        />
+        <PasswordField
+          label={t('auth.setPassword.confirmation')}
+          field={register('confirmation')}
+          autoComplete="new-password"
+          error={errors.confirmation && t('auth.setPassword.mismatch')}
+        />
         <button type="submit" className="btn btn-primary w-100" disabled={setPassword.isPending}>
           {setPassword.isPending && <ButtonSpinner className="me-2" />}
           {t('auth.setPassword.submit')}
