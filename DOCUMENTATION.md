@@ -348,7 +348,7 @@ or request a page.
 |---|---|---|
 | `/api/users` | User CRUD, role assignment | `user.manage` / `user.read` |
 | `/api/employees` | Staff roster (scoped by org unit) | `employee.read` / `employee.manage` |
-| `/api/departments` | Department CRUD | `department.manage` |
+| `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
 | `/api/schedules` | Schedule lifecycle (create → publish → archive) | `schedule.manage` |
 | `/api/shifts` | Shift CRUD, templates | `shift.manage` |
 | `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
@@ -531,23 +531,23 @@ either way — only where the token is read from differs.
 the token pair via `@capacitor/preferences` and keeps an in-memory cache so
 `getAuthHeaders` can attach `Authorization: Bearer` synchronously on every
 request while running under `Capacitor.isNativePlatform()`. This is a
-deliberate first-version tradeoff: `@capacitor/preferences` is NOT
+deliberate tradeoff: `@capacitor/preferences` is NOT
 hardware-backed Keychain/Android Keystore encryption by itself on every
 platform (Android backs it with SharedPreferences; iOS with UserDefaults, not
 Keychain) — a plugin such as `capacitor-secure-storage-plugin`, which wraps
-Keychain/Keystore directly, is the harder-guarantee option, deferred rather
-than taken on without an environment to build and verify its native pieces
-end-to-end.
+Keychain/Keystore directly, gives the harder guarantee and is not used: its
+native pieces could not be built and verified end-to-end in the environment
+this flow was written in.
 
-**Deferred**: biometric unlock (Face ID / Touch ID / Android biometric prompt)
-gating access to the already-stored token is an explicit fast-follow, not part
-of this version — it protects the on-device secret rather than authenticating
-against the server a second time, so it composes with the storage above
-without changing this section's contract.
+**Not implemented**: biometric unlock (Face ID / Touch ID / Android biometric
+prompt). The stored token is available to the app without a device-level
+prompt. Such a gate would protect the on-device secret rather than
+authenticate against the server a second time, so it is independent of this
+section's contract.
 
 ### SSO federation (OIDC)
 
-Enterprise identity-provider login alongside password auth: `sso_providers` (per-organization IdP configuration, administered via `POST/PUT/DELETE /api/sso/providers` behind `settings.manage`) and `sso_identities` (links a `(provider, IdP-subject)` pair to a local account). OIDC only for now — SAML is a second provider through the same `sso_providers` shape later, not a redesign of it.
+Enterprise identity-provider login alongside password auth: `sso_providers` (per-organization IdP configuration, administered via `POST/PUT/DELETE /api/sso/providers` behind `settings.manage`) and `sso_identities` (links a `(provider, IdP-subject)` pair to a local account). OIDC is the only supported protocol; SAML is not supported.
 
 **Why a DB table, not `.env` credentials.** Email/push/Gusto are "one account, one deployment" — a single `.env` credential is right for those. An identity provider is per-tenant: every organization has its own Google Workspace or Okta tenant, so an administrator configures it through the API, the same way a policy or an employment contract is data rather than a deployment setting. `organization_name` scopes a provider the same soft-multi-tenant way `webhook_subscriptions` already does; a `NULL` row is a platform-wide provider available to any organization.
 
@@ -672,7 +672,7 @@ One rule, enforced by `UserAuthorityService` on every surface that writes accoun
 - **Department membership** (`departmentIds` on `PUT /employees/:id` and `PUT /users/:id`): the list replaces the departments of the person. Every department added or removed must be inside the actor's scope (`404` otherwise); memberships that stay as they are are not checked.
 - **Org-unit membership** (`/org/units/:id/members`): the unit must be inside the actor's `employee.manage` scope, and so must the person — or the person belongs to no unit yet — the placement opt-in (the permission-subset rule still applies).
 - Holders of `role.manage` are exempt from both, except the self-role and self-deactivation rules — scope included, since `role.manage` already admits `/roles/users/:id`, which assigns any role organization-wide. Refusals are `403 FORBIDDEN`; an account outside the actor's scope is `404`, as for any out-of-scope row.
-- Not covered yet: comparing the *breadth* of a target's own scope with the actor's. The sound form compares per permission, and under the default roles (the Employee role is unscoped) it would refuse every scoped manager every employee; it needs a decision about the default roles first.
+- Not covered: comparing the *breadth* of a target's own scope with the actor's. The Employee role is unscoped by default, so a per-permission comparison would refuse every scoped manager every employee.
 
 ---
 
@@ -826,6 +826,11 @@ The rule, per limit:
   contracts (`EmploymentContractService.resolveForPeriod` reports which users'
   contracts cover the whole period). An 8h-rest contract ending on the 15th
   used to set the rest for the whole month.
+- **The limits only a contract states** (daily cap, days off, minimum weekly
+  hours) have no value to combine with on the other days, so the problem carries
+  them with the contract's dates (`contract_terms`) and the validator and both
+  engines apply them only inside those dates. A rest window is judged when the
+  contract covers all seven of its days. Nothing enforces minimum weekly hours yet.
 
 `ComplianceEngine` (manual assignments and swaps) follows the same rule through
 the same resolver, over the candidate's day. The problem states no
@@ -894,7 +899,7 @@ Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.
 | 2b | Minimum rest between shifts | The employee's own `min_hours_between_shifts` (else the problem-wide one, else 8h), across day boundaries |
 | 3 | Declared unavailability | `user_unavailability` rows, expanded to per-day dates |
 | 4 | Skill requirements | `shift_skills` join; employee must hold every required skill |
-| 5 | Daily hours cap | `max(8, emp.max_hours_per_week / 5)` hours per employee per day |
+| 5 | Daily hours cap | The `max_hours_per_day` of the contract in force that day (`emp.contract_terms`), else `max(8, emp.max_hours_per_week / 5)` |
 | 6 | Weekly hours cap | Rolling 7-day window ≤ `emp.max_hours_per_week` |
 | 7 | Max consecutive days | Longest run of worked days ≤ `emp.max_consecutive_days` |
 
@@ -1053,7 +1058,7 @@ as lexicographic stages.
 - **Unsocial-hours equity (soft), one mechanism for two categories.** The hours fairness balances *how many* hours; these balance *which* hours. Weekend equity and night equity ask the same question of different shifts — who loses which days — so they are one contributor parameterised by a shift predicate rather than two copies. The unit is **days**, not hours: a four-hour Sunday shift costs the day either way, two matching shifts on one date cost one day, and work held on other schedules counts because the day is gone regardless of which schedule took it. Both definitions are configurable (`constraints.weekend_days`, `constraints.night_window`), since what counts as unsocial is sector-specific. Night is decided by **overlap** with the window, not by start time: 22:00–06:00 and 02:00–10:00 are both night work but only the first starts late — and the occurrence that catches the second is the window that began the *previous* day.
 - **Minimum consecutive days off (soft).** `max_consecutive_days` caps how long someone works without a break and says nothing about the break: five-on, one-off, five-on, one-off satisfies it completely while the person never gets two days together — the difference between "not overworked" and "rested". A contract may ask for a run of N free days **at least once per rolling 7-day window**. That quantifier is deliberate: requiring *every* rest run to reach N would forbid a single day off outright, and requiring one per schedule *period* is meaningless over a month; one per rolling week is the formulation working-time regulations use. Soft rather than hard, because a hard rule makes an understaffed period unsolvable — the same reasoning that made coverage a target. The greedy engine does not optimise it (no global view, as with fairness), so `restShortfalls` in `constraintValidator.ts` measures both engines and neither is required to reach zero.
 - **Adjacency to an approved absence (soft, reported).** Working the day immediately before or after an employee's own approved time off erodes the point of the absence, even though neither shift falls on the covered date itself — a different question from `unavailability`, which only rejects a shift ON the covered date. Soft for the same reason coverage and rest blocks are: forbidding it outright can make an already-tight period infeasible. `timeOffAdjacencies` in `constraintValidator.ts` reads the same `unavailable_dates` the hard check already loads, so it needs no new input; it is a pure checker over a finished solution, not an objective term, and neither engine is required to drive it to zero.
-- **Minimum total days off per period (soft, reported).** Distinct from minimum consecutive days off above: that asks for one rest *block* per rolling week; this asks for a total *count* across the whole period, however distributed — a contract can guarantee a weekend every week while staying silent on whether four weeks of exactly one rest day each add up to enough time off overall. The contract stores a **rate** per 7-day reference period (`employment_contracts.min_days_off_per_period`), not an absolute count, because a contract has no fixed schedule length to be absolute about; `daysOffShortfalls` in `constraintValidator.ts` prorates it against whatever period the schedule actually spans (`ceil(rate × periodDays / 7)`). Soft for the same reason as every other item in this family: a hard rule makes an understaffed period unsolvable.
+- **Minimum total days off per period (soft, reported).** Distinct from minimum consecutive days off above: that asks for one rest *block* per rolling week; this asks for a total *count* across the whole period, however distributed — a contract can guarantee a weekend every week while staying silent on whether four weeks of exactly one rest day each add up to enough time off overall. The contract stores a **rate** per 7-day reference period (`employment_contracts.min_days_off_per_period`), not an absolute count, because a contract has no fixed schedule length to be absolute about; `daysOffShortfalls` in `constraintValidator.ts` prorates it against the days of the schedule the contract covers (`ceil(rate × periodDays / 7)`). Soft for the same reason as every other item in this family: a hard rule makes an understaffed period unsolvable.
 - **Start-time spread within a period (soft, reported).** Bounds how much an individual employee's own shift start times bounce around within a period — someone whose start time moves between 06:00, 14:00 and 22:00 across one period has their daily rhythm reshuffled week to week even though every individual shift is otherwise legal. Unlike weekend/night equity, this measures variation WITHIN one employee's own shifts, not a gap BETWEEN employees, so there is no team-wide number to report — `startTimeSpreads` in `constraintValidator.ts` reports one `max − min` figure per employee, in minutes, with no invented pass/fail threshold: there is no working-time-regulation precedent for a cutoff here the way there was for a weekly rest block, so the raw measurement is left for whoever reads it to judge.
 - **Night-then-morning turnaround (soft, reported).** The general minimum-rest hard constraint is calibrated for an ordinary turnaround, not the fatigue a night shift leaves behind — a gap that clears the general figure can still be a recognised unsafe pattern: finish a night shift, come back a few hours later for an early morning one. `illegalTurnarounds` in `constraintValidator.ts` checks the same pair of adjacent shifts `min-rest` already looks at, against a separate, normally higher, threshold (`constraints.min_hours_after_night_shift`, default 11h) that only applies when the earlier shift was night work. Only the IMMEDIATELY next shift is examined — the pattern this exists to catch is about adjacency, not general workload. Soft for the same reason as every other item in this family: made hard, an already-tight rota with one person able to cover the gap becomes unsolvable. Rotating shift TYPES across periods so nobody holds nights indefinitely is a related but separate concern, tracked separately since it needs carried history across periods rather than a same-period check.
 - **Shift-category rotation across periods (soft), on the same weekend/night categories equity already tracks.** Equity above minimises the *total* spread of category days across employees over the history horizon — it can be perfectly balanced in total while one person still works nights three straight periods running and another has the inverse pattern, since a spread has no notion of adjacency between periods. This charges *consecutive-period concentration* on the same person, independent of the running total: `AutoScheduleService` walks the same predecessor chain `resolvePredecessorId` uses, one period at a time up to a bounded lookback (6 periods), and counts how many of the most recent consecutive **published** periods had the employee working at least one day of the category — stored as `Employee.consecutive_category_periods`, a count of *periods*, not days, which is why it is a field of its own rather than a reuse of `carried_load`. `shiftRotationViolations` in `constraintValidator.ts` flags an employee assigned to a category this period whose streak already meets or exceeds `constraints.max_consecutive_category_periods` (default 2). Soft for the same reason as every other item in this family: made hard, an organization with too few night- or weekend-qualified staff to always rotate becomes unsolvable. Only the CP-SAT engine is steered by it (`_rotation_terms` in `schedule_optimizer.py`, at the same SOFT level as the equity terms it is layered on top of) — the greedy engine has no global view to balance with, the same asymmetry that already applies to weekend/night equity itself.
@@ -1123,7 +1128,7 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
-**Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect and the coordinates (if any) are stored but not checked. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry against the `user` entity, since a rejected punch creates no record) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
+**Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry against the `user` entity, since a rejected punch creates no record) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. The coordinates are used for that check only and never stored (#1051): an accepted punch keeps the id of the fence that contained it (`attendance_records.geofence_id`, `NULL` when no fence was checked), and a rejected one keeps only the audit entry. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
 
 ```text
 GET    /api/departments/:id/geofences               list a department's fences
@@ -1173,9 +1178,9 @@ Device management uses the same `canManageDepartment` access rule as geofences. 
 | `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. |
 | `staffing_min` | **Rejected at creation**, not silently accepted. It has no per-assignment meaning — adding one person to a shift can only move it toward a minimum, never away — and the actual minimum-staffing check already exists per-shift as `shifts.min_staff` / `shift_templates.min_staff`, enforced by both scheduling engines' `coverageShortfalls`. `PolicyService.create`/`update` reject this key outright (`ConflictError`) rather than storing a policy that would do nothing; the error message points the caller at `minStaff` on the shift/template instead. |
 
-**Configurable compliance rule sets, seeded from a jurisdiction preset.** `ComplianceEngine.evaluateAssignmentCompliance`'s policy resolution used to stop at the user's employment contract, `user_preferences`, and the legacy `system_settings` keys — never the `policies` table, even though `PolicyValidator` had documented since its own introduction that "the heavy lifting... is performed by the existing ComplianceEngine." An organization's own rule set genuinely participates now: a GLOBAL, active `policies` row for `min_rest_hours` / `max_hours_week` / `max_consecutive_days` is a ceiling: a personal contract or preference may tighten it but never loosen it (every `user_preferences` row carries 40h / 5 days by default, so letting the preference win had made the policy reach almost nobody), and it beats the old system-wide fallback. **Not a hardcoded jurisdiction implementation**: the rule is an ordinary row created through the existing `POST/PUT/DELETE /api/policies` CRUD, editable or removable individually like any other policy. `CompliancePresetService` (`GET /api/policies/presets`, `POST /api/policies/presets/:code/apply`, both `policy.manage`-gated) is a convenience for loading a **named bundle** of these rows in one call rather than typing three by hand — today just `eu_working_time_directive` (11h daily rest, 48h average week, 6 consecutive working days), upserting by key so re-applying never duplicates a row and a rule under a different key the organization already customized is left untouched. Adding FLSA or Fair Workweek later means adding another entry to `COMPLIANCE_PRESETS`, not new enforcement code.
+**Configurable compliance rule sets, seeded from a jurisdiction preset.** `ComplianceEngine.evaluateAssignmentCompliance`'s policy resolution used to stop at the user's employment contract, `user_preferences`, and the legacy `system_settings` keys — never the `policies` table, even though `PolicyValidator` had documented since its own introduction that "the heavy lifting... is performed by the existing ComplianceEngine." An organization's own rule set genuinely participates now: a GLOBAL, active `policies` row for `min_rest_hours` / `max_hours_week` / `max_consecutive_days` is a ceiling: a personal contract or preference may tighten it but never loosen it (every `user_preferences` row carries 40h / 5 days by default, so letting the preference win had made the policy reach almost nobody), and it beats the old system-wide fallback. **Not a hardcoded jurisdiction implementation**: the rule is an ordinary row created through the existing `POST/PUT/DELETE /api/policies` CRUD, editable or removable individually like any other policy. `CompliancePresetService` (`GET /api/policies/presets`, `POST /api/policies/presets/:code/apply`, both `policy.manage`-gated) is a convenience for loading a **named bundle** of these rows in one call rather than typing three by hand — the only preset is `eu_working_time_directive` (11h daily rest, 48h average week, 6 consecutive working days), upserting by key so re-applying never duplicates a row and a rule under a different key the organization already customized is left untouched. A preset is data, not enforcement code: each is an entry in `COMPLIANCE_PRESETS` over the same three policy keys. There is no FLSA or Fair Workweek preset.
 
-**Every violation `evaluateAssignmentCompliance` detects is now persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`, written at the single point every caller already routes through rather than at each call site. This exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend chart consumes it yet; this is the backend shape landing first.
+**Every violation `evaluateAssignmentCompliance` detects is now persisted**, one row per rule broken (not per check — a single candidate can fail more than one rule at once) in `compliance_violations`, written at the single point every caller already routes through rather than at each call site. This exists because a rejected attempt previously left no trace anywhere: the caller saw an error and nothing was written, so a "compliance violations trend" had no data to be a trend of. `GET /api/reports/compliance-violations-trend` (`report.read`, same gate as the rest of the reports router) aggregates the count per day and rule code over a range — day-and-code granularity rather than a single running total, since a planner needs to see *which* rule is recurring and *when*. No frontend view consumes it.
 
 **Attendance anomalies, by contrast, are computed at query time rather than persisted** — `AttendanceService.detectAnomalies` (behind `GET /api/reports/attendance-anomalies`, same gate) — because nothing about a punch is at risk of being lost the way an unrecorded compliance violation was: `attendance_records` and `shifts` already hold everything an anomaly is derived from, so a second table would only cache a query rather than record a fact that would otherwise vanish. All four patterns are flagged in one pass — late clock-in, a clock-out left open well past the shift's end, an early clock-out, and a punch with no matching assignment at all — each result referencing the underlying `attendance_records` row (not just a computed dashboard figure), so a later reconciliation-or-payroll-authorization step can act on the exact punch. The two threshold-based patterns (late/early) read their grace period from `system_settings` (category `attendance`), organization-configurable rather than a hardcoded cutoff, consistent with how this system treats other thresholds elsewhere. The arithmetic runs as `TIMESTAMPDIFF` in SQL rather than parsing a MySQL `DATETIME` string back into a JavaScript `Date` and guessing its timezone — the same reasoning `SHIFT_HOURS_SQL`/`SHIFT_ABS_END_SQL` exist for elsewhere in this codebase.
 
@@ -1214,7 +1219,7 @@ A genuinely separate transport from Web Push above, not a reuse: `PushService`/`
 **Delivery**: `NativePushWorker` polls `native_push_outbox` with the same shape as `PushWorker` (interval poll, `FOR UPDATE SKIP LOCKED`, 5 retries). The one real difference from the Web Push worker: a `NativePushGoneError` (FCM reporting `NotRegistered`/`InvalidRegistration`, or APNs reporting `Unregistered`/`BadDeviceToken`) deactivates the device token immediately instead of retrying — each vendor signals "this token is permanently invalid" in its own response shape rather than a shared 404/410, so the worker relies on a typed error the provider throws instead of an HTTP status code.
 
 **Mobile client**: `frontend/src/services/nativePushService.ts` runs only under `Capacitor.isNativePlatform()`, and only in a build made with `REACT_APP_NATIVE_PUSH=true` (§7g "Native push"). `registerForNativePush()` is called once, right after a successful login (`AuthContext.tsx`) — the same lifecycle point the mobile auth flow's token persistence hooks into (§5 "Mobile client:
-token-based variant"). It requests push permission, calls `PushNotifications.register()`, and on the plugin's `registration` event POSTs the token to `/api/notifications/push/device-token`. A `pushNotificationActionPerformed` tap navigates to the notifications list; deep-linking to the specific notification's target is out of scope for this first version (a fast-follow), matching the design decision that motivated this feature.
+token-based variant"). It requests push permission, calls `PushNotifications.register()`, and on the plugin's `registration` event POSTs the token to `/api/notifications/push/device-token`. A `pushNotificationActionPerformed` tap navigates to the notifications list; it does not deep-link to the specific notification's target.
 
 ---
 
@@ -1245,7 +1250,7 @@ All routes require `settings.manage` and are scoped to the caller's own `organiz
 
 `POST /api/integrations/payroll/export` (`payroll.manage`, behind the `integrations` module) queues a `payroll_export_jobs` row for a pay period; it never blocks on an outbound call itself. `PayrollExportWorker` delivers it — same shape as `WebhookWorker` (interval poll, `FOR UPDATE SKIP LOCKED`, unref'd timer, exponential backoff up to `MAX_ATTEMPTS = 6`), reused rather than a second delivery mechanism, since a payroll export is exactly the same kind of thing a webhook delivery is: an outbound call to a third party that can be slow or transiently down.
 
-**The provider abstraction is additive by design**: `PayrollProvider` (`services/PayrollProvider.ts`) declares one method, `export(batch): Promise<{ providerReference }>`; a new vendor (ADP, Workday) is a new class implementing it plus one entry in the worker's provider registry, never a change to the queue, the route, or the batch-building logic. **Gusto is the first provider**, chosen over ADP/Workday because its REST API is reachable with a developer sandbox rather than an enterprise partner agreement. No production credentials ship with this repository — `isGustoConfigured()` gates every export attempt on `GUSTO_API_KEY`/`GUSTO_COMPANY_ID` and fails loudly rather than silently when unset, the same posture `EmailCodeProvider` takes for "nothing to send with yet." Employees are matched to Gusto by **email**, not a stored Gusto employee id — there is no id-mapping table yet, and email is the one identifier both systems already agree on.
+**The provider abstraction is additive by design**: `PayrollProvider` (`services/PayrollProvider.ts`) declares one method, `export(batch): Promise<{ providerReference }>`; a new vendor (ADP, Workday) is a new class implementing it plus one entry in the worker's provider registry, never a change to the queue, the route, or the batch-building logic. **Gusto is the first provider**, chosen over ADP/Workday because its REST API is reachable with a developer sandbox rather than an enterprise partner agreement. No production credentials ship with this repository — `isGustoConfigured()` gates every export attempt on `GUSTO_API_KEY`/`GUSTO_COMPANY_ID` and fails loudly rather than silently when unset, the same posture `EmailCodeProvider` takes for an unconfigured delivery channel. Employees are matched to Gusto by **email**, not a stored Gusto employee id — there is no id-mapping table; email is the one identifier both systems already agree on.
 
 **The batch is rebuilt at delivery time, not stored on the job row**: hours and gross pay per employee come from confirmed/completed `shift_assignments` and `users.hourly_rate`, the same overnight-safe hours expression `ReportsService`/`AttendanceService` already use. The source data stays authoritative if it changes before the job runs, avoiding the question of whether a late correction should retroactively change an already-queued export.
 
@@ -1317,8 +1322,7 @@ slides out to the right and the content takes the full width, #947) — new cust
 (`margin-inline-start`, ...) over adding to that list. **RTL is verified end-to-end on one
 page today: Login** (`pages/Auth/Login.tsx`), chosen because it is small, always mounted,
 and its form/label/button layout visibly breaks if RTL CSS is wrong. Every other page is
-untested under `dir="rtl"` (tracked in the same follow-up issue as the remaining
-`useTranslation()` conversions).
+untested under `dir="rtl"`.
 
 **Locale switcher**: `frontend/src/components/LocaleSwitcher.tsx`, mounted in
 `components/Layout/Header.tsx` next to `ThemeToggle`, so it is visible on every
@@ -1327,19 +1331,21 @@ authenticated page. Selecting a locale calls `i18n.changeLanguage()`, which
 convention the old context used) and re-renders every mounted `useTranslation()`
 consumer, including `DirectionSync`.
 
-**Converted pages**: `pages/Auth/Login.tsx` and `pages/Dashboard/Dashboard.tsx` are fully
-converted — every user-facing string routes through `t()`. The rest of `pages/` is not yet
-converted (tracked in a follow-up issue); code, comments, and documentation stay English
-regardless of UI locale, by convention — only user-facing strings go through the
-translation layer.
+**Converted pages**: every page under `pages/` routes its user-facing strings through
+`t()` except the Settings page and its sections (`pages/Settings/`), whose strings are
+English literals. Code, comments, and documentation stay English regardless of UI locale,
+by convention — only user-facing strings go through the translation layer.
 
 **Lint enforcement**: `frontend/eslint.config.js` enables `eslint-plugin-i18next`'s
 `i18next/no-literal-string` rule (`mode: 'jsx-only'`, so it checks both JSX text and
 JSX attribute values, e.g. `title`/`aria-label`/`placeholder`) — but only for an explicit
-`I18N_ENFORCED_FILES` **include list**, not the whole `src/pages` tree. With most pages not
-yet converted, a codebase-wide rule would need an exclude list nearly as long as the page
-tree and would need updating on every unrelated page change; an include list only grows
-when a page is actually migrated to `useTranslation()`, in the same PR that converts it.
+`I18N_ENFORCED_FILES` **include list**, not the whole `src/pages` tree. The list names the
+converted route-level pages; the sub-components they render (modals, tables and tabs such
+as `Employees/EmployeeModal.tsx` or `Schedule/WeekView.tsx`) are converted too but are not
+on it, so a literal string added to one of them passes lint. An include list was chosen
+over a codebase-wide rule because the exclude list such a rule needs would name every
+unconverted file and change with unrelated page work; the include list changes only in the
+PR that converts a file.
 The rule config also documents (in the file itself) why its `words`/`jsx-attributes`
 options repeat the plugin's own defaults — passing a partial options object replaces
 those defaults outright rather than merging with them.
@@ -1426,7 +1432,7 @@ also a dependency of `mobile/`, which is what puts it into
 `ios/App/CapApp-SPM/Package.swift`. `mobile/scripts/capacitor-plugins.test.mjs` (run by
 the root `npm run test:scripts`) fails when the two lists drift apart.
 
-**Current state (honest, as of this workspace's introduction)**:
+**Current state**:
 
 - **iOS**: fully scaffolded — `mobile/ios/` is a real Xcode project (`App.xcodeproj`),
   generated by `npx cap add ios` and kept current by `cap sync`. Capacitor 8's default iOS
@@ -1434,15 +1440,14 @@ the root `npm run test:scripts`) fails when the two lists drift apart.
   CocoaPods installation was needed to scaffold or sync it in this environment.
 - **Android**: scaffolded — `mobile/android/` is a real Gradle project
   (`build.gradle`, `settings.gradle`, the `app/` module, the Gradle wrapper), generated by
-  `npx cap add android`. Its automatic Gradle sync step failed in the environment this
-  workspace was scaffolded in (no Java runtime installed), so the project has not yet been
-  Gradle-synced or built; a machine with a JDK (and, to build/run it, the Android SDK) needs
-  to open it in Android Studio or run `./gradlew` once to complete that step. The generated
-  files themselves are unaffected by that — `cap add`/`cap sync` do not require Gradle to
-  succeed to write the project.
+  `npx cap add android`. No CI job builds it on push or pull request; the
+  manually-triggered `mobile-android-build` workflow builds an unsigned debug APK on demand
+  (see **Release process** below). Building it locally needs a JDK and the Android SDK
+  (Android Studio, or `./gradlew`). `cap add`/`cap sync` write the project without
+  requiring Gradle to succeed.
 - Placeholder app icon and splash screen assets are the Capacitor template defaults for
   both platforms (`mobile/ios/App/App/Assets.xcassets`,
-  `mobile/android/app/src/main/res/**`); no custom branded assets have been designed yet.
+  `mobile/android/app/src/main/res/**`); there are no custom branded assets.
 - Auth flow (mobile-client token-in-body mode, see §5 "Mobile client:
   token-based variant"), responsive schedule/calendar views (phone-width
   agenda layouts on the pages a field user needs on shift), and push
@@ -1541,14 +1546,14 @@ scripts already documented above):
   - **Bundle Identifier**: already set from the scaffold to `com.staffscheduler.app` — must
     match the App ID registered in the Apple Developer portal,
   - **Provisioning Profile**: Xcode's "Automatically manage signing" generates and
-    refreshes this from the selected Team; manual profile management is only needed for
-    push-notification or other capability-gated profiles, neither of which this app uses
-    yet.
+    refreshes this from the selected Team, capability-gated profiles included. The Xcode
+    project ships without an entitlements file, so the Push Notifications capability that
+    APNs delivery needs (§7c) is not enabled in it; it is added under **Signing &
+    Capabilities** before an iOS build can register for native push.
 
 **App store metadata**: draft listing copy, category suggestions, and a screenshot
 checklist live in `mobile/store-listing/README.md` — plain text/documentation, not
-generated binary assets, ready to paste into App Store Connect / Play Console once a real
-submission is prepared.
+generated binary assets, ready to paste into App Store Connect / Play Console.
 
 ---
 
@@ -1923,6 +1928,12 @@ override:
   tooling gets a host port back through the dev override, and production admin
   access goes through the `dev`-profile phpMyAdmin or a temporary, explicit port
   forward — the database is never exposed to the host by default.
+- **Migrations run as the application user**, not root. They create triggers, which
+  MySQL refuses to a user without `SUPER` while the binary log is on, so
+  `mysql/conf.d/custom.cnf` sets `log_bin_trust_function_creators`. The server
+  holds only this application's database, whose user owns every trigger in it. A
+  separate migration account was rejected: a second credential to manage, holding
+  a server-wide privilege.
 - **`caching_sha2_password`.** MySQL uses its 8.x default authentication plugin;
   the legacy `mysql_native_password` (disabled by default in 8.4, removed in
   MySQL 9) is not used. Both the backend driver (`mysql2`) and the migration
@@ -1936,6 +1947,40 @@ override:
   upgrade, change every occurrence in one pull request and let CI run the
   migration round-trip, integration suite and backup-restore job on it. The 9.x
   innovation line was rejected: each release is supported only until the next.
+
+### HTTPS
+
+The stack listens on plain HTTP and does not redirect. TLS ends at a proxy you
+run in front of the frontend, which holds the certificate and redirects HTTP to
+HTTPS. HTTPS is required for anyone but the host itself: the session cookies are
+`Secure` in production, and browsers make an exception only for `localhost`.
+
+With [Caddy](https://caddyserver.com/) on the same host, which obtains the
+certificate and does the redirect on its own:
+
+```text
+app.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+and in `.env`:
+
+```env
+FRONTEND_PORT=127.0.0.1:3000          # reachable only through the TLS proxy
+CORS_ORIGIN=https://app.example.com
+TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
+```
+
+Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
+nginx and `backend-lb` pass the first on to the backend, which needs it to build
+an `https` callback address for single sign-on.
+
+The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
+nginx configurations overwrote that header with their own `http`, so in
+production every API call was redirected, with or without TLS in front (#924).
+The backend cannot tell whether a deployment has TLS at all, so the redirect
+belongs to the proxy that does.
 
 ### Hardware-aware defaults
 
@@ -2297,7 +2342,7 @@ The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former
 | JWT in httpOnly cookie + JTI blacklist | The cookie prevents XSS from stealing the token. The `jti` claim in each token enables server-side revocation on logout through a blacklist in the shared cache store: Redis when reachable, so revocation holds across replicas and restarts, with an in-process map as the single-instance fallback. A lookup consults both stores, so a revocation written to memory during a Redis outage is still honoured on that instance after Redis recovers; on other replicas, or after a restart, the token stays valid for the rest of its lifetime (≤ `JWT_EXPIRES_IN`). Failing closed on a Redis error was rejected because it turns every Redis outage into an authentication outage. Redis runs with `--maxmemory-policy noeviction` because an LRU policy would evict revocations and BullMQ jobs under memory pressure (#979). |
 | Auth cookie is `SameSite=Strict` | The SPA's HTML shell is public and all authenticated calls are same-site fetches, so Strict costs nothing and closes the residual CSRF window Lax leaves for top-level GET navigations. |
 | Single MySQL pool per process | `src/index.ts` reuses the pool owned by the `database` singleton (`config/database.ts`) instead of creating a second one, so the configured `DB_POOL_LIMIT` is the real ceiling against MySQL. |
-| Working-time limits live on an effective-dated employment contract | A contract is a shared, named bundle of limits (`employment_contracts`) associated with a person over a period (`user_employment_contracts`). Previously they were columns on `user_preferences`: unshareable, so each person's limits were retyped and drifted independently; undated, so moving to part-time overwrote the value and last month's schedule appeared to violate a limit that did not apply then; and incomplete, since the daily cap was not stored at all — the engines invented `max(8, weekly/5)`, a formula appearing in no contract and no documentation as a decision, yet enforced as a hard constraint. A dedicated entity rather than a `policies` scope because `policies` has no validity period, and effective dating is the whole point. When a schedule period spans a contract change the optimizer takes the **most restrictive** limit in force at any point in it: conservative in the direction that matters, since it can under-schedule someone whose limits rose but never produces a schedule breaching a limit that applied while it ran. Per-shift resolution is the eventual answer and is deliberately not built first, because it makes limits vary per shift and reshapes the problem format both engines agree on. |
+| Working-time limits live on an effective-dated employment contract | A contract is a shared, named bundle of limits (`employment_contracts`) associated with a person over a period (`user_employment_contracts`). Previously they were columns on `user_preferences`: unshareable, so each person's limits were retyped and drifted independently; undated, so moving to part-time overwrote the value and last month's schedule appeared to violate a limit that did not apply then; and incomplete, since the daily cap was not stored at all — the engines invented `max(8, weekly/5)`, a formula appearing in no contract and no documentation as a decision, yet enforced as a hard constraint. A dedicated entity rather than a `policies` scope because `policies` has no validity period, and effective dating is the whole point. When a schedule period spans a contract change the optimizer takes the **most restrictive** limit in force at any point in it: conservative in the direction that matters, since it can under-schedule someone whose limits rose but never produces a schedule breaching a limit that applied while it ran. Per-shift resolution is not implemented: it would make limits vary per shift and reshape the problem format both engines agree on. |
 | Equity carries a deviation from the team average, not a raw count | Weekend and night loads were counted per solve, so someone who worked every weekend in March started April level with a colleague who worked none. Carrying raw totals fixes that and creates a worse problem: a person who joined mid-period appears never to have worked a weekend and is chosen for the next ones until they "catch up", which is a penalty for having been hired later. A deviation puts a new joiner at zero — neither owed nor owing. The average is taken over **the candidates of this solve**, not the whole organization, because the comparison that means anything is with the people the solver is choosing between; averaging across departments would compare a ward with an office. Carried values are normalised to be non-negative, which changes nothing the solver optimises (`max − min` is invariant under adding the same constant to every load) and spares both engines a negative lower bound on every load variable. |
 | Labour cost is the lowest objective level, never a weight | `hourly_rate` reaches the CP-SAT engine as the last of four lexicographic levels (MEDIUM > DISRUPTION > SOFT > COST, §6): it can only choose between plans already tied on coverage, disruption, preferences and fairness. It was first kept out of the objective entirely, because a cost term makes the solver systematically prefer cheaper staff and pay correlates with seniority, age and tenure — indirect discrimination by a system nobody reads as a pay decision. That objection holds against a **weighted** term, where "all else equal, pick the cheaper" happens often and lands on the same people every time; as a strict tie-breaker below fairness it cannot trade a person's equity for money. A hard budget ceiling stays rejected: under a tight budget coverage collapses and the solver ends up deciding which shifts go unstaffed, a service decision disguised as a technical constraint. The greedy engine does not read cost at all. |
 | A schedule continues from ONE chosen predecessor, not from every other schedule | The boundary read used to take every other schedule within ±14 days and filter on the *assignment's* status, never the *schedule's* — so drafts and archived generations counted as though they had happened. A planner comparing candidate generations for a period had all of them read at once: one person appeared to be working several overlapping sets of shifts, their consecutive-days and weekly-hours history at the boundary was inflated by however many existed, and the new month was constrained by work that will never happen, since at most one of them can be published. Now: every other schedule except the same department's drafts — the competing generations — plus the explicitly chosen predecessor whatever its status, since a planner who names a draft means it. The exclusion was first written as "published only" and that was too wide (#963): another department's draft is a second unit planning the same person, not a competing version of this period, and an archived schedule that was ever published is a period that happened; both are counted by ComplianceEngine, which judges the generated schedule afterwards. A same-department archived schedule that was never published is a discarded draft and stays excluded with the drafts. `previous_schedule_id` is a column and not an inferred rule because the inference (latest published schedule for the department ending before this one) is right in the ordinary case and cannot settle the case it exists for; NULL therefore means "resolve the default", not "no predecessor". The candidate list deliberately includes archived schedules — an abandoned generation is precisely what the choice may be between — and flags which one the default would pick, so the UI never re-derives the rule. |
@@ -2312,7 +2357,7 @@ The frontend build tooling is Vite (`vite` + `@vitejs/plugin-react`); the former
 | Module state is cached, invalidated by pub/sub and bounded by a TTL | Module state changes infrequently, so a per-request DB lookup for a static flag is wasteful. `setEnabled` publishes an invalidation over Redis so every replica drops its copy at once, and a 30-second TTL bounds the damage if that message is ever missed; without Redis the TTL alone applies. |
 | `AuditLogService.write` swallows errors | An audit write failure must never block a business operation. The audit log is observability, not a transaction requirement. |
 | `WITH RECURSIVE` CTE for org-unit subtrees | Fetches the entire subtree in one query. No N+1. Depth is bounded by the org tree (typically < 10 levels). |
-| `approval_matrix` preserved alongside `approval_workflows`, but `ApprovalMatrixService.resolve()` has no remaining callers | The migration of `PolicyExceptionService` onto `approval_workflows`/`pending_approvals` (matching the other request types) removed the last caller that used the matrix as its ENTIRE approval mechanism. `EmployeeLoanService`'s and `PolicyExceptionService`'s one remaining use — a creation-time "does the actor auto-approve their own request" check — turned out to be answering a question `ApprovalEngineService.resolveApprover` already had the pieces to answer, just not in the shape a caller about to INSERT its entity needed (that method discards which step resolved to whom once every step auto-approves, since its contract is "who's the first REAL approver"). `resolveFirstStepAutoApprove(changeType, ctx)` gives both facts for step one specifically, sourced from the same workflow the request is about to be attached to — so both services now decide auto-approval from `approval_workflows`/`approval_steps.auto_approve_for_owner` directly, with no `ApprovalMatrixService` dependency left in either. The matrix table, `ApprovalMatrixService`, and the admin CRUD on `policies.ts` (`GET`/`PUT /policies/approval-matrix`) are unchanged: an admin UI (`Policies.tsx`) still edits the table, and no route or service resolves through it for a real decision anymore — dropping the table needs that UI reworked first, not a data-layer change alone. |
+| `approval_matrix` preserved alongside `approval_workflows`, but `ApprovalMatrixService.resolve()` has no remaining callers | The migration of `PolicyExceptionService` onto `approval_workflows`/`pending_approvals` (matching the other request types) removed the last caller that used the matrix as its ENTIRE approval mechanism. `EmployeeLoanService`'s and `PolicyExceptionService`'s one remaining use — a creation-time "does the actor auto-approve their own request" check — turned out to be answering a question `ApprovalEngineService.resolveApprover` already had the pieces to answer, just not in the shape a caller about to INSERT its entity needed (that method discards which step resolved to whom once every step auto-approves, since its contract is "who's the first REAL approver"). `resolveFirstStepAutoApprove(changeType, ctx)` gives both facts for step one specifically, sourced from the same workflow the request is about to be attached to — so both services now decide auto-approval from `approval_workflows`/`approval_steps.auto_approve_for_owner` directly, with no `ApprovalMatrixService` dependency left in either. The matrix table, `ApprovalMatrixService`, and the admin CRUD on `policies.ts` (`GET`/`PUT /policies/approval-matrix`) are unchanged: an admin UI (`Policies.tsx`) still edits the table, and no route or service resolves through it for a real decision anymore — because that UI still writes to the table, it cannot be dropped by a data-layer change alone. |
 | Deliberate major-version holds: helmet 7, jest 29, dotenv 16 | All are actively maintained with zero known vulnerabilities (`npm audit` gate in CI). Their next majors are API-breaking with no security payoff today; upgrades should be dedicated PRs, not drive-by bumps. Express was migrated to 5 (#318) once its predecessor entered security-only maintenance; ESLint was EOL on v8 and has been migrated to v9 flat config. |
 | Approving an employee loan makes the person schedulable in the destination unit, via `departments.org_unit_id` | `EmployeeLoanService.isOnLoan()` had zero production callers: approving a loan changed only the loan row's own status, never who the optimizer or the manual-assignment picker considered. Loans are scoped to `org_units`; scheduling is scoped to `departments`, a separate hierarchy bridged only by the optional `departments.org_unit_id` FK. `AutoScheduleService.generate` (both engines share this candidate pool) and `AssignmentOrchestrator.getAvailableEmployeesForShift` now widen their `user_departments` membership query with an OR against `EmployeeLoanService.listLoanedInUserIds()` for the department's bridged org unit and the relevant date range — a `LEFT JOIN` rather than the previous `INNER JOIN`, since a loaned-in person may have no `user_departments` row at all. The unavailability and cross-schedule-conflict reads that follow were switched from a fresh `user_departments` subquery to the already-resolved candidate id list, so a loaned-in person's existing commitments are respected exactly like a permanent member's — otherwise they would look free when they were not. A department with no `org_unit_id` bridge degrades to the plain department-only pool, so an installation that never linked the two hierarchies sees no behavior change. `OrgUnitService.listMembersDetailed` separately appends loaned-in staff to the destination unit's roster, flagged `onLoan: true` rather than `isPrimary`, since a manager borrowing someone for two weeks plausibly wants to see them on the roster and real membership is a different, stronger fact than a loan. |
 | Multi-tenancy (F13) scaffolding was removed, not completed | `initial_schema.sql` created a `tenants` table and `resolveTenant` validated an `X-Tenant-Id` header against it, but no other table ever gained a `tenant_id` column and no service ever filtered by tenant — the header validated against a real row while isolating nothing, the worst of both states: implied contract, no actual isolation (#294). This deployment is single-tenant. `20260722070317_drop_tenants_scaffolding.sql` drops the table (`resolveTenant` was deleted in the same change); its `migrate:down` recreates the table exactly as `initial_schema.sql` did, so the decision is reversible without editing either migration. `initial_schema.sql` itself is left as originally merged — its "all tenant-scoped tables should carry a `tenant_id` FK" comment is now a historical record of the abandoned plan, not a live contract; migrations are a log, not documentation to keep current. Multi-tenant isolation, if ever needed, is new work from scratch (a real `tenant_id` FK on every scoped table, systematic filtering, isolation tests) rather than a resumption of this scaffolding, which never isolated anything even while present. |
@@ -2548,6 +2593,18 @@ NODE_ENV=test npm run sim:campaign   # many simulations, each on a freshly creat
 Knobs (all on the CLI, so large runs can execute elsewhere): `--employees`/`--department` or `--departments="Name:count,..."`, `--requestsMin`/`--requestsMax` (per employee per round), `--rounds`, `--periodDays`, `--seed`, `--concurrency`, `--adminEmail`/`--adminPassword` (the bootstrap administrator; the demo seed's by default). `NODE_ENV=test` is required, and the run trusts one proxy hop so each actor's `X-Forwarded-For` address keys the login limiter (see `simEnv.ts`).
 
 - `sim:campaign` fans out N runs over parallel lanes. Each run derives its org structure, pacing, and approval-authorization model deterministically from `--baseSeed`, and gets a fresh per-lane database (drop, re-create, schema init, demo seed). Requires root credentials via `DB_ROOT_PASSWORD` (or `MYSQL_ROOT_PASSWORD`). Results land in `backend/scripts/simulation/output/campaign-<timestamp>/` (`run-XX.log` per run plus `summary.log`); the exit code is non-zero if any run reports a verification failure.
+
+### Load, concurrency and chaos harness
+
+The simulation above calls services in-process; `backend/benchmarks/load/` exercises the deployed shape instead — the backend image behind the load balancer, MySQL and Redis — over HTTP:
+
+```bash
+backend/benchmarks/load/run.sh load    # N concurrent sessions (admin, managers, employees of the demo seed)
+backend/benchmarks/load/run.sh race    # many concurrent POST /assignments for one person (#829)
+backend/benchmarks/load/run.sh chaos   # MySQL, Redis and one backend replica stopped and restarted mid-load
+```
+
+Each run records per-request latency and outcome (k6), reports throughput, exact latency percentiles and error rates per operation group, and afterwards checks MySQL for double bookings, validator violations, approvals decided twice and lost writes, against a baseline taken after seeding. It runs on Docker Compose by default and on Singularity/Apptainer instances (`LOAD_DRIVER=instances`) where there is no Docker daemon. How every figure is measured is in `backend/benchmarks/load/methodology.md`.
 
 ---
 

@@ -72,6 +72,20 @@ export function useEmployeesQuery(search: string, department: string, enabled = 
   });
 }
 
+/**
+ * Everyone the caller may see, or the members of one department. For pickers
+ * and member lists, which the paged list above would cut off. shortcut: the
+ * server stops at 1000 people, make the pickers search on the server when an
+ * organization outgrows that.
+ */
+export function usePeopleQuery(departmentId?: number) {
+  return useQuery({
+    queryKey: [...employeeKeys.all, 'people', departmentId ?? null],
+    queryFn: async () =>
+      (await employeeService.getEmployees({ department: departmentId?.toString() })).data ?? [],
+  });
+}
+
 /** Departments for the employee form's dropdown. Non-critical: failure is tolerated by callers. */
 export function useDepartmentsQuery() {
   return useQuery({

@@ -37,6 +37,11 @@ jest.mock('../../services/orgService', () => ({
   cancelLoan: (...args: unknown[]) => mockCancelLoan(...args),
 }));
 
+jest.mock('../../services/employeeService', () => ({
+  __esModule: true,
+  getEmployees: () => Promise.resolve({ success: true, data: [] }),
+}));
+
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 1, email: 'admin@x', role: 'admin', permissions: ['org_unit.manage', 'org_unit.read'] },
@@ -47,10 +52,18 @@ const OrgManagement = require('./OrgManagement').default;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
+const createUnit = async (name: string) => {
+  const open = await screen.findByRole('button', { name: 'New unit' });
+  await waitFor(() => expect(open).toBeEnabled());
+  await userEvent.click(open);
+  await userEvent.type(screen.getByLabelText('Unit name'), name);
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+};
+
 describe('<OrgManagement />', () => {
   beforeEach(() => {
     mockListUnits.mockResolvedValue(ok([{ id: 10, name: 'ER', parentId: null, managerUserId: 1 }]));
-    mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', children: [], isActive: true }]));
+    mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', managerUserId: 1, children: [], isActive: true }]));
     mockListLoans.mockResolvedValue(
       ok([
         {
@@ -91,11 +104,11 @@ describe('<OrgManagement />', () => {
     expect(await screen.findByRole('heading', { name: /^organization$/i })).toBeInTheDocument();
 
     // Tree: create unit
-    await userEvent.type(await screen.findByPlaceholderText(/unit name/i), 'ICU');
-    await userEvent.click(screen.getByRole('button', { name: /create/i }));
+    await createUnit('ICU');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockCreateUnit).toHaveBeenCalled();
 
-    // Tree: delete unit — now uses ConfirmModal, so click Delete then Confirm
+    // Tree: delete unit, confirmed in the dialog
     const treeTable = screen.getByRole('table');
     const treeRow = within(treeTable)
       .getAllByRole('row')
@@ -103,9 +116,7 @@ describe('<OrgManagement />', () => {
     expect(treeRow).toBeTruthy();
     const deleteBtn = within(treeRow as HTMLElement).getByRole('button', { name: /delete/i });
     await userEvent.click(deleteBtn);
-    // ConfirmModal should appear; click the confirm (danger) button
-    const confirmBtn = await screen.findByRole('button', { name: /^confirm$/i });
-    await userEvent.click(confirmBtn);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteUnit).toHaveBeenCalled();
 
     // Members: switch tab, select unit, add member, set primary, remove
@@ -154,18 +165,9 @@ describe('<OrgManagement />', () => {
     expect(mockCancelLoan).toHaveBeenCalled();
   });
 
-  /**
-   * #561: OrgManagement's own cache (orgKeys.units) and the OrgChart page's
-   * cache (orgKeys.tree) both hold the unit hierarchy, independently keyed.
-   * Editing the structure here used to invalidate only orgKeys.units, leaving
-   * OrgChart showing the pre-edit tree. Spies directly on invalidateQueries
-   * rather than on a refetch, since the page under test never mounts
-   * useOrgTreeQuery itself — the two hooks share `getTree()` as part of their
-   * queryFn, so watching refetch counts would not distinguish "the cache
-   * OrgChart reads was invalidated" from "orgKeys.units' own queryFn happens
-   * to also call getTree()".
-   */
-  it('invalidates the OrgChart page cache (orgKeys.tree) as well as its own when a unit is created', async () => {
+  // #561: OrgChart reads the hierarchy from its own key, orgKeys.tree, which used
+  // to be left stale. Every org key shares the prefix invalidated here.
+  it("invalidates every org query, OrgChart's tree included, when a unit is created", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const invalidateSpy = jest.spyOn(client, 'invalidateQueries');
 
@@ -176,13 +178,9 @@ describe('<OrgManagement />', () => {
     );
     expect(await screen.findByRole('heading', { name: /^organization$/i })).toBeInTheDocument();
 
-    await userEvent.type(await screen.findByPlaceholderText(/unit name/i), 'ICU');
-    await userEvent.click(screen.getByRole('button', { name: /create/i }));
+    await createUnit('ICU');
 
     await waitFor(() => expect(mockCreateUnit).toHaveBeenCalled());
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalled());
-    const invalidatedKeys = invalidateSpy.mock.calls.map((call) => call[0]?.queryKey);
-    expect(invalidatedKeys).toContainEqual(orgKeys.units);
-    expect(invalidatedKeys).toContainEqual(orgKeys.tree);
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: orgKeys.all }));
   });
 });
