@@ -1110,6 +1110,8 @@ Core requests skip the data of a module that is off (`moduleEnabledSql`): a cloc
 
 `authorizationMatrix.ts` names the module of each operation. Its suite fails when a route's guard differs from the table, when a seeded module guards nothing, or when an operation answers anything but 404 while its module is off.
 
+The interface asks `GET /api/modules/enabled`, open to every signed-in user, which modules are on for the caller. The menu, the tabs and the panels of a module that is off are hidden and make no request, and the address of such a page redirects to the dashboard like an unknown one. A page belongs to a module through `module` in `frontend/src/routes.ts`; inside a page use `useEnabledModules()`.
+
 Admin API: `GET /api/modules`, `PUT /api/modules/:code` (requires `settings.manage`).
 
 The module-state cache is shared across replicas: a change publishes an invalidation over Redis and a 30-second TTL bounds staleness if the message is missed (`services/moduleCache.ts`).
@@ -2272,7 +2274,8 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
    mutations that invalidate the relevant key) rather than hand-written loading/error
    state in the component. Service modules call the generated typed client
    (`src/api/client`) where the endpoint exists in the OpenAPI spec.
-3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it. The
+3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it, and with `module` when
+   it belongs to an optional module. The
    router and the sidebar both read that table. Gate each control on the code its
    endpoint requires with `can(user, 'code')` from `src/utils/permissions.ts`.
 4. Reuse the contract types: import request/response shapes from

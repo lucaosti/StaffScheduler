@@ -48,6 +48,11 @@ jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
 }));
 
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
 const OrgManagement = require('./OrgManagement').default;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
@@ -63,6 +68,7 @@ const createUnit = async (name: string) => {
 describe('<OrgManagement />', () => {
   beforeEach(() => {
     mockPermissions = ALL_CODES;
+    mockModules = ['loans'];
     mockListUnits.mockResolvedValue(ok([{ id: 10, name: 'ER', parentId: null, managerUserId: 1 }]));
     mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', managerUserId: 1, children: [], isActive: true }]));
     mockListLoans.mockResolvedValue(
@@ -98,6 +104,15 @@ describe('<OrgManagement />', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('has no loans tab and asks for no loans while the module is off', async () => {
+    mockModules = [];
+    mockListLoans.mockClear();
+    render(<OrgManagement />);
+    expect(await screen.findByRole('button', { name: 'Departments' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /loans/i })).not.toBeInTheDocument();
+    expect(mockListLoans).not.toHaveBeenCalled();
   });
 
   it('covers tree, members, and loans actions', async () => {

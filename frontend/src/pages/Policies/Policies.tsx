@@ -6,7 +6,7 @@
  *     Renders PolicyList; its handlers and form state live in usePolicyActions.
  *   - Exceptions: filterable inbox of derogations; managers can approve/reject,
  *     requesters can cancel pending ones. Renders ExceptionList; its handlers
- *     live in useExceptionActions.
+ *     live in useExceptionActions. Shown only while its module is on.
  *
  * The error banner and confirm modal are shared across tabs and stay here.
  *
@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { policiesKey, usePoliciesPageData } from '../../hooks/usePolicies';
+import { useEnabledModules } from '../../hooks/useModules';
 import PolicyList from '../Policies/PolicyList';
 import ExceptionList from '../Policies/ExceptionList';
 import { usePolicyActions } from './usePolicyActions';
@@ -45,6 +46,7 @@ const Policies: React.FC = () => {
   const canDecide = can(user, 'policy.approve');
   const canNameOthers = can(user, 'assignment.manage');
   const isAdmin = can(user, 'settings.manage');
+  const exceptionsOn = useEnabledModules().isModuleOn('policy_exceptions');
 
   const [activeTab, setActiveTab] = useState<Tab>('policies');
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +56,7 @@ const Policies: React.FC = () => {
   // Server state via one composite query; the action hooks below keep calling
   // refresh(), which invalidates the cached page data so all three
   // lists reload together.
-  const pageQuery = usePoliciesPageData();
+  const pageQuery = usePoliciesPageData(exceptionsOn);
   const policies = pageQuery.data?.policies ?? [];
   const exceptions = pageQuery.data?.exceptions ?? [];
   const presets = pageQuery.data?.presets ?? [];
@@ -85,14 +87,16 @@ const Policies: React.FC = () => {
             {t('policies.tabs.policies')}
           </button>
         </li>
-        <li className="nav-item">
-          <button
-            className={`nav-link ${activeTab === 'exceptions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('exceptions')}
-          >
-            {t('policies.tabs.exceptions')}
-          </button>
-        </li>
+        {exceptionsOn && (
+          <li className="nav-item">
+            <button
+              className={`nav-link ${activeTab === 'exceptions' ? 'active' : ''}`}
+              onClick={() => setActiveTab('exceptions')}
+            >
+              {t('policies.tabs.exceptions')}
+            </button>
+          </li>
+        )}
       </ul>
 
       {activeTab === 'policies' && canManage && presets.length > 0 && (
@@ -145,7 +149,7 @@ const Policies: React.FC = () => {
         />
       )}
 
-      {activeTab === 'exceptions' && (
+      {activeTab === 'exceptions' && exceptionsOn && (
         <ExceptionList
           exceptions={exceptions}
           policies={policies}

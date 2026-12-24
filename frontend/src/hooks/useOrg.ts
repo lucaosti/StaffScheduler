@@ -128,9 +128,10 @@ export function useOrgUnitMembersQuery(unitId: number | null) {
 }
 
 /** All employee loans (the loans inbox). */
-export function useOrgLoansQuery() {
+export function useOrgLoansQuery(enabled: boolean) {
   return useQuery({
     queryKey: orgKeys.loans,
+    enabled,
     queryFn: async (): Promise<EmployeeLoan[]> => {
       const res = await listLoans();
       return res.data ?? [];

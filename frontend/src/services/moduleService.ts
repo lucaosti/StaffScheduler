@@ -25,6 +25,9 @@ type OrgOverrideBody =
 export const listModules = (): Promise<ApiResponse<Module[]>> =>
   apiClient.get<Module[], '/modules'>('/modules');
 
+export const listEnabledModules = (): Promise<ApiResponse<string[]>> =>
+  apiClient.get<string[], '/modules/enabled'>('/modules/enabled');
+
 export const listModulesForOrg = (org: string): Promise<ApiResponse<ModuleWithOrgOverride[]>> =>
   apiClient.get<ModuleWithOrgOverride[], '/modules/org/{org}'>('/modules/org/{org}', {
     params: { org },

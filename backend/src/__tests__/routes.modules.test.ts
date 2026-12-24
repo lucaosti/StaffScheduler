@@ -8,6 +8,7 @@
  *
  * Endpoints covered:
  *   GET  /api/modules           — list all modules (requires settings.manage)
+ *   GET  /api/modules/enabled   — codes of the modules on for the caller (any signed-in user)
  *   PUT  /api/modules/:code     — enable / disable a module (requires settings.manage)
  *
  * @author Luca Ostinelli
@@ -341,5 +342,18 @@ describe('modules router DELETE /:code/org/:org', () => {
 
     const res = await request(mountApp()).delete('/api/modules/attendance/org/acme');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /api/modules/enabled', () => {
+  it('answers a caller without settings.manage', async () => {
+    currentUser = { id: 2, role: 'employee', email: 'employee@example.com' };
+    (ModuleService.prototype.listEnabled as jest.Mock) = jest.fn().mockResolvedValue(['loans']);
+
+    const res = await request(mountApp()).get('/api/modules/enabled');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(['loans']);
+    expect(ModuleService.prototype.listEnabled).toHaveBeenCalledWith(null);
   });
 });

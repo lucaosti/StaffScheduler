@@ -5915,6 +5915,23 @@
         }
       }
     },
+    "/modules/enabled": {
+      "get": {
+        "tags": [
+          "Modules"
+        ],
+        "summary": "List the codes of the modules that are on for the caller",
+        "description": "Any signed-in user. The caller's organization override wins over the global switch.",
+        "responses": {
+          "200": {
+            "description": "Module codes."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/modules/{code}": {
       "put": {
         "tags": [

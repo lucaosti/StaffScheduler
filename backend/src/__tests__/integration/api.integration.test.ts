@@ -368,6 +368,7 @@ describe('every fixture-free GET runs against the real schema', () => {
     '/skills',
     '/skills?activeOnly=true',
     '/modules',
+    '/modules/enabled',
     '/notifications',
     '/notifications/unread-count',
     '/on-call/me',

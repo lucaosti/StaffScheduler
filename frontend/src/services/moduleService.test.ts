@@ -6,6 +6,7 @@
 
 import { ApiError } from './apiUtils';
 import {
+  listEnabledModules,
   listModules,
   listModulesForOrg,
   setModuleEnabled,
@@ -46,6 +47,13 @@ describe('listModules', () => {
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(500, 'INTERNAL_ERROR', 'boom'));
     await expect(listModules()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('listEnabledModules', () => {
+  it('GETs /modules/enabled', async () => {
+    await listEnabledModules();
+    expect(fetchMock().mock.calls[0][0]).toMatch(/\/modules\/enabled$/);
   });
 });
 
