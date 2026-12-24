@@ -13,6 +13,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, NotFoundError } from '../errors';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { logger } from '../config/logger';
 import { policyKeysFor } from '../schemas';
 
@@ -104,8 +105,9 @@ export class PolicyService {
   async list(activeOnly = false): Promise<Policy[]> {
     const where = activeOnly ? ' WHERE is_active = 1' : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policies${where} ORDER BY scope_type ASC, policy_key ASC LIMIT 500`
+      `SELECT * FROM policies${where} ORDER BY scope_type ASC, policy_key ASC ${UNPAGINATED_LIMIT}`
     );
+    assertNotCut(rows, 'policies');
     return rows.map(mapRow);
   }
 

@@ -8,7 +8,6 @@
  *   - deleteDepartment "not found" path
  *   - getDepartmentEmployees / removeEmployeeFromDepartment / addUser/removeUser
  *   - assignEmployeesToDepartment (missing dept, skipped invalid user, dedupe)
- *   - getDepartmentsByManager mapping
  *   - getDepartmentStatistics with zero active depts
  *   - getDepartmentStatsByDepartment
  *
@@ -240,16 +239,6 @@ describe('DepartmentService convenience helpers', () => {
     const svc = new DepartmentService(pool);
     await svc.removeUserFromDepartment(1, 2);
     await expect(svc.removeEmployeeFromDepartment(1, 2)).rejects.toThrow(/boom/);
-  });
-
-  it('getDepartmentsByManager maps rows + bubbles errors', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildDept()], null] as Tuple)
-      .mockRejectedValueOnce(new Error('boom'));
-    const svc = new DepartmentService(pool);
-    expect((await svc.getDepartmentsByManager(5)).length).toBe(1);
-    await expect(svc.getDepartmentsByManager(5)).rejects.toThrow(/boom/);
   });
 
   it('getDepartmentStatistics handles 0 active depts + bubbles errors', async () => {

@@ -18,6 +18,7 @@ jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => 
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+  noticeDeclined: async () => undefined,
 }));
 
 jest.mock('../services/ComplianceEngine', () => ({
@@ -412,7 +413,7 @@ describe('AssignmentService read paths', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([[assignmentRow()], null] as Tuple);
     const svc = new AssignmentService(pool);
-    expect((await svc.getAssignmentsByUser(7, 'pending')).length).toBe(1);
+    expect((await svc.getAssignmentsByUser(7, { status: 'pending' })).length).toBe(1);
     expect((await svc.getAssignmentsByShift(10, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1, 'pending')).length).toBe(1);
     expect((await svc.getAssignmentsByDepartment(1)).length).toBe(1);

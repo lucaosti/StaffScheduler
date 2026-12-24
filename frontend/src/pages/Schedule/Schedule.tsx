@@ -21,7 +21,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { useSchedulePageData, useScheduleShifts } from '../../hooks/useSchedulePage';
+import { useSchedulePageData, useScheduleShifts, type ScheduleShift } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
@@ -31,6 +31,7 @@ import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
 import ReplanReviewModal from '../Schedule/ReplanReviewModal';
 import WeekView from '../Schedule/WeekView';
 import MonthView from '../Schedule/MonthView';
+import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import StatsBadge from '../Schedule/StatsBadge';
 import { useScheduleActions } from '../Schedule/useScheduleActions';
 import QueryState from '../../components/QueryState';
@@ -77,6 +78,7 @@ const Schedule: React.FC = () => {
 
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
+  const [staffingShift, setStaffingShift] = useState<ScheduleShift | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState('');
 
   const formatDate = (date: Date) =>
@@ -235,6 +237,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('prev')}
+              aria-label={t(viewMode === 'week' ? 'schedule.previousWeek' : 'schedule.previousMonth')}
             >
               <i className="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
@@ -247,6 +250,7 @@ const Schedule: React.FC = () => {
               className="btn btn-outline-secondary"
               type="button"
               onClick={() => navigateWeek('next')}
+              aria-label={t(viewMode === 'week' ? 'schedule.nextWeek' : 'schedule.nextMonth')}
             >
               <i className="bi bi-chevron-right" aria-hidden="true"></i>
             </button>
@@ -291,7 +295,7 @@ const Schedule: React.FC = () => {
             isNarrow={isNarrow}
             weekDates={weekDates}
             weekShifts={weekShifts}
-            canAssign={canAssign}
+            onAssign={canAssign ? setStaffingShift : undefined}
             formatDate={formatDate}
           />
         </QueryState>
@@ -326,6 +330,14 @@ const Schedule: React.FC = () => {
           />
         </div>
       </div>
+
+      {staffingShift && (
+        <ShiftStaffingModal
+          shift={staffingShift}
+          canManage={openSchedules.some((schedule) => schedule.id === staffingShift.scheduleId)}
+          onClose={() => setStaffingShift(null)}
+        />
+      )}
 
       <CreateScheduleModal
         show={actions.showCreateModal}

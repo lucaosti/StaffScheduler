@@ -272,7 +272,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/employees/export', { format: 'csv' }), 'employee.export');
   ok(await c.put(`/employees/${someone.userId}`, { position: '[SIM] senior' }), 'employee.update');
   ok(await c.get(`/directory/users/${someone.userId}`), 'directory.get');
-  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42' }] }), 'directory.fields');
+  ok(await c.put(`/directory/users/${someone.userId}/fields`, { fields: [{ key: 'sim_locker', value: 'L-42', isPublic: true }] }), 'directory.fields');
   state.disposable.push(['DELETE', `/directory/users/${someone.userId}/fields/sim_locker`]);
   ok(await c.get(`/directory/users/${someone.userId}/vcard`), 'directory.vcard');
   ok(await c.get('/directory/vcard.vcf', { ids: `${someone.userId},${dept.head.userId}` }), 'directory.vcards');

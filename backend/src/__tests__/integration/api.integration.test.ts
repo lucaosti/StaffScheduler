@@ -426,6 +426,22 @@ describe('directory and dashboard (real DB)', () => {
       expect(monthlyCost).toBe(160);
     });
   });
+
+  it('keeps a private field out of the vCard when it is saved again (#1186)', async () => {
+    const cookie = await authCookie();
+    const profile = `/api/v1/directory/users/${userId}`;
+    const save = (field: object) =>
+      request(app).put(`${profile}/fields`).set('Cookie', cookie).send({ fields: [field] });
+
+    expect((await save({ key: 'locker', value: 'first-value', isPublic: false })).status).toBe(200);
+    expect((await save({ key: 'locker', value: 'second-value' })).status).toBe(400);
+    const saved = await save({ key: 'locker', value: 'second-value', isPublic: false });
+    expect(saved.body.data.fields).toContainEqual({ key: 'locker', value: 'second-value', isPublic: false });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).not.toContain('second-value');
+
+    await save({ key: 'locker', value: 'second-value', isPublic: true });
+    expect((await request(app).get(`${profile}/vcard`).set('Cookie', cookie)).text).toContain('X-LOCKER:second-value');
+  });
 });
 
 /**
@@ -954,7 +970,7 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/employees/${u}/skills/${sk}` };
     } },
     // Directory fields
-    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest' }] } }) },
+    { name: 'PUT /directory/users/:id/fields', method: 'put', setup: async () => ({ path: `/directory/users/${await make.user()}/fields`, body: { fields: [{ key: 'nickname', value: 'itest', isPublic: false }] } }) },
     { name: 'DELETE /directory/users/:id/fields/:key', method: 'delete', setup: async () => {
       const u = await make.user();
       await admin.query(`INSERT INTO user_custom_fields (user_id, field_key, field_value, is_public) VALUES (?, 'nickname', 'x', 1)`, [u]);
@@ -1254,6 +1270,23 @@ describe('shift-swap and import run against the real schema', () => {
     const req = request(app)[method](`/api/v1${path}`).set('Cookie', cookie);
     return body === undefined ? req : req.send(body);
   };
+
+  it('lists the requests for shifts in a range of dates (#1215)', async () => {
+    const id = await fileSwap();
+    const [[{ before, day, after }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT CAST(CURDATE() + INTERVAL 1 DAY AS CHAR) AS 'before', CAST(CURDATE() + INTERVAL 2 DAY AS CHAR) AS day,
+              CAST(CURDATE() + INTERVAL 3 DAY AS CHAR) AS 'after'`
+    );
+    const lists = async (query: string): Promise<boolean> => {
+      const res = await request(app).get(`/api/v1/shift-swap?${query}`).set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.some((swap: { id: number }) => swap.id === id);
+    };
+    expect(await lists(`startDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${before}&endDate=${day}`)).toBe(true);
+    expect(await lists(`startDate=${after}`)).toBe(false);
+    expect(await lists(`endDate=${before}`)).toBe(false);
+  });
 
   interface SwapCase { name: string; run: () => Promise<request.Response>; }
 
@@ -1600,6 +1633,31 @@ describe('overnight shifts run against the real schema', () => {
       await admin.query(`UPDATE shift_skills SET min_proficiency = 2 WHERE shift_id = ?`, [shift]);
       expect(await isOffered(shift)).toBe(false);
     });
+  });
+});
+
+describe("a person's shifts within a range of dates (#1208)", () => {
+  it.each([
+    ['startDate=2046-07-02', ['2046-07-02', '2046-07-03']],
+    ['startDate=2046-07-01&endDate=2046-07-02', ['2046-07-01', '2046-07-02']],
+  ])('%s', async (query, days) => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const person = await insert(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Range', 'Person')`,
+      [`range-${days[0]}-${Date.now()}@example.com`]
+    );
+    for (const day of ['2046-07-01', '2046-07-02', '2046-07-03']) {
+      const shift = await insert(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         VALUES (?, ?, ?, '09:00', '17:00', 1, 2)`,
+        [scheduleId, departmentId, day]
+      );
+      await insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shift, person]);
+    }
+    const res = await request(app).get(`/api/v1/assignments/user/${person}?${query}`).set('Cookie', await authCookie());
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((a: { shiftDate: string }) => a.shiftDate.slice(0, 10))).toEqual(days);
   });
 });
 
@@ -3359,7 +3417,7 @@ describe('user-management authority (#809, #810)', () => {
     const put = await request(app)
       .put(`/api/v1/directory/users/${target.id}/fields`)
       .set('Cookie', cookie)
-      .send({ fields: [{ key: 'badge', value: 'x' }] });
+      .send({ fields: [{ key: 'badge', value: 'x', isPublic: false }] });
     expect(put.status).toBe(403);
     const del = await request(app).delete(`/api/v1/directory/users/${target.id}/fields/badge`).set('Cookie', cookie);
     expect(del.status).toBe(403);
@@ -4387,6 +4445,33 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     );
     return device.insertId;
   };
+
+  it('lists the records of a range of dates, and the open one whatever its date (#1215)', async () => {
+    const personId = await newPerson();
+    for (const [clockIn, clockOut] of [
+      ['2025-04-01 08:00:00', null],
+      ['2025-05-01 08:00:00', '2025-05-01 16:00:00'],
+      ['2025-06-01 08:00:00', '2025-06-01 16:00:00'],
+    ]) {
+      await admin.query(`INSERT INTO attendance_records (user_id, clock_in, clock_out) VALUES (?, ?, ?)`, [
+        personId,
+        clockIn,
+        clockOut,
+      ]);
+    }
+    const count = async (query: string): Promise<number> => {
+      const res = await request(app)
+        .get(`/api/v1/attendance?userId=${personId}&${query}`)
+        .set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.length;
+    };
+    expect(await count('startDate=2025-05-01')).toBe(2);
+    expect(await count('endDate=2025-05-01')).toBe(2);
+    expect(await count('startDate=2025-05-01&endDate=2025-05-01')).toBe(1);
+    expect(await count('open=true')).toBe(1);
+    expect(await count('open=true&startDate=2025-05-01')).toBe(0);
+  });
 
   it('leaves exactly one open record when eight clock-ins race for one user', async () => {
     // The open-record check and the INSERT are separate statements, so every
@@ -5504,16 +5589,34 @@ describe('status changes (#986)', () => {
     expect((await noticesOf(person)).map((n) => n.type)).toEqual(['schedule.published']);
   });
 
-  it('tells the manager when confirmed work is declined, not when an invitation is', async () => {
-    const invited = await makeAssignment('published', 'pending');
-    await send('patch', `/assignments/${invited.assignmentId}/decline`);
-    expect(await noticesOf(manager)).toEqual([]);
+  it('tells who plans a published shift when it is declined, pending or confirmed (#1207)', async () => {
+    const declinedOf = async (user: number) =>
+      (await admin.query<mysql.RowDataPacket[]>(
+        `SELECT body, link FROM notifications WHERE user_id = ? AND type = 'assignment.declined' ORDER BY id`,
+        [user]
+      ))[0];
+    const decline = async (schedule: string, assignment: string, planner = manager) => {
+      const { scheduleId, assignmentId } = await makeAssignment(schedule, assignment);
+      if (planner !== manager) {
+        await admin.query(
+          `UPDATE schedules sc JOIN departments d ON d.id = sc.department_id
+              SET sc.created_by = ?, d.manager_id = NULL WHERE sc.id = ?`,
+          [planner, scheduleId]
+        );
+      }
+      expect((await send('patch', `/assignments/${assignmentId}/decline`)).status).toBe(200);
+      const [[shift]] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM shifts WHERE schedule_id = ?', [scheduleId]);
+      return { body: 'Status Person, 2046-01-01 09:00–17:00.', link: `/shifts?staff=${shift.id}` };
+    };
 
-    const confirmed = await makeAssignment('published', 'confirmed');
-    await send('patch', `/assignments/${confirmed.assignmentId}/decline`);
-    expect(await noticesOf(manager)).toEqual([
-      { type: 'assignment.declined', body: 'Status Person, 2046-01-01 09:00–17:00.' },
-    ]);
+    const told = [await decline('published', 'pending'), await decline('published', 'confirmed')];
+    await decline('draft', 'pending');
+    expect(await declinedOf(manager)).toEqual(told);
+
+    // A department without a manager: the author of the schedule hears it.
+    const author = await insertUser();
+    const notice = await decline('published', 'pending', author);
+    expect(await declinedOf(author)).toEqual([notice]);
   });
 
   describe('archiving (#1206)', () => {

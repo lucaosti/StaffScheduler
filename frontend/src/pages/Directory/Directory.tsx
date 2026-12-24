@@ -42,6 +42,7 @@ import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import ErrorAlert from '../../components/ErrorAlert';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
 import type { InitialCredential } from '../../types';
@@ -56,6 +57,7 @@ const Directory: React.FC = () => {
   const [selectedId, setSelectedId] = useState('');
   const [fieldKey, setFieldKey] = useState('');
   const [fieldValue, setFieldValue] = useState('');
+  const [fieldIsPublic, setFieldIsPublic] = useState(false);
 
   const [vcfText, setVcfText] = useState<string | null>(null);
   const [vcfFileName, setVcfFileName] = useState('');
@@ -104,11 +106,12 @@ const Directory: React.FC = () => {
     e.preventDefault();
     if (!shown) return;
     const ok = await act(
-      saveFields.mutateAsync({ id: shown.id, fields: [{ key: fieldKey, value: fieldValue }] })
+      saveFields.mutateAsync({ id: shown.id, fields: [{ key: fieldKey, value: fieldValue, isPublic: fieldIsPublic }] })
     );
     if (ok) {
       setFieldKey('');
       setFieldValue('');
+      setFieldIsPublic(false);
     }
   };
 
@@ -141,6 +144,7 @@ const Directory: React.FC = () => {
               </option>
             ))}
           </select>
+          {others.isError && <ErrorAlert error={others.error} onRetry={others.refetch} />}
         </div>
       )}
 
@@ -238,6 +242,18 @@ const Directory: React.FC = () => {
                     value={fieldValue}
                     onChange={(e) => setFieldValue(e.target.value)}
                   />
+                </div>
+                <div className="col-auto">
+                  <div className="form-check mb-2">
+                    <input
+                      id="field-public"
+                      type="checkbox"
+                      className="form-check-input"
+                      checked={fieldIsPublic}
+                      onChange={(e) => setFieldIsPublic(e.target.checked)}
+                    />
+                    <label className="form-check-label" htmlFor="field-public">{t('directory.visibility.public')}</label>
+                  </div>
                 </div>
                 <div className="col-auto">
                   <button type="submit" className="btn btn-primary" disabled={saveFields.isPending}>

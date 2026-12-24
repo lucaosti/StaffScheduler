@@ -27,6 +27,7 @@ import {
   useOnCallMutations,
 } from '../../hooks/useOnCall';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import ErrorAlert from '../../components/ErrorAlert';
 import type { OnCallPeriod } from '../../services/onCallService';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -234,6 +235,7 @@ const OnCall: React.FC = () => {
               </ul>
             </QueryState>
 
+            {employees.isError && <ErrorAlert error={employees.error} onRetry={employees.refetch} />}
             {canManage && (
               <form
                 className="row g-2 align-items-end"

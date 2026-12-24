@@ -9,10 +9,11 @@
  * @author Luca Ostinelli
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../../test-utils/renderWithClient';
 import MyAssignments from './MyAssignments';
+import { todayIso } from '../../utils/format';
 
 const okResponse = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
@@ -62,7 +63,17 @@ describe('MyAssignments', () => {
     // `GET /assignments` is gated on `assignment.manage`, which the default
     // Employee role does not hold — filtering it by userId looks equivalent
     // and 403s for exactly the audience this page is for.
-    expect(getMyAssignments).toHaveBeenCalledWith(5);
+    expect(getMyAssignments).toHaveBeenCalledWith(5, { startDate: todayIso() });
+  });
+
+  it('starts today, and shows other dates when the person asks for them (#1208)', async () => {
+    render(<MyAssignments />);
+    await screen.findByText('Ward A');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-01-31' } });
+    await waitFor(() => expect(getMyAssignments).toHaveBeenLastCalledWith(5, { startDate: '2026-01-01', endDate: '2026-01-31' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '' } });
+    await waitFor(() => expect(getMyAssignments).toHaveBeenLastCalledWith(5, { startDate: undefined, endDate: '2026-01-31' }));
   });
 
   it('shows the shift with its times', async () => {
@@ -73,7 +84,7 @@ describe('MyAssignments', () => {
   it('shows the empty state rather than a bare table', async () => {
     getMyAssignments.mockImplementation(() => okResponse([]));
     render(<MyAssignments />);
-    expect(await screen.findByText(/no shifts assigned/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no shifts in these dates/i)).toBeInTheDocument();
   });
 
   it('confirms a pending shift', async () => {

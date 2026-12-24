@@ -16,6 +16,7 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import {
   ShiftTemplate,
   CreateShiftTemplateRequest,
@@ -51,9 +52,10 @@ export class ShiftTemplateService {
     const where = scope ? ` AND department_id IN (SELECT id FROM departments WHERE ${scope.sql})` : '';
     try {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC LIMIT 1000`,
+        `SELECT * FROM shift_templates WHERE is_active = 1${where} ORDER BY name ASC ${UNPAGINATED_LIMIT}`,
         scope?.params ?? []
       );
+      assertNotCut(rows, 'shift templates');
       const skills = await readRequiredSkills(this.pool, 'template', rows.map((row) => row.id));
       return rows.map((row) => mapTemplate(row, skills.get(row.id)));
     } catch (error) {

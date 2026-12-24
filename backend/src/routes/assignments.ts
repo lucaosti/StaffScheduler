@@ -53,6 +53,7 @@ import {
   departmentIdParam,
   assignmentListQuery,
   assignmentsByDepartmentQuery,
+  assignmentsByUserQuery,
   auditReasonBody,
   createAssignmentBody,
   bulkCreateAssignmentsBody,
@@ -161,8 +162,11 @@ router.delete('/:id', authenticate, requirePermission('assignment.manage'), vali
 
 // Allowed when: the caller is requesting their own assignments, or holds
 // assignment.manage over a unit the person belongs to.
-router.get('/user/:userId', authenticate, validateParams(userIdParam), scope.ownerOr('assignment.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
-  const assignments = await assignmentService.getAssignmentsByUser(res.locals.params.userId, undefined, draftUnits(req.user!));
+router.get('/user/:userId', authenticate, validateParams(userIdParam), validateQuery(assignmentsByUserQuery), scope.ownerOr('assignment.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+  const assignments = await assignmentService.getAssignmentsByUser(res.locals.params.userId, {
+    ...res.locals.query,
+    draftUnitIds: draftUnits(req.user!),
+  });
   res.json({ success: true, data: assignments });
 });
 

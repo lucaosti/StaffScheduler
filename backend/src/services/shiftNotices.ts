@@ -97,22 +97,30 @@ export const withShiftNotices = async <T>(
   return result;
 };
 
-/** Tells the department's manager that confirmed work was declined, unless they did it themselves. */
+/**
+ * Tells who plans a published shift that it was declined, unless they did it
+ * themselves: the department's manager or, without one, the schedule's author.
+ */
 export const noticeDeclined = async (
   pool: Pool,
   conn: PoolConnection,
-  { departmentId, userName, shiftDate, startTime, endTime }: ShiftAssignment,
+  { shiftId, userName, shiftDate, startTime, endTime }: ShiftAssignment,
   actorId: number | null | undefined
 ): Promise<void> => {
-  const [[department]] = await conn.execute<RowDataPacket[]>('SELECT manager_id FROM departments WHERE id = ?', [
-    departmentId!,
-  ]);
-  if (!department?.manager_id || department.manager_id === actorId) return;
+  const [[published]] = await conn.execute<RowDataPacket[]>(
+    `SELECT COALESCE(d.manager_id, sc.created_by) AS planner_id
+       FROM shifts s
+       JOIN schedules sc ON sc.id = s.schedule_id
+       JOIN departments d ON d.id = s.department_id
+      WHERE s.id = ? AND sc.status = 'published'`,
+    [shiftId]
+  );
+  if (!published?.planner_id || published.planner_id === actorId) return;
   await new NotificationService(pool).notifyWithin(conn, {
-    userId: department.manager_id,
+    userId: published.planner_id,
     type: 'assignment.declined',
-    title: 'A confirmed shift was declined',
+    title: 'A shift was declined',
     body: `${userName}, ${describeTime(shiftDate!, startTime!, endTime!)}.`,
-    link: '/schedule',
+    link: `/shifts?staff=${shiftId}`,
   });
 };

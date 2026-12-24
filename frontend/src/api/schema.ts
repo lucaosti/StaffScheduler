@@ -548,7 +548,10 @@ export interface paths {
         /** List a user's assignments */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    startDate?: string;
+                    endDate?: string;
+                };
                 header?: never;
                 path: {
                     userId: number;
@@ -2927,7 +2930,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3053,7 +3056,7 @@ export interface paths {
         get?: never;
         /**
          * Bulk upsert custom fields
-         * @description Replaces all custom fields for a user. Manager only.
+         * @description Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.
          */
         put: {
             parameters: {
@@ -3070,6 +3073,7 @@ export interface paths {
                         fields: {
                             key: string;
                             value: string;
+                            isPublic: boolean;
                         }[];
                     };
                 };
@@ -3143,7 +3147,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Single-user vCard 4.0 */
+        /**
+         * Single-user vCard 4.0
+         * @description One's own card, or with `user.read` that of a person in scope.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -3166,6 +3173,7 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -7929,6 +7937,8 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    startDate?: string;
+                    endDate?: string;
                 };
                 header?: never;
                 path?: never;
@@ -9722,6 +9732,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -12433,6 +12444,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";

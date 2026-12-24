@@ -88,6 +88,15 @@ describe('ShiftService.createShift post-insert empty', () => {
 // ─── getAllShifts — orgUnitIds and pagination ─────────────────────────────────
 
 describe('ShiftService.getAllShifts orgUnitIds and pagination', () => {
+  it('refuses a list with more shifts than it may return, and returns a full one', async () => {
+    const { pool, execute } = makePool();
+    const svc = new ShiftService(pool);
+    execute.mockResolvedValueOnce([Array(5001).fill(shiftRow), null] as Tuple);
+    await expect(svc.getAllShifts()).rejects.toThrow(/Too many shifts/);
+    execute.mockResolvedValueOnce([Array(5000).fill(shiftRow), null] as Tuple);
+    expect(await svc.getAllShifts()).toHaveLength(5000);
+  });
+
   it('applies orgUnitIds filter', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[shiftRow], null] as Tuple);

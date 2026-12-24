@@ -27,6 +27,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import {
@@ -332,6 +333,9 @@ export class ShiftSwapService {
     filters: {
       userId?: number;
       status?: SwapStatus;
+      /** Requests with one of their two shifts from `startDate` to `endDate`. */
+      startDate?: string;
+      endDate?: string;
       /** The caller's own swaps, plus those whose two shifts both lie in `orgUnitIds` (absent = unrestricted). */
       visibleTo?: { userId: number; orgUnitIds?: number[] };
     } = {}
@@ -346,6 +350,14 @@ export class ShiftSwapService {
       conditions.push('status = ?');
       params.push(filters.status);
     }
+    if (filters.startDate || filters.endDate) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM shift_assignments sa
+          JOIN shifts s ON s.id = sa.shift_id
+         WHERE sa.id IN (requester_assignment_id, target_assignment_id)
+           AND s.date BETWEEN ? AND ?)`);
+      params.push(filters.startDate ?? '1000-01-01', filters.endDate ?? '9999-12-31');
+    }
     const units = unitCondition('d.org_unit_id', filters.visibleTo?.orgUnitIds);
     if (filters.visibleTo && units) {
       // IS NOT TRUE also excludes a shift whose department belongs to no unit.
@@ -359,9 +371,10 @@ export class ShiftSwapService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM shift_swap_requests${where} ORDER BY created_at DESC LIMIT 500`,
+      `SELECT * FROM shift_swap_requests${where} ORDER BY created_at DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'swap requests');
     return rows.map(mapShiftSwapRequestRow);
   }
 
