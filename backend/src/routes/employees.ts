@@ -22,6 +22,11 @@
  * and the frontend now derives its payload type from it rather than mirroring
  * it by hand.
  *
+ * WHY EVERY ANSWER GOES THROUGH `shown`. `employee.read` is held by every
+ * employee, and the hourly rate and the last sign-in of a colleague are not
+ * theirs to read (`AccessPolicy.hidePrivate`). The export needs no such step:
+ * neither value is one of its columns.
+ *
  * @author Luca Ostinelli
  */
 
@@ -45,6 +50,7 @@ import { accessScope } from '../middleware/accessScope';
 import { employeeColumns } from '../services/exportColumns';
 import { idParam, departmentIdParam, idAndSkillIdParam, createUserBody, updateUserBody, addEmployeeSkillBody, employeeListQuery, batchCreateEmployeesBody } from '../schemas';
 import { runBatch } from '../utils/batch';
+import { User } from '../types';
 
 export const createEmployeesRouter = (pool: Pool) => {
   const router = Router();
@@ -55,6 +61,8 @@ export const createEmployeesRouter = (pool: Pool) => {
   // they are held to the same authority rules (#809, #810).
   const authority = new UserAuthorityService(pool, 'employee.manage');
   const scope = accessScope(pool);
+  const shown = <T extends User>(req: Request, people: T[]): Promise<T[]> => scope.policy.hidePrivate(req.user!, people);
+  const shownOne = async <T extends User>(req: Request, person: T): Promise<T> => (await shown(req, [person]))[0];
 
 /**
  * The field rules, applied AFTER the Zod schema.
@@ -115,10 +123,10 @@ router.get('/', authenticate, requirePermission('employee.read'), validateQuery(
       employeeService.countEmployees(activeFilters),
       employeeService.getAllEmployees(activeFilters, { limit: pagination.pageSize, offset: pagination.offset }),
     ]);
-    return sendPaginated(res, employees, total, pagination);
+    return sendPaginated(res, await shown(req, employees), total, pagination);
   }
   const employees = await employeeService.getAllEmployees(activeFilters);
-  res.json({ success: true, data: employees });
+  res.json({ success: true, data: await shown(req, employees) });
 });
 
 // `/export` is declared before `/:id` so Express does not read "export" as an id.
@@ -137,7 +145,7 @@ router.get('/export', authenticate, requirePermission('employee.read'), validate
   });
 });
 
-router.get('/:id', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (_req: Request, res: Response) => {
+router.get('/:id', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (req: Request, res: Response) => {
   const { id } = res.locals.params;
 
   const employee = await employeeService.getEmployeeById(id);
@@ -148,7 +156,7 @@ router.get('/:id', authenticate, requirePermission('employee.read'), validatePar
     });
   }
 
-  res.json({ success: true, data: employee });
+  res.json({ success: true, data: await shownOne(req, employee) });
 });
 
 // The new account belongs nowhere yet, but the departments and the org unit it
@@ -160,7 +168,7 @@ router.post('/', authenticate, requirePermission('employee.manage'), validateBod
 
   res.status(201).json({
     success: true,
-    data: employee,
+    data: await shownOne(req, employee),
     message: 'Employee created successfully'
   });
 });
@@ -183,7 +191,7 @@ router.post('/batch', authenticate, requirePermission('employee.manage'), valida
     if (employeeData.orgUnitId) orgUnitInScope(employeeData.orgUnitId);
     await authority.assertCanAssignRoles(req.user!, employeeData.roleIds);
     await enforceFieldPolicy(req, employeeData, false);
-    return employeeService.createEmployee(employeeData);
+    return shownOne(req, await employeeService.createEmployee(employeeData));
   });
 
   res.status(207).json({
@@ -206,7 +214,7 @@ router.put('/:id', authenticate, requirePermission('employee.manage'), validateP
   const employee = await employeeService.updateEmployee(id, res.locals.body);
   res.json({
     success: true,
-    data: employee,
+    data: await shownOne(req, employee),
     message: 'Employee updated successfully'
   });
 });
@@ -222,11 +230,11 @@ router.delete('/:id', authenticate, requirePermission('employee.manage'), valida
   });
 });
 
-router.get('/department/:departmentId', authenticate, requirePermission('employee.read'), validateParams(departmentIdParam), scope.reach('employee.read', 'department', 'params.departmentId'), async (_req: Request, res: Response) => {
+router.get('/department/:departmentId', authenticate, requirePermission('employee.read'), validateParams(departmentIdParam), scope.reach('employee.read', 'department', 'params.departmentId'), async (req: Request, res: Response) => {
   const { departmentId } = res.locals.params;
 
   const employees = await employeeService.getEmployeesByDepartment(departmentId);
-  res.json({ success: true, data: employees });
+  res.json({ success: true, data: await shown(req, employees) });
 });
 
 router.get('/:id/skills', authenticate, requirePermission('employee.read'), validateParams(idParam), scope.reach('employee.read', 'user', 'params.id'), async (_req: Request, res: Response) => {

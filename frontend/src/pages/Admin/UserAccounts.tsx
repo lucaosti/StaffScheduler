@@ -247,7 +247,7 @@ const UserAccounts: React.FC = () => {
                         }
                         disabled={sendLink.isPending}
                       >
-                        {a.lastLogin ? t('admin.userAccounts.passwordLink') : t('invitation.send')}
+                        {a.lastLogin === null ? t('invitation.send') : t('admin.userAccounts.passwordLink')}
                       </button>
                     )}
                     {canManage && !a.erasedAt && (a.isActive ? (

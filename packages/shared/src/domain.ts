@@ -198,7 +198,8 @@ export const userSchema = z.object({
   employeeId: z.string().optional(),
   phone: z.string().optional(),
   position: z.string().optional(),
-  hourlyRate: z.number().optional(),
+  /** Null when not set; absent when the caller may not see it, like `lastLogin` (`AccessPolicy.hidePrivate`). */
+  hourlyRate: z.number().nullable().optional(),
   isActive: z.boolean(),
   /**
    * Whether two-factor authentication is enabled on the account.
@@ -209,7 +210,8 @@ export const userSchema = z.object({
    * existing.
    */
   twoFactorEnabled: z.boolean().optional(),
-  lastLogin: timestamp.optional(),
+  /** Null until the first sign-in. */
+  lastLogin: timestamp.nullable().optional(),
   /** Roles assigned to the user, each optionally scoped to an org unit. */
   roles: z.array(userRoleAssignmentSchema).optional(),
   /** Flattened, de-duplicated effective permission codes (e.g. `schedule.manage`). */

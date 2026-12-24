@@ -60,6 +60,7 @@ const account = (over: Record<string, unknown> = {}) => ({
   firstName: 'Ada',
   lastName: 'Lovelace',
   isActive: true,
+  lastLogin: null,
   roles: [{ id: 2, name: 'Manager' }],
   ...over,
 });
@@ -212,6 +213,12 @@ describe('sending a link to set a password', () => {
     render(<UserAccounts />);
     await userEvent.click(await screen.findByRole('button', { name: 'Password link' }));
     expect(await screen.findByLabelText(/give ada@example\.com this one-time link/i)).toHaveValue(link);
+  });
+
+  it('does not claim an invitation when the server withholds the last sign-in', async () => {
+    getUserAccounts.mockImplementation(() => okResponse([account({ lastLogin: undefined })]));
+    render(<UserAccounts />);
+    expect(await screen.findByRole('button', { name: 'Password link' })).toBeInTheDocument();
   });
 
   it.each([

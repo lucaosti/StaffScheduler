@@ -119,6 +119,7 @@ const FieldPolicySection: React.FC = () => {
         {editing && (
           <FieldPolicyForm
             editing={editing}
+            permissionCodes={query.data?.permissionCodes ?? []}
             saving={save.isPending}
             onChange={setEditing}
             onSubmit={handleSave}

@@ -4,8 +4,8 @@
  * Two of these cases are the whole feature's safety:
  *
  *  - the ALLOWLIST. A policy table that could name any column would let a
- *    configuration change — not a deploy, not a review — make `password_hash` a
- *    visible directory field. The refusal is the security boundary.
+ *    configuration change — not a deploy, not a review — reach
+ *    `password_hash`. The refusal is the security boundary.
  *  - WRITE-ONLY enforcement, and the partial-update case in particular. If
  *    switching on "phone is required" made every partial update of a record
  *    without one fail, the first time anyone enabled it they would lock the
@@ -29,7 +29,6 @@ export {};
 const policy = (over: Partial<FieldPolicy> = {}): FieldPolicy => ({
   fieldKey: 'phone',
   isRequired: false,
-  visiblePermission: null,
   editPermission: null,
   minLength: null,
   maxLength: null,
@@ -224,7 +223,6 @@ describe('storing a policy', () => {
   const input = (over: Record<string, unknown> = {}) => ({
     fieldKey: 'phone',
     isRequired: true,
-    visiblePermission: null,
     editPermission: null,
     minLength: null,
     maxLength: null,
@@ -251,6 +249,17 @@ describe('storing a policy', () => {
       .rejects.toThrow(/not a valid regular expression/);
   });
 
+  it('refuses a permission that does not exist, and accepts one that does', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[{ code: 'user.manage' }]]);
+    await expect(new EmployeeFieldPolicyService(pool).upsert(input({ editPermission: 'payroll.manage' })))
+      .rejects.toThrow('Permission "payroll.manage" does not exist');
+
+    execute.mockResolvedValueOnce([[{ code: 'user.manage' }]]);
+    await new EmployeeFieldPolicyService(pool).upsert(input({ editPermission: 'user.manage' }));
+    expect(execute.mock.calls[2][1]).toContain('user.manage');
+  });
+
   it('refuses an over-long pattern', async () => {
     const { pool } = makePool();
     await expect(new EmployeeFieldPolicyService(pool).upsert(input({ pattern: 'a'.repeat(201) })))
@@ -262,7 +271,7 @@ describe('storing a policy', () => {
     await new EmployeeFieldPolicyService(pool).upsert(input({ fieldKey: 'email', isRequired: false }));
 
     // Corrected rather than refused: someone may legitimately want a row here
-    // for its validation or visibility rule, and a stored `isRequired: false`
+    // for its validation or edit rule, and a stored `isRequired: false`
     // would be configuration claiming something the system does not do.
     expect(execute.mock.calls[0][1][1]).toBe(true);
   });

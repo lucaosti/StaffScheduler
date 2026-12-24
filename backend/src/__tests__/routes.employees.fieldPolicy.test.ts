@@ -78,7 +78,6 @@ const mount = () => {
 const policy = (over: Record<string, unknown> = {}) => ({
   fieldKey: 'phone',
   isRequired: true,
-  visiblePermission: null,
   editPermission: null,
   minLength: null,
   maxLength: null,

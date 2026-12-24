@@ -12642,7 +12642,7 @@ export interface paths {
         };
         /**
          * Employee field policies in force
-         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields`, so an admin UI offers the allowlist rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Readable by any authenticated caller: a form has to know which fields are required before someone fills one in, or the only way to discover a rule is to break it, and the policies describe the shape of a record rather than anything about a person. The response also carries `governableCoreFields` and `permissionCodes`, so an admin UI offers what a policy may name rather than keeping a copy that goes stale. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         get: {
             parameters: {
@@ -12668,7 +12668,7 @@ export interface paths {
         };
         /**
          * Create or replace one field's policy
-         * @description Requires `settings.manage`, NOT `employee.manage`: editing an employee and deciding what an employee record must contain are different acts, and the second can make a field visible. `fieldKey` must be a governable core field or `custom:<key>` — a policy that could name any column would let a configuration change make `password_hash` a visible directory field, which is why the allowlist lives in code rather than in this document. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
+         * @description Requires `settings.manage`, NOT `employee.manage`: editing an employee and deciding what an employee record must contain are different acts, and the second changes the rules everyone else works under. `fieldKey` must be a governable core field or `custom:<key>` — a policy that could name any column would let a configuration change reach `password_hash`, which is why the allowlist lives in code rather than in this document. `editPermission` must be an existing permission code. A field policy is per-deployment CONFIGURATION, not contract: the Zod schemas define what this API accepts and generate this document, while a policy defines what one organization requires. The two are checked in sequence, and a policy refusal carries `FIELD_POLICY_VIOLATION` precisely because it is not a contract violation. Enforcement is WRITE-ONLY — switching on a required field must never make reading an existing incomplete record fail.
          */
         put: {
             parameters: {
@@ -12682,7 +12682,6 @@ export interface paths {
                     "application/json": {
                         fieldKey: string;
                         isRequired?: boolean;
-                        visiblePermission?: string | null;
                         editPermission?: string | null;
                         minLength?: number | null;
                         maxLength?: number | null;
@@ -13667,11 +13666,10 @@ export interface components {
             employeeId?: string;
             phone?: string;
             position?: string;
-            hourlyRate?: number;
+            hourlyRate?: number | null;
             isActive: boolean;
             twoFactorEnabled?: boolean;
-            /** Format: date-time */
-            lastLogin?: string;
+            lastLogin?: string | null;
             roles?: {
                 roleId: number;
                 roleName: string;

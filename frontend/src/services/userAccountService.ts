@@ -24,6 +24,7 @@ export interface UserAccount {
   firstName: string;
   lastName: string;
   isActive: boolean;
+  /** Null until the first sign-in, absent when the caller may not see it. */
   lastLogin?: string | null;
   erasedAt?: string;
   position?: string | null;

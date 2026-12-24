@@ -72,10 +72,10 @@ export const createUsersRouter = (pool: Pool) => {
         userService.countUsers(filters),
         userService.getAllUsers(filters, { limit: pagination.pageSize, offset: pagination.offset }),
       ]);
-      return sendPaginated(res, users, total, pagination);
+      return sendPaginated(res, await scope.policy.hidePrivate(user, users), total, pagination);
     }
     const users = await userService.getAllUsers(filters);
-    res.json({ success: true, data: users });
+    res.json({ success: true, data: await scope.policy.hidePrivate(user, users) });
   });
 
   // Create new user. The departments and the org unit the account is placed in
@@ -87,13 +87,13 @@ export const createUsersRouter = (pool: Pool) => {
 
     await authority.assertCanAssignRoles(user, userData.roleIds);
 
-    const createdUser = await userService.createUser(userData, user.id);
+    const [createdUser] = await scope.policy.hidePrivate(user, [await userService.createUser(userData, user.id)]);
 
     res.status(201).json({ success: true, data: createdUser });
   });
 
   // Get user by ID: one's own record, or user.read over a unit they belong to.
-  router.get('/:id', authenticate, validateParams(idParam), scope.ownerOr('user.read', 'user', 'params.id'), async (_req, res) => {
+  router.get('/:id', authenticate, validateParams(idParam), scope.ownerOr('user.read', 'user', 'params.id'), async (req, res) => {
     const targetUser = await userService.getUserById(res.locals.params.id);
 
     if (!targetUser) {
@@ -103,7 +103,8 @@ export const createUsersRouter = (pool: Pool) => {
       });
     }
 
-    res.json({ success: true, data: { ...targetUser, futureShifts: await userService.countFutureShifts(targetUser.id) } });
+    const [shown] = await scope.policy.hidePrivate(req.user!, [targetUser]);
+    res.json({ success: true, data: { ...shown, futureShifts: await userService.countFutureShifts(targetUser.id) } });
   });
 
   // Update user
@@ -151,7 +152,8 @@ export const createUsersRouter = (pool: Pool) => {
       });
     }
 
-    res.json({ success: true, data: updatedUser });
+    const [shown] = await scope.policy.hidePrivate(user, [updatedUser]);
+    res.json({ success: true, data: shown });
   });
 
   // Send someone else a link to set a password; one's own takes the current one.

@@ -129,6 +129,7 @@ describe('<Employees />', () => {
     render(<Employees />);
     expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add|edit|delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Hourly Rate' })).not.toBeInTheDocument();
 
     // The skills stay readable, without the controls that change them.
     await userEvent.click(screen.getByRole('button', { name: 'Skills of Ada Lovelace' }));
@@ -272,6 +273,14 @@ describe('<Employees />', () => {
         hourlyRate: null,
         departmentIds: [2, 3],
       });
+    });
+
+    it('leaves out an hourly rate the server did not show, so that saving keeps it', async () => {
+      servePages([{ id: 1, employeeId: 'E-001', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', isActive: true }]);
+      const sent = await editAda(async () => {
+        expect(screen.queryByLabelText(/^hourly rate/i)).not.toBeInTheDocument();
+      });
+      expect(sent).not.toHaveProperty('hourlyRate');
     });
 
     it('leaves the departments out when they were not changed', async () => {

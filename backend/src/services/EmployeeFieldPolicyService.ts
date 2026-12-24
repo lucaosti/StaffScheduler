@@ -15,8 +15,8 @@
  *
  * WHY THE GOVERNABLE CORE FIELDS ARE A CONSTANT HERE. This is the security
  * decision the whole feature turns on. A policy table that could name any column
- * would let a configuration change — not a deploy, not a review — make
- * `password_hash` a visible directory field or `totp_secret` editable. The set
+ * would let a configuration change — not a deploy, not a review — reach
+ * `password_hash` or `totp_secret`. The set
  * below is fixed in code and a policy naming anything else is rejected on write.
  *
  * WHY ENFORCEMENT IS WRITE-ONLY. If switching on "phone is required" made
@@ -28,6 +28,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
+import { RbacService } from './RbacService';
 import { ValidationUtils } from '../utils';
 import { ConflictError, ValidationError } from '../errors';
 
@@ -35,7 +36,7 @@ import { ConflictError, ValidationError } from '../errors';
  * The core employee fields a policy may govern.
  *
  * Deliberately short. `email`, `firstName` and `lastName` appear because a
- * policy may add VALIDATION or restrict VISIBILITY on them — never because it
+ * policy may add VALIDATION or restrict who CHANGES them — never because it
  * may make them optional: the database requires them and authentication depends
  * on the email, so a policy saying otherwise would describe something the system
  * refuses anyway, and configuration that lies is worse than configuration that
@@ -57,7 +58,6 @@ const NEVER_OPTIONAL = new Set(['email', 'firstName', 'lastName']);
 export interface FieldPolicy {
   fieldKey: string;
   isRequired: boolean;
-  visiblePermission: string | null;
   editPermission: string | null;
   minLength: number | null;
   maxLength: number | null;
@@ -109,7 +109,6 @@ const parseAllowedValues = (raw: unknown): string[] | null => {
 const mapRow = (row: RowDataPacket): FieldPolicy => ({
   fieldKey: row.field_key as string,
   isRequired: Boolean(row.is_required),
-  visiblePermission: (row.visible_permission as string | null) ?? null,
   editPermission: (row.edit_permission as string | null) ?? null,
   minLength: row.min_length === null ? null : Number(row.min_length),
   maxLength: row.max_length === null ? null : Number(row.max_length),
@@ -128,6 +127,11 @@ export class EmployeeFieldPolicyService {
     return rows.map(mapRow);
   }
 
+  /** The permissions a policy may ask for before a field is changed. */
+  async permissionCodes(): Promise<string[]> {
+    return (await new RbacService(this.pool).listPermissions()).map((permission) => permission.code);
+  }
+
   /** Creates or replaces one field's policy. */
   async upsert(input: FieldPolicy): Promise<void> {
     if (!isGovernableField(input.fieldKey)) {
@@ -142,8 +146,12 @@ export class EmployeeFieldPolicyService {
       // are required by the database and by authentication, so a stored row
       // claiming otherwise would be configuration that lies about what the
       // system does. Someone may still want a row here for its VALIDATION or
-      // its visibility rule, which is why this corrects rather than rejects.
+      // its edit rule, which is why this corrects rather than rejects.
       input = { ...input, isRequired: true };
+    }
+    // An unknown code is held by nobody, so it would lock the field for everyone.
+    if (input.editPermission !== null && !(await this.permissionCodes()).includes(input.editPermission)) {
+      throw new ValidationError(`Permission "${input.editPermission}" does not exist`);
     }
     if (input.pattern && input.pattern.length > MAX_PATTERN_LENGTH) {
       throw new ConflictError(`Pattern must be at most ${MAX_PATTERN_LENGTH} characters`);
@@ -160,12 +168,11 @@ export class EmployeeFieldPolicyService {
 
     await this.pool.execute(
       `INSERT INTO employee_field_policies
-         (field_key, is_required, visible_permission, edit_permission,
+         (field_key, is_required, edit_permission,
           min_length, max_length, min_value, max_value, pattern, allowed_values, help_text)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          is_required = VALUES(is_required),
-         visible_permission = VALUES(visible_permission),
          edit_permission = VALUES(edit_permission),
          min_length = VALUES(min_length),
          max_length = VALUES(max_length),
@@ -177,7 +184,6 @@ export class EmployeeFieldPolicyService {
       [
         input.fieldKey,
         input.isRequired,
-        input.visiblePermission,
         input.editPermission,
         input.minLength,
         input.maxLength,

@@ -167,7 +167,7 @@ export class UserService {
         employeeId: row.employee_id,
         phone: row.phone,
         position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : undefined,
+        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
         isActive: Boolean(row.is_active),
         // Whether the account has two-factor enabled — NOT the secret, which
         // never leaves the server. Without this the enrolment UI cannot say
@@ -277,7 +277,7 @@ export class UserService {
         employeeId: row.employee_id,
         phone: row.phone,
         position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : undefined,
+        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
         isActive: Boolean(row.is_active),
         lastLogin: row.last_login,
         department: row.department_name ?? undefined,
