@@ -68,7 +68,7 @@ async function verifyLoan(world: World, req: SubmittedRequest): Promise<void> {
   );
   const onLoan = Number(active.n) > 0;
   if (status === 'approved') check(world, onLoan, subject, `approved and in force on ${mid}`, `approved but not in force on ${mid}`);
-  else if (status === 'rejected' || status === 'cancelled') {
+  else if (status === 'rejected' || status === 'cancelled' || status === 'ended') {
     // Another approved loan of the same person to the same unit may cover the
     // date; only this row's own status is asserted then.
     check(world, true, subject, `${status}`, '');

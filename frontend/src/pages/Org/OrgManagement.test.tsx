@@ -190,6 +190,19 @@ describe('<OrgManagement />', () => {
     expect(mockCancelLoan).toHaveBeenCalled();
   });
 
+  it('ends an approved loan that is not over yet', async () => {
+    const loan = { userId: 2, requestedBy: 9, fromOrgUnitId: 10, toOrgUnitId: 10, startDate: '2026-04-01', status: 'approved' };
+    mockListLoans.mockResolvedValue(
+      ok([{ ...loan, id: 51, endDate: '2026-04-02' }, { ...loan, id: 52, endDate: '2099-04-02' }])
+    );
+    render(<OrgManagement />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Loans' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'End loan' }));
+
+    expect(mockCancelLoan).toHaveBeenCalledWith(52);
+  });
+
   it.each([
     ['tree', 'New unit', 'org_unit.manage'],
     ['members', 'Add member', 'employee.manage'],

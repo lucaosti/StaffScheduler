@@ -860,6 +860,7 @@
   "orgManagement.loans.columns.range": "Range",
   "orgManagement.loans.columns.status": "Status",
   "orgManagement.loans.columns.actions": "Actions",
+  "orgManagement.loans.end": "End loan",
   "orgManagement.loans.fromToValue": "{{from}} → {{to}}",
   "orgManagement.loans.approve": "Approve",
   "orgManagement.loans.reject": "Reject",

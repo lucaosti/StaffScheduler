@@ -65,7 +65,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
 
   // ------------- Validation -------------
 
-  router.post('/validate/assignment', requirePermission('assignment.manage'), validateBody(validateAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.reach('assignment.manage', 'user', 'body.userId'), async (_req: Request, res: Response) => {
+  router.post('/validate/assignment', requirePermission('assignment.manage'), validateBody(validateAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.place('assignment.manage', 'body.shiftId', 'body.userId'), async (_req: Request, res: Response) => {
     const result = await validator.validateAssignment({
       userId: res.locals.body.userId,
       shiftId: res.locals.body.shiftId,

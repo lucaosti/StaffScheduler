@@ -4585,7 +4585,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel an employee loan */
+        /**
+         * Withdraw a pending employee loan or end an approved one
+         * @description Only the requester may withdraw a pending loan. An approved loan is ended by the requester or by a holder of `loan.approve` over the receiving unit. Shifts already assigned stay.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4597,7 +4600,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Loan cancelled. */
+                /** @description The loan, now cancelled or ended. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4606,8 +4609,9 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The loan is no longer pending. */
+                /** @description The loan is already rejected, cancelled or ended. */
                 409: {
                     headers: {
                         [name: string]: unknown;

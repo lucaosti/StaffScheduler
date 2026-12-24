@@ -860,6 +860,7 @@
   "orgManagement.loans.columns.range": "الفترة",
   "orgManagement.loans.columns.status": "الحالة",
   "orgManagement.loans.columns.actions": "الإجراءات",
+  "orgManagement.loans.end": "إنهاء الإعارة",
   "orgManagement.loans.fromToValue": "{{from}} → {{to}}",
   "orgManagement.loans.approve": "موافقة",
   "orgManagement.loans.reject": "رفض",
