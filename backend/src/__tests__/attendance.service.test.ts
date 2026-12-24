@@ -795,8 +795,11 @@ describe('AttendanceService.detectAnomalies', () => {
 
 describe('AttendanceService.correct', () => {
   let closedPeriods: unknown[];
+  /** The person's shifts on the day of the corrected clock-in. */
+  let assignments: Array<{ id: number }>;
   beforeEach(() => {
     closedPeriods = [];
+    assignments = [];
   });
 
   const clockIn = new Date('2026-07-10T08:00:00Z');
@@ -806,7 +809,10 @@ describe('AttendanceService.correct', () => {
   /** A pool holding the person's records, whose transactions run on `conn`. */
   const poolWith = (...rows: Array<Record<string, unknown>>) => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValue([rows.slice(0, 1), null] as Tuple); // getById
+    execute.mockImplementation(async (sql: string) => [
+      sql.includes('FROM shift_assignments') ? assignments : rows.slice(0, 1), // else getById
+      null,
+    ]);
     const conn = {
       execute: jest.fn(async (sql: string, _params?: unknown[]) => [sql.includes('attendance_periods') ? closedPeriods : rows, null]),
       beginTransaction: jest.fn(),
@@ -825,14 +831,32 @@ describe('AttendanceService.correct', () => {
 
     const [, , , update, audit] = conn.execute.mock.calls;
     expect(update[0]).toMatch(/status = 'pending'/);
-    expect(update[1]).toEqual([clockIn, clockOut, 1]);
+    expect(update[1]).toEqual([clockIn, clockOut, null, 1]);
     expect(audit[1]).toEqual(expect.arrayContaining([
       99,
       'attendance.correct',
       'Forgot to clock out',
-      JSON.stringify({ clockIn: '2026-07-10T08:00:00.000Z', clockOut: '2026-07-10T20:00:00.000Z', status: 'approved' }),
+      JSON.stringify({
+        clockIn: '2026-07-10T08:00:00.000Z',
+        clockOut: '2026-07-10T20:00:00.000Z',
+        shiftAssignmentId: null,
+        status: 'approved',
+      }),
     ]));
     expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['keeps its shift among two of that day', [{ id: 10 }, { id: 11 }], 11],
+    ['takes the only shift of the new day', [{ id: 20 }], 20],
+    ['has no shift when the new day has none', [], null],
+    ['has no shift when the new day has two others', [{ id: 20 }, { id: 21 }], null],
+  ])('a corrected record %s', async (_name, onThatDay, expected) => {
+    assignments = onThatDay;
+    const { service, conn } = poolWith(buildRow({ shift_assignment_id: 11 }));
+    await service.correct(1, 99, correction);
+    const update = conn.execute.mock.calls.find(([sql]) => sql.includes('UPDATE attendance_records'))!;
+    expect(update[1]).toEqual([clockIn, clockOut, expected, 1]);
   });
 
   it('rolls the correction back when its audit entry cannot be written', async () => {
