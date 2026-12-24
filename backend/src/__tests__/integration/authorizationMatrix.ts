@@ -105,6 +105,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   'GET /attendance': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
   'GET /attendance/export': h({ requires: [], owner: 'own records; attendance.read/approve see their scope', scope: 'filtered' }, 'attendance.read', 'attendance.approve'),
+  'POST /attendance': unit('attendance.approve'),
   'GET /attendance/{id}': owned('the punching user, or attendance.read/approve over their unit'),
   'POST /attendance/{id}/approve': unit('attendance.approve'),
   'POST /attendance/{id}/reject': unit('attendance.approve'),
@@ -219,6 +220,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /employment-contracts/{id}': org('a contract type is organization-wide; editing it changes every unit\'s limits, and the default Manager role holds preferences.manage (#926)', 'preferences.manage'),
   'GET /employment-contracts/users/{userId}': unit('employee.read'),
   'POST /employment-contracts/users/{userId}': unit('preferences.manage'),
+  'PUT /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
+  'DELETE /employment-contracts/users/{userId}/{id}': unit('preferences.manage'),
 
   'GET /events/stream': self('events published to the caller'),
   'GET /health': pub('liveness probe'),
@@ -272,7 +275,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /org/loans': mod('loans', unit('loan.request')),
   'POST /org/loans/{id}/approve': mod('loans', unit('loan.approve')),
   'POST /org/loans/{id}/reject': mod('loans', unit('loan.approve')),
-  'POST /org/loans/{id}/cancel': mod('loans', self('the requester only')),
+  'POST /org/loans/{id}/cancel': mod('loans', owned('the requester, or loan.approve over the receiving unit once it is approved')),
   'GET /org/units': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),
   'POST /org/units': org('reshapes the org tree every scope is computed from', 'org_unit.manage'),
   'GET /org/units/tree': shared('the org tree is how anyone finds their way around the organization', 'org_unit.read'),

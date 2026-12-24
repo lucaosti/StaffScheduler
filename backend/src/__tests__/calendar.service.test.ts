@@ -13,6 +13,7 @@ import {
   CalendarService,
   shiftToEventTimes,
 } from '../services/CalendarService';
+import { DateUtils } from '../utils';
 
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 
@@ -26,16 +27,25 @@ const sampleEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => (
   ...overrides,
 });
 
+/** Read back on the clock of the process: CI runs the suite in UTC and in two zones that change it. */
 describe('shiftToEventTimes', () => {
-  it('rolls overnight shifts into the next day', () => {
-    const { start, end } = shiftToEventTimes('2026-05-01', '22:00', '06:00');
-    expect(end.getTime() - start.getTime()).toBe(8 * 60 * 60 * 1000);
-    expect(end.toISOString().slice(0, 10)).toBe('2026-05-02');
+  const clock = (moment: Date) => `${DateUtils.toDateString(moment)} ${moment.toTimeString().slice(0, 5)}`;
+
+  it.each(['2026-01-15', '2026-07-15'])('keeps the clock times of a shift on %s (#1194)', (date) => {
+    const { start, end } = shiftToEventTimes(date, '09:00', '17:00:00');
+    expect([clock(start), clock(end)]).toEqual([`${date} 09:00`, `${date} 17:00`]);
   });
 
-  it('handles HH:mm:ss inputs', () => {
-    const { start, end } = shiftToEventTimes('2026-05-01', '07:00:00', '15:00:00');
-    expect(end.getTime() - start.getTime()).toBe(8 * 60 * 60 * 1000);
+  it('ends a night shift on the next day, also on the nights the clocks change', () => {
+    const hours = new Set<number>();
+    for (let day = 1; day <= 365; day++) {
+      const { start, end } = shiftToEventTimes(new Date(2026, 0, day), '22:00', '06:00');
+      expect(start).toEqual(new Date(2026, 0, day, 22));
+      expect(end).toEqual(new Date(2026, 0, day + 1, 6));
+      hours.add((end.getTime() - start.getTime()) / 3_600_000);
+    }
+    const offset = (month: number) => new Date(2026, month, 1).getTimezoneOffset();
+    expect([...hours].sort()).toEqual(offset(0) === offset(6) ? [8] : [7, 8, 9]);
   });
 });
 
@@ -71,7 +81,7 @@ describe('buildIcs', () => {
 
 const makePool = () => {
   const execute = jest.fn();
-  return { pool: { execute } as never, execute };
+  return { pool: { execute, query: execute } as never, execute };
 };
 
 /**
@@ -191,7 +201,7 @@ describe('CalendarService.resolveToken', () => {
   });
 });
 
-describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () => {
+describe('CalendarService.buildUserFeed (per-user, with on-call + colleagues)', () => {
   it('emits an empty calendar when the user has no assignments', async () => {
     const { pool, execute } = makePool();
     // Service order: shifts → colleagues (skipped if shifts empty) → on-call
@@ -199,7 +209,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
       .mockResolvedValueOnce([[], null]) // shift assignments
       .mockResolvedValueOnce([[], null]); // on-call assignments
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('BEGIN:VCALENDAR');
     expect(ics).not.toContain('BEGIN:VEVENT');
   });
@@ -220,7 +230,6 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
             notes: 'Full ward',
             schedule_name: 'May Schedule',
             department_name: 'Emergency',
-            shift_updated: '2026-04-26T12:00:00Z',
           },
           {
             assignment_id: 2,
@@ -232,7 +241,6 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
             notes: null,
             schedule_name: 'May Schedule',
             department_name: 'Emergency',
-            shift_updated: '2026-04-26T12:00:00Z',
           },
         ],
         null,
@@ -246,7 +254,7 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
       ]) // colleagues
       .mockResolvedValueOnce([[], null]); // on-call (none)
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect((ics.match(/BEGIN:VEVENT/g) || []).length).toBe(2);
     expect(ics).toContain('SUMMARY:Emergency (confirmed)');
     expect(ics).toContain('SUMMARY:Emergency (pending)');
@@ -267,13 +275,12 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
             end_time: '08:00',
             notes: 'pager #1',
             department_name: 'Emergency',
-            period_updated: '2026-04-26T12:00:00Z',
           },
         ],
         null,
       ]);
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('CATEGORIES:ON-CALL');
     expect(ics).toContain('SUMMARY:Emergency (on-call)');
   });
@@ -293,7 +300,6 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
             notes: null,
             schedule_name: null,
             department_name: null,
-            shift_updated: '2026-04-26T12:00:00Z',
           },
         ],
         null,
@@ -309,13 +315,12 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
             end_time: '08:00',
             notes: null,
             department_name: null,
-            period_updated: '2026-04-26T12:00:00Z',
           },
         ],
         null,
       ]);
     const service = new CalendarService(pool);
-    const ics = await service.buildFeed(7);
+    const { body: ics } = await service.buildUserFeed(7);
     expect(ics).toContain('SUMMARY:Shift (confirmed)');
     expect(ics).toContain('SUMMARY:On-call (on-call)');
     expect(ics).toContain('DESCRIPTION:On-call period');
@@ -323,46 +328,53 @@ describe('CalendarService.buildFeed (per-user, with on-call + colleagues)', () =
 
   it('builds a department feed with assignee names in DESCRIPTION', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          shift_id: 10,
-          date: '2026-05-01',
-          start_time: '07:00',
-          end_time: '15:00',
-          notes: '',
-          schedule_name: 'May',
-          department_name: 'Emergency',
-          shift_updated: '2026-04-26T12:00:00Z',
-          assignees: 'Anna Demo,Bruno Demo',
-        },
-      ],
-      null,
-    ]);
+    execute
+      .mockResolvedValueOnce([
+        [
+          {
+            shift_id: 10,
+            date: '2026-05-01',
+            start_time: '07:00',
+            end_time: '15:00',
+            notes: '',
+            schedule_name: 'May',
+            department_name: 'Emergency',
+          },
+        ],
+        null,
+      ])
+      .mockResolvedValueOnce([
+        [
+          { shift_id: 10, full_name: 'Anna Demo' },
+          { shift_id: 10, full_name: 'Bruno Demo' },
+        ],
+        null,
+      ]);
     const service = new CalendarService(pool);
     const out = await service.buildDepartmentFeed(3);
+    expect(out.body).toContain('X-WR-CALNAME:Emergency — Schedule');
     expect(out.body).toContain('Assigned: Anna Demo\\, Bruno Demo');
     expect(out.etag).toMatch(/^"[a-f0-9]+"$/);
   });
 
   it('marks a department shift Unassigned and falls back to "Shift" with no department name', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [
-        {
-          shift_id: 11,
-          date: '2026-05-02',
-          start_time: '07:00',
-          end_time: '15:00',
-          notes: null,
-          schedule_name: null,
-          department_name: null,
-          shift_updated: '2026-04-26T12:00:00Z',
-          assignees: null,
-        },
-      ],
-      null,
-    ]);
+    execute
+      .mockResolvedValueOnce([
+        [
+          {
+            shift_id: 11,
+            date: '2026-05-02',
+            start_time: '07:00',
+            end_time: '15:00',
+            notes: null,
+            schedule_name: null,
+            department_name: null,
+          },
+        ],
+        null,
+      ])
+      .mockResolvedValueOnce([[], null]);
     const service = new CalendarService(pool);
     const out = await service.buildDepartmentFeed(3);
     expect(out.body).toContain('Shift — 0 on duty');

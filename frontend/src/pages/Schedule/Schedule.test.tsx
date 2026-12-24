@@ -15,6 +15,7 @@ const mockDeleteSchedule = jest.fn();
 const mockGenerateSchedule = jest.fn();
 const mockPublish = jest.fn();
 const mockArchive = jest.fn();
+const mockGetPredecessors = jest.fn();
 
 const mockGetEmployees = jest.fn();
 const mockGetShifts = jest.fn();
@@ -28,6 +29,7 @@ jest.mock('../../services/scheduleService', () => ({
   getScheduleWithShifts: (...args: unknown[]) => mockGetScheduleWithShifts(...args),
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
   updateSchedule: (...args: unknown[]) => mockUpdateSchedule(...args),
+  getPredecessorCandidates: (...args: unknown[]) => mockGetPredecessors(...args),
   duplicateSchedule: (...args: unknown[]) => mockDuplicateSchedule(...args),
   deleteSchedule: (...args: unknown[]) => mockDeleteSchedule(...args),
   generateSchedule: (...args: unknown[]) => mockGenerateSchedule(...args),
@@ -258,7 +260,13 @@ describe('<Schedule />', () => {
   describe('correcting a schedule', () => {
     beforeEach(() => {
       mockGetSchedules.mockResolvedValue(
-        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short' }])
+        ok([{ id: 7, name: 'May', status: 'draft', startDate: '2026-05-01', endDate: '2026-05-31', departmentId: 10, notes: 'Short', previousScheduleId: 5 }])
+      );
+      mockGetPredecessors.mockReset().mockResolvedValue(
+        ok([
+          { id: 6, name: 'April, second try', startDate: '2026-04-01', endDate: '2026-04-30', status: 'published', isDefault: true },
+          { id: 5, name: 'April', startDate: '2026-04-01', endDate: '2026-04-30', status: 'archived', isDefault: false },
+        ])
       );
       render(<Schedule />);
     });
@@ -273,8 +281,27 @@ describe('<Schedule />', () => {
 
       expect(await screen.findByText('Schedule "May 2026" saved.')).toBeInTheDocument();
       expect(mockUpdateSchedule).toHaveBeenCalledWith(7, {
-        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short',
+        name: 'May 2026', startDate: '2026-05-01', endDate: '2026-05-31', notes: 'Short', previousScheduleId: 5,
       });
+    });
+
+    it('shows the previous schedule chosen before, and takes another or none', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      const previous = await screen.findByLabelText('Previous schedule');
+      expect(previous).toHaveValue('5');
+      expect(mockGetPredecessors).toHaveBeenCalledWith(7);
+
+      await userEvent.selectOptions(previous, 'Automatic: April, second try');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(mockUpdateSchedule).toHaveBeenCalledWith(7, expect.objectContaining({ previousScheduleId: null }))
+      );
+    });
+
+    it('does not offer one while copying, when the new period is not known', async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+      expect(screen.queryByLabelText('Previous schedule')).not.toBeInTheDocument();
+      expect(mockGetPredecessors).not.toHaveBeenCalled();
     });
 
     it('keeps the form open with the reason when the server refuses', async () => {

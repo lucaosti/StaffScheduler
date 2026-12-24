@@ -34,6 +34,21 @@ interface CreateScheduleParams {
   notes?: string;
 }
 
+interface UpdateScheduleParams extends Partial<Omit<CreateScheduleParams, 'departmentId'>> {
+  /** The schedule this one continues from; null lets the server choose. */
+  previousScheduleId?: number | null;
+}
+
+interface PredecessorCandidate {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: Schedule['status'];
+  /** The one the server uses while none is chosen. */
+  isDefault: boolean;
+}
+
 /**
  * The `notes` value the contract persists: `notes` if given, else the legacy
  * `description` (see module note). Undefined when neither is present, so the
@@ -61,7 +76,7 @@ export const createSchedule = (params: CreateScheduleParams): Promise<ApiRespons
 
 export const updateSchedule = (
   id: string | number,
-  params: Partial<Omit<CreateScheduleParams, 'departmentId'>>
+  params: UpdateScheduleParams
 ): Promise<ApiResponse<Schedule>> =>
   apiClient.put<Schedule, '/schedules/{id}'>(
     '/schedules/{id}',
@@ -70,7 +85,15 @@ export const updateSchedule = (
       startDate: params.startDate,
       endDate: params.endDate,
       notes: resolveNotes(params),
+      previousScheduleId: params.previousScheduleId,
     },
+    { params: { id: Number(id) } }
+  );
+
+/** The schedules of the department this one could continue from, newest first. */
+export const getPredecessorCandidates = (id: string | number): Promise<ApiResponse<PredecessorCandidate[]>> =>
+  apiClient.get<PredecessorCandidate[], '/schedules/{id}/predecessor-candidates'>(
+    '/schedules/{id}/predecessor-candidates',
     { params: { id: Number(id) } }
   );
 

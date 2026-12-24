@@ -71,6 +71,7 @@ const TABLES: Record<string, string> = {
   createWebhookSubscriptionBody: 'webhook_subscriptions',
   updateWebhookSubscriptionBody: 'webhook_subscriptions',
   correctAttendanceBody: 'attendance_records',
+  createAttendanceBody: 'attendance_records',
   closeAttendancePeriodBody: 'attendance_periods',
   createSsoProviderBody: 'sso_providers',
   updateSsoProviderBody: 'sso_providers',

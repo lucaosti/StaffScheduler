@@ -3,7 +3,7 @@
  *
  * The Attendance page reads three things — the current user's records, the
  * approval queue (only for approvers), and a cost estimate (only for cost
- * readers) — and mutates them via clock-in/out, approve/reject and correct. Previously
+ * readers) — and mutates them via clock-in/out, approve/reject and add/correct. Previously
  * each was a hand-written load with its own flags and every action re-invoked
  * `load()`/`loadCost()` by hand. These hooks turn that into queries gated by
  * permission (`enabled`) plus mutations that invalidate the attendance keys, so
@@ -23,6 +23,7 @@ import {
   getAttendanceRecords,
   approveAttendance,
   rejectAttendance,
+  addAttendance,
   correctAttendance,
   getCostEstimate,
   getTimesheet,
@@ -94,7 +95,7 @@ export function useClosedPeriodsQuery() {
   });
 }
 
-/** Clock-in / clock-out / approve / reject / correct — each invalidates attendance data. */
+/** Clock-in / clock-out / approve / reject / add / correct — each invalidates attendance data. */
 export function useAttendanceMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
@@ -112,13 +113,14 @@ export function useAttendanceMutations() {
       decision === 'approve' ? approveAttendance(id) : rejectAttendance(id),
     onSuccess: invalidate,
   });
-  const correctMutation = useMutation({
-    mutationFn: ({ id, correction }: { id: number | string; correction: AttendanceCorrection }) =>
-      correctAttendance(id, correction),
+  /** Corrects the record with this id; without one, adds a record for the person. */
+  const saveMutation = useMutation({
+    mutationFn: ({ id, userId, times }: { id?: number | string; userId: number; times: AttendanceCorrection }) =>
+      id === undefined ? addAttendance({ userId, ...times }) : correctAttendance(id, times),
     onSuccess: invalidate,
   });
 
-  return { clockInMutation, clockOutMutation, decisionMutation, correctMutation };
+  return { clockInMutation, clockOutMutation, decisionMutation, saveMutation };
 }
 
 /** Closing and reopening a period, which also changes what can be corrected. */

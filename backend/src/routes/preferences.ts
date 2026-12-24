@@ -3,7 +3,7 @@
  *
  *   GET  /api/preferences/me          read own
  *   PUT  /api/preferences/me          upsert own
- *   GET  /api/preferences/:userId     read another (manager)
+ *   GET  /api/preferences/:userId     read another, with the limits that apply today (manager)
  *   PUT  /api/preferences/:userId     upsert another (manager)
  *
  * @author Luca Ostinelli
@@ -41,7 +41,7 @@ export const createPreferencesRouter = (pool: Pool): Router => {
 
   router.get('/:userId', requirePermission('preferences.manage'), validateParams(userIdParam), scope.reach('preferences.manage', 'user', 'params.userId'), async (_req: Request, res: Response) => {
     const userId = res.locals.params.userId;
-    const data = await service.getByUserId(userId);
+    const data = await service.getWithLimits(userId);
     res.json({ success: true, data });
   });
 

@@ -7,6 +7,7 @@
  */
 
 import { EmployeeLoanService } from '../services/EmployeeLoanService';
+import { driverDate } from './helpers/driverDate';
 import { WebhookService } from '../services/WebhookService';
 
 // Webhooks have their own tests; their query would shift the queued answers here.
@@ -67,56 +68,24 @@ describe('EmployeeLoanService.create', () => {
   });
 });
 
-describe('EmployeeLoanService.isOnLoan', () => {
-  it('returns true when an approved loan covers the date', async () => {
+describe('EmployeeLoanService.listLoansInto', () => {
+  it.each([
+    ['a period', ['2026-08-01', '2026-08-31'], [2, '2026-08-31', '2026-08-01']],
+    ['one day', ['2026-08-01'], [2, '2026-08-01', '2026-08-01']],
+    ['today', [], [2, null, null]],
+  ])('returns the approved loans of %s with their days', async (_name, days, bound) => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 1 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ok = await service.isOnLoan(7, 2, '2026-05-12');
-    expect(ok).toBe(true);
-  });
-
-  it('returns false otherwise', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ok = await service.isOnLoan(7, 2, '2026-05-12');
-    expect(ok).toBe(false);
-  });
-});
-
-describe('EmployeeLoanService.listLoanedInUserIds', () => {
-  it('returns the distinct user ids from the query', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ user_id: 7 }, { user_id: 8 }], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const ids = await service.listLoanedInUserIds(2, '2026-05-01', '2026-05-31');
-    expect(ids).toEqual([7, 8]);
+    execute.mockResolvedValueOnce([
+      [{ user_id: 9, start_date: driverDate('2026-08-01'), end_date: driverDate('2026-08-14') }],
+      null,
+    ] as Tuple);
+    const loans = await new EmployeeLoanService(pool).listLoansInto(2, days[0], days[1]);
+    expect(loans).toEqual([{ userId: 9, startDate: '2026-08-01', endDate: '2026-08-14' }]);
     const [sql, params] = execute.mock.calls[0];
     expect(sql).toMatch(/to_org_unit_id = \?/);
     expect(sql).toMatch(/status = 'approved'/);
-    expect(params).toEqual([2, '2026-05-31', '2026-05-01']);
-  });
-
-  it('returns an empty array when nothing matches', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    expect(await service.listLoanedInUserIds(2, '2026-05-01', '2026-05-31')).toEqual([]);
-  });
-});
-
-describe('EmployeeLoanService.listActiveLoansInto', () => {
-  it('returns active loans with normalized date strings', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([
-      [{ user_id: 9, start_date: '2026-08-01', end_date: '2026-08-14' }],
-      null,
-    ] as Tuple);
-    const service = new EmployeeLoanService(pool);
-    const loans = await service.listActiveLoansInto(2);
-    expect(loans).toEqual([{ userId: 9, startDate: '2026-08-01', endDate: '2026-08-14' }]);
-    expect(execute.mock.calls[0][0]).toMatch(/CURDATE\(\)/);
+    expect(sql).toMatch(/CURDATE\(\)/);
+    expect(params).toEqual(bound);
   });
 });
 

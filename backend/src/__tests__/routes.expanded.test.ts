@@ -1664,7 +1664,7 @@ describe('preferences router (extended)', () => {
   });
 
   it('GET /:userId returns', async () => {
-    (PreferencesService.prototype.getByUserId as jest.Mock) = jest.fn().mockResolvedValue({});
+    (PreferencesService.prototype.getWithLimits as jest.Mock) = jest.fn().mockResolvedValue({});
     const res = await request(app()).get('/api/preferences/2');
     expect(res.status).toBe(200);
   });

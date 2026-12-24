@@ -7,9 +7,9 @@
  *   2. Employee clocks themselves out on their own open record.
  *   3. A reviewer (`attendance.approve`) approves or rejects the completed
  *      punch. Only approved records count toward the actual-cost estimate.
- *   4. A reviewer can correct the times of any record but their own; the record
- *      then goes through step 3 again. A record of a closed period is refused
- *      (see `TimesheetService`).
+ *   4. A reviewer can correct the times of any record but their own, or add one
+ *      for a person who forgot to punch; the record then goes through step 3.
+ *      Days of a closed period are refused (see `TimesheetService`).
  *
  * Punches are free-standing: they are not required to reference a planned
  * shift. `shift_assignment_id` is set on a best-effort basis at clock-in time
@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
@@ -54,7 +54,7 @@ interface AttendanceRecord {
   clockOut: string | null;
   /** The fence that contained the punch; null when no fence was checked (#1051). */
   geofenceId: number | null;
-  source: 'self' | 'kiosk';
+  source: 'self' | 'kiosk' | 'manual';
   kioskDeviceId: number | null;
   status: AttendanceStatus;
   reviewerId: number | null;
@@ -115,8 +115,9 @@ export type AttendanceAnomalyType =
 export interface AttendanceAnomaly {
   attendanceRecordId: number;
   userId: number;
+  fullName: string;
   type: AttendanceAnomalyType;
-  /** Minutes past the configured grace threshold; null where a minute figure does not apply. */
+  /** Minutes from the start or end of the shift; null where a minute figure does not apply. */
   minutes: number | null;
   clockIn: string;
   clockOut: string | null;
@@ -146,7 +147,7 @@ const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   clockIn: row.clock_in as string,
   clockOut: (row.clock_out as string | null) ?? null,
   geofenceId: (row.geofence_id as number | null) ?? null,
-  source: row.source as 'self' | 'kiosk',
+  source: row.source as AttendanceRecord['source'],
   kioskDeviceId: (row.kiosk_device_id as number | null) ?? null,
   status: row.status as AttendanceStatus,
   reviewerId: (row.reviewer_id as number | null) ?? null,
@@ -173,17 +174,25 @@ export class AttendanceService {
     return rows.length === 0 ? null : mapRow(rows[0]);
   }
 
-  /** Best-effort link to today's shift assignment, only when unambiguous. */
-  private async findTodaysAssignment(userId: number): Promise<number | null> {
+  /**
+   * Best-effort link to the shift assignment of a day (today without one): the
+   * `current` one if it is on that day, otherwise the only one there is.
+   */
+  private async findAssignment(
+    userId: number,
+    day: string | null = null,
+    current: number | null = null
+  ): Promise<number | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT sa.id
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
-        WHERE sa.user_id = ? AND s.date = CURDATE()
+        WHERE sa.user_id = ? AND s.date = COALESCE(?, CURDATE())
           AND ${visibleSchedule([])}
-          AND sa.status IN ('pending', 'confirmed')`,
-      [userId]
+          AND ${ACTIVE_ASSIGNMENT}`,
+      [userId, day]
     );
+    if (rows.some((row) => row.id === current)) return current;
     return rows.length === 1 ? (rows[0].id as number) : null;
   }
 
@@ -227,7 +236,7 @@ export class AttendanceService {
     }
 
     const origin = punchOrigin(kioskDeviceId);
-    const shiftAssignmentId = await this.findTodaysAssignment(userId);
+    const shiftAssignmentId = await this.findAssignment(userId);
     let result: ResultSetHeader;
     try {
       [result] = await this.pool.execute<ResultSetHeader>(
@@ -438,48 +447,104 @@ export class AttendanceService {
   }
 
   /**
-   * Replaces the times of a record. It is pending again afterwards, whatever
-   * it was, so corrected hours count only once they are approved.
+   * Refuses times that are in the future, in a closed period or over another
+   * record of the person. Returns the record they replace, if there is one.
+   *
+   * The person's row is locked, so that neither another change of their records
+   * nor the closing of a period can pass its checks meanwhile. Locking only the
+   * records would protect nobody who has none yet.
    */
-  async correct(id: number, reviewerId: number, { clockIn, clockOut, reason }: AttendanceCorrection): Promise<AttendanceRecord> {
+  private async checkTimes(
+    conn: PoolConnection,
+    userId: number,
+    { clockIn, clockOut }: AttendanceCorrection,
+    replacedId?: number
+  ): Promise<AttendanceRecord | undefined> {
     if (clockOut.getTime() > Date.now()) throw new ValidationError('Clock-out cannot be in the future');
+    const [person] = await conn.execute<RowDataPacket[]>(`SELECT id FROM users WHERE id = ? FOR UPDATE`, [userId]);
+    if (person.length === 0) throw new NotFoundError('User not found');
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT * FROM attendance_records WHERE user_id = ? FOR UPDATE`,
+      [userId]
+    );
+    const records = rows.map(mapRow);
+    const replaced = records.find((r) => r.id === replacedId);
+    const days = [new Date(replaced?.clockIn ?? clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
+    const [closed] = await conn.execute<RowDataPacket[]>(
+      `SELECT p.id FROM attendance_periods p
+         JOIN attendance_period_lines l ON l.period_id = p.id
+        WHERE l.user_id = ? AND (? BETWEEN p.start_date AND p.end_date OR ? BETWEEN p.start_date AND p.end_date)
+        LIMIT 1`,
+      [userId, ...days]
+    );
+    if (closed.length > 0) throw new ConflictError('These days are in a closed attendance period');
+    const overlaps = records.some(
+      (r) =>
+        r !== replaced &&
+        r.status !== 'rejected' &&
+        new Date(r.clockIn) < clockOut &&
+        (r.clockOut === null || new Date(r.clockOut) > clockIn)
+    );
+    if (overlaps) throw new ConflictError('These times overlap another attendance record of this person');
+    return replaced;
+  }
+
+  /** Adds the record of a person who forgot to punch. It is pending, so its hours count only once approved. */
+  async add(userId: number, reviewerId: number, times: AttendanceCorrection): Promise<AttendanceRecord> {
+    if (userId === reviewerId) throw new ForbiddenError('Forbidden: cannot add your own attendance record');
+    const { clockIn, clockOut, reason } = times;
+    const shiftAssignmentId = await this.findAssignment(userId, DateUtils.toDateString(clockIn));
+
+    const id = await withTransaction(this.pool, async (conn) => {
+      await this.checkTimes(conn, userId, times);
+      const [result] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out, source)
+         VALUES (?, ?, ?, ?, 'manual')`,
+        [userId, shiftAssignmentId, clockIn, clockOut]
+      );
+      await this.audit.write(
+        {
+          actorId: reviewerId,
+          action: 'attendance.add',
+          entityType: 'attendance_record',
+          entityId: result.insertId,
+          description: 'Attendance record added',
+          justification: reason,
+          after: { userId, clockIn, clockOut, shiftAssignmentId, status: 'pending' },
+          throwOnFailure: true,
+        },
+        conn
+      );
+      return result.insertId;
+    });
+    logger.info(`Attendance record added: id=${id} user=${userId} reviewer=${reviewerId}`);
+    return (await this.getById(id))!;
+  }
+
+  /**
+   * Replaces the times of a record, and its shift when it moves to another day.
+   * It is pending again afterwards, whatever it was, so corrected hours count
+   * only once they are approved.
+   */
+  async correct(id: number, reviewerId: number, times: AttendanceCorrection): Promise<AttendanceRecord> {
+    const { clockIn, clockOut, reason } = times;
     const target = await this.getById(id);
     if (!target) throw new NotFoundError('Attendance record not found');
     if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
+    const shiftAssignmentId = await this.findAssignment(
+      target.userId,
+      DateUtils.toDateString(clockIn),
+      target.shiftAssignmentId
+    );
 
     await withTransaction(this.pool, async (conn) => {
-      // All of the person's records are locked, so that neither another
-      // correction nor the closing of a period can pass its checks meanwhile.
-      const [rows] = await conn.execute<RowDataPacket[]>(
-        `SELECT * FROM attendance_records WHERE user_id = ? FOR UPDATE`,
-        [target.userId]
-      );
-      const records = rows.map(mapRow);
-      const original = records.find((r) => r.id === id)!;
-      const days = [new Date(original.clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
-      const [closed] = await conn.execute<RowDataPacket[]>(
-        `SELECT p.id FROM attendance_periods p
-           JOIN attendance_period_lines l ON l.period_id = p.id
-          WHERE l.user_id = ? AND (? BETWEEN p.start_date AND p.end_date OR ? BETWEEN p.start_date AND p.end_date)
-          LIMIT 1`,
-        [target.userId, ...days]
-      );
-      if (closed.length > 0) throw new ConflictError('These days are in a closed attendance period');
-      const overlaps = records.some(
-        (r) =>
-          r.id !== id &&
-          r.status !== 'rejected' &&
-          new Date(r.clockIn) < clockOut &&
-          (r.clockOut === null || new Date(r.clockOut) > clockIn)
-      );
-      if (overlaps) throw new ConflictError('These times overlap another attendance record of this person');
-
+      const original = (await this.checkTimes(conn, target.userId, times, id))!;
       await conn.execute(
         `UPDATE attendance_records
-            SET clock_in = ?, clock_out = ?, status = 'pending',
+            SET clock_in = ?, clock_out = ?, shift_assignment_id = ?, status = 'pending',
                 reviewer_id = NULL, reviewed_at = NULL, review_notes = NULL
           WHERE id = ?`,
-        [clockIn, clockOut, id]
+        [clockIn, clockOut, shiftAssignmentId, id]
       );
       await this.audit.write(
         {
@@ -489,8 +554,13 @@ export class AttendanceService {
           entityId: id,
           description: 'Attendance record corrected',
           justification: reason,
-          before: { clockIn: original.clockIn, clockOut: original.clockOut, status: original.status },
-          after: { clockIn, clockOut, status: 'pending' },
+          before: {
+            clockIn: original.clockIn,
+            clockOut: original.clockOut,
+            shiftAssignmentId: original.shiftAssignmentId,
+            status: original.status,
+          },
+          after: { clockIn, clockOut, shiftAssignmentId, status: 'pending' },
           throwOnFailure: true,
         },
         conn
@@ -606,7 +676,8 @@ export class AttendanceService {
     const scope = memberCondition('ar.user_id', orgUnitIds);
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT ar.id, ar.user_id, ar.clock_in, ar.clock_out, ar.shift_assignment_id,
+      `SELECT ar.id, ar.user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name,
+              ar.clock_in, ar.clock_out, ar.shift_assignment_id,
               TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.date, s.start_time), ar.clock_in) AS late_minutes,
               CASE WHEN ar.clock_out IS NOT NULL
                    THEN TIMESTAMPDIFF(MINUTE, ar.clock_out, ${SHIFT_ABS_END_SQL})
@@ -615,16 +686,18 @@ export class AttendanceService {
                    THEN TIMESTAMPDIFF(MINUTE, ${SHIFT_ABS_END_SQL}, NOW())
                    ELSE NULL END AS overdue_minutes
          FROM attendance_records ar
+         JOIN users u ON u.id = ar.user_id
          LEFT JOIN shift_assignments sa ON sa.id = ar.shift_assignment_id
          LEFT JOIN shifts s ON s.id = sa.shift_id
-        WHERE DATE(ar.clock_in) BETWEEN ? AND ?${scope ? ` AND ${scope.sql}` : ''}`,
+        WHERE DATE(ar.clock_in) BETWEEN ? AND ?${scope ? ` AND ${scope.sql}` : ''}
+        ORDER BY ar.clock_in, ar.id`,
       [rangeStart, rangeEnd, ...(scope?.params ?? [])]
     );
 
     const anomalies: AttendanceAnomaly[] = [];
     for (const row of rows) {
       const attendanceRecordId = row.id as number;
-      const userId = row.user_id as number;
+      const person = { userId: row.user_id as number, fullName: row.full_name as string };
       const clockIn = row.clock_in as string;
       const clockOut = (row.clock_out as string | null) ?? null;
 
@@ -632,26 +705,26 @@ export class AttendanceService {
       // this is the one anomaly type that stands alone rather than combining
       // with the others.
       if (row.shift_assignment_id == null) {
-        anomalies.push({ attendanceRecordId, userId, type: 'unmatched_punch', minutes: null, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'unmatched_punch', minutes: null, clockIn, clockOut });
         continue;
       }
 
       const lateMinutes = row.late_minutes != null ? Number(row.late_minutes) : null;
       if (lateMinutes !== null && lateMinutes > thresholds.lateClockInGraceMinutes) {
-        anomalies.push({ attendanceRecordId, userId, type: 'late_clock_in', minutes: lateMinutes, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'late_clock_in', minutes: lateMinutes, clockIn, clockOut });
       }
 
       if (clockOut === null) {
         const overdueMinutes = row.overdue_minutes != null ? Number(row.overdue_minutes) : null;
         if (overdueMinutes !== null && overdueMinutes > thresholds.earlyClockOutGraceMinutes) {
-          anomalies.push({ attendanceRecordId, userId, type: 'missing_clock_out', minutes: null, clockIn, clockOut });
+          anomalies.push({ attendanceRecordId, ...person, type: 'missing_clock_out', minutes: null, clockIn, clockOut });
         }
         continue; // nothing to compare for "early" without a clock-out
       }
 
       const earlyMinutes = row.early_minutes != null ? Number(row.early_minutes) : null;
       if (earlyMinutes !== null && earlyMinutes > thresholds.earlyClockOutGraceMinutes) {
-        anomalies.push({ attendanceRecordId, userId, type: 'early_clock_out', minutes: earlyMinutes, clockIn, clockOut });
+        anomalies.push({ attendanceRecordId, ...person, type: 'early_clock_out', minutes: earlyMinutes, clockIn, clockOut });
       }
     }
 

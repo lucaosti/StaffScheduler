@@ -922,14 +922,19 @@ export const clockInBody = z.object({
   longitude: z.number().min(-180).max(180).optional(),
 });
 
-export const correctAttendanceBody = z.object({
+const workedTimes = {
   clockIn: timestamp,
   clockOut: timestamp,
   reason: note.trim().min(1, 'A reason is required'),
-}).refine((times) => times.clockIn < times.clockOut, {
-  message: 'clockOut must be after clockIn',
-  path: ['clockOut'],
-});
+};
+const workedTimesOrder = (times: { clockIn: Date; clockOut: Date }): boolean => times.clockIn < times.clockOut;
+const WORKED_TIMES_ORDER_MESSAGE = { message: 'clockOut must be after clockIn', path: ['clockOut'] };
+
+export const correctAttendanceBody = z.object(workedTimes).refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
+
+export const createAttendanceBody = z
+  .object({ userId: id, ...workedTimes })
+  .refine(workedTimesOrder, WORKED_TIMES_ORDER_MESSAGE);
 
 export const closeAttendancePeriodBody = z.object({
   orgUnitId: id,
@@ -1423,7 +1428,7 @@ export const employeePairingListQuery = z.object({
 });
 
 /**
- * Assigning a contract to a person for a period. `effectiveTo` omitted or null
+ * A person's contract for a period, assigned or corrected. `effectiveTo` omitted or null
  * means open-ended — the contract in force until something replaces it.
  */
 export const assignEmploymentContractBody = z.object({

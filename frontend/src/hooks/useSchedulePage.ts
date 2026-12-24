@@ -238,6 +238,15 @@ export function useReplanReview(scheduleId: string | number) {
   });
 }
 
+/** The schedules `scheduleId` could continue from; not asked while there is no schedule. */
+export function usePredecessorCandidates(scheduleId: string | number | null) {
+  return useQuery({
+    enabled: scheduleId !== null,
+    queryKey: [...schedulePageKey, 'predecessors', scheduleId] as const,
+    queryFn: async () => (await ensureSuccess(scheduleService.getPredecessorCandidates(scheduleId!))).data ?? [],
+  });
+}
+
 export interface ReplanDecision {
   scheduleId: string | number;
   proposalId: number;

@@ -1139,13 +1139,6 @@ describe('EmployeeLoanService extended', () => {
     await expect(svc.cancel(1, 99)).rejects.toThrow(/Cannot cancel/);
   });
 
-  it('isOnLoan zero when count missing', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
-    const svc = new EmployeeLoanService(pool);
-    expect(await svc.isOnLoan(7, 2, '2026-05-12')).toBe(false);
-  });
-
   it('getById returns null when missing', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);

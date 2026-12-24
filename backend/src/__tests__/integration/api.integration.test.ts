@@ -36,6 +36,7 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
+import { icsMoment } from '../helpers/icsMoment';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
 
@@ -1804,6 +1805,51 @@ describe('self-service preferences run against the real schema', () => {
     expect(Number(after.max_hours_per_week)).toBe(36);
     expect(Number(after.max_consecutive_days)).toBe(5);
   });
+
+  it('shows the manager the limits of today and refuses an assignment beyond them', async () => {
+    const cookie = await authCookie();
+    const tag = `limits-${Date.now()}`;
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Own', 'Limit', 1)`,
+      [`${tag}@example.com`]
+    );
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, description, is_active) VALUES (?, 'limits', 1)`,
+      [tag]
+    );
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person.insertId, dept.insertId]);
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, CURDATE() + INTERVAL 400 DAY, CURDATE() + INTERVAL 401 DAY, ?, 'draft', ?)`,
+      [tag, dept.insertId, userId]
+    );
+    const path = `/api/v1/preferences/${person.insertId}`;
+
+    const before = await request(app).get(path).set('Cookie', cookie);
+    expect(before.body.data.preferences).toBeNull();
+    expect(before.body.data.limits.maxHoursPerWeek.source).not.toBe('person');
+
+    await request(app).put(path).set('Cookie', cookie).send({ maxHoursPerWeek: 8 });
+    const saved = await request(app).get(path).set('Cookie', cookie);
+    expect(saved.body.data.limits.maxHoursPerWeek).toEqual({ value: 8, source: 'person' });
+
+    for (const day of [400, 401]) {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+         VALUES (?, ?, CURDATE() + INTERVAL ? DAY, '09:00:00', '17:00:00', 1, 1, 'open')`,
+        [schedule.insertId, dept.insertId, day]
+      );
+      await request(app)
+        .post('/api/v1/assignments')
+        .set('Cookie', cookie)
+        .send({ shiftId: shift.insertId, userId: person.insertId });
+    }
+    const [refused] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT code FROM compliance_violations WHERE user_id = ?',
+      [person.insertId]
+    );
+    expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
+  });
 });
 
 /**
@@ -2057,6 +2103,11 @@ describe('schedule predecessors run against the real schema', () => {
     expect(byId[abandoned].isCurrent).toBe(true);
     // Showing a default alongside an actual choice would suggest two answers.
     expect(byId[published].isDefault).toBe(false);
+
+    // The form is filled from the list: without the choice, saving would clear it.
+    const list = await request(app).get('/api/v1/schedules?startDate=2041-04-01&endDate=2041-04-30').set('Cookie', cookie);
+    const listed = list.body.data.find((s: { id: number }) => s.id === current);
+    expect(listed.previousScheduleId).toBe(abandoned);
   });
 
   it('refuses a predecessor from another department', async () => {
@@ -2792,7 +2843,35 @@ describe('employment contracts run against the real schema', () => {
     expect(clash.status).toBe(400);
   });
 
-  it('treats an open-ended assignment as covering everything after it', async () => {
+  it('keeps a person on a contract made inactive, and puts nobody new on it', async () => {
+    const cookie = await authCookie();
+    const newContract = async (): Promise<number> => {
+      const created = await request(app).post('/api/v1/employment-contracts').set('Cookie', cookie)
+        .send({ name: `Inactive ${tag()}`, maxHoursPerWeek: 30 });
+      return created.body.data.id;
+    };
+    const [current, other] = [await newContract(), await newContract()];
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const period = { effectiveFrom: '2043-01-01', effectiveTo: '2043-12-31' };
+    const assigned = await request(app).post(path).set('Cookie', cookie).send({ contractId: current, ...period });
+    expect(assigned.status).toBe(201);
+    for (const id of [current, other]) {
+      const off = await request(app).put(`/api/v1/employment-contracts/${id}`).set('Cookie', cookie).send({ isActive: false });
+      expect(off.status).toBe(200);
+    }
+
+    const again = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: current, effectiveFrom: '2044-01-01', effectiveTo: '2044-06-30' });
+    expect(again.status).toBe(409);
+    const row = `${path}/${assigned.body.data.id}`;
+    const change = await request(app).put(row).set('Cookie', cookie).send({ contractId: other, ...period });
+    expect(change.status).toBe(409);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId: current, ...period, effectiveTo: '2043-06-30' });
+    expect(ended.status).toBe(200);
+  });
+
+  it('replaces an open contract on a date, then corrects and removes the new one', async () => {
     const cookie = await authCookie();
     const created = await request(app)
       .post('/api/v1/employment-contracts')
@@ -2806,13 +2885,51 @@ describe('employment contracts run against the real schema', () => {
       .send({ contractId, effectiveFrom: '2045-01-01' });
     expect(open.status).toBe(201);
 
-    // `effective_to IS NULL` means still in force, so a later period overlaps
-    // it. Getting this wrong in SQL would silently allow two live contracts.
-    const later = await request(app)
-      .post(`/api/v1/employment-contracts/users/${userId}`)
-      .set('Cookie', cookie)
+    const path = `/api/v1/employment-contracts/users/${userId}`;
+    const periods = async () => {
+      const { body } = await request(app).get(path).set('Cookie', cookie);
+      return body.data
+        .filter((a: { contractId: number }) => a.contractId === contractId)
+        .map((a: { effectiveFrom: string; effectiveTo: string | null }) => [a.effectiveFrom, a.effectiveTo]);
+    };
+
+    // Nothing is ended when the new contract cannot be saved.
+    const unknown = await request(app).post(path).set('Cookie', cookie)
+      .send({ contractId: 999999, effectiveFrom: '2046-01-01' });
+    expect(unknown.status).toBe(422);
+    expect(await periods()).toEqual([['2045-01-01', null]]);
+
+    const later = await request(app).post(path).set('Cookie', cookie)
       .send({ contractId, effectiveFrom: '2046-01-01' });
-    expect(later.status).toBe(400);
+    expect(later.status).toBe(201);
+    expect(await periods()).toEqual([['2046-01-01', null], ['2045-01-01', '2045-12-31']]);
+
+    const row = `${path}/${later.body.data.id}`;
+    const clash = await request(app).put(row).set('Cookie', cookie).send({ contractId, effectiveFrom: '2045-12-31' });
+    expect(clash.status).toBe(400);
+    const ended = await request(app).put(row).set('Cookie', cookie)
+      .send({ contractId, effectiveFrom: '2046-02-01', effectiveTo: '2046-06-30' });
+    expect(ended.status).toBe(200);
+    expect(await periods()).toEqual([['2046-02-01', '2046-06-30'], ['2045-01-01', '2045-12-31']]);
+
+    // Under another person's path the assignment does not exist.
+    const elsewhere = `/api/v1/employment-contracts/users/${delegateeId}/${later.body.data.id}`;
+    expect((await request(app).delete(elsewhere).set('Cookie', cookie)).status).toBe(404);
+    expect((await request(app).delete(row).set('Cookie', cookie)).status).toBe(200);
+    expect(await periods()).toEqual([['2045-01-01', '2045-12-31']]);
+
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT action FROM audit_logs
+        WHERE entity_type = 'user' AND entity_id = ? AND action LIKE 'contract_assignment.%'
+        ORDER BY id DESC LIMIT 4`,
+      [userId]
+    );
+    expect(audit.map((entry) => entry.action)).toEqual([
+      'contract_assignment.delete',
+      'contract_assignment.update',
+      'contract_assignment.create',
+      'contract_assignment.create',
+    ]);
   });
 });
 
@@ -3020,6 +3137,55 @@ describe('dates and moments of the calendar (#936, #900)', () => {
     expect(body.status).toBe(400);
     const query = await request(app).get('/api/v1/shifts').query({ startDate: day }).set('Cookie', cookie);
     expect(query.status).toBe(400);
+  });
+});
+
+describe('calendar feeds against the real schema (#1194, #1005)', () => {
+  const today = new Date();
+  /** The hour of a day after today, on the clock of the installation. */
+  const at = (days: number, hour: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour);
+  let schedule: number;
+  let token: string;
+  const feed = (name: string) =>
+    request(app).get(`/api/v1/calendar/${name}.ics`).query(name === 'aggregate' ? { token, futureDays: 365 } : { token });
+
+  beforeAll(async () => {
+    const [firstDay, lastDay] = [at(200, 0), at(201, 0)];
+    const [created] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Feeds', ?, ?, ?, 'published', ?)`,
+      [firstDay, lastDay, departmentId, userId]
+    );
+    schedule = created.insertId;
+    await admin.query(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, ?, '09:00', '17:00', 1, 1, 'open'), (?, ?, ?, '22:00', '06:00', 1, 1, 'open')`,
+      [schedule, departmentId, firstDay, schedule, departmentId, lastDay]
+    );
+    await admin.query(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) SELECT id, ?, 'confirmed' FROM shifts WHERE schedule_id = ?`,
+      [userId, schedule]
+    );
+    const issued = await request(app).post('/api/v1/calendar/tokens').set('Cookie', await authCookie()).send({ label: 'Phone' });
+    token = issued.body.data.token;
+  });
+  afterAll(() => admin.query('DELETE FROM schedules WHERE id = ?', [schedule]));
+
+  it.each(['feed', 'aggregate'])('%s.ics gives the hours of a day and a night shift', async (name) => {
+    const { status, text } = await feed(name);
+    expect(status).toBe(200);
+    expect(text).toContain(`DTSTART:${icsMoment(at(200, 9))}\r\nDTEND:${icsMoment(at(200, 17))}`);
+    expect(text).toContain(`DTSTART:${icsMoment(at(201, 22))}\r\nDTEND:${icsMoment(at(202, 6))}`);
+  });
+
+  it('sends the feed again when a shift passes to another person', async () => {
+    const { etag } = (await feed('aggregate')).headers;
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(304);
+    await admin.query(
+      'UPDATE shift_assignments SET user_id = ? WHERE shift_id IN (SELECT id FROM shifts WHERE schedule_id = ?)',
+      [delegateeId, schedule]
+    );
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(200);
   });
 });
 
@@ -4110,11 +4276,53 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
   });
 
-  it('refuses it to someone whose contract requires 11 h of rest', async () => {
+  it.each([
+    ['', true],
+    [', also once made inactive (#1230)', false],
+  ])('refuses it to someone whose contract requires 11 h of rest%s', async (_when, isActive) => {
     const { scheduleId, personId } = await loneCandidateSchedule();
     await assignContract(personId, 11);
+    await admin.query(
+      `UPDATE employment_contracts SET is_active = ?
+        WHERE id = (SELECT contract_id FROM user_employment_contracts WHERE user_id = ?)`,
+      [isActive, personId]
+    );
 
     expect((await generate(scheduleId)).assignmentsCreated).toBe(1);
+
+    const [[left]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM shifts s WHERE schedule_id = ?
+          AND NOT EXISTS (SELECT 1 FROM shift_assignments sa WHERE sa.shift_id = s.id)`,
+      [scheduleId]
+    );
+    const { AssignmentService } = require('../../services/AssignmentService');
+    const { database } = require('../../config/database');
+    await expect(
+      new AssignmentService(database.getPool()).createAssignment({ shiftId: left.id, userId: personId })
+    ).rejects.toThrow('11h required');
+  });
+
+  it.each([
+    ['after', 90, 2],
+    ['before', 60, 1],
+  ])('uses the limits of the day when a change of contract comes %s the schedule', async (_when, days, created) => {
+    const { scheduleId, personId } = await loneCandidateSchedule();
+    await assignContract(personId, 8);
+    const [stricter] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO employment_contracts (name, min_hours_between_shifts, is_active) VALUES (?, 11, 1)`,
+      [`changed ${tag()}`]
+    );
+    const [[{ day }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT DATE_FORMAT(CURDATE() + INTERVAL ? DAY, '%Y-%m-%d') AS day`,
+      [days]
+    );
+    const changed = await request(app)
+      .post(`/api/v1/employment-contracts/users/${personId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: stricter.insertId, effectiveFrom: day });
+    expect(changed.status).toBe(201);
+
+    expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
   });
 
   it("refuses it under the organization's 11 h rest policy", async () => {
@@ -4455,9 +4663,52 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect.objectContaining({
         userId,
         justification: 'Forgot to clock out',
-        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, status: 'pending' },
+        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, shiftAssignmentId: null, status: 'pending' },
       }),
     ]);
+  });
+
+  it('links a corrected record to the shift of its day, so a move is not reported as late (#1278)', async () => {
+    const personId = await newPerson();
+    const [schedule] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, department_id, start_date, end_date, status, created_by)
+       VALUES (?, ?, '2025-09-01', '2025-09-07', 'published', ?)`,
+      [`corrected-${tag()}`, await fencedDepartment(), userId]
+    );
+    const assignmentOn = async (day: string, start: string, end: string): Promise<number> => {
+      const [shift] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+         SELECT id, department_id, ?, ?, ?, 1, 1 FROM schedules WHERE id = ?`,
+        [day, start, end, schedule.insertId]
+      );
+      const [assignment] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+        [shift.insertId, personId]
+      );
+      return assignment.insertId;
+    };
+    const morning = await assignmentOn('2025-09-02', '06:00', '10:00');
+    await assignmentOn('2025-09-02', '18:00', '22:00');
+    const other = await assignmentOn('2025-09-03', '14:00', '18:00');
+    const [record] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, clock_out)
+       VALUES (?, ?, '2025-09-02 06:00:00', '2025-09-02 10:00:00')`,
+      [personId, morning]
+    );
+    /** The link after moving the record to these hours, and what the anomaly list says about it. */
+    const move = async (day: string, from: string, to: string) => {
+      const { shiftAssignmentId } = await attendanceService().correct(record.insertId, userId, {
+        clockIn: new Date(`${day}T${from}`),
+        clockOut: new Date(`${day}T${to}`),
+        reason: 'Wrong day',
+      });
+      const anomalies: Array<{ userId: number; type: string }> = await attendanceService().detectAnomalies('2025-09-01', '2025-09-07');
+      return [shiftAssignmentId, anomalies.filter((a) => a.userId === personId).map((a) => a.type)];
+    };
+
+    expect(await move('2025-09-02', '06:05:00', '10:00:00')).toEqual([morning, []]);
+    expect(await move('2025-09-03', '14:00:00', '18:00:00')).toEqual([other, []]);
+    expect(await move('2025-09-04', '14:00:00', '18:00:00')).toEqual([null, ['unmatched_punch']]);
   });
 
   it('lets only one of two overlapping corrections of one person through (#1027)', async () => {
@@ -4530,6 +4781,13 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(refused.body.error.message).toMatch(/1 pending/);
 
       await post(`${night}/approve`, {}).expect(200);
+      // The contract still sets the overtime once nobody new can be put on it (#1230).
+      for (const isActive of [true, false]) {
+        await admin.query('UPDATE employment_contracts SET is_active = ? WHERE id = ?', [isActive, contract.insertId]);
+        const open = await get(`timesheet?orgUnitId=${orgUnitId}&startDate=${period.startDate}&endDate=${period.endDate}`);
+        const line = open.body.data.lines.find((l: { userId: number }) => l.userId === personId);
+        expect({ isActive, overtime: line.overtimeHours }).toEqual({ isActive, overtime: 4 });
+      }
       const closed = await post('periods', period).expect(201);
       expect(closed.body.data).toMatchObject(period);
       const periodId = closed.body.data.id as number;
@@ -4562,6 +4820,49 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 
       const other = await timesheets().getTimesheet({ orgUnitId: second, ...days });
       expect(other.lines.map(hoursOf)).toEqual([[0, 0, 0, 0]]);
+    });
+
+    it('counts a day a reviewer adds once it is approved, and refuses one in a closed period (#1191)', async () => {
+      const cookie = await authCookie();
+      const personId = await newPerson();
+      const period = { orgUnitId: await newUnit(personId), startDate: '2025-08-04', endDate: '2025-08-10' };
+      const post = (path: string, body: object) =>
+        request(app).post(`/api/v1/attendance${path}`).set('Cookie', cookie).send(body);
+      const add = (day: string) =>
+        post('', { userId: personId, clockIn: `${day}T08:00:00Z`, clockOut: `${day}T16:00:00Z`, reason: 'Forgot to punch' });
+      const hours = async () => (await timesheets().getTimesheet(period)).lines.map(hoursOf);
+
+      const added = await add('2025-08-05').expect(201);
+      expect(added.body.data).toMatchObject({ userId: personId, status: 'pending', source: 'manual' });
+      expect(await hours()).toEqual([[0, 0, 0, 0]]);
+      await add('2025-08-05').expect(409);
+
+      await post(`/${added.body.data.id}/approve`, {}).expect(200);
+      expect(await hours()).toEqual([[8, 0, 0, 0]]);
+      const log = await request(app)
+        .get(`/api/v1/audit-logs?action=attendance.add&entityId=${added.body.data.id}`)
+        .set('Cookie', cookie);
+      expect(log.body.data.items).toEqual([expect.objectContaining({ userId, justification: 'Forgot to punch' })]);
+
+      await post('/periods', period).expect(201);
+      const refused = await add('2025-08-06').expect(409);
+      expect(refused.body.error.message).toMatch(/closed attendance period/);
+    });
+
+    it('never closes over a record added at the same time to a person who has none (#1191)', async () => {
+      for (let day = 1; day <= 5; day++) {
+        const date = `2025-09-0${day}`;
+        const personId = await newPerson();
+        const orgUnitId = await newUnit(personId);
+        const times = { clockIn: new Date(`${date}T08:00:00Z`), clockOut: new Date(`${date}T09:00:00Z`), reason: 'x' };
+
+        const outcomes = await Promise.allSettled([
+          timesheets().close({ orgUnitId, startDate: date, endDate: date }, userId),
+          attendanceService().add(personId, userId, times),
+        ]);
+
+        expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
     });
 
     it('never closes over a correction made at the same time', async () => {
@@ -4952,6 +5253,44 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(result.assignmentsCreated).toBe(0);
   });
 
+  it('places a borrowed person only on the days of the loan, but a member on any day (#1196)', async () => {
+    const home = await department(true);
+    const borrower = await department(true);
+    const borrowed = await person(home.id);
+    const lend = (personId: number) =>
+      admin.query(
+        `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
+         VALUES (?, ?, ?, CURDATE() + INTERVAL 181 DAY, CURDATE() + INTERVAL 181 DAY, 'approved')`,
+        [personId, home.orgUnitId, borrower.orgUnitId]
+      );
+    await lend(borrowed);
+    const id = await draft(borrower.id, 180, 182);
+    for (const day of [180, 181, 182]) await shift(id, borrower.id, day, '09:00:00', '17:00:00');
+
+    const result = await generate(id);
+
+    expectOptimum(result);
+    const placed = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT sa.user_id AS userId, DATEDIFF(s.date, CURDATE()) AS day
+           FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+          WHERE s.schedule_id = ? ORDER BY s.date`,
+        [id]
+      );
+      return rows;
+    };
+    expect(await placed()).toEqual([{ userId: borrowed, day: 181 }]);
+
+    const member = await person(borrower.id);
+    await lend(member);
+    await generate(id);
+    expect(await placed()).toEqual([
+      { userId: member, day: 180 },
+      { userId: borrowed, day: 181 },
+      { userId: member, day: 182 },
+    ]);
+  });
+
   /**
    * Archiving accepts drafts, so an archived schedule of the same department
    * is a period that happened only if it was ever published. A discarded
@@ -5003,6 +5342,47 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+
+  it('keeps the pairing rules made through the API, and is free again without them', async () => {
+    const dept = await department();
+    const a = await person(dept.id);
+    const b = await person(dept.id);
+    const cookie = await authCookie();
+    const addRule = async (kind: 'apart' | 'requires'): Promise<number> => {
+      const res = await request(app)
+        .post('/api/v1/employee-pairings')
+        .set('Cookie', cookie)
+        .send({ userId: a, otherUserId: b, kind });
+      expect(res.status).toBe(201);
+      return res.body.data.id;
+    };
+    const dropRule = async (id: number) =>
+      expect((await request(app).delete(`/api/v1/employee-pairings/${id}`).set('Cookie', cookie)).status).toBe(200);
+    /** Who a new one-shift schedule with this many places gives them to. */
+    const assigned = async (day: number, places: number): Promise<number[]> => {
+      const id = await draft(dept.id, day, day);
+      const onShift = await shift(id, dept.id, day, '09:00:00', '17:00:00');
+      await admin.query('UPDATE shifts SET min_staff = ?, max_staff = ? WHERE id = ?', [places, places, onShift]);
+      await generate(id);
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT user_id FROM shift_assignments WHERE shift_id = ? AND status = 'pending' ORDER BY user_id`,
+        [onShift]
+      );
+      return rows.map((r) => r.user_id as number);
+    };
+
+    expect(await assigned(340, 2)).toEqual([a, b]);
+
+    const apart = await addRule('apart');
+    expect(await assigned(350, 2)).toHaveLength(1);
+    await dropRule(apart);
+
+    const requires = await addRule('requires');
+    expect(await assigned(360, 1)).toEqual([b]);
+    await dropRule(requires);
+
+    expect(await assigned(370, 2)).toEqual([a, b]);
   });
 
   describe('completed shifts still count (#1062)', () => {
@@ -5057,8 +5437,11 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
 
       const dept = await department();
       const id = await draft(dept.id, 0, 0);
-      for (const status of ['pending', 'confirmed', 'completed']) {
-        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), await person(dept.id), status);
+      // Only the one confirmed has a rate; the pending one is not counted as missing it either.
+      for (const [status, rate] of [['pending', 0], ['confirmed', 10], ['completed', 0]] as const) {
+        const userId = await person(dept.id);
+        await admin.query('UPDATE users SET hourly_rate = ? WHERE id = ?', [rate, userId]);
+        await hold(await shift(id, dept.id, 0, '09:00:00', '17:00:00'), userId, status);
       }
       await publish(id);
 
@@ -5067,11 +5450,9 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       );
       const range = `startDate=${today}&endDate=${today}`;
       const people: Array<{ hours: number }> = await get(`/reports/hours-worked?${range}&departmentId=${dept.id}`);
-      const departments: Array<{ departmentId: number; hours: number }> = await get(
-        `/reports/cost-by-department?${range}`
-      );
+      const departments: Array<{ departmentId: number }> = await get(`/reports/cost-by-department?${range}`);
       expect(people.map((p) => p.hours)).toEqual([8, 8]);
-      expect(departments.find((d) => d.departmentId === dept.id)!.hours).toBe(16);
+      expect(departments.find((d) => d.departmentId === dept.id)).toMatchObject({ hours: 16, cost: 80, withoutRate: 1 });
       expect((await get('/dashboard/stats')).monthlyHours - before).toBe(16);
     });
   });

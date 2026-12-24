@@ -194,6 +194,7 @@ export class ScheduleService {
         SELECT
           s.id, s.name, s.department_id, s.start_date, s.end_date,
           s.status, s.published_at, s.notes, s.created_at, s.updated_at,
+          s.previous_schedule_id,
           d.name as department_name,
           COUNT(DISTINCT sh.id) as total_shifts,
           COUNT(DISTINCT sa.id) as total_assignments
@@ -236,6 +237,7 @@ export class ScheduleService {
         totalShifts: row.total_shifts || 0,
         totalAssignments: row.total_assignments || 0,
         notes: row.notes,
+        previousScheduleId: row.previous_schedule_id ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }));
