@@ -92,6 +92,33 @@ services:
     networks:
       - staff_scheduler_network
 
+  # First-deployment seed: creates the administrator from config.json.
+  # Run it once: docker compose run --rm seed
+  # Built from the build stage because the production image holds neither the
+  # seed scripts nor ts-node. NODE_ENV stays unset: in production the logger
+  # writes to a file only, and the operator would see nothing.
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: build
+    working_dir: /app/backend
+    command: npm run db:seed:production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-staff_scheduler}
+      DB_USER: ${MYSQL_USER:-scheduler_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set in .env}
+    volumes:
+      - ${SEED_CONFIG_DIR:-./backend/scripts/fixtures/production}:/app/backend/scripts/fixtures/production:ro
+    networks:
+      - staff_scheduler_network
+
   # Backend API Service
   backend:
     build:
@@ -128,6 +155,8 @@ services:
       DB_POOL_LIMIT: ${DB_POOL_LIMIT:-30}
       DB_QUEUE_LIMIT: ${DB_QUEUE_LIMIT:-100}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      OPTIMIZATION_ENGINE: ${OPTIMIZATION_ENGINE:-or-tools}
+      OPTIMIZATION_TIMEOUT: ${OPTIMIZATION_TIMEOUT:-300000}
       # Every request from the network reaches the backend through exactly one
       # nginx: the frontend's /api proxy here, or backend-lb in the scale
       # overlay. Without this Express sees that nginx as the client, so the

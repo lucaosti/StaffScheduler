@@ -3,7 +3,6 @@
  *   - addToBlacklist: adds jti with default and explicit expiry
  *   - authenticate: TOKEN_REVOKED when jti is blacklisted (line 115-122)
  *   - authenticate: req.tokenJti and req.tokenExp are assigned (lines 125-127)
- *   - app.ts: HTTPS redirect in production (lines 65-71)
  *   - app.ts: rate limiter 429 RATE_LIMIT_EXCEEDED (lines 127-133)
  *
  * @author Luca Ostinelli
@@ -173,53 +172,6 @@ describe('authenticate — tokenJti and tokenExp are set on req', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.tokenJti).toBeNull();
-  });
-});
-
-// ─── app.ts — HTTPS redirect (production + x-forwarded-proto: http) ──────────
-
-describe('buildApp — HTTPS redirect in production', () => {
-  const originalEnv = config.server.env;
-
-  afterEach(() => {
-    (config.server as any).env = originalEnv;
-  });
-
-  it('redirects 301 to https when x-forwarded-proto is http in production', async () => {
-    (config.server as any).env = 'production';
-    const app = buildApp(fakePool, { silent: true });
-
-    const res = await request(app)
-      .get('/api/health')
-      .set('x-forwarded-proto', 'http')
-      .set('host', 'example.com');
-
-    expect(res.status).toBe(301);
-    expect(res.headers.location).toMatch(/^https:\/\//);
-  });
-
-  it('does not redirect when x-forwarded-proto is https in production', async () => {
-    (config.server as any).env = 'production';
-    const app = buildApp(fakePool, { silent: true });
-
-    const res = await request(app)
-      .get('/api/v1/health')
-      .set('x-forwarded-proto', 'https');
-
-    expect([200, 503]).toContain(res.status);
-    expect(res.status).not.toBe(301);
-  });
-
-  it('does not redirect in development even with x-forwarded-proto: http', async () => {
-    (config.server as any).env = 'development';
-    const app = buildApp(fakePool, { silent: true });
-
-    const res = await request(app)
-      .get('/api/v1/health')
-      .set('x-forwarded-proto', 'http');
-
-    expect([200, 503]).toContain(res.status);
-    expect(res.status).not.toBe(301);
   });
 });
 

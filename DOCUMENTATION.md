@@ -739,10 +739,12 @@ python3 backend/optimization-scripts/schedule_optimizer.py --help
 # 'or-tools' is already the default; set OPTIMIZATION_ENGINE=greedy to force draft mode
 ```
 
-**Container image**: `backend/Dockerfile` installs neither Python nor OR-Tools and
-does not copy `optimization-scripts/`, so a backend running from that image always
-takes the signalled greedy fallback (`engine: "greedy"`, `degraded: true`). CP-SAT
-runs only where the solver is installed alongside the Node process.
+**Container image**: the backend image contains the solver, in a virtual
+environment first on `PATH`, so the Compose deployment runs CP-SAT. Compose
+forwards `OPTIMIZATION_ENGINE` and `OPTIMIZATION_TIMEOUT` from `.env`. The image is
+Debian bookworm, for the Python 3.11 and glibc that CI runs the parity suite on.
+`scripts/smoke-deploy.sh` fails unless the deployed stack returns
+`engine: "or-tools"` and `degraded: false`.
 
 ### Constraint parity between the engines
 
@@ -1908,8 +1910,10 @@ job runs weekly (and whenever the backup scripts or migrations change): it appli
 the migrations, seeds a marker row, runs the real `backup.sh`, DROPs the database,
 runs the real `restore.sh --latest`, and asserts the marker survived the
 round-trip. A broken restore path is therefore a red CI check, not a discovery
-made during an incident. The failure paths, which a healthy server never
-produces, are covered by `scripts/backup-scripts.test.mjs` (part of
+made during an incident. That job connects as root. `scripts/smoke-deploy.sh`, on
+every pull request, does the same round-trip on the Compose stack as the
+application user, whose privileges are the ones a real restore has. The failure
+paths, which a healthy server never produces, are covered by `scripts/backup-scripts.test.mjs` (part of
 `npm run test:scripts`): both scripts run against stub `mysqldump`/`mysql`
 clients that die mid-dump, truncate silently, or reject the replay.
 
@@ -1942,6 +1946,40 @@ override:
   upgrade, change every occurrence in one pull request and let CI run the
   migration round-trip, integration suite and backup-restore job on it. The 9.x
   innovation line was rejected: each release is supported only until the next.
+
+### HTTPS
+
+The stack listens on plain HTTP and does not redirect. TLS ends at a proxy you
+run in front of the frontend, which holds the certificate and redirects HTTP to
+HTTPS. HTTPS is required for anyone but the host itself: the session cookies are
+`Secure` in production, and browsers make an exception only for `localhost`.
+
+With [Caddy](https://caddyserver.com/) on the same host, which obtains the
+certificate and does the redirect on its own:
+
+```text
+app.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+and in `.env`:
+
+```env
+FRONTEND_PORT=127.0.0.1:3000          # reachable only through the TLS proxy
+CORS_ORIGIN=https://app.example.com
+TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
+```
+
+Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
+nginx and `backend-lb` pass the first on to the backend, which needs it to build
+an `https` callback address for single sign-on.
+
+The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
+nginx configurations overwrote that header with their own `http`, so in
+production every API call was redirected, with or without TLS in front (#924).
+The backend cannot tell whether a deployment has TLS at all, so the redirect
+belongs to the proxy that does.
 
 ### Hardware-aware defaults
 
