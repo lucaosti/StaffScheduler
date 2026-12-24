@@ -64,6 +64,9 @@ const TimeOff: React.FC = () => {
   const { request, approve, reject, cancel } = useTimeOffMutations();
 
 
+  /** Opens the staffing of a shift on the shifts page. */
+  const staffingPath = (shiftId: number) => `/shifts?staff=${shiftId}`;
+
   const showApproved = ({ data }: { data?: TimeOffRequest }) =>
     setApproved(data?.status === 'approved' ? data : null);
 
@@ -105,7 +108,7 @@ const TimeOff: React.FC = () => {
               <ul className="mb-0">
                 {approved.uncoveredShifts.map((s) => (
                   <li key={s.shiftId}>
-                    <Link to={`/shifts?staff=${s.shiftId}`}>
+                    <Link to={staffingPath(s.shiftId)}>
                       {s.date} {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)} {s.departmentName}
                     </Link>
                   </li>
