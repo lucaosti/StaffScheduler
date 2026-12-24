@@ -1,8 +1,11 @@
 /**
  * Tests for the react-i18next setup: locale switching, English fallback,
- * the organization-override merge function, and reactive RTL `dir`.
+ * the organization-override merge function, reactive RTL `dir`, and keys that
+ * the code and the four language files must share.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +16,10 @@ import i18n, { isRtl, isSupportedLocale, SUPPORTED_LOCALES } from './index';
 import { applyOrganizationOverrides } from './organizationOverrides';
 import DirectionSync from './DirectionSync';
 import { configureBootstrapStylesheets } from './bootstrapStylesheet';
+import ar from './locales/ar/translation.json';
+import en from './locales/en/translation.json';
+import es from './locales/es/translation.json';
+import italian from './locales/it/translation.json';
 
 const Probe: React.FC = () => {
   const { t, i18n: instance } = useTranslation();
@@ -42,6 +49,36 @@ describe('isRtl / isSupportedLocale', () => {
     expect(isSupportedLocale('ar')).toBe(true);
     expect(isSupportedLocale('es')).toBe(true);
     expect(isSupportedLocale('fr')).toBe(false);
+  });
+});
+
+describe('translation keys', () => {
+  const src = path.join(__dirname, '..');
+  const code = fs
+    .readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
+    .map((file) => fs.readFileSync(path.join(src, file), 'utf8'))
+    .join('\n');
+  /** The keys the code can name: i18next adds the plural form itself. */
+  const keysOf = (texts: object) =>
+    Array.from(new Set(Object.keys(texts).map((key) => key.replace(/_(zero|one|two|few|many|other)$/, ''))));
+
+  it('are all used by the code', () => {
+    const quoted = new Set((code.match(/['"`][\w.-]+['"`]/g) ?? []).map((key) => key.slice(1, -1)));
+    // As in `timeOff.types.${type}`: the whole group counts as used.
+    const built = (code.match(/`[\w.-]+\.\$\{/g) ?? []).map((start) => start.slice(1, -2));
+    const unused = keysOf(en).filter((key) => !quoted.has(key) && !built.some((group) => key.startsWith(group)));
+    expect(unused).toEqual([]);
+  });
+
+  it('exist when the code asks for them', () => {
+    const asked = (code.match(/\bt\(\s*'[^']+'/g) ?? []).map((call) => call.slice(call.indexOf("'") + 1, -1));
+    const known = new Set(keysOf(en));
+    expect(asked.filter((key) => !known.has(key))).toEqual([]);
+  });
+
+  it.each([['it', italian], ['es', es], ['ar', ar]])('are the same in %s as in English', (_locale, texts) => {
+    expect(keysOf(texts).sort()).toEqual(keysOf(en).sort());
   });
 });
 

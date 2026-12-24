@@ -59,7 +59,7 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                       ? t('admin.approvalWorkflows.collapseStepsAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })
                       : t('admin.approvalWorkflows.showStepsAriaLabel', { changeType: t(`changeTypes.${w.changeType}`) })}
                   >
-                    {t(w.steps.length === 1 ? 'admin.approvalWorkflows.stepsCount_one' : 'admin.approvalWorkflows.stepsCount_other', { count: w.steps.length })}
+                    {t('admin.approvalWorkflows.stepsCount', { count: w.steps.length })}
                     <i
                       className={`bi ms-1 ${expandedId === w.id ? 'bi-chevron-up' : 'bi-chevron-down'}`}
                       aria-hidden="true"

@@ -7,10 +7,10 @@
  * in another locale degrades to English rather than to the raw key.
  *
  * KEY CONVENTION: catalog keys are flat dotted strings (`"auth.signIn"`),
- * not nested JSON objects, matching the previous `messages.ts` convention so
- * migrating call sites was a straight `t('dot.key')` → `t('dot.key')` swap.
+ * not nested JSON objects, matching the previous `messages.ts` convention.
  * `keySeparator: false` below is what makes i18next treat the dot as part of
  * the literal key instead of a path into a nested resource tree.
+ * `i18n.test.tsx` fails on a key no code uses and on one that does not exist.
  *
  * PERSISTENCE: the chosen locale is stored in `localStorage` under the same
  * `locale` key the old context used, via `i18next-browser-languagedetector`
