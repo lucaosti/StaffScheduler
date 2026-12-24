@@ -318,19 +318,19 @@ describe('placing people without POST /assignments (#987)', () => {
     day += 10;
   });
 
-  /** Resolves once a request waits for a person's row. */
-  const personLockWaitedFor = async (): Promise<void> => {
+  /** Resolves once a request waits for a row of `table`. */
+  const lockWaitedFor = async (table: string): Promise<void> => {
     for (let attempt = 0; attempt < 200; attempt++) {
       const [rows] = await admin.query<mysql.RowDataPacket[]>(
         `SELECT 1 FROM performance_schema.data_lock_waits w
            JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
-          WHERE l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = 'users'`,
-        [CTEST_DB]
+          WHERE l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = ?`,
+        [CTEST_DB, table]
       );
       if (rows.length > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    throw new Error('no request ever waited for the person');
+    throw new Error(`no request ever waited for a row of ${table}`);
   };
 
   it('a generated draft waits for a booking in flight, and withholds the shift it overlaps', async () => {
@@ -347,7 +347,7 @@ describe('placing people without POST /assignments (#987)', () => {
       await rival.query(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [taken, person]);
       // The solve reads its input now, when nobody else can see that booking.
       const generated = Promise.resolve(post(`/schedules/${draft.scheduleId}/generate`));
-      await personLockWaitedFor();
+      await lockWaitedFor('users');
       await rival.commit();
 
       const res = await generated;
@@ -362,6 +362,38 @@ describe('placing people without POST /assignments (#987)', () => {
     } finally {
       await rival.end();
     }
+  }, 60_000);
+
+  it('a schedule published while it is being generated gets no draft rows (#1222)', async () => {
+    const [person] = await createUsers('published-meanwhile', 1);
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person, departmentId]);
+    const draft = { departmentId, scheduleId: await createSchedule(departmentId, 'draft') };
+    const shift = await createShift(day, '09:00:00', '17:00:00', draft);
+    const assigned = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT user_id FROM shift_assignments WHERE shift_id = ?', [shift]);
+      return rows;
+    };
+
+    const publisher = await mysql.createConnection({ ...DB, database: CTEST_DB });
+    try {
+      await publisher.beginTransaction();
+      await publisher.query(`UPDATE schedules SET status = 'published', published_at = NOW() WHERE id = ?`, [draft.scheduleId]);
+      // The run reads its input now, when the schedule is still a draft to everyone else.
+      const generated = Promise.resolve(post(`/schedules/${draft.scheduleId}/generate`));
+      await lockWaitedFor('schedules');
+      await publisher.commit();
+
+      const res = await generated;
+      expect([res.status, res.body.error?.code]).toEqual([409, 'CONFLICT']);
+      expect(await assigned()).toEqual([]);
+    } finally {
+      await publisher.end();
+    }
+
+    // Asked again, the published schedule gets a plan to review.
+    const again = await post(`/schedules/${draft.scheduleId}/generate`);
+    expect([again.status, again.body.data?.status]).toEqual([200, 'PROPOSED']);
+    expect(await assigned()).toEqual([]);
   }, 60_000);
 
   it('a replan approved days later is refused whole when one of its people has been booked since', async () => {
@@ -444,9 +476,12 @@ describe('placing people without POST /assignments (#987)', () => {
     expect([refused.status, refused.body.error?.code]).toEqual([409, 'PLACEMENT_REFUSED']);
     expect(await hours()).toEqual({ start_time: '09:00:00', end_time: '12:00:00', notes: null });
 
-    // The two shifts were already closer than the rest rule allows: an edit
-    // that does not move this one is not the place to raise it.
-    expect((await edit({ startTime: '09:00', notes: 'bring keys' })).status).toBe(200);
+    // The two shifts were already closer than the rest rule allows. An edit is
+    // refused for making that worse, not for leaving it (#1224).
+    const closer = await edit({ startTime: '10:00', endTime: '13:00' });
+    expect(closer.body.error).toMatchObject({ code: 'PLACEMENT_REFUSED', details: [{ code: 'MIN_REST_HOURS' }] });
+    expect((await edit({ startTime: '08:30', endTime: '11:30' })).status).toBe(200);
+    expect((await edit({ startTime: '08:30', notes: 'bring keys' })).status).toBe(200);
     expect((await edit({ startTime: '08:00', endTime: '11:00' })).status).toBe(200);
     expect(await hours()).toEqual({ start_time: '08:00:00', end_time: '11:00:00', notes: 'bring keys' });
   });

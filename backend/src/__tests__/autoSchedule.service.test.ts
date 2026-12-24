@@ -1364,6 +1364,23 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     error.mockRestore();
   });
 
+  // #1222: the plan was made for a draft; a published schedule changes by proposal only.
+  it('writes nothing when the schedule was published while it was being generated', async () => {
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, { schedule: [{ ...SCHEDULE_ROW, status: 'draft' }] });
+    const answer = execute.getMockImplementation()!;
+    execute.mockImplementation(async (sql: string, params: unknown[]) =>
+      sql.includes('FOR SHARE') ? [[{ status: 'published' }], null] : answer(sql, params)
+    );
+
+    await expect(new AutoScheduleService(pool).generate(1, 7)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('generate it again'),
+    });
+    expect(conn.execute).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalled();
+  });
+
   it('answers 409 to a second run while the schedule is already being generated', async () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute);

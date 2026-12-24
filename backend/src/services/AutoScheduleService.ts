@@ -38,7 +38,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool } from 'mysql2/promise';
+import { Pool, RowDataPacket } from 'mysql2/promise';
 import { withNamedLock, withTransaction } from '../utils/transaction';
 import { recordWithheldAssignment } from '../observability/metrics';
 import {
@@ -368,7 +368,9 @@ export class AutoScheduleService {
   /**
    * Writes the part of a draft's plan that still fits. The plan is as old as
    * the solve, and its people may have been booked since, by hand or by another
-   * schedule's run, so it is checked here with them locked.
+   * schedule's run, so it is checked here with them locked. The schedule may
+   * have been published too, and then only a proposal may change it (#1222):
+   * it is locked first, as publishing locks it before its assignments.
    */
   private async persistDraft(
     inputs: ScheduleInputs,
@@ -377,6 +379,12 @@ export class AutoScheduleService {
   ): Promise<{ kept: ScheduleAssignment[]; withheld: WithheldAssignment[] }> {
     if (assignments.length === 0) return { kept: [], withheld: [] };
     return withTransaction(this.pool, async (conn) => {
+      const [[current]] = await conn.execute<RowDataPacket[]>('SELECT status FROM schedules WHERE id = ? FOR SHARE', [
+        inputs.schedule.id,
+      ]);
+      if (current?.status !== inputs.schedule.status) {
+        throw new ConflictError('The schedule changed status while it was being generated, so nothing was saved; generate it again');
+      }
       await lockShifts(conn, assignments.map((a) => Number(a.shiftId)));
       await lockPersons(conn, assignments.map((a) => Number(a.employeeId)));
       const checked = await withholdUnplaceable(conn, inputs, assignments);
