@@ -96,6 +96,7 @@ declare module 'express-serve-static-core' {
 interface JWTPayload {
   userId: string;
   jti?: string;
+  tokenVersion?: number;
   iat?: number;
   exp?: number;
 }
@@ -169,15 +170,16 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       });
     }
 
-    if (decodedToken.jti && (await isJtiBlacklisted(decodedToken.jti))) {
-      return res.status(401).json({
+    const rejectRevoked = () =>
+      res.status(401).json({
         success: false,
         error: {
           code: 'TOKEN_REVOKED',
           message: 'Token has been revoked'
         }
       });
-    }
+
+    if (decodedToken.jti && (await isJtiBlacklisted(decodedToken.jti))) return rejectRevoked();
 
     if (decodedToken.jti) {
       req.tokenJti = decodedToken.jti;
@@ -196,7 +198,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     }
 
     const cachedUser = await _getCachedAuthContext(userId);
-    if (cachedUser) {
+    if (cachedUser && cachedUser.tokenVersion === decodedToken.tokenVersion) {
       req.user = cachedUser;
       return next();
     }
@@ -211,6 +213,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
         }
       });
     }
+    if (user.tokenVersion !== decodedToken.tokenVersion) return rejectRevoked();
 
     // Resolve effective permissions and role assignments for this request.
     const rbac = new RbacService(pool);

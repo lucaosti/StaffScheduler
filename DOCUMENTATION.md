@@ -419,7 +419,7 @@ or request a page.
 Authentication uses a short-lived access token plus a rotating refresh token,
 both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
 
-- **Access token** (`token` cookie): a JWT carrying only the user id and a JTI,
+- **Access token** (`token` cookie): a JWT carrying the user id, a JTI and the user's token version,
   default 15-minute lifetime (`JWT_EXPIRES_IN`). Verified on every request;
   permissions are resolved fresh from the database, so a short access token is
   not a staleness problem. Revoked on logout via the shared JTI blacklist.
@@ -479,10 +479,10 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
 - **Password changes and deactivation end every session**: `UserService`
   revokes all of the user's refresh tokens, in the same transaction, whenever
   the password is changed (via `/users` or `/employees`) or the account is
-  deactivated or deleted, and drops the cached auth context. Access tokens
-  already issued stay valid until they expire (at most `JWT_EXPIRES_IN`) after
-  a password change; a deactivated account's are rejected at once, because
-  `authenticate` checks `is_active`.
+  deactivated or deleted, and drops the cached auth context. The same step
+  raises `users.token_version`, and `authenticate` answers 401 `TOKEN_REVOKED`
+  to an access token that carries an older version, so tokens already issued
+  stop at once.
 
 The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and

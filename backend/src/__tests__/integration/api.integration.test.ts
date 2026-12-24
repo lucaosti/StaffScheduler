@@ -2927,6 +2927,9 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .send({ password: 'a-brand-new-password' });
       expect(res.status).toBe(200);
 
+      const verify = await agent.get('/api/v1/auth/verify');
+      expect(verify.status).toBe(401);
+      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
       expect((await agent.post(REFRESH)).status).toBe(401);
       expect((await refreshWith(refreshToken)).status).toBe(401);
       expect(await liveTokens(user.id)).toBe(0);
@@ -2941,13 +2944,16 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .send({ password: 'a-brand-new-password' });
       expect(res.status).toBe(200);
 
+      const verify = await agent.get('/api/v1/auth/verify');
+      expect(verify.status).toBe(401);
+      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
       expect((await agent.post(REFRESH)).status).toBe(401);
       expect(await liveTokens(user.id)).toBe(0);
     });
 
     it('deactivating the account, so reactivating it does not resurrect the old session', async () => {
       const user = await makeUser();
-      const { refreshToken } = await browserLogin(user.email);
+      const { agent, refreshToken } = await browserLogin(user.email);
       const cookie = await authCookie();
       const off = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', cookie).send({ isActive: false });
       expect(off.status).toBe(200);
@@ -2955,6 +2961,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
 
       const on = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', cookie).send({ isActive: true });
       expect(on.status).toBe(200);
+      expect((await agent.get('/api/v1/auth/verify')).body.error.code).toBe('TOKEN_REVOKED');
       expect((await refreshWith(refreshToken)).status).toBe(401);
     });
 
@@ -2974,7 +2981,20 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .set('Cookie', await authCookie())
         .send({ firstName: 'Renamed' });
       expect(res.status).toBe(200);
+      expect((await agent.get('/api/v1/auth/verify')).status).toBe(200);
       expect((await agent.post(REFRESH)).status).toBe(200);
+    });
+
+    it('lets the person sign in with the new password straight away (#911)', async () => {
+      const user = await makeUser();
+      const change = await request(app)
+        .put(`/api/v1/users/${user.id}`)
+        .set('Cookie', await authCookie())
+        .send({ password: 'a-brand-new-password' });
+      expect(change.status).toBe(200);
+
+      const cookie = await loginCookie(user.email, 'a-brand-new-password');
+      expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookie)).status).toBe(200);
     });
   });
 

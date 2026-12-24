@@ -298,7 +298,8 @@ describe('UserService ends sessions on a credential or activation change (#818)'
     await new UserService(pool).updateUser(1, change as never);
 
     expect(conn.execute.mock.calls.find(([sql]) => REVOKE_ALL.test(sql))?.[1]).toEqual([1]);
-    expect(events).toEqual(['sql', 'revoke', 'commit', 'invalidate']);
+    // The statement before the revocation ends the access tokens (#911).
+    expect(events).toEqual(['sql', 'sql', 'revoke', 'commit', 'invalidate']);
   });
 
   it.each([
@@ -320,7 +321,7 @@ describe('UserService ends sessions on a credential or activation change (#818)'
 
     await new UserService(pool).deleteUser(1);
 
-    expect(events).toEqual(['sql', 'sql', 'revoke', 'commit', 'invalidate']);
+    expect(events).toEqual(['sql', 'sql', 'sql', 'revoke', 'commit', 'invalidate']);
   });
 });
 
