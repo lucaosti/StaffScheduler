@@ -7272,7 +7272,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         templateId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         daysOfWeek: number[];
                     };
