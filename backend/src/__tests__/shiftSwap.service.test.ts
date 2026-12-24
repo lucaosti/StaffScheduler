@@ -554,7 +554,7 @@ describe('ShiftSwapService.approve — non-final step', () => {
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('FOR UPDATE')]); // only the lock
   });
 });

@@ -23,7 +23,7 @@ jest.mock('../middleware/auth', () => ({
     Boolean(user && user.permissions && user.permissions.includes(code)),
 }));
 
-// The employee write paths now consult the per-organization field policies, and
+// The employee write paths now consult the field policies, and
 // these suites hand the router an empty pool double. Stubbed to "no policies
 // configured" — the behaviour every existing case was written against. NOT
 // made resilient in the service instead: a policy lookup that failed open would
@@ -33,7 +33,7 @@ jest.mock('../services/EmployeeFieldPolicyService', () => {
   return {
     ...actual,
     EmployeeFieldPolicyService: jest.fn().mockImplementation(() => ({
-      listForOrganization: jest.fn().mockResolvedValue([]),
+      list: jest.fn().mockResolvedValue([]),
     })),
   };
 });
