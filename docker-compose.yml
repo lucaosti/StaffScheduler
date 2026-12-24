@@ -155,6 +155,8 @@ services:
       DB_POOL_LIMIT: ${DB_POOL_LIMIT:-30}
       DB_QUEUE_LIMIT: ${DB_QUEUE_LIMIT:-100}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      OPTIMIZATION_ENGINE: ${OPTIMIZATION_ENGINE:-or-tools}
+      OPTIMIZATION_TIMEOUT: ${OPTIMIZATION_TIMEOUT:-300000}
       # Every request from the network reaches the backend through exactly one
       # nginx: the frontend's /api proxy here, or backend-lb in the scale
       # overlay. Without this Express sees that nginx as the client, so the

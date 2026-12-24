@@ -23,14 +23,9 @@
  * silently have no one to decide them. Omitting the row would make a broken
  * configuration look like a complete one.
  *
- * WHY THE SUBJECT CONTEXT IS SHARED WITH THE APPROVAL PATH. Resolving an
- * approver needs the subject's org unit, departments and roles. Building that
- * here independently is how the panel would come to disagree with reality, so it
- * uses the same `resolveSubjectContext` the change-request path uses — which is
- * also how the two came to disagree with EACH OTHER before this change: one read
- * `is_primary`, the other took the lowest `org_unit_id`, so a person with two
- * memberships had their change requests routed against a different unit than
- * their time off. See that function for what it now does.
+ * WHY THE SUBJECT CONTEXT MATTERS. Resolving an approver needs the subject's org
+ * unit, departments and roles. `resolveSubjectContext` reads the primary unit,
+ * as the approval path does, so the panel names the person who will decide.
  *
  * @author Luca Ostinelli
  */

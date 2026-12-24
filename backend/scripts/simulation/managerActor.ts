@@ -12,8 +12,8 @@
  *   generate — run the optimizer through the API (queued when Redis is up,
  *              polled to completion), publish, and look at the result.
  *   manage   — the rest of a head's surface: pairings, preferences and
- *              contracts of their people, change requests, delegations,
- *              cost plans, reports and exports.
+ *              contracts of their people, delegations, cost plans, reports
+ *              and exports.
  *   probe    — the same operations aimed at ANOTHER department. The head's
  *              reach is what `/auth/verify` reported, and every target here
  *              is outside it, so the only correct answer is 403/404.
@@ -198,8 +198,7 @@ export async function lendEmployee(world: World, dept: SimDepartment, ctx: Round
  *  pending-approval route, approving or rejecting. */
 type DecisionMode = 'direct-approve' | 'direct-reject' | 'generic-approve' | 'generic-reject';
 
-/** Entity routes that decide an item directly (change requests have none:
- *  their review routes act on the request, not on an approval step). */
+/** Entity routes that decide an item directly. */
 const directRoute = (item: PendingItem): string | null => {
   const id = item.targetEntityId;
   if (id === null) return null;
@@ -491,28 +490,6 @@ export async function manage(world: World, dept: SimDepartment, ctx: RoundContex
     if (world.outcome(head, manual, 'assignment.create')) {
       world.expectOk(head, await c.put(`/assignments/${manual.body.data!.id}`, { notes: '[SIM] manual (edited)', reason: '[SIM]' }), 'assignment.update');
       world.expectOk(head, await c.get(`/assignments/shift/${round.extraShiftId}`), 'assignment.by_shift');
-    }
-  }
-
-  // A change request for the head's own unit, and its lifecycle.
-  // Thorough: three of them — one routed through its approval workflow
-  // (Membership.Update), one of a type with no workflow, which only the
-  // administrator's review decides, and one withdrawn by its proposer.
-  const proposals = world.can(head, 'change_request.create') ? (thorough ? 3 : maybe(0.4) ? 1 : 0) : 0;
-  for (let i = 0; i < proposals; i++) {
-    const cr = await c.post<{ id: number }>('/change-requests', {
-      changeType: i === 1 ? 'OrgUnit.Note' : 'Membership.Update',
-      targetEntityType: 'org_unit',
-      targetEntityId: dept.orgUnitId,
-      proposedPayload: { note: `[SIM] round ${ctx.round} #${i + 1}` },
-      justification: '[SIM] reorganisation',
-    });
-    if (!world.outcome(head, cr, 'change_request.create')) continue;
-    const id = cr.body.data!.id;
-    ledger.changeRequests.set(id, 'pending');
-    world.expectOk(head, await c.get(`/change-requests/${id}`), 'change_request.get');
-    if (i === 2 || (!thorough && rng.chance(0.2))) {
-      if (world.outcome(head, await c.post(`/change-requests/${id}/cancel`), 'change_request.cancel')) ledger.changeRequests.set(id, 'cancelled');
     }
   }
 

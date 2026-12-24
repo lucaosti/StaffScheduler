@@ -45,6 +45,7 @@ import { ValidationError } from '../errors';
 import { DateUtils } from '../utils';
 import { shiftBoundsMs } from '../optimization/shiftTime';
 import { inClause } from '../utils/sql';
+import { visibleSchedule } from './access/AccessPolicy';
 
 export interface TimelineLane {
   id: string;
@@ -77,6 +78,8 @@ export interface TimelineScope {
   to: string;
   /** `null` means unrestricted — the caller holds `timeline.read_all`. */
   orgUnitIds: number[] | null;
+  /** Units whose drafts the caller may see (AccessPolicy.draftUnits); absent = all. */
+  draftUnitIds?: number[];
   sources?: string[];
 }
 
@@ -97,7 +100,7 @@ interface TimelineSource {
    * otherwise; an empty scope never reaches here (the caller short-circuits),
    * because `IN ()` is a syntax error rather than an empty result.
    */
-  fetch(pool: Pool, from: string, to: string, orgUnitIds: number[] | null): Promise<SourceRow[]>;
+  fetch(pool: Pool, scope: TimelineScope): Promise<SourceRow[]>;
 }
 
 const scopeClause = (orgUnitIds: number[] | null): string =>
@@ -106,7 +109,7 @@ const scopeClause = (orgUnitIds: number[] | null): string =>
 const SOURCES: TimelineSource[] = [
   {
     key: 'shifts',
-    async fetch(pool, from, to, orgUnitIds) {
+    async fetch(pool, { from, to, orgUnitIds, draftUnitIds }) {
       const [rows] = await pool.execute<SourceRow[]>(
         `SELECT sa.user_id,
                 CONCAT(u.first_name, ' ', u.last_name) AS user_name,
@@ -118,6 +121,7 @@ const SOURCES: TimelineSource[] = [
            JOIN departments d ON d.id = s.department_id
            JOIN users u ON u.id = sa.user_id
           WHERE sa.status IN ('pending', 'confirmed', 'completed')
+            AND ${visibleSchedule(draftUnitIds)}
             AND s.date BETWEEN ? AND ?${scopeClause(orgUnitIds)}
           ORDER BY s.date, s.start_time`,
         [from, to]
@@ -127,7 +131,7 @@ const SOURCES: TimelineSource[] = [
   },
   {
     key: 'on-call',
-    async fetch(pool, from, to, orgUnitIds) {
+    async fetch(pool, { from, to, orgUnitIds }) {
       const [rows] = await pool.execute<SourceRow[]>(
         `SELECT oca.user_id,
                 CONCAT(u.first_name, ' ', u.last_name) AS user_name,
@@ -180,9 +184,7 @@ export class TimelineService {
       return { from: scope.from, to: scope.to, lanes: [], bars: [], sources: requested };
     }
 
-    const results = await Promise.all(
-      active.map((s) => s.fetch(this.pool, scope.from, scope.to, scope.orgUnitIds))
-    );
+    const results = await Promise.all(active.map((s) => s.fetch(this.pool, scope)));
 
     const lanes = new Map<string, TimelineLane>();
     const bars: TimelineBar[] = [];

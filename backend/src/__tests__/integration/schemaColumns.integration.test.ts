@@ -80,6 +80,7 @@ const TABLES: Record<string, string> = {
 /** Fields whose column has another name. */
 const COLUMNS: Record<string, string> = {
   'directoryFieldsBody.fields.key': 'user_custom_fields.field_key',
+  'directoryFieldsBody.fields.value': 'user_custom_fields.field_value',
   permissionCodes: 'permissions.code',
 };
 
@@ -91,9 +92,6 @@ const NOT_STORED = new Set([
   'password', 'defaultPassword', 'code', 'refreshToken', 'csv', 'vcf',
   'loginBody.email', 'twoFactorLoginChallengeBody.email',
 ]);
-
-/** Left alone because both features are being removed (#1073). */
-const BEING_REMOVED = new Set(['changeRequestCreateBody', 'changeRequestRejectBody', 'updateApprovalMatrixBody']);
 
 type Json = Record<string, any>;
 interface Leaf {
@@ -116,7 +114,6 @@ const leaves = (json: Json, owner: string, field = ''): Leaf[] => {
 };
 
 const bodyLeaves = [...new Set(scanRoutes().flatMap((op) => op.schemaName ?? []))]
-  .filter((name) => !BEING_REMOVED.has(name))
   .flatMap((name) =>
     leaves(z.toJSONSchema((schemas as unknown as Record<string, z.ZodType>)[name], { io: 'input' }) as Json, name)
   );

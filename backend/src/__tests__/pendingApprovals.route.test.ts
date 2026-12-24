@@ -24,14 +24,12 @@ jest.mock('../middleware/auth', () => ({
 }));
 
 jest.mock('../services/PendingApprovalService');
-jest.mock('../services/ChangeRequestService');
 jest.mock('../services/ApprovalDecisionService');
 jest.mock('../services/TimeOffService');
 jest.mock('../services/EmployeeLoanService');
 jest.mock('../services/ShiftSwapService');
 
 import { PendingApprovalService } from '../services/PendingApprovalService';
-import { ChangeRequestService } from '../services/ChangeRequestService';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -52,7 +50,7 @@ describe('GET /api/pending-approvals', () => {
   it('returns list with default status=pending', async () => {
     const item = {
       id: 1,
-      changeRequestId: 1,
+      timeOffRequestId: 1,
       workflowId: 1,
       stepId: 10,
       stepOrder: 1,
@@ -63,8 +61,8 @@ describe('GET /api/pending-approvals', () => {
       escalatedAt: null,
       createdAt: 't',
       updatedAt: 't',
-      changeType: 'Schedule.Override',
-      targetEntityType: 'schedule',
+      changeType: 'TimeOff.Request',
+      targetEntityType: 'time_off_request',
       targetEntityId: null,
       proposedPayload: {},
       justification: null,
@@ -120,21 +118,18 @@ describe('GET /api/pending-approvals/count', () => {
 // ─── POST /:id/approve ────────────────────────────────────────────────────────
 
 describe('POST /api/pending-approvals/:id/approve', () => {
-  it('returns 200 with result when approval advances successfully (change-request-linked)', async () => {
+  it('returns 200 with result when approval advances successfully', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, changeRequestId: 1, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
-    const result = {
-      pendingApproval: { id: 1, status: 'approved' },
-      changeRequest: { id: 1, status: 'approved' },
-    };
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockResolvedValueOnce(result);
+    const result = { id: 1, status: 'approved' };
+    (TimeOffService.prototype.approve as jest.Mock).mockResolvedValueOnce(result);
 
     const res = await request(app).post('/api/pending-approvals/1/approve').send({ note: 'Looks good' });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(ChangeRequestService.prototype.advancePendingApproval).toHaveBeenCalledWith(
-      1, 20, 'approved', 'Looks good', null
+    expect(TimeOffService.prototype.approve).toHaveBeenCalledWith(
+      1, 20, 'Looks good', null
     );
   });
 
@@ -148,9 +143,9 @@ describe('POST /api/pending-approvals/:id/approve', () => {
 
   it('returns 409 when pending approval is already acted upon', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, changeRequestId: 1, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockRejectedValueOnce(
+    (TimeOffService.prototype.approve as jest.Mock).mockRejectedValueOnce(
       new ConflictError('Pending approval is already approved')
     );
 
@@ -169,28 +164,25 @@ describe('POST /api/pending-approvals/:id/approve', () => {
 // ─── POST /:id/reject ─────────────────────────────────────────────────────────
 
 describe('POST /api/pending-approvals/:id/reject', () => {
-  it('returns 200 with rejected result (change-request-linked)', async () => {
+  it('returns 200 with rejected result', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, changeRequestId: 1, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
-    const result = {
-      pendingApproval: { id: 1, status: 'rejected' },
-      changeRequest: { id: 1, status: 'rejected' },
-    };
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockResolvedValueOnce(result);
+    const result = { id: 1, status: 'rejected' };
+    (TimeOffService.prototype.reject as jest.Mock).mockResolvedValueOnce(result);
 
     const res = await request(app).post('/api/pending-approvals/1/reject').send({ note: 'Not justified' });
     expect(res.status).toBe(200);
-    expect(ChangeRequestService.prototype.advancePendingApproval).toHaveBeenCalledWith(
-      1, 20, 'rejected', 'Not justified', null
+    expect(TimeOffService.prototype.reject).toHaveBeenCalledWith(
+      1, 20, 'Not justified', null
     );
   });
 
   it('returns 403 when user is not authorized to act on this step', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, changeRequestId: 1, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockRejectedValueOnce(
+    (TimeOffService.prototype.reject as jest.Mock).mockRejectedValueOnce(
       new ForbiddenError('Not authorized to act on this pending approval')
     );
 
@@ -201,9 +193,9 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
   it('returns 500 for any other service error, matching the central error contract', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 1, changeRequestId: 1, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: null,
+      id: 1, timeOffRequestId: 1, employeeLoanId: null, shiftSwapRequestId: null,
     });
-    (ChangeRequestService.prototype.advancePendingApproval as jest.Mock).mockRejectedValueOnce(
+    (TimeOffService.prototype.reject as jest.Mock).mockRejectedValueOnce(
       new Error('disk full')
     );
 
@@ -212,20 +204,9 @@ describe('POST /api/pending-approvals/:id/reject', () => {
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 
-  it('dispatches to TimeOffService when the decision is time-off-linked', async () => {
-    (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 2, changeRequestId: null, timeOffRequestId: 55, employeeLoanId: null, shiftSwapRequestId: null,
-    });
-    (TimeOffService.prototype.reject as jest.Mock).mockResolvedValueOnce({ id: 55, status: 'rejected' });
-
-    const res = await request(app).post('/api/pending-approvals/2/reject').send({ note: 'no' });
-    expect(res.status).toBe(200);
-    expect(TimeOffService.prototype.reject).toHaveBeenCalledWith(55, 20, 'no', null);
-  });
-
   it('dispatches to ShiftSwapService.decline (not reject) when the decision is swap-linked', async () => {
     (ApprovalDecisionService.prototype.getPendingApprovalById as jest.Mock).mockResolvedValueOnce({
-      id: 3, changeRequestId: null, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: 77,
+      id: 3, timeOffRequestId: null, employeeLoanId: null, shiftSwapRequestId: 77,
     });
     (ShiftSwapService.prototype.decline as jest.Mock).mockResolvedValueOnce({ id: 77, status: 'declined' });
 
@@ -237,8 +218,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
 // ─── POST /:id/keep, /:id/delegate, /:id/open-to-structure, GET /:id/chain ────
 // Entity-agnostic structure-delegation actions — go straight through
-// ApprovalDecisionService, not ChangeRequestService, since they apply equally
-// to time-off/loan/shift-swap decisions.
+// ApprovalDecisionService, since they apply equally to every kind of decision.
 
 describe('POST /api/pending-approvals/:id/keep', () => {
   it('returns 200 when the caller is the structure head', async () => {
