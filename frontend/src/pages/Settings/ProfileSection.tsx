@@ -75,6 +75,20 @@ const ProfileSection: React.FC = () => {
                       aria-describedby="limitsSetByManager"
                     />
                   </div>
+                  {limits.maxHoursPerDay !== undefined && (
+                    <div className="col-md-4 mb-3">
+                      <label htmlFor="maxHoursPerDay" className="form-label">{t('settings.work.maxHoursPerDay')}</label>
+                      <input
+                        type="number"
+                        className="form-control"
+                        id="maxHoursPerDay"
+                        value={limits.maxHoursPerDay}
+                        readOnly
+                        aria-describedby="limitsSetByManager maxHoursPerDaySource"
+                      />
+                      <div className="form-text" id="maxHoursPerDaySource">{t('settings.work.fromContract')}</div>
+                    </div>
+                  )}
                 </div>
               )}
             </QueryState>

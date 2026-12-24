@@ -8471,7 +8471,7 @@
         "description": "Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.",
         "responses": {
           "200": {
-            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`."
+            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, and `maxHoursPerDay` when the contract in force sets it."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
