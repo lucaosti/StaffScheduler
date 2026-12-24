@@ -740,10 +740,12 @@ python3 backend/optimization-scripts/schedule_optimizer.py --help
 # 'or-tools' is already the default; set OPTIMIZATION_ENGINE=greedy to force draft mode
 ```
 
-**Container image**: `backend/Dockerfile` installs neither Python nor OR-Tools and
-does not copy `optimization-scripts/`, so a backend running from that image always
-takes the signalled greedy fallback (`engine: "greedy"`, `degraded: true`). CP-SAT
-runs only where the solver is installed alongside the Node process.
+**Container image**: the backend image contains the solver, in a virtual
+environment first on `PATH`, so the Compose deployment runs CP-SAT. Compose
+forwards `OPTIMIZATION_ENGINE` and `OPTIMIZATION_TIMEOUT` from `.env`. The image is
+Debian bookworm, for the Python 3.11 and glibc that CI runs the parity suite on.
+`scripts/smoke-deploy.sh` fails unless the deployed stack returns
+`engine: "or-tools"` and `degraded: false`.
 
 ### Constraint parity between the engines
 

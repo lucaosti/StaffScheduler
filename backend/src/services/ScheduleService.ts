@@ -20,6 +20,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import type { ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
@@ -793,11 +794,11 @@ export class ScheduleService {
     return this.orchestrator.getScheduleStatistics(id);
   }
 
-  async getScheduleShifts(scheduleId: number): Promise<any[]> {
+  async getScheduleShifts(scheduleId: number): Promise<ScheduleWithShifts['shifts']> {
     return this.orchestrator.getScheduleShifts(scheduleId);
   }
 
-  async getScheduleWithShifts(scheduleId: number): Promise<any> {
+  async getScheduleWithShifts(scheduleId: number): Promise<ScheduleWithShifts | null> {
     return this.orchestrator.getScheduleWithShifts(scheduleId);
   }
 
