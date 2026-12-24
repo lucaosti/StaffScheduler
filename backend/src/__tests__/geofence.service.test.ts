@@ -181,39 +181,39 @@ describe('GeofenceService.isCallerWithinAllowedGeofence', () => {
     execute.mockResolvedValueOnce([[], null] as Tuple);
 
     const result = await new GeofenceService(pool).isCallerWithinAllowedGeofence(5, null);
-    expect(result).toEqual({ required: false, allowed: true });
+    expect(result).toEqual({ required: false, allowed: true, geofenceId: null });
   });
 
   it('is required and disallowed with no point when a fence exists', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ polygon: JSON.stringify(square) }], null] as Tuple);
+    execute.mockResolvedValueOnce([[{ id: 7, polygon: JSON.stringify(square) }], null] as Tuple);
 
     const result = await new GeofenceService(pool).isCallerWithinAllowedGeofence(5, null);
-    expect(result).toEqual({ required: true, allowed: false });
+    expect(result).toEqual({ required: true, allowed: false, geofenceId: null });
   });
 
   it('allows a point inside the fence', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ polygon: JSON.stringify(square) }], null] as Tuple);
+    execute.mockResolvedValueOnce([[{ id: 7, polygon: JSON.stringify(square) }], null] as Tuple);
 
     const result = await new GeofenceService(pool).isCallerWithinAllowedGeofence(5, { lat: 0.5, lng: 0.5 });
-    expect(result).toEqual({ required: true, allowed: true });
+    expect(result).toEqual({ required: true, allowed: true, geofenceId: 7 });
   });
 
   it('disallows a point outside every fence', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ polygon: JSON.stringify(square) }], null] as Tuple);
+    execute.mockResolvedValueOnce([[{ id: 7, polygon: JSON.stringify(square) }], null] as Tuple);
 
     const result = await new GeofenceService(pool).isCallerWithinAllowedGeofence(5, { lat: 50, lng: 50 });
-    expect(result).toEqual({ required: true, allowed: false });
+    expect(result).toEqual({ required: true, allowed: false, geofenceId: null });
   });
 
   it('passes through an already-parsed polygon (driver-dependent JSON column type)', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ polygon: square }], null] as Tuple);
+    execute.mockResolvedValueOnce([[{ id: 7, polygon: square }], null] as Tuple);
 
     const result = await new GeofenceService(pool).isCallerWithinAllowedGeofence(5, { lat: 0.5, lng: 0.5 });
-    expect(result).toEqual({ required: true, allowed: true });
+    expect(result).toEqual({ required: true, allowed: true, geofenceId: 7 });
   });
 
   it('scopes the lookup to the given user and only active fences', async () => {

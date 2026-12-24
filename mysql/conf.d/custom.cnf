@@ -19,6 +19,9 @@ long_query_time = 2
 log_bin = /var/log/mysql/binlog
 binlog_expire_logs_seconds = 604800
 max_binlog_size = 100M
+# The migrations create triggers as the application user, which has no SUPER
+# privilege; with the binary log on, MySQL refuses that unless this is set.
+log_bin_trust_function_creators = 1
 
 # Character set
 character_set_server = utf8mb4
