@@ -589,11 +589,12 @@ describe('a shift swap', () => {
   });
 
   describe('that finds no approver any more', () => {
-    beforeEach(() => admin.query('UPDATE org_units SET manager_user_id = NULL WHERE id = ?', [unit]));
+    const removeManager = () => admin.query('UPDATE org_units SET manager_user_id = NULL WHERE id = ?', [unit]);
     afterEach(() => admin.query('UPDATE org_units SET manager_user_id = ? WHERE id = ?', [manager, unit]));
 
     it('still waits for the target who accepted', async () => {
       const swap = await askColleague();
+      await removeManager();
       await expect(services.swaps.respondAsTarget(swap.id, colleague, true)).rejects.toMatchObject({ status: 409 });
       expect((await services.swaps.getById(swap.id))?.status).toBe('pending_target');
     });
@@ -601,6 +602,7 @@ describe('a shift swap', () => {
     it('leaves the claimed offer open, and no swap', async () => {
       const offer = await services.offers.createOpenOffer(employee, await makeAssignment(employee));
       const swapsBefore = await services.swaps.list({ userId: employee });
+      await removeManager();
       const claim = services.offers.claimOpenOffer(offer.id, colleague, await makeAssignment(colleague), [unit]);
       await expect(claim).rejects.toMatchObject({ status: 409 });
       expect((await services.offers.getOpenOfferById(offer.id))?.status).toBe('open');
