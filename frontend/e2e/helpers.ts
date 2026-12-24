@@ -71,20 +71,37 @@ export async function apiLogin(request: APIRequestContext, data: Account & { cod
   return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': '192.0.2.1' } });
 }
 
-/** A new employee and a page signed in as them, for specs that change the account itself. */
-export async function newEmployeePage(browser: Browser): Promise<{ page: Page; account: Account }> {
+/** The rows of an API list, as the signed-in page may see them. */
+export async function rowsOf<T>(page: Page, path: string): Promise<T[]> {
+  const response = await page.request.get(`/api/v1/${path}`);
+  expect(response.status(), path).toBe(200);
+  return (await response.json()).data;
+}
+
+/**
+ * A new account holding `role`, in one org unit when named, and a page signed
+ * in as them: for specs that change the account or need a scope no demo account has.
+ */
+export async function newAccountPage(
+  browser: Browser,
+  role: 'Manager' | 'Employee',
+  unitName?: string
+): Promise<{ page: Page; account: Account }> {
   const admin = await adminPage(browser);
-  const roles: Array<{ id: number; name: string }> = (await (await admin.request.get('/api/v1/roles')).json()).data;
+  const idOf = async (path: string, name: string) =>
+    (await rowsOf<{ id: number; name: string }>(admin, path)).find((row) => row.name === name)!.id;
   const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
   const created = await admin.request.post('/api/v1/users', {
-    data: {
-      ...account,
-      firstName: 'New',
-      lastName: 'Employee',
-      roleIds: roles.filter((role) => role.name === 'Employee').map((role) => role.id),
-    },
+    data: { ...account, firstName: 'New', lastName: role },
   });
   expect(created.status()).toBe(201);
+  const granted = await admin.request.post(`/api/v1/roles/users/${(await created.json()).data.id}`, {
+    data: {
+      roleId: await idOf('roles', role),
+      scopeOrgUnitId: unitName ? await idOf('org/units', unitName) : null,
+    },
+  });
+  expect(granted.status()).toBe(201);
   await admin.context().close();
 
   const page = await (await browser.newContext()).newPage();

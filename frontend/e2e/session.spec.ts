@@ -9,11 +9,11 @@
 
 import { expect, test } from '@playwright/test';
 import { totp } from '../../backend/src/utils/totp';
-import { apiLogin, newEmployeePage } from './helpers';
+import { apiLogin, newAccountPage } from './helpers';
 
 test('a session refreshes, ends on logout and starts again with a second factor', async ({ browser, browserName }) => {
   test.skip(browserName !== 'chromium', 'Nothing here depends on the engine');
-  const { page, account } = await newEmployeePage(browser);
+  const { page, account } = await newAccountPage(browser, 'Employee');
   const context = page.context();
   const menu = page.getByRole('navigation', { name: 'Main navigation' });
   let secret = '';
