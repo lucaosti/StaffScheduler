@@ -770,11 +770,23 @@ export const updateShiftTemplateBody = z.object({
   maxStaff: z.number().int().positive().optional(),
 }).refine(timeOrder, TIME_ORDER_MESSAGE).refine(staffOrder, STAFF_ORDER_MESSAGE);
 
+const approverScope = z.enum([
+  'policy_owner',
+  'unit_manager',
+  'unit_manager_chain',
+  'unit_structure',
+  'company_role',
+  'company_user',
+  'responsibility_rule',
+]);
+export type ApproverScope = z.infer<typeof approverScope>;
+
 const approvalStepBody = z.object({
   stepOrder: z.number().int().positive(),
-  approverScope: z.enum(['policy_owner', 'unit_manager', 'unit_manager_chain', 'company_role', 'company_user']),
+  approverScope,
   approverRoleId: z.number().int().positive().nullable().optional(),
   approverUserId: z.number().int().positive().nullable().optional(),
+  approverPermissionCode: z.string().max(80).nullable().optional(),
   autoApproveForOwner: z.boolean().optional(),
   escalateAfterHours: z.number().int().positive().nullable().optional(),
 });

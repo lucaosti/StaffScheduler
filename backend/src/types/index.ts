@@ -13,6 +13,7 @@
 // there takes one. Import it from @staff-scheduler/shared directly if a
 // backend module ever needs it.
 import type {
+  ApproverScope,
   Permission,
   Role,
   UserRoleAssignment,
@@ -22,7 +23,7 @@ import type {
   Department as SharedDepartment,
   ShiftAssignment as SharedShiftAssignment,
 } from '@staff-scheduler/shared';
-export type { Permission, Role, UserRoleAssignment };
+export type { ApproverScope, Permission, Role, UserRoleAssignment };
 
 
 // ============================================================================
@@ -91,15 +92,6 @@ export interface CreateDelegationRequest {
   expiresAt: string;
   scopeOrgUnitId?: number | null;
 }
-
-export type ApproverScope =
-  | 'policy_owner'
-  | 'unit_manager'
-  | 'unit_manager_chain'
-  | 'company_role'
-  | 'company_user'
-  | 'responsibility_rule'
-  | 'unit_structure';
 
 export interface ApprovalStep {
   id: number;
