@@ -99,10 +99,10 @@ describe('<Policies />', () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
-    expect(await screen.findByPlaceholderText(/policy key/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText('Key')).toBeInTheDocument();
 
     // Create policy with invalid JSON -> keep string branch
-    await userEvent.type(screen.getByPlaceholderText(/policy key/i), 'max_hours');
+    await userEvent.selectOptions(screen.getByLabelText('Key'), 'max_hours_week');
     await userEvent.clear(screen.getByPlaceholderText(/value json/i));
     fireEvent.change(screen.getByPlaceholderText(/value json/i), {
       target: { value: '{invalid' },
@@ -162,7 +162,7 @@ describe('<Policies />', () => {
 
   it('loads a compliance preset after confirmation', async () => {
     render(<Policies />);
-    await screen.findByPlaceholderText(/policy key/i);
+    await screen.findByLabelText('Key');
 
     await userEvent.selectOptions(
       screen.getByLabelText(/load compliance preset/i),

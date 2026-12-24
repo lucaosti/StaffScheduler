@@ -30,7 +30,7 @@ request_id() { request "$@" | grep -o '"id":[0-9]*' | sed -n '1s/"id"://p'; }
 cleanup() {
   local status=$?
   [ "$status" -eq 0 ] || compose logs --tail 100 || true
-  compose down --volumes --rmi local || true
+  compose down --volumes --remove-orphans --rmi local || true
   rm -rf "$work"
   exit "$status"
 }
@@ -85,5 +85,13 @@ backup_run /scripts/restore.sh --latest
 compose up --detach --wait backend
 # Retried: nginx may hold the backend's previous address for a few seconds.
 request "$api/schedules/$schedule" --retry 10 --retry-delay 2
+
+step "rolling deploy with a pending migration"
+export COMPOSE_PROJECT_NAME=staffscheduler-smoke COMPOSE_ENV_FILES="$work/.env" \
+  COMPOSE_FILE=docker-compose.yml:docker-compose.scale.yml
+docker compose up --detach --wait --scale backend=2
+docker compose run --rm migrate rollback
+ops/deploy/rolling-deploy.sh 2
+docker compose run --rm migrate status --exit-code
 
 step "passed"

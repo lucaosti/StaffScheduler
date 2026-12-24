@@ -20,7 +20,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import type { ScheduleWithShifts } from '@staff-scheduler/shared';
+import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
@@ -711,14 +711,10 @@ export class ScheduleService {
     return this.orchestrator.duplicateSchedule(scheduleId, newName, newStartDate, newEndDate);
   }
 
-  async generateOptimizedSchedule(scheduleId: number, createdBy: number): Promise<{
-    success: true;
-    scheduleId: number;
-    assignmentsCreated: number;
-    totalShifts: number;
-    coveragePercentage: number;
-    status: string;
-  }> {
+  async generateOptimizedSchedule(
+    scheduleId: number,
+    createdBy: number
+  ): Promise<{ success: true } & GenerationResult> {
     return this.orchestrator.generateOptimizedSchedule(scheduleId, createdBy);
   }
 }

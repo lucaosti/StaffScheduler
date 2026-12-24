@@ -113,7 +113,7 @@ export class UserService {
   async getUserById(id: number): Promise<User | null> {
     try {
       const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at,
+        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, organization_name, created_at, updated_at, token_version,
                 EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
            FROM users WHERE id = ?`,
         [id]
@@ -143,6 +143,7 @@ export class UserService {
         twoFactorEnabled: Boolean(row.two_factor_enabled),
         lastLogin: row.last_login,
         organizationName: (row.organization_name as string | null) ?? null,
+        tokenVersion: row.token_version,
         departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
         skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
         createdAt: row.created_at,

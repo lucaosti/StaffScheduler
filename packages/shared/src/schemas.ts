@@ -975,6 +975,14 @@ export const createPolicyExceptionBody = z.object({
   reason: z.string().nullable().optional(),
 });
 
+/** Working-time limits are read from global policies only. */
+const WORKING_TIME_POLICY_KEYS = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+const ASSIGNMENT_POLICY_KEYS = ['manual_assignment_locked', 'skill_required'];
+
+/** The policy keys that have an effect in a scope. */
+export const policyKeysFor = (scopeType: string): string[] =>
+  scopeType === 'global' ? [...WORKING_TIME_POLICY_KEYS, ...ASSIGNMENT_POLICY_KEYS] : ASSIGNMENT_POLICY_KEYS;
+
 export const createPolicyBody = z.object({
   scopeType: z.enum(['global', 'org_unit', 'schedule', 'shift_template']),
   scopeId: z.number().int().positive().nullable().optional(),
