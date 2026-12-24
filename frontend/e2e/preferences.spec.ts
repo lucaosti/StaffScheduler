@@ -12,6 +12,7 @@
 import { expect, test } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 import { adminPage, login, managerPage } from './helpers';
+import { openShift } from './planning';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
@@ -19,7 +20,7 @@ test('a stated preference decides which of two equal people gets the shift', asy
   test.slow();
   const id = Date.now().toString(36);
   const name = `E2E preferences ${id}`; // of the department and of its schedule
-  const date = todayIso(30);
+  const date = todayIso(10);
   const password = 'set-for-them-1';
   const people = ['Ada', 'Bruno'].map((firstName) => ({
     firstName,
@@ -84,11 +85,7 @@ test('a stated preference decides which of two equal people gets the shift', asy
     // Both engines follow a preference, so either may have run.
     await expect(manager.getByRole('alert').filter({ hasText: 'Schedule generat' })).toBeVisible({ timeout: 90_000 });
 
-    await manager.goto('/shifts');
-    const shift = manager.locator('.card', { has: manager.getByRole('heading', { name: `${name} ${date}` }) });
-    await shift.getByRole('button', { name: 'Shift actions' }).click();
-    await manager.getByRole('menuitem', { name: 'Staff' }).click();
-    const staff = manager.getByRole('dialog').getByRole('listitem');
+    const staff = (await openShift(manager, name, 'Staff')).getByRole('listitem');
     await expect(staff).toHaveCount(1);
     return staff;
   };

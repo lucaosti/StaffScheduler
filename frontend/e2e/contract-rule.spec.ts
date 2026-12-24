@@ -55,7 +55,7 @@ test('a stricter contract shows up as a broken rule on the schedule', async ({ b
   await contract.filter({ hasNotText: 'still in force' }).getByRole('button', { name: 'Edit' }).click();
   await expect(daysOff).toHaveValue('5');
   await daysOff.fill('6');
-  await admin.getByRole('button', { name: 'Save' }).click();
+  await admin.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(contract.getByRole('cell', { name: '6', exact: true })).toBeVisible();
 
   await openBrokenRules();
