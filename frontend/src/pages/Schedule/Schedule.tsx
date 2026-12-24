@@ -163,6 +163,16 @@ const Schedule: React.FC = () => {
 
   const todayKey = toLocalDateString(new Date());
 
+  // Read from the live shifts rather than kept from the last generation, so the
+  // list survives a reload and loses each shift as soon as it is staffed.
+  const upcomingQuery = useScheduleShifts(
+    schedules.filter((s) => s.status !== 'archived'),
+    { startDate: todayKey, endDate: '9999-12-31' }
+  );
+  const shortShifts = upcomingQuery.shifts.filter(
+    (s) => s.date >= todayKey && s.status !== 'cancelled' && s.assignedStaff < s.minStaff
+  );
+
   return (
     <div className="container-fluid py-4 schedule-page">
       <QueryState
@@ -309,8 +319,11 @@ const Schedule: React.FC = () => {
       <div className="row mt-4">
         <div className="col-12">
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
+          {upcomingQuery.error && <ErrorAlert message={t('schedule.shortShifts.loadFailed')} onRetry={loadData} />}
           <ScheduleList
             schedules={schedules}
+            shortShifts={shortShifts}
+            canAssign={canAssign}
             onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
             onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
             onPublish={canPublish ? actions.handlePublish : undefined}

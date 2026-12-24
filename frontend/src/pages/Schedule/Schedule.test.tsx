@@ -1,6 +1,7 @@
 import { cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { toLocalDateString } from '../../utils/format';
 import type { ScheduleWithShifts } from '../../types';
 
@@ -53,7 +54,8 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 const ALL_CODES = ['schedule.read', 'schedule.manage', 'schedule.optimize', 'schedule.publish', 'assignment.manage'];
 
-const Schedule = require('./Schedule').default;
+const SchedulePage = require('./Schedule').default;
+const Schedule = () => <MemoryRouter><SchedulePage /></MemoryRouter>;
 
 const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 
@@ -401,6 +403,42 @@ describe('<Schedule />', () => {
     expect(sunday).toHaveTextContent('Grace Hopper');
     expect(within(rows[0]).getAllByText('Grace Hopper')).toHaveLength(1);
     expect(screen.queryByText(/assign staff/i)).not.toBeInTheDocument();
+  });
+
+  // #1205: what a generation left open was never shown.
+  it('lists the shifts of a coming schedule that still need people, with a link to staff each', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z'));
+    mockGetSchedules.mockResolvedValue(
+      ok([{ id: 1, name: 'September', startDate: '2026-08-01', endDate: '2026-09-30', status: 'draft', createdAt: 'x', updatedAt: 'x' }])
+    );
+    const schedule = scheduleWithAssignment(1, '2026-09-10');
+    const [shift] = schedule.shifts;
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({
+        ...schedule,
+        shifts: [
+          { ...shift, id: 1, date: '2026-08-04' }, // over
+          { ...shift, id: 2, status: 'cancelled' },
+          { ...shift, id: 3, minStaff: 1 }, // staffed
+          ...[10, 11, 12, 13, 14, 15].map((id) => ({ ...shift, id, date: `2026-09-${id}` })),
+        ],
+      })
+    );
+    render(<Schedule />);
+
+    expect(await screen.findByText('Shifts that still need people: 6')).toBeInTheDocument();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(5);
+    expect(links[0]).toHaveTextContent('2026-09-10 08:00–16:00 (1/2)');
+    expect(links[0]).toHaveAttribute('href', '/shifts?staff=10');
+    expect(screen.getByText('+1 more')).toBeInTheDocument();
+    cleanup();
+
+    mockPermissions = ['schedule.read'];
+    render(<Schedule />);
+    expect(await screen.findByText('2026-09-10 08:00–16:00 (1/2)')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('says so when the week could not be loaded, instead of showing it as empty', async () => {

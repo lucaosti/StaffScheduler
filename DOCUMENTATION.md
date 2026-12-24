@@ -751,7 +751,9 @@ proven, `FEASIBLE` is the best schedule found when the time limit stopped the
 search, and `optimalityGap` is its relative distance from the best objective
 still possible. Every result lists `understaffedShifts`,
 `qualifiedStaffShortfalls` and `overCommittedEmployees`, measured on the plan
-after the compliance check below (#980).
+after the compliance check below (#980). The Schedule page does not show that
+list: each schedule card names the coming shifts below their minimum staff from
+the live shifts, so the list survives a reload and follows later assignments.
 
 **Every run is re-checked by ComplianceEngine before anything is persisted or
 proposed** (#963). Both engines are held to the validator, which proves only that
