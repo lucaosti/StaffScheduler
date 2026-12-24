@@ -482,7 +482,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns users in the shift's department who have no conflicting assignment.
+         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.
          */
         get: {
             parameters: {
@@ -968,7 +968,7 @@ export interface paths {
         };
         /**
          * Get a single audit log entry
-         * @description Module `audit` must be enabled; requires `audit.read`.
+         * @description Requires `audit.read`.
          */
         get: {
             parameters: {
@@ -3235,19 +3235,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Skill list. */
+                /** @description The skills the employee holds, with the level of each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["EmployeeSkill"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
         };
         put?: never;
-        /** Add skill to employee */
+        /** Give a skill to an employee, or change its level */
         post: {
             parameters: {
                 query?: never;
@@ -3266,7 +3271,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Skill added. */
+                /** @description Skill saved. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -3758,10 +3763,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List own notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** List own notifications */
         get: {
             parameters: {
                 query?: {
@@ -3834,10 +3836,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Count own unread notifications
-         * @description Module `notifications` must be enabled (404 otherwise).
-         */
+        /** Count own unread notifications */
         get: {
             parameters: {
                 query?: never;
@@ -5226,6 +5225,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -5541,6 +5547,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -9265,7 +9278,7 @@ export interface paths {
         };
         /**
          * Planned vs. actual labor cost for a date range
-         * @description Requires `attendance.read` and the `payroll` module.
+         * @description Requires `attendance.read` and the `budgets` module.
          */
         get: {
             parameters: {
@@ -12328,7 +12341,7 @@ export interface paths {
         };
         /**
          * Get the VAPID public key for Web Push subscription
-         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature. Module `notifications` must be enabled (404 otherwise).
+         * @description Always 200, even when Web Push isn't configured: `enabled` tells the caller whether to attempt `pushManager.subscribe()` at all, so an unconfigured deployment doesn't surface a broken feature.
          */
         get: {
             parameters: {
@@ -12368,7 +12381,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a device's push subscription
-         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row. Module `notifications` must be enabled (404 otherwise).
+         * @description Body is the browser's PushSubscription object, verbatim. Re-subscribing the same endpoint (a returning device) updates its keys in place rather than creating a duplicate row.
          */
         post: {
             parameters: {
@@ -12403,7 +12416,7 @@ export interface paths {
         };
         /**
          * Deactivate a device's push subscription
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox.
          */
         delete: {
             parameters: {
@@ -12448,7 +12461,7 @@ export interface paths {
         put?: never;
         /**
          * Register or reactivate a mobile client's native push device token
-         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `notifications` must be enabled (404 otherwise).
+         * @description A separate transport from Web Push above: the APNs (iOS) / FCM (Android) device token a mobile client's `@capacitor/push-notifications` `registration` listener returns, not a browser `PushSubscription`. Re-registering the same token (app reinstall, OS-issued rotation) updates the row in place rather than creating a duplicate. Module `integrations` must be enabled (404 otherwise).
          */
         post: {
             parameters: {
@@ -12480,7 +12493,7 @@ export interface paths {
         };
         /**
          * Deactivate a mobile client's native push device token
-         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `notifications` must be enabled (404 otherwise).
+         * @description Deactivates rather than deletes — same audit-trail reasoning as the email outbox and the Web Push subscription. Module `integrations` must be enabled (404 otherwise).
          */
         delete: {
             parameters: {
@@ -13049,6 +13062,12 @@ export interface components {
             /** Format: date-time */
             confirmedAt?: string;
             notes?: string;
+        };
+        EmployeeSkill: {
+            id: number;
+            name: string;
+            description: string | null;
+            proficiencyLevel: number;
         };
         TimeOffRequest: {
             id: number;

@@ -94,6 +94,16 @@ describe('Sidebar', () => {
     );
     expect(screen.queryByText('Settings')).not.toBeInTheDocument();
   });
+
+  // The menu offered Shifts on schedule.read while the page needs shift.manage.
+  it.each([
+    ['schedule.read', 0],
+    ['shift.manage', 1],
+  ])('with only %s shows the Shifts entry %i times', (code, times) => {
+    mockedAuth.user = { id: 2, role: 'staff', email: 'e@x', permissions: [code] };
+    render(wrap(<Sidebar collapsed={false} />));
+    expect(screen.queryAllByRole('link', { name: 'Shifts' })).toHaveLength(times);
+  });
 });
 
 describe('Header', () => {

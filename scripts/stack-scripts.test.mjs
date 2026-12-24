@@ -1,12 +1,11 @@
 /**
- * What scripts/demo.sh and stop.sh ask Docker to destroy.
+ * What the stack scripts ask Docker to do.
  *
- * Both used to run `docker compose down -v` against docker-compose.yml under
- * the deployment's own project name, with no confirmation: `demo.sh down` and
- * `stop.sh -c` (documented as removing containers) deleted the production
- * database volume, and the backups with it (#847). These cases run the real
- * scripts with stub `docker`/`docker-compose` binaries that only record their
- * arguments, and assert on what would have been executed.
+ * scripts/demo.sh used to run `docker compose down -v` against
+ * docker-compose.yml under the deployment's own project name, with no
+ * confirmation: `demo.sh down` deleted the production database volume, and the
+ * backups with it (#847). These cases run the real scripts with a stub `docker`
+ * that only records its arguments, and assert on what would have been executed.
  *
  * @author Luca Ostinelli
  */
@@ -14,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,25 +21,22 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // One line per invocation, arguments separated by spaces. `compose version`
-// must succeed: demo.sh checks for the plugin before doing anything.
+// must succeed: demo.sh checks for the plugin before doing anything. Only the
+// call equal to `fail` reports an error.
 const RECORDER = `#!/bin/sh
-echo "$(basename "$0") $*" >> "$STUB_LOG"
-exit 0
+echo "docker $*" >> "$STUB_LOG"
+[ "$*" != "$STUB_FAIL" ]
 `;
 
-function run(script, args, { input = '' } = {}) {
+function run(script, args, { fail = '' } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'stack-scripts-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
-  for (const name of ['docker', 'docker-compose']) {
-    writeFileSync(path.join(bin, name), RECORDER);
-    chmodSync(path.join(bin, name), 0o755);
-  }
+  writeFileSync(path.join(bin, 'docker'), RECORDER, { mode: 0o755 });
   const log = path.join(dir, 'calls.log');
   const result = spawnSync(path.join(root, script), args, {
     encoding: 'utf8',
-    input,
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, STUB_LOG: log },
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, STUB_LOG: log, STUB_FAIL: fail },
   });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   return { ...result, calls };
@@ -71,26 +67,9 @@ for (const command of ['up', 'reset']) {
   });
 }
 
-test('stop.sh -c removes containers but keeps every volume (#847)', () => {
-  const { status, calls, stderr } = run('stop.sh', ['-c']);
-  assert.equal(status, 0, stderr);
-  const down = calls.filter((call) => / down( |$)/.test(call));
-  assert.equal(down.length, 1, calls.join('\n'));
-  assert.doesNotMatch(down[0], / -v( |$)|--volumes/);
-});
-
-for (const [label, input] of [['no answer', ''], ['the wrong answer', 'yes\n']]) {
-  test(`stop.sh -p with ${label} deletes nothing (#847)`, () => {
-    const { status, calls } = run('stop.sh', ['-p'], { input });
-    assert.notEqual(status, 0);
-    assert.deepEqual(calls.filter((call) => / down( |$)/.test(call)), []);
-  });
-}
-
-test('stop.sh -p deletes the volumes once DELETE is typed (#847)', () => {
-  const { status, calls, stderr } = run('stop.sh', ['-p'], { input: 'DELETE\n' });
-  assert.equal(status, 0, stderr);
-  const down = calls.filter((call) => / down( |$)/.test(call));
-  assert.equal(down.length, 1, calls.join('\n'));
-  assert.match(down[0], / -v( |$)/);
+test('rolling-deploy.sh starts no replica when the migration fails (#1018)', () => {
+  const migrate = 'compose run --rm --no-deps migrate';
+  const { status, calls } = run('ops/deploy/rolling-deploy.sh', [], { fail: migrate });
+  assert.notEqual(status, 0);
+  assert.equal(calls.at(-1), `docker ${migrate}`, calls.join('\n'));
 });

@@ -13,7 +13,8 @@
 import { Pool } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
 import { UserService } from './UserService';
-import { User, CreateUserRequest, UpdateUserRequest, EmployeeSkill } from '../types';
+import type { EmployeeSkill } from '@staff-scheduler/shared';
+import { User, CreateUserRequest, UpdateUserRequest } from '../types';
 import { logger } from '../config/logger';
 
 /**

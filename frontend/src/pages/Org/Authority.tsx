@@ -31,6 +31,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useAuthorityQuery } from '../../hooks/useOrg';
 import type { AuthorityPerson } from '../../services/orgService';
@@ -48,7 +49,7 @@ const Authority: React.FC = () => {
   const { user } = useAuth();
   // The same gate the server applies to another person's profile; the check here
   // only decides whether to offer the field, never whether the answer is given.
-  const canLookUpOthers = (user?.permissions ?? []).includes('org_unit.read');
+  const canLookUpOthers = can(user, 'org_unit.read');
 
   /** How an approver was chosen, in words rather than in the enum's spelling. */
   const SCOPE_LABEL_KEYS: Record<string, string> = {

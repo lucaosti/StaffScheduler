@@ -81,6 +81,8 @@ beforeAll(async () => {
   );
   await admin.query(`USE \`${ITEST_DB}\``);
   await admin.query(migrationUpSql());
+  // Modules are off on a new installation, and this suite exercises their routes.
+  await admin.query('UPDATE modules SET is_enabled = TRUE');
 
   // Fixtures: an administrator, a department, a published schedule, one shift.
   const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 4);
@@ -554,7 +556,7 @@ describe('mutations run against the real schema', () => {
       name: 'POST /policies',
       method: 'post',
       path: '/policies',
-      body: () => ({ scopeType: 'global', policyKey: unique('policy_key'), policyValue: 1 }),
+      body: () => ({ scopeType: 'global', policyKey: 'skill_required', policyValue: { skillIds: [] } }),
     },
     {
       name: 'POST /responsibility-rules',
@@ -829,7 +831,7 @@ describe('path-parameter mutations run against the real schema', () => {
     // Settings
     { name: 'PUT /settings/:category/:key', method: 'put', setup: async () => ({ path: `/settings/scheduling/max_hours_week`, body: { value: '40' } }) },
     // Modules (org override on a seeded module code)
-    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/scheduling`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code', method: 'put', setup: async () => ({ path: `/modules/on_call`, body: { isEnabled: true } }) },
     // Employee skills
     { name: 'POST /employees/:id/skills', method: 'post' as const, setup: async () => ({ path: `/employees/${await make.user()}/skills`, body: { skillId: await make.skill(), proficiencyLevel: 3 } }) },
     { name: 'DELETE /employees/:id/skills/:skillId', method: 'delete', setup: async () => {
@@ -845,10 +847,10 @@ describe('path-parameter mutations run against the real schema', () => {
       return { path: `/directory/users/${u}/fields/nickname` };
     } },
     // Module org override
-    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/scheduling/org/itest-org`, body: { isEnabled: true } }) },
+    { name: 'PUT /modules/:code/org/:org', method: 'put', setup: async () => ({ path: `/modules/on_call/org/itest-org`, body: { isEnabled: true } }) },
     { name: 'DELETE /modules/:code/org/:org', method: 'delete', setup: async () => {
-      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'scheduling', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
-      return { path: `/modules/scheduling/org/itest-org2` };
+      await admin.query(`INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES ('itest-org2', 'on_call', 1) ON DUPLICATE KEY UPDATE is_enabled = 1`);
+      return { path: `/modules/on_call/org/itest-org2` };
     } },
     // Settings reset
     { name: 'POST /settings/:category/:key/reset', method: 'post' as const, setup: async () => ({ path: `/settings/scheduling/max_hours_week/reset` }) },
@@ -1195,12 +1197,8 @@ describe('shift-swap and import run against the real schema', () => {
 describe('overnight shifts run against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
 
-  /** A shift on `date`, assigned to the admin fixture user. Returns its id. */
-  const assignedShift = async (
-    date: string,
-    startTime: string,
-    endTime: string
-  ): Promise<number> => {
+  /** An open shift on `date`, with nobody on it. Returns its id. */
+  const openShift = async (date: string, startTime: string, endTime: string): Promise<number> => {
     const [sc] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
        VALUES (?, ?, ?, ?, 'draft', ?)`,
@@ -1211,11 +1209,17 @@ describe('overnight shifts run against the real schema', () => {
        VALUES (?, ?, ?, ?, ?, 1, 3, 'open')`,
       [sc.insertId, departmentId, date, startTime, endTime]
     );
+    return sh.insertId;
+  };
+
+  /** A shift on `date`, assigned to the admin fixture user. Returns its id. */
+  const assignedShift = async (date: string, startTime: string, endTime: string): Promise<number> => {
+    const id = await openShift(date, startTime, endTime);
     await admin.query(
       `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
-      [sh.insertId, userId]
+      [id, userId]
     );
-    return sh.insertId;
+    return id;
   };
 
   const conflictsFor = async (date: string, startTime: string, endTime: string) => {
@@ -1303,6 +1307,55 @@ describe('overnight shifts run against the real schema', () => {
     const conflicts = await conflictsFor('2033-08-05', '09:00', '17:00');
     expect(conflicts).toEqual([]);
   });
+
+  describe('available employees (#982)', () => {
+    /** Whether the admin fixture user, a member of the department, is offered for the shift. */
+    const isOffered = async (shift: number): Promise<boolean> => {
+      const res = await request(app)
+        .get(`/api/v1/assignments/shift/${shift}/available-employees`)
+        .set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.some((employee: { userId: number }) => employee.userId === userId);
+    };
+
+    it('leaves out a person whose evening shift runs into the night shift', async () => {
+      await assignedShift('2033-09-01', '18:00:00', '23:00:00');
+      expect(await isOffered(await openShift('2033-09-01', '22:00:00', '06:00:00'))).toBe(false);
+    });
+
+    it('leaves out a person still on the previous night shift', async () => {
+      await assignedShift('2033-09-05', '22:00:00', '06:00:00');
+      expect(await isOffered(await openShift('2033-09-06', '05:00:00', '13:00:00'))).toBe(false);
+    });
+
+    it('offers a person whose shift ends when this one starts', async () => {
+      await assignedShift('2033-09-10', '06:00:00', '14:00:00');
+      expect(await isOffered(await openShift('2033-09-10', '14:00:00', '22:00:00'))).toBe(true);
+      expect(await conflictsFor('2033-09-10', '14:00', '22:00')).toEqual([]);
+    });
+
+    it('leaves out a person who is unavailable that day', async () => {
+      await admin.query(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date) VALUES (?, '2033-09-14', '2033-09-15')`,
+        [userId]
+      );
+      expect(await isOffered(await openShift('2033-09-15', '09:00:00', '17:00:00'))).toBe(false);
+      expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
+    });
+
+    it('leaves out a person missing a skill the shift requires', async () => {
+      const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
+      const [skill] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
+        [`sk-${tag()}`]
+      );
+      await admin.query(`INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?)`, [shift, skill.insertId]);
+      expect(await isOffered(shift)).toBe(false);
+
+      await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
+      expect(await isOffered(shift)).toBe(true);
+    });
+  });
 });
 
 /**
@@ -1382,6 +1435,27 @@ describe('self-service preferences run against the real schema', () => {
  */
 describe('skills catalogue runs against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
+
+  it("saves a person's skill once, at the last level given", async () => {
+    const cookie = await authCookie();
+    const name = `Airway ${tag()}`;
+    const skill = await request(app).post('/api/v1/skills').set('Cookie', cookie).send({ name });
+    const skillId = skill.body.data.id;
+    const skillsOfUser = `/api/v1/employees/${userId}/skills`;
+    for (const proficiencyLevel of [2, 4]) {
+      const saved = await request(app).post(skillsOfUser).set('Cookie', cookie).send({ skillId, proficiencyLevel });
+      expect(saved.status).toBe(201);
+    }
+
+    const held = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(held.body.data.filter((s: { id: number }) => s.id === skillId)).toEqual([
+      { id: skillId, name, description: null, proficiencyLevel: 4 },
+    ]);
+
+    await request(app).delete(`${skillsOfUser}/${skillId}`).set('Cookie', cookie).expect(200);
+    const after = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(after.body.data.map((s: { id: number }) => s.id)).not.toContain(skillId);
+  });
 
   it('creates, reads back with usage counts, and deletes when unused', async () => {
     const cookie = await authCookie();
@@ -2353,6 +2427,69 @@ describe('database constraint violations are typed errors (#938)', () => {
   });
 });
 
+describe('SSO sign-in against the real schema (#815)', () => {
+  const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
+
+  /** A local account and an identity provider that may not create accounts. */
+  const fixture = async () => {
+    const email = `sso-link-${tag()}@example.com`;
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Sso', 'Link', 1)`,
+      [email]
+    );
+    const [idp] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO sso_providers (name, issuer, client_id, client_secret, authorization_url, token_url, jwks_url, is_active)
+       VALUES (?, 'https://idp.example.com', 'client', 'secret', 'https://idp.example.com/a', 'https://idp.example.com/t', 'https://idp.example.com/j', 1)`,
+      [`idp-${tag()}`]
+    );
+    const { database } = require('../../config/database');
+    const { SsoAuthService } = require('../../services/SsoAuthService');
+    const { SsoProviderService } = require('../../services/SsoProviderService');
+    const provider = await new SsoProviderService(database.getPool()).getById(idp.insertId);
+    const signIn = (claimed: string, emailVerified = true) =>
+      new SsoAuthService(database.getPool()).findOrCreateUser(provider, { sub: `sub-${tag()}`, email: claimed, emailVerified });
+    const links = async (): Promise<number> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT COUNT(*) AS links FROM sso_identities WHERE provider_id = ?`,
+        [idp.insertId]
+      );
+      return Number(rows[0].links);
+    };
+    return { email, personId: person.insertId, signIn, links };
+  };
+
+  it('refuses an address the column would call equal but is not the same', async () => {
+    const { email, signIn, links } = await fixture();
+
+    for (const lookalike of [`ś${email.slice(1)}`, `${email} `]) {
+      await expect(signIn(lookalike)).rejects.toMatchObject({ status: 403 });
+    }
+    expect(await links()).toBe(0);
+  });
+
+  it('refuses an unverified address', async () => {
+    const { email, signIn, links } = await fixture();
+
+    await expect(signIn(email, false)).rejects.toMatchObject({ status: 403 });
+    expect(await links()).toBe(0);
+  });
+
+  it('refuses an account with a second factor', async () => {
+    const { email, personId, signIn, links } = await fixture();
+    await admin.query(`INSERT INTO two_factor_methods (user_id, method_type, enabled) VALUES (?, 'totp', 1)`, [personId]);
+
+    await expect(signIn(email)).rejects.toMatchObject({ status: 403 });
+    expect(await links()).toBe(0);
+  });
+
+  it('links the same address in another letter case', async () => {
+    const { email, personId, signIn, links } = await fixture();
+
+    expect((await signIn(email.toUpperCase())).id).toBe(personId);
+    expect(await links()).toBe(1);
+  });
+});
+
 describe('internal faults are not disclosed to the client (#895)', () => {
   it('renders a real MySQL driver error as the generic 500 with the request id', async () => {
     // Force a genuine driver failure on one statement rather than mounting a
@@ -2992,6 +3129,9 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .send({ password: 'a-brand-new-password' });
       expect(res.status).toBe(200);
 
+      const verify = await agent.get('/api/v1/auth/verify');
+      expect(verify.status).toBe(401);
+      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
       expect((await agent.post(REFRESH)).status).toBe(401);
       expect((await refreshWith(refreshToken)).status).toBe(401);
       expect(await liveTokens(user.id)).toBe(0);
@@ -3006,13 +3146,16 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .send({ password: 'a-brand-new-password' });
       expect(res.status).toBe(200);
 
+      const verify = await agent.get('/api/v1/auth/verify');
+      expect(verify.status).toBe(401);
+      expect(verify.body.error.code).toBe('TOKEN_REVOKED');
       expect((await agent.post(REFRESH)).status).toBe(401);
       expect(await liveTokens(user.id)).toBe(0);
     });
 
     it('deactivating the account, so reactivating it does not resurrect the old session', async () => {
       const user = await makeUser();
-      const { refreshToken } = await browserLogin(user.email);
+      const { agent, refreshToken } = await browserLogin(user.email);
       const cookie = await authCookie();
       const off = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', cookie).send({ isActive: false });
       expect(off.status).toBe(200);
@@ -3020,6 +3163,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
 
       const on = await request(app).put(`/api/v1/users/${user.id}`).set('Cookie', cookie).send({ isActive: true });
       expect(on.status).toBe(200);
+      expect((await agent.get('/api/v1/auth/verify')).body.error.code).toBe('TOKEN_REVOKED');
       expect((await refreshWith(refreshToken)).status).toBe(401);
     });
 
@@ -3099,7 +3243,20 @@ describe('session lifecycle (#816, #818, #820)', () => {
         .set('Cookie', await authCookie())
         .send({ firstName: 'Renamed' });
       expect(res.status).toBe(200);
+      expect((await agent.get('/api/v1/auth/verify')).status).toBe(200);
       expect((await agent.post(REFRESH)).status).toBe(200);
+    });
+
+    it('lets the person sign in with the new password straight away (#911)', async () => {
+      const user = await makeUser();
+      const change = await request(app)
+        .put(`/api/v1/users/${user.id}`)
+        .set('Cookie', await authCookie())
+        .send({ password: 'a-brand-new-password' });
+      expect(change.status).toBe(200);
+
+      const cookie = await loginCookie(user.email, 'a-brand-new-password');
+      expect((await request(app).get('/api/v1/auth/verify').set('Cookie', cookie)).status).toBe(200);
     });
   });
 
@@ -3579,6 +3736,89 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     const { ValidationError } = require('../../errors');
 
     await expect(attendanceService().clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('a module that is off leaves the core alone (#755)', () => {
+  const ORG = 'itest-modules-off';
+  const pool = () => require('../../config/database').database.getPool();
+  const setModule = (code: string, isEnabled: boolean) =>
+    admin.query(
+      `INSERT INTO organization_module_overrides (organization_name, module_code, is_enabled) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`,
+      [ORG, code, isEnabled]
+    );
+  const count = async (sql: string, id: number): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(sql, [id]);
+    return Number(rows[0].n);
+  };
+  let personId: number;
+
+  beforeAll(async () => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active, organization_name)
+       VALUES ('modules-off@example.com', 'x', 'Modules', 'Off', 1, ?)`,
+      [ORG]
+    );
+    personId = person.insertId;
+  });
+
+  it('does not hold a clock-in to a geofence nobody can manage', async () => {
+    const { AttendanceService } = require('../../services/AttendanceService');
+    const { ValidationError } = require('../../errors');
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, is_active) VALUES ('Modules off', 1)`
+    );
+    await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)`, [personId, dept.insertId]);
+    await admin.query(
+      `INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, 'Site', ?, 1)`,
+      [dept.insertId, JSON.stringify([{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }])]
+    );
+    const service = new AttendanceService(pool());
+
+    await setModule('kiosk', true);
+    await expect(service.clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
+    await setModule('kiosk', false);
+    await expect(service.clockIn(personId)).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('queues no webhook delivery', async () => {
+    const { WebhookService } = require('../../services/WebhookService');
+    const service = new WebhookService(pool());
+    const { subscription } = await service.create(ORG, { url: 'https://example.com/hook', eventTypes: ['schedule.published'] }, null);
+    const deliveries = () => count('SELECT COUNT(*) AS n FROM webhook_deliveries WHERE subscription_id = ?', subscription.id);
+
+    await setModule('integrations', false);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(0);
+    await setModule('integrations', true);
+    await service.dispatch(ORG, 'schedule.published', {});
+    expect(await deliveries()).toBe(1);
+  });
+
+  it('queues no native push', async () => {
+    const { config } = require('../../config');
+    const { NotificationService } = require('../../services/NotificationService');
+    const service = new NotificationService(pool());
+    const [device] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO device_push_tokens (user_id, platform, token) VALUES (?, 'android', 'modules-off-token')`,
+      [personId]
+    );
+    const pushes = () => count('SELECT COUNT(*) AS n FROM native_push_outbox WHERE device_token_id = ?', device.insertId);
+    const notify = () => service.notify({ userId: personId, type: 'test', title: 'Modules' });
+
+    const fcmServerKey = config.nativePush.fcmServerKey;
+    config.nativePush.fcmServerKey = 'test-key';
+    try {
+      await setModule('integrations', false);
+      await notify();
+      expect(await pushes()).toBe(0);
+      await setModule('integrations', true);
+      await notify();
+      expect(await pushes()).toBe(1);
+    } finally {
+      config.nativePush.fcmServerKey = fcmServerKey;
+    }
   });
 });
 
