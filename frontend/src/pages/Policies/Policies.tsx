@@ -43,6 +43,7 @@ const Policies: React.FC = () => {
   const { user } = useAuth();
   const canManage = can(user, 'policy.manage');
   const canDecide = can(user, 'policy.approve');
+  const canNameOthers = can(user, 'assignment.manage');
   const isAdmin = can(user, 'settings.manage');
 
   const [activeTab, setActiveTab] = useState<Tab>('policies');
@@ -60,7 +61,7 @@ const Policies: React.FC = () => {
   const refresh = () => queryClient.invalidateQueries({ queryKey: policiesKey });
 
   const policyActions = usePolicyActions(presets, refresh, setError, setConfirm);
-  const exceptionActions = useExceptionActions(refresh, setError);
+  const exceptionActions = useExceptionActions(user?.id, refresh, setError);
 
   return (
     <div className="container-fluid py-3">
@@ -150,6 +151,7 @@ const Policies: React.FC = () => {
           policies={policies}
           busy={exceptionActions.busy}
           canDecide={canDecide}
+          canNameOthers={canNameOthers}
           currentUserId={user?.id}
           exceptionForm={exceptionActions.exceptionForm}
           onFormChange={exceptionActions.setExceptionForm}

@@ -327,6 +327,9 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
     'PUT /employee-pairings/{id}': [{ params: { id: f.pairingAB }, body: { reason: 'x' } }],
     'DELETE /employee-pairings/{id}': [{ params: { id: f.pairingAB } }],
+    'POST /policies/exceptions': [
+      { body: { policyId: 1, targetType: 'shift_assignment', targetId: f.shiftB, userId: f.empB } },
+    ],
     'POST /policies/exceptions/{id}/approve': [{ params: { id: f.exceptionB }, body: {} }],
     'POST /policies/exceptions/{id}/reject': [{ params: { id: f.exceptionB }, body: {} }],
   };

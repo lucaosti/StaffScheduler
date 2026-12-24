@@ -25,7 +25,7 @@ const REQUESTS: Array<{ permission: string; kind: ScopedKind; column: string; ta
   { permission: 'timeoff.approve', kind: 'timeOff', column: 'time_off_request_id', table: 'time_off_requests', parties: ['user_id'] },
   { permission: 'loan.approve', kind: 'loan', column: 'employee_loan_id', table: 'employee_loans', parties: ['requested_by', 'user_id'] },
   { permission: 'shiftswap.approve', kind: 'shiftSwap', column: 'shift_swap_request_id', table: 'shift_swap_requests', parties: ['requester_user_id', 'target_user_id'] },
-  { permission: 'policy.approve', kind: 'policyException', column: 'policy_exception_id', table: 'policy_exception_requests', parties: ['requested_by_user_id'] },
+  { permission: 'policy.approve', kind: 'policyException', column: 'policy_exception_id', table: 'policy_exception_requests', parties: ['requested_by_user_id', 'user_id'] },
 ];
 
 /** SQL over `pending_approvals pa` for "`person` (a column or `?`) is not a party to the request". */

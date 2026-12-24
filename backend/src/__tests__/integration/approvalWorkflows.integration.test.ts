@@ -28,6 +28,7 @@ interface Services {
   candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
+  validator: import('../../services/PolicyValidator').PolicyValidator;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
 let services: Services;
@@ -115,6 +116,7 @@ beforeAll(async () => {
   const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
+  const { PolicyValidator } = require('../../services/PolicyValidator');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
@@ -125,6 +127,7 @@ beforeAll(async () => {
     candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
+    validator: new PolicyValidator(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
   const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
@@ -178,6 +181,7 @@ const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>
         policyId: policy,
         targetType: 'user',
         targetId: colleague,
+        userId: colleague,
         requestedByUserId: manager,
       }),
   ],
@@ -218,6 +222,48 @@ const stepsOf = async (requestId: number) => {
 
 const openToUnit = () =>
   admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
+
+describe('an approved policy exception', () => {
+  let locked: number;
+  let shiftId: number;
+  const allowed = async (userId: number) => (await services.validator.validateAssignment({ userId, shiftId })).ok;
+
+  beforeEach(async () => {
+    await setAutoApprove('Policy.Exception', true);
+    locked = await insert(
+      `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'manual_assignment_locked', '{}', ?)`,
+      [manager]
+    );
+    const assignment = await makeAssignment(colleague);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT shift_id FROM shift_assignments WHERE id = ?', [assignment]);
+    shiftId = rows[0].shift_id;
+  });
+
+  // Global: left in place it would lock every later assignment.
+  afterEach(() => admin.query('DELETE FROM policies WHERE id = ?', [locked]));
+
+  it('waives the rule for the person it names, not for a colleague on the same shift', async () => {
+    const exception = await services.exceptions.create({
+      policyId: locked,
+      targetType: 'shift_assignment',
+      targetId: shiftId,
+      userId: colleague,
+      requestedByUserId: manager,
+    });
+    expect(exception).toMatchObject({ status: 'approved', userId: colleague });
+    expect(await allowed(colleague)).toBe(true);
+    expect(await allowed(manager)).toBe(false);
+  });
+
+  it('waives nothing when it is older than the person column', async () => {
+    await insert(
+      `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, status, requested_by_user_id)
+       VALUES (?, 'shift_assignment', ?, 'approved', ?)`,
+      [locked, shiftId, manager]
+    );
+    expect(await allowed(manager)).toBe(false);
+  });
+});
 
 describe('auto_approve_for_owner', () => {
   it.each(requestTypes)('%s: on, the owner\'s own request is approved at once', async (changeType, file) => {
@@ -590,6 +636,15 @@ describe('deciding in someone\'s place', () => {
     await openToUnit();
     await expectMayDecide(employee, request.id, false);
     await expectMayDecide(colleague, request.id, true);
+  });
+
+  it('never covers a policy exception for oneself, filed by someone else', async () => {
+    await setAutoApprove('Policy.Exception', false);
+    const file = Object.fromEntries(requestTypes)['Policy.Exception'];
+    await file(); // for the colleague
+    await openToUnit();
+    expect(await services.inbox.countForUser(colleague)).toBe(0);
+    expect(await services.inbox.countForUser(employee)).toBe(1);
   });
 
   it('works on a pool of one connection', async () => {

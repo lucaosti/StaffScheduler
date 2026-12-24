@@ -7751,6 +7751,11 @@
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
                   },
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647
+                  },
                   "reason": {
                     "anyOf": [
                       {
@@ -7766,7 +7771,8 @@
                 "required": [
                   "policyId",
                   "targetType",
-                  "targetId"
+                  "targetId",
+                  "userId"
                 ]
               }
             }
@@ -7778,6 +7784,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -12528,7 +12540,7 @@
                   "userId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 2147483647
                   },
                   "startDate": {
                     "type": "string",
