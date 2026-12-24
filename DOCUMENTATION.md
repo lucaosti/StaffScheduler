@@ -482,7 +482,9 @@ both in httpOnly `SameSite=Strict` cookies (never exposed to JavaScript):
   deactivated or deleted, and drops the cached auth context. Access tokens
   already issued stay valid until they expire (at most `JWT_EXPIRES_IN`) after
   a password change; a deactivated account's are rejected at once, because
-  `authenticate` checks `is_active`.
+  `authenticate` checks `is_active`. Deactivation also revokes the person's
+  calendar feeds and every delegation they gave or received; reactivating the
+  account does not bring them back.
 
 The SPA refreshes proactively before expiry and falls back to a refresh on page
 load, so an active session is never interrupted. See `RefreshTokenService` and
@@ -1614,7 +1616,7 @@ Rules:
   - Today that is `assignment.manage`, `attendance.approve`, `attendance.read`, `loan.approve`, `loan.request`, `oncall.manage`, `report.manage`, `schedule.manage`, `schedule.optimize`, `schedule.publish`, `schedule.read`, `shift.manage`, `shiftswap.approve`, `timeline.read`, `timeline.read_all` and `timeoff.approve` — served to the Delegations page by `GET /delegations/delegable-for-unit`, which offers only those codes once a unit is set.
   - Not delegable for one unit, besides the administrative codes (`role.manage`, `settings.manage`, `audit.read`, `approval.manage`, `policy.*`, `payroll.manage`, `responsibility.*`, `org_unit.manage`, `change_request.*`): `employee.read` and `employee.manage` (the organization-wide skills catalog, contract catalog reads and employee imports), `user.read` and `user.manage` (the account list and directory export, vCard import), `report.read` (the skill-gap aggregate and dashboard counts), `org_unit.read` (the org tree and other people's authority profiles), `department.manage` (department reads and the department sub-resources still unscoped) and `preferences.manage` (the contract catalog). Each admits an operation that is organization-wide or a known unscoped gap, so a scope on the delegation would not bound it. They become delegable for one unit as the gaps tracked in #926 close — the list is derived from the authorization matrix, not maintained by hand.
 - Only one's own authority passes on: a code the delegator holds only through someone else's delegation cannot be delegated again (`422`), consistent with resolution, which caps each delegation at the delegator's role codes.
-- Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one.
+- Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one, and a deactivated delegator hands out nothing.
 - Self-delegation is rejected.
 - Expired delegations are excluded automatically from `getEffectivePermissions`.
 - Every grant/revoke writes an `audit_logs` entry.
