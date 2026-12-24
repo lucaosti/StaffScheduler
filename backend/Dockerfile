@@ -30,9 +30,21 @@ COPY backend backend
 RUN npm run build --workspace @staff-scheduler/shared \
     && npm run build --workspace staff-scheduler-backend
 
-# Production stage: runtime dependencies + compiled output only.
-FROM node:22-alpine AS production
+# Production stage: runtime dependencies, compiled output and the CP-SAT solver.
+# Debian, not Alpine: bookworm brings the Python 3.11 and glibc that CI runs the
+# solver's parity suite on. wget is for the compose healthcheck.
+FROM node:22-bookworm-slim AS production
 WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-venv wget \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/optimization-scripts/requirements.txt backend/optimization-scripts/
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir -r backend/optimization-scripts/requirements.txt
+# The backend spawns `python3` from PATH.
+ENV PATH=/opt/venv/bin:$PATH
 
 COPY package.json package-lock.json ./
 COPY backend/package.json backend/
@@ -43,10 +55,11 @@ RUN npm ci --omit=dev --workspace staff-scheduler-backend --include-workspace-ro
 
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/backend/dist backend/dist
+COPY backend/optimization-scripts backend/optimization-scripts
 
 # Create non-root user for security
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001 && \
+RUN groupadd --gid 1001 nodejs && \
+    useradd --uid 1001 --gid nodejs --create-home nodejs && \
     mkdir -p backend/logs backend/reports backend/uploads && \
     chown -R nodejs:nodejs /app
 
