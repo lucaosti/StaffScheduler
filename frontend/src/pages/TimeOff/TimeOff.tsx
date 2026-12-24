@@ -40,6 +40,8 @@ const STATUS_BADGE: Record<string, string> = {
 
 const TYPES = ['vacation', 'sick', 'personal', 'other'] as const;
 
+const describeShift = (s: NonNullable<TimeOffRequest['uncoveredShifts']>[number]): string =>
+  `${s.date} ${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)} ${s.departmentName}`;
 
 const TimeOff: React.FC = () => {
   const { t } = useTranslation();
@@ -62,7 +64,6 @@ const TimeOff: React.FC = () => {
   // a list of other people's private business.
   const queue = useTimeOffQuery({ status: 'pending' }, canApprove);
   const { request, approve, reject, cancel } = useTimeOffMutations();
-
 
   /** Opens the staffing of a shift on the shifts page. */
   const staffingPath = (shiftId: number) => `/shifts?staff=${shiftId}`;
@@ -109,7 +110,7 @@ const TimeOff: React.FC = () => {
                 {approved.uncoveredShifts.map((s) => (
                   <li key={s.shiftId}>
                     <Link to={staffingPath(s.shiftId)}>
-                      {s.date} {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)} {s.departmentName}
+                      {describeShift(s)}
                     </Link>
                   </li>
                 ))}
