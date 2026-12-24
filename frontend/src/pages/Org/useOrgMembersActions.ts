@@ -24,7 +24,6 @@ interface ConfirmState {
 }
 
 export function useOrgMembersActions(
-  isManager: boolean,
   selectedUnitId: number | null,
   refreshMembers: () => void,
   setError: (message: string | null) => void,
@@ -36,7 +35,7 @@ export function useOrgMembersActions(
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isManager || selectedUnitId === null) return;
+    if (selectedUnitId === null) return;
     setBusy(true);
     setError(null);
     try {
@@ -51,7 +50,7 @@ export function useOrgMembersActions(
   };
 
   const handleSetPrimary = async (userId: number) => {
-    if (!isManager || selectedUnitId === null) return;
+    if (selectedUnitId === null) return;
     setBusy(true);
     setError(null);
     try {
@@ -65,7 +64,7 @@ export function useOrgMembersActions(
   };
 
   const handleRemoveMember = (userId: number) => {
-    if (!isManager || selectedUnitId === null) return;
+    if (selectedUnitId === null) return;
     setConfirm({
       show: true,
       title: t('orgManagement.removeMember.title'),

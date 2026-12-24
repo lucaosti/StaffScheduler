@@ -19,6 +19,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NamedRequiredSkill } from '@staff-scheduler/shared';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useShiftTemplatesQuery, useShiftTemplateMutations } from '../../hooks/useShiftTemplates';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
@@ -34,7 +35,7 @@ const ShiftTemplates: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const canManage = (user?.permissions ?? []).includes('shift.manage');
+  const canManage = can(user, 'shift.manage');
 
   const [name, setName] = useState('');
   const [departmentId, setDepartmentId] = useState('');

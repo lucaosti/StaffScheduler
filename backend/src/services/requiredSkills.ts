@@ -14,6 +14,17 @@ const TABLES = {
 } as const;
 type OwnerKind = keyof typeof TABLES;
 
+/**
+ * True when the person aliased `u` lacks a skill the shift (one parameter) asks
+ * for, or holds it below the level everyone needs. A level never recorded
+ * passes, as in the optimizer: unknown is not low.
+ */
+export const LACKS_REQUIRED_SKILL_SQL = `EXISTS (
+  SELECT 1 FROM shift_skills ss
+    LEFT JOIN user_skills us ON us.skill_id = ss.skill_id AND us.user_id = u.id
+   WHERE ss.shift_id = ? AND (us.user_id IS NULL OR us.proficiency_level < ss.min_proficiency)
+)`;
+
 /** The requirements of each owner that has any, by owner id. */
 export async function readRequiredSkills(
   db: Pool | PoolConnection,

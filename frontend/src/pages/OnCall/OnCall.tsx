@@ -18,6 +18,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import {
   useMyOnCallQuery,
@@ -25,7 +26,7 @@ import {
   usePeriodAssignmentsQuery,
   useOnCallMutations,
 } from '../../hooks/useOnCall';
-import { useEmployeesQuery } from '../../hooks/useEmployees';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import type { OnCallPeriod } from '../../services/onCallService';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -39,9 +40,8 @@ const OnCall: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { message, run: act } = useActionFeedback();
-  const permissions = user?.permissions ?? [];
-  const canRead = permissions.includes('schedule.read');
-  const canManage = permissions.includes('oncall.manage');
+  const canRead = can(user, 'schedule.read');
+  const canManage = can(user, 'oncall.manage');
 
   const [from, setFrom] = useState(todayIso());
   const [to, setTo] = useState(todayIso(30));
@@ -57,7 +57,7 @@ const OnCall: React.FC = () => {
   // holds `employee.read` in the default roles, so the real list is available
   // — and it is only asked for while a period is open and the caller can
   // actually add someone to it.
-  const employees = useEmployeesQuery('', '', canManage && openPeriod !== null);
+  const employees = usePeopleQuery({ enabled: canManage && openPeriod !== null });
   const { remove, assign, unassign } = useOnCallMutations();
 
 
