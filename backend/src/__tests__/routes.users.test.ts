@@ -98,7 +98,7 @@ describe('users router GET /', () => {
         departments: [{ departmentId: 5 }],
       },
     ]);
-    (UserService.prototype.getUsersForManager as jest.Mock) = forManager;
+    (UserService.prototype.getAllUsers as jest.Mock) = forManager;
     const res = await request(mountApp()).get(
       '/api/users?search=anna&department=5'
     );
@@ -106,10 +106,7 @@ describe('users router GET /', () => {
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].id).toBe(2);
     // Verify that filters were forwarded to the service — not applied in-memory.
-    expect(forManager).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 9 }),
-      { search: 'anna', departmentId: 5 }
-    );
+    expect(forManager).toHaveBeenCalledWith({ search: 'anna', departmentId: 5, managerId: 9 });
   });
 
   it('returns 500 when service throws', async () => {

@@ -47,39 +47,27 @@ export const createUsersRouter = (pool: Pool) => {
     const user = req.user as User;
     const { search, department, roleId, isActive } = res.locals.query;
 
+    // The unscoped directory requires the dedicated user.read_all grant (or full
+    // administration). Everyone else, including managers with user.read, sees
+    // the people in the departments they manage.
+    const seesEveryone = userHasPermission(user, 'user.read_all') || userHasPermission(user, 'settings.manage');
     const filters = {
       search,
       departmentId: department ? parseInt(department, 10) : undefined,
       roleId,
       isActive,
+      managerId: seesEveryone ? undefined : user.id,
     };
     const pagination = parsePagination(req);
 
-    // The unscoped directory requires the dedicated user.read_all grant
-    // (Administrator by default). Everyone else — including managers with
-    // user.read — falls through to the department-scoped listing below.
-    if (userHasPermission(user, 'user.read_all')) {
-      if (pagination) {
-        const [total, users] = await Promise.all([
-          userService.countUsers(filters),
-          userService.getAllUsers(filters, { limit: pagination.pageSize, offset: pagination.offset }),
-        ]);
-        return sendPaginated(res, users, total, pagination);
-      }
-      const users = await userService.getAllUsers(filters);
-      return res.json({ success: true, data: users });
-    }
-
-    // Manager path — scoped to departments managed by this user.
-    const managerFilters = { search: filters.search, departmentId: filters.departmentId };
     if (pagination) {
       const [total, users] = await Promise.all([
-        userService.countUsersForManager(user, managerFilters),
-        userService.getUsersForManager(user, managerFilters, { limit: pagination.pageSize, offset: pagination.offset }),
+        userService.countUsers(filters),
+        userService.getAllUsers(filters, { limit: pagination.pageSize, offset: pagination.offset }),
       ]);
       return sendPaginated(res, users, total, pagination);
     }
-    const users = await userService.getUsersForManager(user, managerFilters);
+    const users = await userService.getAllUsers(filters);
     res.json({ success: true, data: users });
   });
 

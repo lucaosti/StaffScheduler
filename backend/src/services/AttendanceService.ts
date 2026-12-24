@@ -29,14 +29,28 @@ import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
 
+/** Where a punch was made; no device means the employee's own (#978). */
+const punchOrigin = (kioskDeviceId: number | null) => ({
+  source: kioskDeviceId === null ? 'self' : 'kiosk',
+  kioskDeviceId,
+});
+
+/**
+ * A kiosk punch this soon after the same person's previous one is a double tap
+ * or a client retry, not a new punch (#851): no shift or break is this short.
+ */
+const DOUBLE_PUNCH_WINDOW_SECONDS = 10;
+
 interface AttendanceRecord {
   id: number;
   userId: number;
   shiftAssignmentId: number | null;
   clockIn: string;
   clockOut: string | null;
-  latitude: number | null;
-  longitude: number | null;
+  /** The fence that contained the punch; null when no fence was checked (#1051). */
+  geofenceId: number | null;
+  source: 'self' | 'kiosk';
+  kioskDeviceId: number | null;
   status: AttendanceStatus;
   reviewerId: number | null;
   reviewedAt: string | null;
@@ -126,8 +140,9 @@ const mapRow = (row: RowDataPacket): AttendanceRecord => ({
   shiftAssignmentId: (row.shift_assignment_id as number | null) ?? null,
   clockIn: row.clock_in as string,
   clockOut: (row.clock_out as string | null) ?? null,
-  latitude: row.latitude != null ? Number(row.latitude) : null,
-  longitude: row.longitude != null ? Number(row.longitude) : null,
+  geofenceId: (row.geofence_id as number | null) ?? null,
+  source: row.source as 'self' | 'kiosk',
+  kioskDeviceId: (row.kiosk_device_id as number | null) ?? null,
   status: row.status as AttendanceStatus,
   reviewerId: (row.reviewer_id as number | null) ?? null,
   reviewedAt: (row.reviewed_at as string | null) ?? null,
@@ -166,7 +181,14 @@ export class AttendanceService {
     return rows.length === 1 ? (rows[0].id as number) : null;
   }
 
-  async clockIn(userId: number, notes: string | null = null, location: GeoPoint | null = null): Promise<AttendanceRecord> {
+  async clockIn(
+    userId: number,
+    notes: string | null = null,
+    location: GeoPoint | null = null,
+    kioskDeviceId: number | null = null
+  ): Promise<AttendanceRecord> {
+    // Only the friendly fast path: two requests can both pass it, and the
+    // UNIQUE (user_id, open_marker) key on the INSERT settles them (#851).
     const [open] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id FROM attendance_records WHERE user_id = ? AND clock_out IS NULL LIMIT 1`,
       [userId]
@@ -177,38 +199,60 @@ export class AttendanceService {
 
     // Enforcement is per-caller: `required` is false (and this is a no-op)
     // unless at least one of the caller's departments has an active fence —
-    // see GeofenceService.isCallerWithinAllowedGeofence.
-    const geoCheck = await this.geofence.isCallerWithinAllowedGeofence(userId, location);
-    if (geoCheck.required && !geoCheck.allowed) {
-      await this.audit.write({
-        actorId: userId,
-        action: 'attendance.clock_in_rejected_geofence',
-        entityType: 'attendance_record',
-        entityId: userId,
-        description: location
-          ? 'Clock-in rejected: outside every geofence configured for this user\'s departments'
-          : 'Clock-in rejected: a geofence is configured but no location was provided',
-        after: location ? { latitude: location.lat, longitude: location.lng } : {},
-      });
-      throw new ValidationError('Clock-in location is outside the allowed area for your department.');
+    // see GeofenceService.isCallerWithinAllowedGeofence. A kiosk stands in its
+    // department and sends no coordinates, so it is exempt (#978).
+    let geofenceId: number | null = null;
+    if (kioskDeviceId === null) {
+      const geoCheck = await this.geofence.isCallerWithinAllowedGeofence(userId, location);
+      if (geoCheck.required && !geoCheck.allowed) {
+        // Against the user: a rejected punch creates no attendance record.
+        await this.audit.write({
+          actorId: userId,
+          action: 'attendance.clock_in_rejected_geofence',
+          entityType: 'user',
+          entityId: userId,
+          description: location
+            ? 'Clock-in rejected: outside every geofence configured for this user\'s departments'
+            : 'Clock-in rejected: a geofence is configured but no location was provided',
+        });
+        throw new ValidationError('Clock-in location is outside the allowed area for your department.');
+      }
+      geofenceId = geoCheck.geofenceId;
     }
 
+    const origin = punchOrigin(kioskDeviceId);
     const shiftAssignmentId = await this.findTodaysAssignment(userId);
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `INSERT INTO attendance_records (user_id, shift_assignment_id, clock_in, latitude, longitude, notes, status)
-       VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, ?, 'pending')`,
-      [userId, shiftAssignmentId, location?.lat ?? null, location?.lng ?? null, notes]
-    );
+    let result: ResultSetHeader;
+    try {
+      [result] = await this.pool.execute<ResultSetHeader>(
+        `INSERT INTO attendance_records
+           (user_id, shift_assignment_id, clock_in, geofence_id, notes, status, source, kiosk_device_id)
+         VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?, 'pending', ?, ?)`,
+        [userId, shiftAssignmentId, geofenceId, notes, origin.source, kioskDeviceId]
+      );
+    } catch (error) {
+      // The one-open-record key is the only unique key this INSERT can violate.
+      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
+        throw new ConflictError('An open attendance record already exists for this user');
+      }
+      throw error;
+    }
     const created = await this.getById(result.insertId);
     if (!created) throw new Error('Failed to retrieve created attendance record');
-    logger.info(`Attendance clock-in: id=${created.id} user=${userId}`);
+    logger.info(`Attendance clock-in: id=${created.id} user=${userId} source=${origin.source}`);
     await this.audit.write({
       actorId: userId,
       action: 'attendance.clock_in',
       entityType: 'attendance_record',
       entityId: created.id,
       description: 'Clocked in',
-      after: { id: created.id, clockIn: created.clockIn, shiftAssignmentId: created.shiftAssignmentId },
+      after: {
+        id: created.id,
+        clockIn: created.clockIn,
+        shiftAssignmentId: created.shiftAssignmentId,
+        geofenceId,
+        ...origin,
+      },
     });
     return created;
   }
@@ -220,21 +264,41 @@ export class AttendanceService {
    * does from their own page state, so the toggle decision has to be made
    * server-side, atomically with the same query clockIn already runs to
    * detect this case.
+   *
+   * A punch within DOUBLE_PUNCH_WINDOW_SECONDS of the previous one, in either
+   * direction, records nothing and answers with that earlier punch (#851).
+   * Of two simultaneous taps, the second gets a 409 from clockIn or clockOut.
    */
-  async punch(userId: number): Promise<{ action: 'clocked_in' | 'clocked_out'; record: AttendanceRecord }> {
-    const [open] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id FROM attendance_records WHERE user_id = ? AND clock_out IS NULL LIMIT 1`,
+  async punch(
+    userId: number,
+    kioskDeviceId: number
+  ): Promise<{ action: 'clocked_in' | 'clocked_out'; record: AttendanceRecord }> {
+    // The open record if there is one, otherwise the last one closed.
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT *, TIMESTAMPDIFF(SECOND, COALESCE(clock_out, clock_in), CURRENT_TIMESTAMP) AS seconds_ago
+         FROM attendance_records
+        WHERE user_id = ?
+        ORDER BY open_marker DESC, clock_out DESC, id DESC
+        LIMIT 1`,
       [userId]
     );
-    if (open.length > 0) {
-      const record = await this.clockOut(userId, open[0].id as number);
-      return { action: 'clocked_out', record };
+    const last: RowDataPacket | undefined = rows[0];
+    const isOpen = last?.clock_out === null;
+    if (last && Number(last.seconds_ago) < DOUBLE_PUNCH_WINDOW_SECONDS) {
+      return { action: isOpen ? 'clocked_in' : 'clocked_out', record: mapRow(last) };
     }
-    const record = await this.clockIn(userId);
-    return { action: 'clocked_in', record };
+    if (last && isOpen) {
+      return { action: 'clocked_out', record: await this.clockOut(userId, last.id as number, null, kioskDeviceId) };
+    }
+    return { action: 'clocked_in', record: await this.clockIn(userId, null, null, kioskDeviceId) };
   }
 
-  async clockOut(userId: number, id: number, notes: string | null = null): Promise<AttendanceRecord> {
+  async clockOut(
+    userId: number,
+    id: number,
+    notes: string | null = null,
+    kioskDeviceId: number | null = null
+  ): Promise<AttendanceRecord> {
     const [result] = await this.pool.execute<ResultSetHeader>(
       `UPDATE attendance_records
           SET clock_out = CURRENT_TIMESTAMP,
@@ -257,7 +321,8 @@ export class AttendanceService {
       entityType: 'attendance_record',
       entityId: id,
       description: 'Clocked out',
-      after: { clockOut: refreshed.clockOut },
+      // The record's `source` is where it was opened; it can be closed elsewhere.
+      after: { clockOut: refreshed.clockOut, ...punchOrigin(kioskDeviceId) },
     });
     return refreshed;
   }

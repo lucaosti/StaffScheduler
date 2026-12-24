@@ -45,8 +45,6 @@ import { TwoFactorMethodType } from '../../services/twoFactorService';
 import MethodRow from './MethodRow';
 import { useTwoFactorEnrollment } from './useTwoFactorEnrollment';
 
-// SMS (#589) has no provider registered on the backend yet — offering it
-// here would be a button that always fails.
 const AVAILABLE_METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
 
 const TwoFactorSection: React.FC = () => {
