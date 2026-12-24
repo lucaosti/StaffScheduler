@@ -791,3 +791,87 @@ describe('AttendanceService.detectAnomalies', () => {
     expect(await new AttendanceService(pool).detectAnomalies('2026-07-01', '2026-07-31')).toEqual([]);
   });
 });
+
+describe('AttendanceService.correct', () => {
+  const clockIn = new Date('2026-07-10T08:00:00Z');
+  const clockOut = new Date('2026-07-10T16:00:00Z');
+  const correction = { clockIn, clockOut, reason: 'Forgot to clock out' };
+
+  /** A pool holding the person's records, whose transactions run on `conn`. */
+  const poolWith = (...rows: Array<Record<string, unknown>>) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValue([rows.slice(0, 1), null] as Tuple); // getById
+    const conn = {
+      execute: jest.fn().mockResolvedValue([rows, null]),
+      beginTransaction: jest.fn(),
+      commit: jest.fn(),
+      rollback: jest.fn(),
+      release: jest.fn(),
+    };
+    Object.assign(pool, { getConnection: jest.fn().mockResolvedValue(conn) });
+    return { service: new AttendanceService(pool), conn };
+  };
+
+  it('sets the times, makes the record pending and audits old and new times in one transaction', async () => {
+    const { service, conn } = poolWith(buildRow({ status: 'approved', clock_out: '2026-07-10T20:00:00.000Z' }));
+
+    await service.correct(1, 99, correction);
+
+    const [, update, audit] = conn.execute.mock.calls;
+    expect(update[0]).toMatch(/status = 'pending'/);
+    expect(update[1]).toEqual([clockIn, clockOut, 1]);
+    expect(audit[1]).toEqual(expect.arrayContaining([
+      99,
+      'attendance.correct',
+      'Forgot to clock out',
+      JSON.stringify({ clockIn: '2026-07-10T08:00:00.000Z', clockOut: '2026-07-10T20:00:00.000Z', status: 'approved' }),
+    ]));
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('rolls the correction back when its audit entry cannot be written', async () => {
+    const { service, conn } = poolWith(buildRow());
+    conn.execute
+      .mockResolvedValueOnce([[buildRow()], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockRejectedValueOnce(new Error('audit down'));
+
+    await expect(service.correct(1, 99, correction)).rejects.toThrow('audit down');
+    expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a closed record', { clock_in: '2026-07-10T15:00:00Z', clock_out: '2026-07-10T18:00:00Z' }],
+    ['an open record', { clock_in: '2026-07-10T15:00:00Z', clock_out: null }],
+  ])('refuses times that overlap %s of the same person', async (_name, other) => {
+    const { service } = poolWith(buildRow(), buildRow({ id: 2, ...other }));
+    await expect(service.correct(1, 99, correction)).rejects.toThrow(ConflictError);
+  });
+
+  it('accepts times next to another record or over a rejected one', async () => {
+    const { service, conn } = poolWith(
+      buildRow(),
+      buildRow({ id: 2, clock_in: '2026-07-10T16:00:00Z', clock_out: '2026-07-10T18:00:00Z' }),
+      buildRow({ id: 3, clock_in: '2026-07-10T09:00:00Z', clock_out: '2026-07-10T10:00:00Z', status: 'rejected' })
+    );
+    await service.correct(1, 99, correction);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('refuses a clock-out in the future', async () => {
+    const { service } = poolWith(buildRow());
+    const future = new Date(Date.now() + 60_000);
+    await expect(service.correct(1, 99, { ...correction, clockOut: future })).rejects.toThrow(/in the future/);
+  });
+
+  it('refuses the reviewer their own record', async () => {
+    const { service } = poolWith(buildRow({ user_id: 99 }));
+    await expect(service.correct(1, 99, correction)).rejects.toThrow(/your own/);
+  });
+
+  it('throws 404 when the record does not exist', async () => {
+    const { service } = poolWith();
+    await expect(service.correct(1, 99, correction)).rejects.toThrow(/not found/);
+  });
+});

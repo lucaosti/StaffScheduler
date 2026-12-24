@@ -90,7 +90,6 @@ jest.mock('../services/policyService', () => ({
 jest.mock('../services/attendanceService', () => ({
   __esModule: true,
   getAttendanceRecords: jest.fn(() => okResponse([])),
-  getPendingApprovals: jest.fn(() => okResponse([])),
   getCostEstimate: jest.fn(() => okResponse(null)),
   clockIn: jest.fn(() => okResponse({ id: 1 })),
   clockOut: jest.fn(() => okResponse({ id: 1 })),

@@ -3404,6 +3404,69 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 
     await expect(attendanceService().clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
   });
+
+  it('corrects a forgotten clock-out, keeps the old times in the audit log and counts the hours once approved (#1027)', async () => {
+    const cookie = await authCookie();
+    const personId = await newPerson();
+    const [open] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO attendance_records (user_id, clock_in) VALUES (?, '2025-04-01 22:00:00')`,
+      [personId]
+    );
+    const correct = (body: Record<string, unknown>) =>
+      request(app).post(`/api/v1/attendance/${open.insertId}/correct`).set('Cookie', cookie).send(body);
+    const actualHours = async (): Promise<number> => {
+      const res = await request(app)
+        .get('/api/v1/attendance/cost-estimate?startDate=2025-04-01&endDate=2025-04-01')
+        .set('Cookie', cookie);
+      return res.body.data.actualHours;
+    };
+    const [[stored]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT clock_in FROM attendance_records WHERE id = ?`,
+      [open.insertId]
+    );
+    const clockIn = stored.clock_in as Date;
+    const clockOut = new Date(clockIn.getTime() + 7.5 * 3_600_000);
+
+    const corrected = await correct({ clockIn, clockOut, reason: 'Forgot to clock out' });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.data).toMatchObject({
+      clockIn: clockIn.toISOString(),
+      clockOut: clockOut.toISOString(),
+      status: 'pending',
+    });
+    expect(await actualHours()).toBe(0);
+
+    await request(app).post(`/api/v1/attendance/${open.insertId}/approve`).set('Cookie', cookie).send({}).expect(200);
+    expect(await actualHours()).toBe(7.5);
+
+    const log = await request(app)
+      .get(`/api/v1/audit-logs?action=attendance.correct&entityId=${open.insertId}`)
+      .set('Cookie', cookie);
+    expect(log.body.data.items).toEqual([
+      expect.objectContaining({
+        userId,
+        justification: 'Forgot to clock out',
+        beforeSnapshot: { clockIn: clockIn.toISOString(), clockOut: null, status: 'pending' },
+      }),
+    ]);
+  });
+
+  it('lets only one of two overlapping corrections of one person through (#1027)', async () => {
+    const personId = await newPerson();
+    const recordOn = async (day: string): Promise<number> => {
+      const [record] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO attendance_records (user_id, clock_in, clock_out) VALUES (?, ?, ?)`,
+        [personId, `${day} 08:00:00`, `${day} 12:00:00`]
+      );
+      return record.insertId;
+    };
+    const ids = [await recordOn('2025-05-01'), await recordOn('2025-05-02')];
+    const times = { clockIn: new Date('2025-05-05T08:00:00Z'), clockOut: new Date('2025-05-05T12:00:00Z'), reason: 'x' };
+
+    const outcomes = await Promise.allSettled(ids.map((id) => attendanceService().correct(id, userId, times)));
+
+    expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
 });
 
 /**

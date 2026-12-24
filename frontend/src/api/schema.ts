@@ -9857,6 +9857,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/attendance/{id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct the times of an attendance record
+         * @description Requires `attendance.approve`. The record becomes pending again; the old times and the reason are kept in the audit log.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        clockIn: string;
+                        /** Format: date-time */
+                        clockOut: string;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Corrected. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The times overlap another record of the same person. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-off/{id}/reject": {
         parameters: {
             query?: never;

@@ -372,3 +372,35 @@ describe('POST /api/attendance/:id/approve and /reject', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('POST /api/attendance/:id/correct', () => {
+  const body = { clockIn: '2026-07-10T08:00:00+02:00', clockOut: '2026-07-10T16:00:00+02:00', reason: ' Forgot to clock out ' };
+
+  it('passes the parsed times and the reason to the service', async () => {
+    (AttendanceService.prototype.correct as jest.Mock).mockResolvedValue({ id: 5, status: 'pending' });
+
+    const res = await request(app()).post('/api/attendance/5/correct').send(body);
+
+    expect(res.status).toBe(200);
+    expect(AttendanceService.prototype.correct).toHaveBeenCalledWith(5, 1, {
+      clockIn: new Date('2026-07-10T06:00:00Z'),
+      clockOut: new Date('2026-07-10T14:00:00Z'),
+      reason: 'Forgot to clock out',
+    });
+  });
+
+  it.each([
+    ['a blank reason', { reason: ' ' }],
+    ['a clock-out before the clock-in', { clockOut: '2026-07-10T07:00:00+02:00' }],
+    ['a time without an offset', { clockIn: '2026-07-10T08:00:00' }],
+  ])('returns 400 for %s', async (_name, change) => {
+    const res = await request(app()).post('/api/attendance/5/correct').send({ ...body, ...change });
+    expect(res.status).toBe(400);
+  });
+
+  it('is forbidden without attendance.approve', async () => {
+    currentUser = { id: 2, role: 'employee', email: 'e@example.com' };
+    const res = await request(app()).post('/api/attendance/5/correct').send(body);
+    expect(res.status).toBe(403);
+  });
+});

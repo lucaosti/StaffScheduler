@@ -91,6 +91,12 @@ const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
 
+/** A moment with its offset, "2026-12-31T18:00:00Z", within the range of a TIMESTAMP column. */
+const timestamp = z.iso
+  .datetime({ offset: true, error: 'Must be an ISO 8601 date and time with an offset' })
+  .transform((value) => new Date(value))
+  .refine((moment) => moment.getTime() >= 1000 && moment.getTime() <= 2_147_483_647_000, 'Must be between 1970 and 2038');
+
 /**
  * Cross-field rules shared by shift-like payloads. Each check only fires when
  * both fields are present, so the same helpers work for create (required
@@ -827,6 +833,15 @@ export const clockInBody = z.object({
   // these fields. They are used for that check only and never stored (#1051).
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
+});
+
+export const correctAttendanceBody = z.object({
+  clockIn: timestamp,
+  clockOut: timestamp,
+  reason: z.string().trim().min(1, 'A reason is required').max(2000),
+}).refine((times) => times.clockIn < times.clockOut, {
+  message: 'clockOut must be after clockIn',
+  path: ['clockOut'],
 });
 
 export const createShiftSwapBody = z.object({

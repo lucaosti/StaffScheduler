@@ -122,6 +122,10 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /attendance/{id}': [{ params: { id: f.attB } }],
     'POST /attendance/{id}/approve': [{ params: { id: f.attB }, body: {} }],
     'POST /attendance/{id}/reject': [{ params: { id: f.attB }, body: {} }],
+    'POST /attendance/{id}/correct': [{
+      params: { id: f.attB },
+      body: { clockIn: '2026-03-05T09:00:00Z', clockOut: '2026-03-05T17:00:00Z', reason: 'Forgot to clock out' },
+    }],
     'GET /attendance/cost-estimate': [{ query: { startDate: D1, endDate: D2, departmentId: f.deptB } }],
 
     'POST /cost-plans': [{ as: 'scopedAdmin', body: { departmentId: f.deptB, startDate: D1, endDate: D2, targetAmount: 10 } }],

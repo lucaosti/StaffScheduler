@@ -60,9 +60,6 @@ export const getAttendanceRecords = (
 ): Promise<ApiResponse<AttendanceRecord[]>> =>
   apiClient.get<AttendanceRecord[], '/attendance'>('/attendance', { query: filters });
 
-export const getPendingApprovals = (): Promise<ApiResponse<AttendanceRecord[]>> =>
-  getAttendanceRecords({ status: 'pending' });
-
 export const approveAttendance = (
   id: number | string,
   notes?: string
@@ -80,6 +77,19 @@ export const rejectAttendance = (
   apiClient.post<AttendanceRecord, '/attendance/{id}/reject'>(
     '/attendance/{id}/reject',
     { notes },
+    { params: { id: Number(id) } }
+  );
+
+export type AttendanceCorrection =
+  paths['/attendance/{id}/correct']['post']['requestBody']['content']['application/json'];
+
+export const correctAttendance = (
+  id: number | string,
+  correction: AttendanceCorrection
+): Promise<ApiResponse<AttendanceRecord>> =>
+  apiClient.post<AttendanceRecord, '/attendance/{id}/correct'>(
+    '/attendance/{id}/correct',
+    correction,
     { params: { id: Number(id) } }
   );
 

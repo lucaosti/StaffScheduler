@@ -107,6 +107,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /attendance/{id}': owned('the punching user, or attendance.read/approve over their unit'),
   'POST /attendance/{id}/approve': unit('attendance.approve'),
   'POST /attendance/{id}/reject': unit('attendance.approve'),
+  'POST /attendance/{id}/correct': unit('attendance.approve'),
   'POST /attendance/{id}/clock-out': self('the caller\'s own open punch'),
   'POST /attendance/clock-in': self('the caller\'s own punch'),
   'GET /attendance/cost-estimate': unit('attendance.read'),

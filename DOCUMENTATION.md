@@ -1104,6 +1104,7 @@ GET  /api/attendance                     list (own for employees, all for holder
 GET  /api/attendance/:id                 read one (own or approver)
 POST /api/attendance/:id/approve         requires attendance.approve
 POST /api/attendance/:id/reject          requires attendance.approve
+POST /api/attendance/:id/correct         requires attendance.approve
 GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the payroll module and attendance.read
 ```
 
@@ -1113,11 +1114,13 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 **Punch source**: each record stores `source` (`self` or `kiosk`) and, for a kiosk punch, `kiosk_device_id` — where the record was opened. The `attendance.clock_in` and `attendance.clock_out` audit entries carry the same pair in their `after` payload, since a record opened at a kiosk can be closed elsewhere.
 
-**Separation of duties**: a reviewer holding `attendance.approve` still cannot approve or reject their own record — `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
+**Separation of duties**: a reviewer holding `attendance.approve` still cannot approve, reject or correct their own record. `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
+
+**Corrections**: a reviewer changes the times of a wrong or unfinished punch with `POST /api/attendance/:id/correct`, which takes `clockIn`, `clockOut` (ISO 8601 with an offset) and a required `reason`. The record is `pending` afterwards, whatever its status was, so corrected hours count only once they are approved. The clock-out cannot be in the future, and the times cannot overlap another record of the same person that is not rejected (`409`). The person's records are locked during the check, so two corrections at the same time cannot overlap either. The `attendance.correct` audit entry holds the old and the new times, the reviewer and the reason, and is written in the same transaction: a correction never exists without it.
 
 **Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `payroll` module in addition to `attendance`, and by `attendance.read`.
 
-Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
+Required permissions: `attendance.approve` (approve/reject/correct), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
 **Geofencing (#308)**: `clock-in` optionally carries `latitude`/`longitude`. Enforcement is per-caller and opt-in per department — `GeofenceService.isCallerWithinAllowedGeofence` resolves the departments the caller belongs to; if none of them has an active `department_geofences` row, geofencing has no effect. Once at least one of the caller's departments has an active fence, the punch is rejected (a `ValidationError`, and an `attendance.clock_in_rejected_geofence` audit entry against the `user` entity, since a rejected punch creates no record) unless the point falls inside at least one of them — a caller in several departments is satisfied by any one fence, so a multi-site employee isn't blocked by a department they aren't physically at. The coordinates are used for that check only and never stored (#1051): an accepted punch keeps the id of the fence that contained it (`attendance_records.geofence_id`, `NULL` when no fence was checked), and a rejected one keeps only the audit entry. Fences are polygons (`{lat, lng}[]`, at least 3 points), checked with a plain ray-casting point-in-polygon test (`backend/src/utils/geo.ts`) rather than a spatial database feature or a mapping library — deliberately, per this project's usual preference for owned code over a new dependency where the algorithm is small.
 

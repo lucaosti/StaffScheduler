@@ -16,10 +16,12 @@ import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
 import {
   useMyAttendanceQuery,
-  usePendingAttendanceQuery,
+  useAttendanceReviewQuery,
   useAttendanceCostQuery,
   useAttendanceMutations,
 } from '../../hooks/useAttendance';
+import type { AttendanceRecord } from '../../types';
+import CorrectRecordModal from './CorrectRecordModal';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-warning text-dark',
@@ -41,6 +43,8 @@ const Attendance: React.FC = () => {
 
   // One-off action error (a failed mutation), separate from a load error.
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<AttendanceRecord['status']>('pending');
+  const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
 
   // Server state via TanStack Query; queries are gated by permission so a
   // non-approver never fetches the queue and a non-cost-reader never fetches
@@ -48,12 +52,12 @@ const Attendance: React.FC = () => {
   // refreshes exactly the affected lists.
   const userId = user?.id ? Number(user.id) : undefined;
   const recordsQuery = useMyAttendanceQuery(userId);
-  const pendingQuery = usePendingAttendanceQuery(canApprove);
+  const reviewQuery = useAttendanceReviewQuery(canApprove, reviewStatus);
   const costQuery = useAttendanceCostQuery(canReadCost, todayIso(-30), todayIso());
-  const { clockInMutation, clockOutMutation, decisionMutation } = useAttendanceMutations();
+  const { clockInMutation, clockOutMutation, decisionMutation, correctMutation } = useAttendanceMutations();
 
   const myRecords = recordsQuery.data ?? [];
-  const pending = pendingQuery.data ?? [];
+  const toReview = reviewQuery.data ?? [];
   const cost = costQuery.data ?? null;
   // 404 means the payroll module is disabled — a "panel not available" note, not a banner.
   const costError = costQuery.isError ? (costQuery.error as Error).message : null;
@@ -108,6 +112,11 @@ const Attendance: React.FC = () => {
     } catch (e) {
       setActionError((e as Error).message ?? t('attendance.actionFailed'));
     }
+  };
+
+  const openCorrection = (record: AttendanceRecord) => {
+    correctMutation.reset();
+    setCorrecting(record);
   };
 
   return (
@@ -186,14 +195,26 @@ const Attendance: React.FC = () => {
 
       {canApprove && (
         <div className="card mb-4">
-          <div className="card-header">{t('attendance.pendingApproval')}</div>
+          <div className="card-header d-flex justify-content-between align-items-center">
+            {t('attendance.review')}
+            <select
+              className="form-select form-select-sm w-auto"
+              aria-label={t('attendance.columns.status')}
+              value={reviewStatus}
+              onChange={(e) => setReviewStatus(e.target.value as AttendanceRecord['status'])}
+            >
+              {Object.keys(STATUS_BADGE).map((status) => (
+                <option key={status} value={status}>{t(`attendance.status.${status}`)}</option>
+              ))}
+            </select>
+          </div>
           <div className="card-body p-0">
             <QueryState
-              isLoading={pendingQuery.isLoading}
-              isError={pendingQuery.isError}
-              error={pendingQuery.error}
-              onRetry={() => pendingQuery.refetch()}
-              isEmpty={pending.length === 0}
+              isLoading={reviewQuery.isLoading}
+              isError={reviewQuery.isError}
+              error={reviewQuery.error}
+              onRetry={() => reviewQuery.refetch()}
+              isEmpty={toReview.length === 0}
               empty={
                 <div className="text-center text-muted py-4">
                   <i className="bi bi-inbox fs-3 d-block mb-2" aria-hidden="true"></i>{t('attendance.nothingWaiting')}
@@ -211,28 +232,40 @@ const Attendance: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {pending.map((r) => (
+                    {toReview.map((r) => (
                       <tr key={r.id}>
                         <td className="small text-muted">{r.userId}</td>
                         <td className="small">{formatDateTime(r.clockIn)}</td>
                         <td className="small">{formatDateTime(r.clockOut)}</td>
                         <td className="text-end">
                           <button
-                            className="btn btn-sm btn-success me-1"
+                            className="btn btn-sm btn-outline-secondary me-1"
                             disabled={acting}
-                            onClick={() => handleDecision(r.id, 'approve')}
-                            aria-label={t('attendance.approveRecord', { id: r.id })}
+                            onClick={() => openCorrection(r)}
+                            aria-label={t('attendance.correctRecord', { id: r.id })}
                           >
-                            <i className="bi bi-check" aria-hidden="true"></i>
+                            <i className="bi bi-pencil" aria-hidden="true"></i>
                           </button>
-                          <button
-                            className="btn btn-sm btn-danger"
-                            disabled={acting}
-                            onClick={() => handleDecision(r.id, 'reject')}
-                            aria-label={t('attendance.rejectRecord', { id: r.id })}
-                          >
-                            <i className="bi bi-x" aria-hidden="true"></i>
-                          </button>
+                          {r.status === 'pending' && (
+                            <>
+                              <button
+                                className="btn btn-sm btn-success me-1"
+                                disabled={acting}
+                                onClick={() => handleDecision(r.id, 'approve')}
+                                aria-label={t('attendance.approveRecord', { id: r.id })}
+                              >
+                                <i className="bi bi-check" aria-hidden="true"></i>
+                              </button>
+                              <button
+                                className="btn btn-sm btn-danger"
+                                disabled={acting}
+                                onClick={() => handleDecision(r.id, 'reject')}
+                                aria-label={t('attendance.rejectRecord', { id: r.id })}
+                              >
+                                <i className="bi bi-x" aria-hidden="true"></i>
+                              </button>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -242,6 +275,18 @@ const Attendance: React.FC = () => {
             </QueryState>
           </div>
         </div>
+      )}
+
+      {correcting && (
+        <CorrectRecordModal
+          record={correcting}
+          isSaving={correctMutation.isPending}
+          error={correctMutation.error}
+          onClose={() => setCorrecting(null)}
+          onSubmit={(correction) =>
+            correctMutation.mutate({ id: correcting.id, correction }, { onSuccess: () => setCorrecting(null) })
+          }
+        />
       )}
 
       {canReadCost && cost && !costError && (

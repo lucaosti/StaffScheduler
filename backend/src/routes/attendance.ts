@@ -7,6 +7,7 @@
  * - GET    /api/attendance/:id                 read one (own or approver)
  * - POST   /api/attendance/:id/approve         requires attendance.approve
  * - POST   /api/attendance/:id/reject          requires attendance.approve
+ * - POST   /api/attendance/:id/correct         requires attendance.approve
  * - GET    /api/attendance/cost-estimate       planned vs. actual cost (payroll module)
  *
  * Gated by the `attendance` module: routes 404 for orgs where it's disabled.
@@ -19,7 +20,7 @@ import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, requireModule, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { authenticateKiosk } from '../middleware/kioskAuth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { clockInBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, kioskPunchBody } from '../schemas';
+import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, kioskPunchBody } from '../schemas';
 import { AttendanceService } from '../services/AttendanceService';
 import { KioskService } from '../services/KioskService';
 import { z } from 'zod';
@@ -148,6 +149,11 @@ export const createAttendanceRouter = (pool: Pool): Router => {
   router.post('/:id/reject', requirePermission('attendance.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('attendance.approve', 'attendance', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
     const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
+    res.json({ success: true, data: updated });
+  });
+
+  router.post('/:id/correct', requirePermission('attendance.approve'), validateParams(idParam), validateBody(correctAttendanceBody), scope.reach('attendance.approve', 'attendance', 'params.id'), async (req: Request, res: Response) => {
+    const updated = await service.correct(res.locals.params.id, req.user!.id, res.locals.body);
     res.json({ success: true, data: updated });
   });
 

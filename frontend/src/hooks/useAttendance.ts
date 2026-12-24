@@ -3,7 +3,7 @@
  *
  * The Attendance page reads three things — the current user's records, the
  * approval queue (only for approvers), and a cost estimate (only for cost
- * readers) — and mutates them via clock-in/out and approve/reject. Previously
+ * readers) — and mutates them via clock-in/out, approve/reject and correct. Previously
  * each was a hand-written load with its own flags and every action re-invoked
  * `load()`/`loadCost()` by hand. These hooks turn that into queries gated by
  * permission (`enabled`) plus mutations that invalidate the attendance keys, so
@@ -21,16 +21,17 @@ import {
   clockIn,
   clockOut,
   getAttendanceRecords,
-  getPendingApprovals,
   approveAttendance,
   rejectAttendance,
+  correctAttendance,
   getCostEstimate,
+  type AttendanceCorrection,
 } from '../services/attendanceService';
 
 const attendanceKeys = {
   all: ['attendance'] as const,
   records: (userId?: number) => ['attendance', 'records', userId ?? null] as const,
-  pending: ['attendance', 'pending'] as const,
+  review: (status: AttendanceRecord['status']) => ['attendance', 'review', status] as const,
   cost: (startDate: string, endDate: string) => ['attendance', 'cost', startDate, endDate] as const,
 };
 
@@ -45,12 +46,12 @@ export function useMyAttendanceQuery(userId?: number) {
   });
 }
 
-/** The pending-approval queue; only fetched for approvers. */
-export function usePendingAttendanceQuery(enabled: boolean) {
+/** The records of one status a reviewer can act on; only fetched for approvers. */
+export function useAttendanceReviewQuery(enabled: boolean, status: AttendanceRecord['status']) {
   return useQuery({
-    queryKey: attendanceKeys.pending,
+    queryKey: attendanceKeys.review(status),
     queryFn: async (): Promise<AttendanceRecord[]> => {
-      const res = await getPendingApprovals();
+      const res = await getAttendanceRecords({ status });
       return res.data ?? [];
     },
     enabled,
@@ -69,7 +70,7 @@ export function useAttendanceCostQuery(enabled: boolean, startDate: string, endD
   });
 }
 
-/** Clock-in / clock-out / approve / reject — each invalidates attendance data. */
+/** Clock-in / clock-out / approve / reject / correct — each invalidates attendance data. */
 export function useAttendanceMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
@@ -87,6 +88,11 @@ export function useAttendanceMutations() {
       decision === 'approve' ? approveAttendance(id) : rejectAttendance(id),
     onSuccess: invalidate,
   });
+  const correctMutation = useMutation({
+    mutationFn: ({ id, correction }: { id: number | string; correction: AttendanceCorrection }) =>
+      correctAttendance(id, correction),
+    onSuccess: invalidate,
+  });
 
-  return { clockInMutation, clockOutMutation, decisionMutation };
+  return { clockInMutation, clockOutMutation, decisionMutation, correctMutation };
 }

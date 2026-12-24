@@ -9,9 +9,9 @@ import {
   clockIn,
   clockOut,
   getAttendanceRecords,
-  getPendingApprovals,
   approveAttendance,
   rejectAttendance,
+  correctAttendance,
   punchKiosk,
   getCostEstimate,
 } from './attendanceService';
@@ -81,20 +81,20 @@ describe('getAttendanceRecords', () => {
   });
 });
 
-describe('getPendingApprovals', () => {
-  it('GETs /attendance filtered to pending', async () => {
-    await getPendingApprovals();
-    const [url] = fetchMock().mock.calls[0];
-    expect(url).toContain('status=pending');
-  });
-});
-
-describe('approveAttendance / rejectAttendance', () => {
+describe('approveAttendance / rejectAttendance / correctAttendance', () => {
   it('POSTs to /attendance/:id/approve', async () => {
     await approveAttendance(9, 'looks right');
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/attendance\/9\/approve$/);
     expect(init?.method).toBe('POST');
+  });
+
+  it('POSTs the new times and the reason to /attendance/:id/correct', async () => {
+    const correction = { clockIn: '2026-07-10T08:00:00Z', clockOut: '2026-07-10T16:00:00Z', reason: 'Forgot' };
+    await correctAttendance(9, correction);
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/attendance\/9\/correct$/);
+    expect(JSON.parse(String(init?.body))).toEqual(correction);
   });
 
   it('POSTs to /attendance/:id/reject', async () => {

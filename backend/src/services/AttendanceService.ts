@@ -7,6 +7,8 @@
  *   2. Employee clocks themselves out on their own open record.
  *   3. A reviewer (`attendance.approve`) approves or rejects the completed
  *      punch. Only approved records count toward the actual-cost estimate.
+ *   4. A reviewer can correct the times of any record but their own; the record
+ *      then goes through step 3 again.
  *
  * Punches are free-standing: they are not required to reference a planned
  * shift. `shift_assignment_id` is set on a best-effort basis at clock-in time
@@ -25,6 +27,7 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { SHIFT_ABS_END_SQL } from '../utils/sql';
+import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 type AttendanceStatus = 'pending' | 'approved' | 'rejected';
@@ -58,6 +61,12 @@ interface AttendanceRecord {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface AttendanceCorrection {
+  clockIn: Date;
+  clockOut: Date;
+  reason: string;
 }
 
 interface ListAttendanceFilters {
@@ -421,6 +430,60 @@ export class AttendanceService {
       after: { status: 'rejected', reviewerId },
     });
     return refreshed;
+  }
+
+  /**
+   * Replaces the times of a record. It is pending again afterwards, whatever
+   * it was, so corrected hours count only once they are approved.
+   */
+  async correct(id: number, reviewerId: number, { clockIn, clockOut, reason }: AttendanceCorrection): Promise<AttendanceRecord> {
+    if (clockOut.getTime() > Date.now()) throw new ValidationError('Clock-out cannot be in the future');
+    const target = await this.getById(id);
+    if (!target) throw new NotFoundError('Attendance record not found');
+    if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
+
+    await withTransaction(this.pool, async (conn) => {
+      // All of the person's records are locked, so that two corrections at the
+      // same time cannot both pass the overlap check.
+      const [rows] = await conn.execute<RowDataPacket[]>(
+        `SELECT * FROM attendance_records WHERE user_id = ? FOR UPDATE`,
+        [target.userId]
+      );
+      const records = rows.map(mapRow);
+      const original = records.find((r) => r.id === id)!;
+      const overlaps = records.some(
+        (r) =>
+          r.id !== id &&
+          r.status !== 'rejected' &&
+          new Date(r.clockIn) < clockOut &&
+          (r.clockOut === null || new Date(r.clockOut) > clockIn)
+      );
+      if (overlaps) throw new ConflictError('These times overlap another attendance record of this person');
+
+      await conn.execute(
+        `UPDATE attendance_records
+            SET clock_in = ?, clock_out = ?, status = 'pending',
+                reviewer_id = NULL, reviewed_at = NULL, review_notes = NULL
+          WHERE id = ?`,
+        [clockIn, clockOut, id]
+      );
+      await this.audit.write(
+        {
+          actorId: reviewerId,
+          action: 'attendance.correct',
+          entityType: 'attendance_record',
+          entityId: id,
+          description: 'Attendance record corrected',
+          justification: reason,
+          before: { clockIn: original.clockIn, clockOut: original.clockOut, status: original.status },
+          after: { clockIn, clockOut, status: 'pending' },
+          throwOnFailure: true,
+        },
+        conn
+      );
+    });
+    logger.info(`Attendance record corrected: id=${id} reviewer=${reviewerId}`);
+    return (await this.getById(id))!;
   }
 
   /**
