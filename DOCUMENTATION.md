@@ -1261,7 +1261,7 @@ POST   /api/attendance/kiosk/punch                punch (toggle) by employee id 
 
 `POST /kiosk/punch` is mounted ahead of `authenticate` in `routes/attendance.ts` so it never runs through user auth: `authenticateKiosk` (`middleware/kioskAuth.ts`) is the only gate. It resolves the employee id to a user scoped to the device's own department (`KioskService.resolveEmployee`, an active `users` row joined to `user_departments`), then calls `AttendanceService.punch(userId, deviceId)`, which toggles — clocks in if the user has no open record, clocks out the open one otherwise — so the same button on the tablet serves both directions without the employee having to remember their current state. A punch arriving less than 10 seconds after that user's previous one is treated as a double tap (or a client retry): nothing is recorded and the earlier punch is returned, so a double tap at the end of a shift does not clock the person back in. Of two simultaneous taps the second gets a `409`. Kiosk punches are **exempt from the geofence**: the device is bound to one department and physically placed there, and it sends no coordinates, so checking the fence rejected every kiosk clock-in in a fenced department. Self punches are always checked. Each kiosk punch records `source = 'kiosk'` and the device id on the record and in its audit entry.
 
-Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` (that settings tab shows the full address to open on the tablet) — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person.
+Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` (that settings tab shows the full address to open on the tablet) — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person. The CORS policy allows the `X-Kiosk-Token` header, so the page also works when the API is on another origin.
 
 ---
 
@@ -2546,6 +2546,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |

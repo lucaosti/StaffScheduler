@@ -12,6 +12,7 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import { useKioskDevicesQuery, useKioskDeviceMutations } from '../../hooks/useKioskDevices';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -20,6 +21,7 @@ import { useSettingsSectionSave } from '../../hooks/useSettingsSectionSave';
 import type { KioskDevice } from '../../types';
 
 const KioskDevicesSection: React.FC = () => {
+  const { t } = useTranslation();
   const departmentsQuery = useDepartmentsQuery();
   const [departmentId, setDepartmentId] = useState<number | null>(null);
   const devicesQuery = useKioskDevicesQuery(departmentId);
@@ -38,14 +40,14 @@ const KioskDevicesSection: React.FC = () => {
 
   const handleCreate = async () => {
     if (!newName.trim()) {
-      setError('Name is required.');
+      setError(t('settings.kiosk.nameRequired'));
       return;
     }
     let created: Awaited<ReturnType<typeof create.mutateAsync>> | undefined;
     const ok = await run(
       async () => { created = await create.mutateAsync({ name: newName.trim() }); },
       '',
-      'Failed to create kiosk device.'
+      t('settings.kiosk.createFailed')
     );
     if (ok) {
       if (created) setIssuedToken({ name: created.name, token: created.token });
@@ -55,7 +57,7 @@ const KioskDevicesSection: React.FC = () => {
 
   const handleRevoke = async () => {
     if (confirmRevokeId === null) return;
-    await run(() => remove.mutateAsync(confirmRevokeId), '', 'Failed to revoke kiosk device.');
+    await run(() => remove.mutateAsync(confirmRevokeId), '', t('settings.kiosk.revokeFailed'));
     setConfirmRevokeId(null);
   };
 
@@ -64,20 +66,18 @@ const KioskDevicesSection: React.FC = () => {
       <div className="col-lg-8">
         <div className="card">
           <div className="card-header">
-            <h5 className="mb-0">Kiosk Devices</h5>
+            <h5 className="mb-0">{t('settings.kiosk.devices')}</h5>
           </div>
           <div className="card-body">
             <p className="text-muted small">
-              A kiosk device is a shared tablet employees use to clock in or out by entering their
-              employee id — no personal login required. Each device authenticates with its own token,
-              shown once when the device is created.
+              {t('settings.kiosk.devicesHelp')}
             </p>
             <p className="text-muted small">
-              On the tablet, open <a href="/kiosk">{`${window.location.origin}/kiosk`}</a> and enter the token there.
+              {t('settings.kiosk.tabletHelp')} <a href="/kiosk">{`${window.location.origin}/kiosk`}</a>
             </p>
 
             <div className="mb-3">
-              <label htmlFor="kiosk-department" className="form-label">Department</label>
+              <label htmlFor="kiosk-department" className="form-label">{t('settings.kiosk.department')}</label>
               <select
                 id="kiosk-department"
                 className="form-select"
@@ -88,7 +88,7 @@ const KioskDevicesSection: React.FC = () => {
                   setIssuedToken(null);
                 }}
               >
-                <option value="">Select a department…</option>
+                <option value="">{t('settings.kiosk.selectDepartment')}</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -103,16 +103,20 @@ const KioskDevicesSection: React.FC = () => {
 
             {issuedToken && (
               <div className="alert alert-success" role="alert">
-                <strong>{issuedToken.name}</strong> created. Copy this token into the device now — it will
-                not be shown again.
+                {t('settings.kiosk.created', { name: issuedToken.name })}
                 <div className="input-group mt-2">
-                  <input className="form-control font-monospace" readOnly value={issuedToken.token} />
+                  <input
+                    className="form-control font-monospace"
+                    aria-label={t('kiosk.deviceTokenPlaceholder')}
+                    readOnly
+                    value={issuedToken.token}
+                  />
                   <button
                     type="button"
                     className="btn btn-outline-secondary"
                     onClick={() => navigator.clipboard.writeText(issuedToken.token)}
                   >
-                    Copy
+                    {t('settings.kiosk.copy')}
                   </button>
                 </div>
                 <button
@@ -120,22 +124,24 @@ const KioskDevicesSection: React.FC = () => {
                   className="btn btn-sm btn-link"
                   onClick={() => setIssuedToken(null)}
                 >
-                  Dismiss
+                  {t('common.close')}
                 </button>
               </div>
             )}
 
             {departmentId !== null && (
               <>
+                <label htmlFor="kiosk-device-name" className="form-label">{t('settings.kiosk.deviceName')}</label>
                 <div className="input-group mb-3">
                   <input
+                    id="kiosk-device-name"
                     className="form-control"
-                    placeholder="Device name (e.g. Break room tablet)"
+                    placeholder={t('settings.kiosk.deviceNameExample')}
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                   />
                   <button className="btn btn-primary" onClick={handleCreate} disabled={create.isPending}>
-                    <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Device
+                    <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>{t('settings.kiosk.addDevice')}
                   </button>
                 </div>
 
@@ -145,15 +151,15 @@ const KioskDevicesSection: React.FC = () => {
                   error={devicesQuery.error}
                   onRetry={() => devicesQuery.refetch()}
                   isEmpty={devices.length === 0}
-                  empty={<div className="text-muted text-center py-3">No kiosk devices for this department.</div>}
+                  empty={<div className="text-muted text-center py-3">{t('settings.kiosk.noDevices')}</div>}
                 >
                   <table className="table table-sm">
                     <thead>
                       <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Last used</th>
-                        <th scope="col" className="text-end">Actions</th>
+                        <th scope="col">{t('settings.kiosk.name')}</th>
+                        <th scope="col">{t('settings.kiosk.status')}</th>
+                        <th scope="col">{t('settings.kiosk.lastUsed')}</th>
+                        <th scope="col" className="text-end">{t('settings.kiosk.actions')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -162,17 +168,17 @@ const KioskDevicesSection: React.FC = () => {
                           <td>{device.name}</td>
                           <td>
                             <span className={`badge ${device.isActive ? 'bg-success' : 'bg-secondary'}`}>
-                              {device.isActive ? 'Active' : 'Revoked'}
+                              {device.isActive ? t('settings.kiosk.active') : t('settings.kiosk.revoked')}
                             </span>
                           </td>
-                          <td>{device.lastUsedAt ? new Date(device.lastUsedAt).toLocaleString() : 'Never'}</td>
+                          <td>{device.lastUsedAt ? new Date(device.lastUsedAt).toLocaleString() : t('settings.kiosk.never')}</td>
                           <td className="text-end">
                             <button
                               className="btn btn-sm btn-outline-danger"
                               onClick={() => setConfirmRevokeId(device.id)}
                               disabled={!device.isActive}
                             >
-                              Revoke
+                              {t('settings.kiosk.revoke')}
                             </button>
                           </td>
                         </tr>
@@ -188,8 +194,10 @@ const KioskDevicesSection: React.FC = () => {
 
       <ConfirmModal
         show={confirmRevokeId !== null}
-        title="Revoke kiosk device"
-        message="Are you sure you want to revoke this kiosk device? It will no longer be able to record punches."
+        title={t('settings.kiosk.revokeTitle')}
+        message={t('settings.kiosk.revokeMessage')}
+        confirmLabel={t('settings.kiosk.revoke')}
+        cancelLabel={t('common.cancel')}
         onConfirm={handleRevoke}
         onCancel={() => setConfirmRevokeId(null)}
       />
