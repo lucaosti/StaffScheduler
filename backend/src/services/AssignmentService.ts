@@ -161,7 +161,7 @@ export class AssignmentService {
           throw bookingError(refusal);
         }
 
-        // Only a lock on manual assignments can still refuse here: placement.ts holds the skill policies.
+        // Only a lock on manual assignments can still refuse here: the check above holds the skill policies.
         const policyValidation = await this.policyValidator.validateAssignment(
           { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
           connection

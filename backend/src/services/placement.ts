@@ -268,12 +268,13 @@ export const findUnplaceable = async (
     if (person.unskilled) {
       violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill that day, or hold it at too low a level' });
     }
-    if (person.barred) {
-      violations.push({ code: 'SKILL_POLICY', message: 'a policy requires a skill they do not hold that day' });
-    }
     const held = work.get(userId) ?? [];
     for (const clash of held.filter((other) => overlap(shift, other))) {
       violations.push({ code: 'OVERLAP', message: `it overlaps their shift on ${describeShift(clash)}` });
+    }
+    // After what no exception can waive, so nobody asks for one in vain.
+    if (person.barred) {
+      violations.push({ code: 'SKILL_POLICY', message: 'a policy requires a skill they do not hold that day' });
     }
     const compliance = checkCompliance({
       candidate: { date: shift.date, startTime: shift.start_time, endTime: shift.end_time },

@@ -144,11 +144,11 @@ describe('findUnplaceable', () => {
     const { db } = dbWith({
       shifts: [shift(10, '2026-05-01', '08:00', '16:00', 1)],
       seats: [{ id: 5, shift_id: 10, user_id: 8, status: 'confirmed' }],
-      people: [{ ...ANN, absent: 1, unskilled: 1 }],
+      people: [{ ...ANN, absent: 1, unskilled: 1, barred: 1 }],
       work: [work(1, '2026-05-01', '07:00', '09:00'), work(1, '2026-05-01', '15:00', '17:00')],
     });
     expect(codes(await findUnplaceable(db, [on(10)]))).toEqual([
-      [10, ['SHIFT_FULL', 'ABSENT', 'MISSING_SKILL', 'OVERLAP', 'OVERLAP', 'MAX_WEEKLY_HOURS']],
+      [10, ['SHIFT_FULL', 'ABSENT', 'MISSING_SKILL', 'OVERLAP', 'OVERLAP', 'SKILL_POLICY', 'MAX_WEEKLY_HOURS']],
     ]);
   });
 
