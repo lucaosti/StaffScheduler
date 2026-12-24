@@ -11,12 +11,14 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY frontend/package.json frontend/
+COPY packages/shared/package.json packages/shared/
 
 # Build stage
 FROM base AS build
 RUN npm ci --workspace staff-scheduler-frontend --include-workspace-root=false --ignore-scripts \
     && npm rebuild esbuild
 
+COPY packages/shared packages/shared
 COPY frontend frontend
 
 # Vite bakes env vars at build time, so the API base must arrive as a build
@@ -25,7 +27,8 @@ COPY frontend frontend
 ARG REACT_APP_API_URL=/api/v1
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
 
-RUN npm run build --workspace staff-scheduler-frontend
+RUN npm run build --workspace @staff-scheduler/shared \
+    && npm run build --workspace staff-scheduler-frontend
 
 # Production stage with nginx
 FROM nginx:alpine AS production

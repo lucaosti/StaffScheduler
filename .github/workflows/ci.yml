@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 # Cancel in-progress runs of the same workflow on the same ref to save minutes.
 concurrency:
@@ -426,3 +425,13 @@ jobs:
           path: frontend/test-results
           retention-days: 14
           if-no-files-found: ignore
+
+  deploy-smoke:
+    name: Production stack (build and smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the stack from a clean clone
+        run: ./scripts/smoke-deploy.sh

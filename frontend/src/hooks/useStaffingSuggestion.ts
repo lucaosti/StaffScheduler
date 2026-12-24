@@ -16,10 +16,7 @@ import {
   StaffingSuggestionQuery,
 } from '../services/shiftService';
 
-export function useStaffingSuggestion(
-  query: Partial<StaffingSuggestionQuery>,
-  enabled = true
-) {
+export function useStaffingSuggestion(query: Partial<StaffingSuggestionQuery>) {
   const { departmentId, date, startTime, endTime } = query;
   const ready = Boolean(departmentId && date && startTime && endTime);
 
@@ -37,6 +34,6 @@ export function useStaffingSuggestion(
       }
       return response.data;
     },
-    enabled: enabled && ready,
+    enabled: ready,
   });
 }

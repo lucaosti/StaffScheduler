@@ -852,7 +852,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /roles/bulk-assign | 5xx | 500': 900,
   'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
-  'DELETE /approval-workflows/{id} | undocumented-status | 400': 903,
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
   'DELETE /cost-plans/{id} | undocumented-status | 400': 903,
