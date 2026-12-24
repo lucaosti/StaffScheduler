@@ -6,6 +6,7 @@
  * @author Luca Ostinelli
  */
 
+import compression from 'compression';
 import express from 'express';
 import request from 'supertest';
 
@@ -2142,7 +2143,7 @@ describe('directory router (extended)', () => {
 });
 
 describe('events router', () => {
-  it('GET /stream emits hello frame and unsubscribes on close', async () => {
+  it('GET /stream emits hello frame through the compression of the app, and unsubscribes on close', async () => {
     const { createEventsRouter } = await import('../routes/events');
     const { eventBus } = await import('../services/EventBus');
     // Waiting on the CLIENT socket's 'close' only proves the client saw the
@@ -2156,13 +2157,13 @@ describe('events router', () => {
       jest.spyOn(eventBus, 'unsubscribe').mockImplementation(() => resolve());
     });
 
-    const app = mountApp('/api/events', createEventsRouter());
+    const app = express().use(compression(), mountApp('/api/events', createEventsRouter()));
     const http = await import('http');
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, resolve));
     const port = (server.address() as { port: number }).port;
     await new Promise<void>((resolve) => {
-      const req = http.request({ port, path: '/api/events/stream' }, (res) => {
+      const req = http.request({ port, path: '/api/events/stream', headers: { 'Accept-Encoding': 'gzip' } }, (res) => {
         res.on('data', (chunk) => {
           if (chunk.toString().includes('hello')) {
             req.destroy();

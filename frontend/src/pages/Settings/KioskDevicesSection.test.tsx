@@ -79,11 +79,11 @@ describe('<KioskDevicesSection />', () => {
     render(<KioskDevicesSection />);
     await selectDepartment();
 
-    await userEvent.type(screen.getByPlaceholderText(/device name/i), 'Break room tablet');
+    await userEvent.type(screen.getByLabelText(/device name/i), 'Break room tablet');
     await userEvent.click(screen.getByRole('button', { name: /add device/i }));
 
     await waitFor(() => expect(createKioskDevice).toHaveBeenCalledWith(10, { name: 'Break room tablet' }));
-    expect(await screen.findByDisplayValue('raw-token-value')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Device token')).toHaveValue('raw-token-value');
   });
 
   it('rejects creating a device with an empty name', async () => {
@@ -103,7 +103,7 @@ describe('<KioskDevicesSection />', () => {
     await userEvent.click(await screen.findByRole('button', { name: /revoke/i }));
 
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: /confirm/i }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^revoke$/i }));
 
     await waitFor(() => expect(deleteKioskDevice).toHaveBeenCalledWith(10, 1));
   });

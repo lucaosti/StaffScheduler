@@ -75,6 +75,7 @@ const Kiosk: React.FC = () => {
             </p>
             <input
               className="form-control mb-3 font-monospace"
+              aria-label={t('kiosk.deviceTokenPlaceholder')}
               placeholder={t('kiosk.deviceTokenPlaceholder')}
               value={tokenDraft}
               onChange={(e) => setTokenDraft(e.target.value)}
@@ -110,6 +111,7 @@ const Kiosk: React.FC = () => {
           <form onSubmit={handlePunch}>
             <input
               className="form-control mb-3"
+              aria-label={t('kiosk.employeeIdPlaceholder')}
               placeholder={t('kiosk.employeeIdPlaceholder')}
               value={employeeId}
               onChange={(e) => setEmployeeId(e.target.value)}

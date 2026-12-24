@@ -1261,7 +1261,7 @@ POST   /api/attendance/kiosk/punch                punch (toggle) by employee id 
 
 `POST /kiosk/punch` is mounted ahead of `authenticate` in `routes/attendance.ts` so it never runs through user auth: `authenticateKiosk` (`middleware/kioskAuth.ts`) is the only gate. It resolves the employee id to a user scoped to the device's own department (`KioskService.resolveEmployee`, an active `users` row joined to `user_departments`), then calls `AttendanceService.punch(userId, deviceId)`, which toggles — clocks in if the user has no open record, clocks out the open one otherwise — so the same button on the tablet serves both directions without the employee having to remember their current state. A punch arriving less than 10 seconds after that user's previous one is treated as a double tap (or a client retry): nothing is recorded and the earlier punch is returned, so a double tap at the end of a shift does not clock the person back in. Of two simultaneous taps the second gets a `409`. Kiosk punches are **exempt from the geofence**: the device is bound to one department and physically placed there, and it sends no coordinates, so checking the fence rejected every kiosk clock-in in a fenced department. Self punches are always checked. Each kiosk punch records `source = 'kiosk'` and the device id on the record and in its audit entry.
 
-Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` (that settings tab shows the full address to open on the tablet) — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person.
+Managing devices and geofences follows the rule for editing the department itself (§5). Configured from Settings → Kiosk Devices (admin only). The public punch page lives at `/kiosk` (that settings tab shows the full address to open on the tablet) — outside the authenticated app shell, since a device browser has no user session — and stores its device token in `localStorage`, scoped to that browser/tablet rather than to any person. The CORS policy allows the `X-Kiosk-Token` header, so the page also works when the API is on another origin.
 
 ---
 
@@ -1308,6 +1308,8 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 - **Native push**: `device_push_tokens` (per-device registration) + `native_push_outbox` (delivery queue) — `NativePushService`/`NativePushWorker`, gated by `isNativePushConfigured()`. See below.
 
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
+
+**Live updates.** Once the transaction of a notification is committed, `notifyWithin()` also publishes a `notification` event for that person on the `EventBus`. A rollback drops the event. The event carries no content. In the web app `useLiveUpdates()` (`frontend/src/hooks/useLiveUpdates.ts`), mounted by the layout, listens on `GET /api/events/stream` and refreshes the data of the open page, after a random wait of up to two seconds, because publishing a schedule reaches everybody at the same moment. Only a visible tab holds a connection. After an interruption the page is refreshed once. The mobile app has no stream: its session travels in a header, which `EventSource` cannot send. There, and while a stream is down, the bell asks every two minutes. A service that commits by hand must end with `commit(connection)` from `utils/transaction.ts`, or its events are not sent.
 
 **Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
 
@@ -2161,7 +2163,8 @@ front. Both that load balancer and the frontend's own `/api` proxy resolve the
 `proxy_pass`** — nginx resolves a literal `proxy_pass` hostname only once at
 startup, which would pin every request to a single replica and break when that
 replica is replaced. Both also disable proxy buffering and raise the read timeout
-so the SSE stream (`/api/events`) works through them.
+so the SSE stream (`/api/events`) works through them. On SIGTERM a replica ends
+its streams, and the browsers reconnect to another one.
 
 Rolling deploy:
 
@@ -2543,6 +2546,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |

@@ -13,6 +13,7 @@
  */
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
 import { useGeofencesQuery, useGeofenceMutations } from '../../hooks/useGeofences';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -52,6 +53,7 @@ const parsePoint = (p: DraftPoint): GeoPoint | null => {
 };
 
 const GeofenceSection: React.FC = () => {
+  const { t } = useTranslation();
   const departmentsQuery = useDepartmentsQuery();
   const [departmentId, setDepartmentId] = useState<number | null>(null);
   const geofencesQuery = useGeofencesQuery(departmentId);
@@ -99,11 +101,11 @@ const GeofenceSection: React.FC = () => {
 
     const polygon = editing.draft.points.map(parsePoint).filter((p): p is GeoPoint => p !== null);
     if (!editing.draft.name.trim()) {
-      setError('Name is required.');
+      setError(t('settings.kiosk.nameRequired'));
       return;
     }
     if (polygon.length < 3) {
-      setError('A geofence needs at least 3 valid coordinate points.');
+      setError(t('settings.kiosk.pointsRequired'));
       return;
     }
 
@@ -113,14 +115,14 @@ const GeofenceSection: React.FC = () => {
           ? create.mutateAsync({ name: editing.draft.name, polygon, isActive: editing.draft.isActive })
           : update.mutateAsync({ id: editing.id, data: { name: editing.draft.name, polygon, isActive: editing.draft.isActive } }),
       '',
-      'Failed to save geofence.'
+      t('settings.kiosk.geofenceSaveFailed')
     );
     if (ok) setEditing(null);
   };
 
   const handleDelete = async () => {
     if (confirmDeleteId === null) return;
-    await run(() => remove.mutateAsync(confirmDeleteId), '', 'Failed to delete geofence.');
+    await run(() => remove.mutateAsync(confirmDeleteId), '', t('settings.kiosk.geofenceDeleteFailed'));
     setConfirmDeleteId(null);
   };
 
@@ -129,21 +131,20 @@ const GeofenceSection: React.FC = () => {
       <div className="col-lg-8">
         <div className="card">
           <div className="card-header d-flex justify-content-between align-items-center">
-            <h5 className="mb-0">Clock-In Geofences</h5>
+            <h5 className="mb-0">{t('settings.kiosk.geofencesTitle')}</h5>
             {departmentId !== null && (
               <button className="btn btn-sm btn-primary" onClick={startCreate}>
-                <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>New Geofence
+                <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>{t('settings.kiosk.newGeofence')}
               </button>
             )}
           </div>
           <div className="card-body">
             <p className="text-muted small">
-              When a department has at least one active geofence, employees clocking in from that department must be
-              inside one of its fences. Departments with no fences are unrestricted.
+              {t('settings.kiosk.geofencesHelp')}
             </p>
 
             <div className="mb-3">
-              <label htmlFor="geofence-department" className="form-label">Department</label>
+              <label htmlFor="geofence-department" className="form-label">{t('settings.kiosk.department')}</label>
               <select
                 id="geofence-department"
                 className="form-select"
@@ -154,7 +155,7 @@ const GeofenceSection: React.FC = () => {
                   setError(null);
                 }}
               >
-                <option value="">Select a department…</option>
+                <option value="">{t('settings.kiosk.selectDepartment')}</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -174,15 +175,15 @@ const GeofenceSection: React.FC = () => {
                 error={geofencesQuery.error}
                 onRetry={() => geofencesQuery.refetch()}
                 isEmpty={geofences.length === 0}
-                empty={<div className="text-muted text-center py-3">No geofences configured for this department.</div>}
+                empty={<div className="text-muted text-center py-3">{t('settings.kiosk.noGeofences')}</div>}
               >
                 <table className="table table-sm">
                   <thead>
                     <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Points</th>
-                      <th scope="col">Status</th>
-                      <th scope="col" className="text-end">Actions</th>
+                      <th scope="col">{t('settings.kiosk.name')}</th>
+                      <th scope="col">{t('settings.kiosk.points')}</th>
+                      <th scope="col">{t('settings.kiosk.status')}</th>
+                      <th scope="col" className="text-end">{t('settings.kiosk.actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -192,15 +193,15 @@ const GeofenceSection: React.FC = () => {
                         <td>{fence.polygon.length}</td>
                         <td>
                           <span className={`badge ${fence.isActive ? 'bg-success' : 'bg-secondary'}`}>
-                            {fence.isActive ? 'Active' : 'Inactive'}
+                            {fence.isActive ? t('settings.kiosk.active') : t('settings.kiosk.inactive')}
                           </span>
                         </td>
                         <td className="text-end">
                           <button className="btn btn-sm btn-outline-secondary me-1" onClick={() => startEdit(fence)}>
-                            Edit
+                            {t('common.edit')}
                           </button>
                           <button className="btn btn-sm btn-outline-danger" onClick={() => setConfirmDeleteId(fence.id)}>
-                            Delete
+                            {t('common.delete')}
                           </button>
                         </td>
                       </tr>
@@ -212,9 +213,9 @@ const GeofenceSection: React.FC = () => {
 
             {editing && (
               <div className="border rounded p-3 mt-3">
-                <h6>{editing.id === null ? 'New geofence' : 'Edit geofence'}</h6>
+                <h6>{editing.id === null ? t('settings.kiosk.newGeofence') : t('settings.kiosk.editGeofence')}</h6>
                 <div className="mb-2">
-                  <label htmlFor="geofence-name" className="form-label">Name</label>
+                  <label htmlFor="geofence-name" className="form-label">{t('settings.kiosk.name')}</label>
                   <input
                     id="geofence-name"
                     className="form-control"
@@ -230,21 +231,23 @@ const GeofenceSection: React.FC = () => {
                     checked={editing.draft.isActive}
                     onChange={(e) => setEditing({ ...editing, draft: { ...editing.draft, isActive: e.target.checked } })}
                   />
-                  <label className="form-check-label" htmlFor="geofence-active">Active</label>
+                  <label className="form-check-label" htmlFor="geofence-active">{t('settings.kiosk.active')}</label>
                 </div>
 
-                <label className="form-label">Boundary points (latitude, longitude)</label>
+                <p className="form-label">{t('settings.kiosk.boundary')}</p>
                 {editing.draft.points.map((point, index) => (
                   <div className="input-group mb-1" key={index}>
                     <input
                       className="form-control"
-                      placeholder="Latitude"
+                      aria-label={t('settings.kiosk.latitudeOf', { number: index + 1 })}
+                      placeholder={t('settings.kiosk.latitude')}
                       value={point.lat}
                       onChange={(e) => updatePoint(index, 'lat', e.target.value)}
                     />
                     <input
                       className="form-control"
-                      placeholder="Longitude"
+                      aria-label={t('settings.kiosk.longitudeOf', { number: index + 1 })}
+                      placeholder={t('settings.kiosk.longitude')}
                       value={point.lng}
                       onChange={(e) => updatePoint(index, 'lng', e.target.value)}
                     />
@@ -253,14 +256,14 @@ const GeofenceSection: React.FC = () => {
                       className="btn btn-outline-secondary"
                       onClick={() => removePoint(index)}
                       disabled={editing.draft.points.length <= 3}
-                      aria-label={`Remove point ${index + 1}`}
+                      aria-label={t('settings.kiosk.removePoint', { number: index + 1 })}
                     >
                       <i className="bi bi-x" aria-hidden="true"></i>
                     </button>
                   </div>
                 ))}
                 <button type="button" className="btn btn-sm btn-outline-secondary mb-3" onClick={addPoint}>
-                  <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>Add point
+                  <i className="bi bi-plus-lg me-1" aria-hidden="true"></i>{t('settings.kiosk.addPoint')}
                 </button>
 
                 <div>
@@ -269,10 +272,10 @@ const GeofenceSection: React.FC = () => {
                     onClick={handleSave}
                     disabled={create.isPending || update.isPending}
                   >
-                    Save
+                    {t('common.save')}
                   </button>
                   <button className="btn btn-outline-secondary" onClick={() => setEditing(null)}>
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </div>
               </div>
@@ -283,8 +286,10 @@ const GeofenceSection: React.FC = () => {
 
       <ConfirmModal
         show={confirmDeleteId !== null}
-        title="Delete geofence"
-        message="Are you sure you want to delete this geofence?"
+        title={t('settings.kiosk.deleteGeofence')}
+        message={t('settings.kiosk.deleteGeofenceMessage')}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteId(null)}
       />

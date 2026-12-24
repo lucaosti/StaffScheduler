@@ -16,14 +16,14 @@
  * @author Luca Ostinelli
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorAlert from './ErrorAlert';
 
 interface Props {
   /** True while the first load is in flight (show the spinner). */
   isLoading: boolean;
-  /** True when the load failed (show the error alert). */
+  /** True when the load failed (show the error alert, above the content of an earlier load). */
   isError?: boolean;
   /** Error to render; a string is used directly, otherwise its message is read. */
   error?: unknown;
@@ -49,10 +49,22 @@ const QueryState: React.FC<Props> = ({
   empty,
   children,
 }) => {
-  if (isLoading) return <LoadingSpinner message={loadingMessage} />;
-  if (isError) return <ErrorAlert error={error} onRetry={onRetry} />;
-  if (isEmpty) return <>{empty}</>;
-  return <>{children}</>;
+  const shown = useRef(false);
+
+  if (isLoading) {
+    shown.current = false;
+    return <LoadingSpinner message={loadingMessage} />;
+  }
+  const alert = isError && <ErrorAlert error={error} onRetry={onRetry} />;
+  // A refresh that fails keeps what is on screen, which may hold a form in use.
+  if (alert && !shown.current) return alert;
+  shown.current = true;
+  return (
+    <>
+      {alert}
+      {isEmpty ? empty : children}
+    </>
+  );
 };
 
 export default QueryState;

@@ -44,7 +44,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { ReplanProposal } from '@staff-scheduler/shared';
 import { ValidationUtils } from '../utils';
-import { usingConnection } from '../utils/transaction';
+import { commit, usingConnection } from '../utils/transaction';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
@@ -261,7 +261,7 @@ export class ReplanProposalService {
 
         await this.auditLosses(proposal, losses, decidedBy);
 
-        await conn.commit();
+        await commit(conn);
         logger.info(
           `Replan proposal ${id} applied by user=${decidedBy}: ` +
             `+${inserted} assignment(s), -${removed}`
