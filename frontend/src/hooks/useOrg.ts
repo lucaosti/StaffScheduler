@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import {
   getTree,
   getManagerChain,
@@ -34,6 +34,7 @@ import {
   type OrgUnitMemberDetail,
   type UserOrgUnit,
   type EmployeeLoan,
+  type PublicHoliday,
 } from '../services/orgService';
 import { timeOffKeys } from './useTimeOff';
 
@@ -133,12 +134,28 @@ export function useOrgUnitMembersQuery(unitId: number | null) {
   });
 }
 
+const holidaysOptions = (unitId: number | null) => ({
+  queryKey: orgKeys.holidays(unitId),
+  queryFn: async () => (await listHolidays(unitId as number)).data ?? [],
+  enabled: unitId !== null,
+});
+
 export function useHolidaysQuery(unitId: number | null) {
-  return useQuery({
-    queryKey: orgKeys.holidays(unitId),
-    queryFn: async () => (await listHolidays(unitId as number)).data ?? [],
-    enabled: unitId !== null,
-  });
+  return useQuery(holidaysOptions(unitId));
+}
+
+// Module scope so the reference is stable, and the result is only built again when a list changes.
+const combineHolidays = (results: UseQueryResult<PublicHoliday[]>[]) => {
+  const byDay = new Map<string, Set<string>>();
+  for (const { date, name } of results.flatMap((r) => r.data ?? [])) {
+    byDay.set(date, (byDay.get(date) ?? new Set()).add(name));
+  }
+  return { byDay, error: results.find((r) => r.error)?.error };
+};
+
+/** The names of the holidays of several units, by calendar day. */
+export function useHolidaysByDay(unitIds: number[]) {
+  return useQueries({ queries: [...new Set(unitIds)].map(holidaysOptions), combine: combineHolidays });
 }
 
 /** Adds and removes holidays; the units below have them too, and the leave they save changes. */

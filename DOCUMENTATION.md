@@ -1741,6 +1741,8 @@ Every `pending_approvals` row belongs to exactly one entity — `time_off_reques
 
 **A part of a day.** An absence may name its hours (`startTime` and `endTime`, for a single date only). It keeps the person off the shifts that start on that date and overlap those hours, and off no other: `UNAVAILABLE_FOR_SHIFT_SQL` (`utils/sql.ts`) is that rule for manual assignment, the list of available people, swaps and the absence itself, and the generator receives the shifts it matches as `unavailable_shift_ids`. A shift is never split: one that overlaps by an hour is opened whole. Two parts of the same date cannot both be approved; whoever is away for both asks for the whole day.
 
+**Public holidays where people plan.** The week and month views of the Schedule page name the holidays of the chosen department's org unit next to the date, or those of every department's unit when none is chosen. They are read from `GET /api/org/units/:id/holidays`, for holders of `org_unit.read`. A holiday does not stop anyone from planning that day.
+
 **The leave balance.** `LeaveService.usage` answers, for each year a period touches, the entitlement, the days of approved vacation and the days the period uses. It is what the request form shows before sending (`GET /api/time-off/leave`) and what each pending vacation carries as `leave` in the list of requests. The count is one function, `daysUsed`: every day of the period, weekends included because nothing records which weekdays a person works, less the public holidays of the org unit that is primary for the person and of the units above it; a part of a day counts half. Only the type `vacation` uses leave. The balance informs and never refuses a request. Entitlements are set per person (`PUT /api/employment-contracts/users/:userId/leave`, `preferences.manage`), hold from their year until a later one, and nothing accrues or carries over. Public holidays change the count of leave, not the planning: shifts on them are staffed like any other.
 
 ---
@@ -2536,7 +2538,7 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
-| `public-holidays.spec.ts` | Admin adds a public holiday to a unit; a manager sees it there and on the unit below, without the buttons to change it, until it is removed |
+| `public-holidays.spec.ts` | Admin adds a public holiday to a unit; a manager sees it there, on the unit below and on the Schedule page, without the buttons to change it, until it is removed |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
 | `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `schedule-lifecycle.spec.ts` | Manager creates, staffs, generates, reviews and publishes a schedule; the assigned person sees the shift |
