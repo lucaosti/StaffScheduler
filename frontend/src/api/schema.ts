@@ -5728,8 +5728,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        preferredShifts?: number[];
-                        avoidShifts?: number[];
                         notes?: string | null;
                     };
                 };
@@ -5790,6 +5788,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/preferences/me/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read when the caller prefers or avoids to work
+         * @description One entry per weekday (0 is Sunday) and time of day with a preference. The weekday is the one the shift starts on; a morning shift starts from 04:00 to 11:59, an afternoon shift from 12:00 to 17:59, a night shift from 18:00 to 03:59.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The list, as `PUT` takes it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        /**
+         * Replace when the caller prefers or avoids to work
+         * @description Replaces the whole list. A weekday and time of day may appear once. Generated schedules follow it when coverage and every rule allow it.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        preferences: {
+                            weekday: number;
+                            /** @enum {string} */
+                            timeOfDay: "morning" | "afternoon" | "night";
+                            /** @enum {string} */
+                            wish: "preferred" | "avoided";
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The stored list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/preferences/{userId}": {
         parameters: {
             query?: never;
@@ -5837,8 +5908,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        preferredShifts?: number[];
-                        avoidShifts?: number[];
                         notes?: string | null;
                         maxHoursPerWeek?: number;
                         minHoursPerWeek?: number;

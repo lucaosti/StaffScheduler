@@ -92,6 +92,8 @@ interface Fixtures {
   locks?: Rows;
   /** The shifts a skill policy or a lapsed skill bars each candidate from. */
   barred?: Rows;
+  /** When each candidate would rather work, or rather not. */
+  shiftPreferences?: Rows;
 }
 
 /**
@@ -116,6 +118,7 @@ const MATCHERS: Array<[keyof Fixtures, string]> = [
   ['pairings', 'employee_pairings'],
   ['contracts', 'user_employment_contracts'],
   ['preferences', 'FROM user_preferences'],
+  ['shiftPreferences', 'FROM user_shift_preferences'],
   ['settings', 'FROM system_settings'],
   ['policies', 'FROM policies'],
   ['unavailability', 'user_unavailability'],
@@ -1287,6 +1290,26 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     const [barred, free] = lastProblemGiven().employees;
     expect(barred.barred_shift_ids).toEqual(['10', '11']);
     expect(free.barred_shift_ids).toBeUndefined();
+  });
+
+  it('tells the engines which shifts each person prefers (#1035)', async () => {
+    config.optimization.engine = 'greedy';
+    (ScheduleOptimizer as jest.Mock).mockImplementation(() => ({
+      generateGreedySchedule: jest.fn().mockResolvedValue([]),
+      optimize: jest.fn(),
+    }));
+    const { pool, conn, execute } = makePool();
+    primeQueries(execute, {
+      // The shift of the fixture is on a Friday, at 08:00.
+      shiftPreferences: [{ userId: 1, weekday: 5, timeOfDay: 'morning', wish: 'preferred' }],
+    });
+    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+
+    await new AutoScheduleService(pool).generate(1, 7);
+
+    expect(lastProblemGiven().preferences).toEqual({
+      '1': { employee_id: '1', preferred_shifts: ['10'], avoid_shifts: [] },
+    });
   });
 
   /**

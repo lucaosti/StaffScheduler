@@ -139,8 +139,6 @@ interface UserPreferences {
   maxHoursPerWeek: number;
   minHoursPerWeek: number;
   maxConsecutiveDays: number;
-  preferredShifts: number[];
-  avoidShifts: number[];
 }
 
 export interface CreateUserRequest {

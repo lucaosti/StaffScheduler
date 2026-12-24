@@ -1117,7 +1117,7 @@ away would then never recover.
 Entry point: `backend/src/optimization/ScheduleOptimizerORTools.ts`  
 Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.generateOptimizedSchedule`
 
-**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`.
+**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`, those who prefer the shift first and those who avoid it last. When preferences leave more places unfilled than the plan made without them, that plan is returned instead.
 
 **Constraints enforced (in evaluation order inside `evaluateCandidate`)**:
 
@@ -1189,7 +1189,7 @@ same set as hard constraints — the parity suite keeps the two aligned.
 
 **Known limitations**:
 - No backtracking: a locally greedy choice can block a later shift from being staffed. The CP-SAT path solves this globally, which is why `or-tools` is the default and greedy is a signalled draft/fallback.
-- Employee ordering within the candidate list is deterministic (input order) and not optimized for fairness. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
+- Employee ordering within the candidate list is deterministic (shift preferences, then input order) and not optimized for fairness. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
 
 ### Python CP-SAT solver (`schedule_optimizer.py`)
 
@@ -1443,6 +1443,8 @@ A policy that nothing would enforce answers `400`, on creation and on update: an
 | `attendance.early_clock_out_grace_minutes` | 10 | The same for an early or missing clock-out. |
 
 `GET /api/preferences/me/limits` answers the working-time limits that apply to the caller today; Settings → Work Preferences shows them.
+
+**Shift preferences.** On the same page every signed-in person marks a weekday and a time of day as preferred or avoided (`GET` and `PUT /api/preferences/me/shifts`, table `user_shift_preferences`; the `PUT` replaces the whole list). The weekday is the one the shift starts on. A morning shift starts from 04:00 to 11:59, an afternoon shift from 12:00 to 17:59 and a night shift from 18:00 to 03:59, so a 12-hour shift from 19:00 is a night. A shift template was not used, because it belongs to one department and people work in more than one. Both engines read the preferences as a wish: they decide between people who can equally take a shift, and never against a hard rule or the staff a shift needs. In CP-SAT they share the SOFT level with workload fairness, which usually weighs more. The columns `preferred_shifts` and `avoid_shifts` of `user_preferences` held template ids, and nothing reads them any more.
 
 **Attendance anomalies, by contrast, are computed at query time rather than persisted** — `AttendanceService.detectAnomalies` (behind `GET /api/reports/attendance-anomalies`, same gate) — because nothing about a punch is at risk of being lost the way an unrecorded compliance violation was: `attendance_records` and `shifts` already hold everything an anomaly is derived from, so a second table would only cache a query rather than record a fact that would otherwise vanish. All four patterns are flagged in one pass — late clock-in, a clock-out left open well past the shift's end, an early clock-out, and a punch with no matching assignment at all — each result referencing the underlying `attendance_records` row (not just a computed dashboard figure), so a later reconciliation-or-payroll-authorization step can act on the exact punch. The Reports page lists them, with the skill gap of a chosen department next to them. The two threshold-based patterns (late/early) read their grace period from `system_settings` (category `attendance`), organization-configurable rather than a hardcoded cutoff, consistent with how this system treats other thresholds elsewhere. The arithmetic runs as `TIMESTAMPDIFF` in SQL rather than parsing a MySQL `DATETIME` string back into a JavaScript `Date` and guessing its timezone — the same reasoning `SHIFT_HOURS_SQL`/`SHIFT_ABS_END_SQL` exist for elsewhere in this codebase.
 

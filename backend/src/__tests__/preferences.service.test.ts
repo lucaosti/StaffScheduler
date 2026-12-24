@@ -9,8 +9,6 @@ const buildRow = (overrides: Record<string, unknown> = {}) => ({
   max_hours_per_week: 40,
   min_hours_per_week: 0,
   max_consecutive_days: 5,
-  preferred_shifts: '[1,2]',
-  avoid_shifts: '[]',
   notes: null,
   updated_at: '2026-04-26T12:00:00.000Z',
   ...overrides,
@@ -27,23 +25,6 @@ describe('PreferencesService.getByUserId', () => {
     execute.mockResolvedValueOnce([[], null]);
     const service = new PreferencesService(pool);
     expect(await service.getByUserId(7)).toBeNull();
-  });
-
-  it('parses JSON arrays from preferred_shifts and avoid_shifts', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildRow({ preferred_shifts: '[3,4]', avoid_shifts: '[5]' })], null]);
-    const service = new PreferencesService(pool);
-    const out = await service.getByUserId(7);
-    expect(out?.preferredShifts).toEqual([3, 4]);
-    expect(out?.avoidShifts).toEqual([5]);
-  });
-
-  it('handles malformed JSON gracefully (defaults to empty array)', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[buildRow({ preferred_shifts: '{not json}' })], null]);
-    const service = new PreferencesService(pool);
-    const out = await service.getByUserId(7);
-    expect(out?.preferredShifts).toEqual([]);
   });
 });
 
@@ -117,5 +98,56 @@ describe('PreferencesService.upsert', () => {
     const result = await service.upsert(7, { maxHoursPerWeek: 36 });
     expect(result.maxHoursPerWeek).toBe(36);
     expect(execute.mock.calls[1][0]).toMatch(/UPDATE user_preferences/);
+  });
+});
+
+describe('PreferencesService shift preferences', () => {
+  const makeConn = () => {
+    const conn = {
+      beginTransaction: jest.fn(),
+      commit: jest.fn(),
+      rollback: jest.fn(),
+      release: jest.fn(),
+      execute: jest.fn().mockResolvedValue([[], null]),
+      query: jest.fn().mockResolvedValue([{}, null]),
+    };
+    return { conn, service: new PreferencesService({ getConnection: async () => conn } as never) };
+  };
+
+  it('reads the list of the person', async () => {
+    const { pool, execute } = makePool();
+    const rows = [{ weekday: 1, timeOfDay: 'morning', wish: 'preferred' }];
+    execute.mockResolvedValueOnce([rows, null]);
+    expect(await new PreferencesService(pool).getShiftPreferences(7)).toEqual({ preferences: rows });
+    expect(execute.mock.calls[0][1]).toEqual([7]);
+  });
+
+  it('replaces the list in one transaction', async () => {
+    const { conn, service } = makeConn();
+    await service.replaceShiftPreferences(7, {
+      preferences: [{ weekday: 1, timeOfDay: 'morning', wish: 'preferred' }],
+    });
+    expect(conn.execute.mock.calls.at(-1)).toEqual([expect.stringMatching(/DELETE FROM user_shift_preferences/), [7]]);
+    expect(conn.query).toHaveBeenCalledWith(expect.stringMatching(/INSERT INTO user_shift_preferences/), [
+      [[7, 1, 'morning', 'preferred']],
+    ]);
+    expect(conn.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('inserts nothing for an empty list, and still commits the removal', async () => {
+    const { conn, service } = makeConn();
+    await service.replaceShiftPreferences(7, { preferences: [] });
+    expect(conn.query).not.toHaveBeenCalled();
+    expect(conn.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the old list when the new one cannot be written', async () => {
+    const { conn, service } = makeConn();
+    conn.query.mockRejectedValue(new Error('db'));
+    await expect(
+      service.replaceShiftPreferences(7, { preferences: [{ weekday: 1, timeOfDay: 'night', wish: 'avoided' }] })
+    ).rejects.toThrow('db');
+    expect(conn.rollback).toHaveBeenCalledTimes(1);
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 });

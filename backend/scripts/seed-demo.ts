@@ -178,6 +178,7 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'shift_templates',
     'schedules',
     'user_preferences',
+    'user_shift_preferences',
     'user_unavailability',
     'leave_entitlements',
     'public_holidays',
@@ -635,6 +636,13 @@ const insertPreferences = async (
       [userId, pref.maxHoursPerWeek, pref.minHoursPerWeek, pref.maxConsecutiveDays]
     );
   }
+  await conn.query('INSERT INTO user_shift_preferences (user_id, weekday, time_of_day, wish) VALUES ?', [
+    [
+      [userIds.get('emp01@demo.staffscheduler.local'), 1, 'morning', 'preferred'],
+      [userIds.get('emp01@demo.staffscheduler.local'), 6, 'night', 'avoided'],
+      [userIds.get('emp05@demo.staffscheduler.local'), 0, 'morning', 'avoided'],
+    ],
+  ]);
 };
 
 // ── Org tree + policies ───────────────────────────────────────────────────────

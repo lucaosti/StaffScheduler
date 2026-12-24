@@ -1220,16 +1220,41 @@ export const twoFactorLoginChallengeBody = z.object({
  * oneself from the schedulable pool.
  *
  * The mistake was structural rather than careless. The limits live in the
- * `user_preferences` table alongside `preferred_shifts`, and the table name
- * asserts that everything in it is a preference — so one endpoint, one schema
+ * `user_preferences` table, and the table name asserts that everything in it
+ * is a preference — so one endpoint, one schema
  * and one service method covered both, and the guard was chosen for the table
  * rather than for the fields.
  */
 export const upsertOwnPreferencesBody = z.object({
-  preferredShifts: idList.optional(),
-  avoidShifts: idList.optional(),
   notes: note.nullable().optional(),
 });
+
+/** Part of the day a shift starts in: from 04:00, from 12:00, from 18:00. */
+export const TIMES_OF_DAY = ['morning', 'afternoon', 'night'] as const;
+export type TimeOfDay = (typeof TIMES_OF_DAY)[number];
+
+/**
+ * When a person would rather work, or rather not. Not a shift template: a
+ * template belongs to one department, and people work in more than one.
+ */
+const shiftPreference = z.object({
+  /** Of the day the shift starts; 0 is Sunday. */
+  weekday: z.number().int().min(0).max(6),
+  timeOfDay: z.enum(TIMES_OF_DAY),
+  wish: z.enum(['preferred', 'avoided']),
+});
+export type ShiftPreference = z.infer<typeof shiftPreference>;
+
+/** The whole list of a person: what it leaves out has no preference. */
+export const shiftPreferencesBody = z.object({
+  preferences: z
+    .array(shiftPreference)
+    .refine(
+      (list) => new Set(list.map((p) => `${p.weekday} ${p.timeOfDay}`)).size === list.length,
+      'A weekday and time of day must not repeat'
+    ),
+});
+export type ShiftPreferences = z.infer<typeof shiftPreferencesBody>;
 
 /**
  * What a manager may set about someone else's scheduling: the preferences

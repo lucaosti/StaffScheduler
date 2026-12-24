@@ -322,6 +322,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /preferences/me': self('the caller\'s own preferences'),
   'GET /preferences/me/limits': self('the caller\'s own limits'),
   'PUT /preferences/me': self('the caller\'s own preferences'),
+  'GET /preferences/me/shifts': self('the caller\'s own preferences'),
+  'PUT /preferences/me/shifts': self('the caller\'s own preferences'),
   'GET /preferences/{userId}': unit('preferences.manage'),
   'PUT /preferences/{userId}': unit('preferences.manage'),
 

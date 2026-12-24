@@ -29,6 +29,7 @@ const TABLES: Record<string, string> = {
   'directoryFieldsBody.fields': 'user_custom_fields',
   addEmployeeSkillBody: 'user_skills',
   upsertPreferencesBody: 'user_preferences',
+  'shiftPreferencesBody.preferences': 'user_shift_preferences',
   createDepartmentBody: 'departments',
   updateDepartmentBody: 'departments',
   createGeofenceBody: 'department_geofences',

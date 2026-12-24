@@ -1,11 +1,8 @@
 /**
  * Tests for ProfileSection (Settings → Work Preferences tab).
  *
- * The tab used to offer an editable minimum-rest field and three preferred
- * shift checkboxes behind a "Save Work Settings" button that did nothing and
- * then reported "Work preferences saved successfully" (#843): neither value
- * has anywhere to be stored. What remains is the
- * working-time limits that apply, read-only.
+ * The working-time limits that apply, read-only. The shift preferences below
+ * them have their own test (ShiftPreferencesForm.test.tsx).
  *
  * @author Luca Ostinelli
  */
@@ -18,6 +15,7 @@ import { ApiError } from '../../services/apiUtils';
 jest.mock('../../services/preferencesService', () => ({
   __esModule: true,
   getMyWorkingTimeLimits: jest.fn(),
+  getMyShiftPreferences: jest.fn().mockResolvedValue({ success: true, data: { preferences: [] } }),
 }));
 
 const getMyWorkingTimeLimits = preferencesService.getMyWorkingTimeLimits as jest.Mock;
@@ -60,13 +58,10 @@ describe('<ProfileSection />', () => {
     expect(await screen.findByRole('note')).toHaveTextContent(/set by your manager/i);
   });
 
-  it('offers nothing it cannot store, and no save that would claim it did', async () => {
+  it('offers the shift preferences, which are the person\'s own to set', async () => {
     render(<ProfileSection />);
-    await screen.findByLabelText(/max hours per week/i);
-
+    expect(await screen.findByLabelText('Monday, Morning')).toBeEnabled();
     expect(screen.queryByLabelText(/min rest hours/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/day shift/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
   });
 
   it('shows the error when the fetch fails', async () => {

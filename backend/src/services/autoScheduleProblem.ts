@@ -20,9 +20,11 @@
  * @author Luca Ostinelli
  */
 
+import type { ShiftPreference, TimeOfDay } from '../schemas';
 import { DateUtils } from '../utils';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
-import type { OptimizationProblem } from '../optimization/types';
+import { dateToMs } from '../optimization/shiftTime';
+import type { OptimizationProblem, Preference, Shift } from '../optimization/types';
 import type { DatedLimits } from './EmploymentContractService';
 import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
 
@@ -137,6 +139,8 @@ export interface ScheduleInputs {
   /** The shifts a `skill_required` policy or a lapsed skill keeps each person off. */
   barredShiftsByUser: Map<number, string[]>;
   unavailableShiftsByUser: Map<number, string[]>;
+  /** When each candidate would rather work, or rather not. */
+  shiftPreferences: Array<ShiftPreference & { userId: number }>;
   externalAssignmentsByUser: Map<
     number,
     Array<{ date: string; start_time: string; end_time: string }>
@@ -357,14 +361,38 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
     // pairing the fixed copy makes impossible.
     pinned_assignments: inputs.schedule.status === 'published' ? inputs.pinned : [],
     pairings: inputs.pairings,
-    // An empty map rather than an empty array: `preferences` is keyed by employee
-    // id on both sides of the wire, and the array literal that used to sit here
-    // is half of why the whole problem had to be cast through `as never`. The
-    // Python solver defaults the key to `{}` and tests membership, so an empty
-    // map and an empty array behaved identically — the type was simply wrong.
-    preferences: {},
+    preferences: preferencesByEmployee(inputs.shiftPreferences, shifts),
     constraints: {},
   };
+};
+
+/** The part of the day a shift starts in. A 12-hour shift from 19:00 is a night. */
+const timeOfDay = (startTime: string): TimeOfDay => {
+  const hour = Number(startTime.slice(0, 2));
+  if (hour < 4 || hour >= 18) return 'night';
+  return hour < 12 ? 'morning' : 'afternoon';
+};
+
+/** The shifts of the problem each stated preference is about, keyed by employee id. */
+const preferencesByEmployee = (
+  stated: ScheduleInputs['shiftPreferences'],
+  shifts: Shift[]
+): Record<string, Preference> => {
+  const shiftsBySlot = new Map<string, string[]>();
+  for (const s of shifts) {
+    const slot = `${new Date(dateToMs(s.date)).getUTCDay()} ${timeOfDay(s.start_time)}`;
+    shiftsBySlot.set(slot, [...(shiftsBySlot.get(slot) ?? []), s.id]);
+  }
+
+  const byEmployee: Record<string, Preference> = {};
+  for (const p of stated) {
+    const id = String(p.userId);
+    byEmployee[id] ??= { employee_id: id, preferred_shifts: [], avoid_shifts: [] };
+    byEmployee[id][p.wish === 'preferred' ? 'preferred_shifts' : 'avoid_shifts'].push(
+      ...(shiftsBySlot.get(`${p.weekday} ${p.timeOfDay}`) ?? [])
+    );
+  }
+  return byEmployee;
 };
 
 /**

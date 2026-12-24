@@ -5,7 +5,14 @@
  */
 
 import { ApiError } from './apiUtils';
-import { getMyWorkingTimeLimits, getPersonLimits, savePersonLimits, updateMyPreferences } from './preferencesService';
+import {
+  getMyShiftPreferences,
+  getMyWorkingTimeLimits,
+  getPersonLimits,
+  savePersonLimits,
+  updateMyPreferences,
+  updateMyShiftPreferences,
+} from './preferencesService';
 
 const okJson = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -45,7 +52,7 @@ describe('getMyWorkingTimeLimits', () => {
 
 describe('updateMyPreferences', () => {
   it('PUTs the input to /preferences/me', async () => {
-    const input = { preferredShifts: [1, 2], avoidShifts: [3] } as never;
+    const input = { notes: 'mornings please' };
     await updateMyPreferences(input);
     const [url, init] = fetchMock().mock.calls[0];
     expect(url).toMatch(/\/preferences\/me$/);
@@ -69,5 +76,18 @@ describe('the limits of a person', () => {
     expect(url).toMatch(/\/preferences\/9$/);
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(String(init?.body))).toEqual({ maxHoursPerWeek: 24 });
+  });
+});
+
+describe('shift preferences', () => {
+  it('GETs and PUTs /preferences/me/shifts', async () => {
+    const body = { preferences: [{ weekday: 1, timeOfDay: 'morning', wish: 'preferred' }] } as const;
+    await getMyShiftPreferences();
+    global.fetch = jest.fn().mockResolvedValue(okJson({ success: true, data: body }));
+    await updateMyShiftPreferences({ preferences: [...body.preferences] });
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/preferences\/me\/shifts$/);
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(String(init?.body))).toEqual(body);
   });
 });

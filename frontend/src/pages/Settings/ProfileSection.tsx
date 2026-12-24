@@ -1,19 +1,11 @@
 /**
  * ProfileSection — Work preferences tab for the Settings page.
  *
- * Read-only by design (#843). The tab used to offer an editable minimum-rest
- * field and three preferred-shift checkboxes behind a "Save Work Settings"
- * button that did nothing and then reported "Work preferences saved
- * successfully". Neither value has anywhere to go: `user_preferences` has no
- * rest-hours column, and `preferredShifts` takes shift template IDs, not the
- * hardcoded display names the checkboxes used. Wiring preferred shifts to the
- * real templates is a feature of its own; until then the controls are absent
- * rather than pretending.
- *
- * What remains is the working-time limits that apply today, whichever of the
- * contract, the policies or the preferences states them (#884). They are
- * shown, not editable — they are hard constraints the optimizer enforces and
- * legally bounded in most jurisdictions, so a manager sets them.
+ * The working-time limits that apply today, whichever of the contract, the
+ * policies or the preferences states them (#884), and the shifts the person
+ * prefers or avoids (#1035). The limits are shown, not editable — they are
+ * hard constraints the optimizer enforces and legally bounded in most
+ * jurisdictions, so a manager sets them.
  *
  * A failed fetch shows the error (#843 review): it used to read "no limits
  * are on record", a false statement about the caller's contract.
@@ -25,6 +17,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMyWorkingTimeLimitsQuery } from '../../hooks/usePreferences';
 import QueryState from '../../components/QueryState';
+import ShiftPreferencesForm from './ShiftPreferencesForm';
 
 const ProfileSection: React.FC = () => {
   const { t } = useTranslation();
@@ -80,6 +73,7 @@ const ProfileSection: React.FC = () => {
             </QueryState>
           </div>
         </div>
+        <ShiftPreferencesForm />
       </div>
     </div>
   );

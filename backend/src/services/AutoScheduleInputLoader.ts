@@ -383,6 +383,13 @@ export class AutoScheduleInputLoader {
       [scheduleId]
     );
 
+    const shiftPreferenceRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT user_id AS userId, weekday, time_of_day AS timeOfDay, wish
+         FROM user_shift_preferences
+        WHERE user_id IN (${ids})`
+    );
+
     // Equity history: category days worked in the window BEFORE this period,
     // from PUBLISHED schedules only — a draft is not what happened, and a
     // draft's weekends would follow someone into the next month having never
@@ -527,6 +534,7 @@ export class AutoScheduleInputLoader {
       unavailableByUser,
       unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
       barredShiftsByUser: shiftsByUser(barredRows),
+      shiftPreferences: shiftPreferenceRows as ScheduleInputs['shiftPreferences'],
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({

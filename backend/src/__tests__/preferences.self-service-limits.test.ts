@@ -23,11 +23,13 @@ import request from 'supertest';
 export {};
 
 const upsert = jest.fn();
+const replaceShiftPreferences = jest.fn();
 
 jest.mock('../services/PreferencesService', () => ({
   PreferencesService: jest.fn().mockImplementation(() => ({
     getByUserId: jest.fn().mockResolvedValue(null),
     upsert,
+    replaceShiftPreferences,
   })),
 }));
 
@@ -57,14 +59,10 @@ describe('PUT /api/preferences/me', () => {
   it('accepts the genuine preferences', async () => {
     const res = await request(mountApp())
       .put('/api/preferences/me')
-      .send({ preferredShifts: [1, 2], avoidShifts: [3], notes: 'mornings please' });
+      .send({ notes: 'mornings please' });
 
     expect(res.status).toBe(200);
-    expect(upsert).toHaveBeenCalledWith(7, {
-      preferredShifts: [1, 2],
-      avoidShifts: [3],
-      notes: 'mornings please',
-    });
+    expect(upsert).toHaveBeenCalledWith(7, { notes: 'mornings please' });
   });
 
   it.each([
@@ -93,5 +91,38 @@ describe('PUT /api/preferences/me', () => {
 
     expect(res.status).toBe(200);
     expect(upsert).toHaveBeenCalledWith(9, { maxHoursPerWeek: 32, maxConsecutiveDays: 4 });
+  });
+});
+
+describe('PUT /api/preferences/me/shifts', () => {
+  const monday = { weekday: 1, timeOfDay: 'morning', wish: 'preferred' };
+  const put = (preferences: unknown) =>
+    request(mountApp()).put('/api/preferences/me/shifts').send({ preferences });
+
+  beforeEach(() => replaceShiftPreferences.mockReset());
+
+  it("replaces the caller's own list", async () => {
+    const preferences = [monday, { weekday: 1, timeOfDay: 'night', wish: 'avoided' }];
+    const res = await put(preferences);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ preferences });
+    expect(replaceShiftPreferences).toHaveBeenCalledWith(7, { preferences });
+  });
+
+  it('accepts an empty list, which withdraws every preference', async () => {
+    expect((await put([])).status).toBe(200);
+    expect(replaceShiftPreferences).toHaveBeenCalledWith(7, { preferences: [] });
+  });
+
+  it.each([
+    ['a weekday past Saturday', [{ ...monday, weekday: 7 }]],
+    ['an unknown time of day', [{ ...monday, timeOfDay: 'evening' }]],
+    ['an unknown wish', [{ ...monday, wish: 'never' }]],
+    ['the same weekday and time twice', [monday, { ...monday, wish: 'avoided' }]],
+    ['no list', undefined],
+  ])('refuses %s', async (_what, preferences) => {
+    expect((await put(preferences)).status).toBe(400);
+    expect(replaceShiftPreferences).not.toHaveBeenCalled();
   });
 });

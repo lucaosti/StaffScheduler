@@ -8507,22 +8507,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "preferredShifts": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 2147483647
-                    }
-                  },
-                  "avoidShifts": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 2147483647
-                    }
-                  },
                   "notes": {
                     "anyOf": [
                       {
@@ -8559,6 +8543,89 @@
         "responses": {
           "200": {
             "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/preferences/me/shifts": {
+      "get": {
+        "tags": [
+          "Preferences"
+        ],
+        "summary": "Read when the caller prefers or avoids to work",
+        "description": "One entry per weekday (0 is Sunday) and time of day with a preference. The weekday is the one the shift starts on; a morning shift starts from 04:00 to 11:59, an afternoon shift from 12:00 to 17:59, a night shift from 18:00 to 03:59.",
+        "responses": {
+          "200": {
+            "description": "The list, as `PUT` takes it."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Preferences"
+        ],
+        "summary": "Replace when the caller prefers or avoids to work",
+        "description": "Replaces the whole list. A weekday and time of day may appear once. Generated schedules follow it when coverage and every rule allow it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preferences": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "timeOfDay": {
+                          "type": "string",
+                          "enum": [
+                            "morning",
+                            "afternoon",
+                            "night"
+                          ]
+                        },
+                        "wish": {
+                          "type": "string",
+                          "enum": [
+                            "preferred",
+                            "avoided"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "timeOfDay",
+                        "wish"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "preferences"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored list."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8624,22 +8691,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "preferredShifts": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 2147483647
-                    }
-                  },
-                  "avoidShifts": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 2147483647
-                    }
-                  },
                   "notes": {
                     "anyOf": [
                       {

@@ -31,6 +31,7 @@ const mockUpdatePreferences = jest.fn();
 jest.mock('../../services/preferencesService', () => ({
   getMyWorkingTimeLimits: (...args: unknown[]) => mockGetLimits(...args),
   updateMyPreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
+  getMyShiftPreferences: jest.fn().mockResolvedValue({ success: true, data: { preferences: [] } }),
 }));
 
 jest.mock('../../services/calendarService', () => ({
@@ -183,10 +184,10 @@ describe('<Settings />', () => {
 
     renderSettings();
     await userEvent.selectOptions(screen.getByLabelText(/^theme$/i), 'dark');
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /^Work Preferences$/ }));
     await screen.findByLabelText(/max hours per week/i);
 
-    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
     expect(mockUpdatePreferences).not.toHaveBeenCalled();
   });
 
