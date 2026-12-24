@@ -52,6 +52,7 @@
   "credential.passwordHelp": "Al menos 8 caracteres.",
   "orgUnitSelect.label": "Unidad organizativa",
   "orgUnitSelect.choose": "Elige una unidad organizativa",
+  "orgUnitSelect.none": "Todavía no hay unidades organizativas: crea primero una en la página Organization.",
   "invitation.emailed": "Una invitación va en camino a {{email}}.",
   "invitation.handOver": "Este sistema no envía correo. Entrega a {{email}} este enlace de un solo uso; solo se muestra ahora.",
   "invitation.send": "Enviar invitación",
