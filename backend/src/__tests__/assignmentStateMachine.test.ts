@@ -4,14 +4,14 @@ import { nextState, type AssignmentAction } from '../services/AssignmentStateMac
 import { ConflictError } from '../errors';
 
 const LEGAL = {
-  pending: { confirm: 'confirmed', cancel: 'cancelled' },
+  pending: { confirm: 'confirmed', decline: 'cancelled', cancel: 'cancelled' },
   confirmed: { complete: 'completed', cancel: 'cancelled' },
   completed: {},
   cancelled: {},
 } as const;
 
 const cases = (Object.keys(LEGAL) as Array<keyof typeof LEGAL>).flatMap((from) =>
-  (['confirm', 'cancel', 'complete'] as AssignmentAction[]).map((action) => ({
+  (['confirm', 'decline', 'cancel', 'complete'] as AssignmentAction[]).map((action) => ({
     from,
     action,
     to: (LEGAL[from] as Partial<Record<AssignmentAction, string>>)[action],

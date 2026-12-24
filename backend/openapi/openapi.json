@@ -3358,7 +3358,7 @@
           "Assignments"
         ],
         "summary": "Decline assignment",
-        "description": "Transitions from `pending` or `confirmed` to `cancelled`.",
+        "description": "Transitions from `pending` to `cancelled`. A confirmed shift is given up through a swap or time off.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -3375,7 +3375,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending or confirmed status, or the schedule is archived."
+            "description": "Not in pending status, or the schedule is archived."
           }
         }
       }

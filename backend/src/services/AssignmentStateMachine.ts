@@ -10,10 +10,11 @@ import { ConflictError } from '../errors';
 import type { ShiftAssignment } from '../types';
 
 type AssignmentState = ShiftAssignment['status'];
-export type AssignmentAction = 'confirm' | 'cancel' | 'complete';
+export type AssignmentAction = 'confirm' | 'decline' | 'cancel' | 'complete';
 
 const TRANSITIONS: Record<AssignmentState, Partial<Record<AssignmentAction, AssignmentState>>> = {
-  pending: { confirm: 'confirmed', cancel: 'cancelled' },
+  // Only an unanswered shift can be declined: a confirmed one is given up through a swap or time off.
+  pending: { confirm: 'confirmed', decline: 'cancelled', cancel: 'cancelled' },
   confirmed: { complete: 'completed', cancel: 'cancelled' },
   completed: {},
   cancelled: {},

@@ -858,7 +858,7 @@ export interface paths {
         head?: never;
         /**
          * Decline assignment
-         * @description Transitions from `pending` or `confirmed` to `cancelled`.
+         * @description Transitions from `pending` to `cancelled`. A confirmed shift is given up through a swap or time off.
          */
         patch: {
             parameters: {
@@ -880,7 +880,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending or confirmed status, or the schedule is archived. */
+                /** @description Not in pending status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
