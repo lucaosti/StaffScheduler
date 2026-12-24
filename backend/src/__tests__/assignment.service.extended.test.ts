@@ -262,6 +262,38 @@ describe('AssignmentService.createAssignment guards', () => {
     expect(r.id).toBe(42);
     expect(conn.commit).toHaveBeenCalled();
   });
+
+  /** Every check passes, and the insert is ignored because the person already has a row on the shift. */
+  const rowExists = (reopened: { insertId?: number; affectedRows: number }) => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[shiftRow()], null]) // shift FOR UPDATE
+      .mockResolvedValueOnce([[{ current_assignments: 0 }], null]) // COUNT
+      .mockResolvedValueOnce([[{ id: 7 }], null]) // user
+      .mockResolvedValueOnce([[], null]) // checkConflicts
+      .mockResolvedValueOnce([[], null]) // checkAvailability
+      .mockResolvedValueOnce([[], null]) // shift_skills empty
+      .mockResolvedValueOnce([{ insertId: 0, affectedRows: 0 }, null]) // INSERT IGNORE
+      .mockResolvedValueOnce([reopened, null]); // UPDATE of the cancelled row
+    execute.mockResolvedValueOnce([[assignmentRow({ id: 42 })], null]); // getAssignmentById
+    return { svc: new AssignmentService(pool), conn, execute };
+  };
+
+  it('reopens the cancelled row of a person assigned again (#1169)', async () => {
+    const { svc, conn, execute } = rowExists({ insertId: 42, affectedRows: 1 });
+    await svc.createAssignment({ shiftId: 10, userId: 7, notes: 'back', actorId: 3 });
+    expect(conn.execute.mock.calls[7][1]).toEqual([3, 'back', 10, 7]);
+    expect(execute.mock.calls[0][1]).toEqual([42]);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  it('refuses a person who already completed the shift', async () => {
+    const { svc, conn } = rowExists({ affectedRows: 0 });
+    await expect(svc.createAssignment({ shiftId: 10, userId: 7 })).rejects.toThrow(
+      'User has already completed this shift'
+    );
+    expect(conn.rollback).toHaveBeenCalled();
+  });
 });
 
 describe('AssignmentService read paths', () => {
