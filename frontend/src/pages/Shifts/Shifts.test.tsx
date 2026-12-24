@@ -121,7 +121,7 @@ describe('<Shifts />', () => {
         },
       ])
     );
-    mockGetShift.mockResolvedValue(ok({ id: 5, date: '2026-04-02', startTime: '22:00', endTime: '06:00', requiredSkills: [] }));
+    mockGetShift.mockResolvedValue(ok({ id: 5, scheduleId: 1, date: '2026-04-02', startTime: '22:00', endTime: '06:00', requiredSkills: [] }));
     mockCreateShift.mockResolvedValue(ok({ id: 99 }));
     mockUpdateShift.mockResolvedValue(ok({ id: 5 }));
     mockDeleteShift.mockResolvedValue(ok(undefined));
@@ -198,6 +198,20 @@ describe('<Shifts />', () => {
     const cancelBtn = await screen.findByRole('button', { name: /^cancel$/i });
     await userEvent.click(cancelBtn);
     expect(mockDeleteShift).not.toHaveBeenCalled();
+  });
+
+  it('offers only to look at who worked a shift of an archived schedule', async () => {
+    mockGetSchedules.mockResolvedValue(
+      ok([{ id: 1, name: 'S1', startDate: '2026-04-01', endDate: '2026-04-07', status: 'archived' }])
+    );
+    renderPage();
+    await openShiftMenu();
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Staff']);
+    expect(screen.getByRole('button', { name: /add new shift/i })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Staff' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Assign someone' })).not.toBeInTheDocument();
   });
 
   it('refreshes after an optimization abandoned elsewhere has finished', async () => {

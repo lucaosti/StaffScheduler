@@ -43,7 +43,7 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
   // Only asked for while the picker is open: the answer is worthless to
   // someone who is not choosing.
   const available = useAvailableEmployeesQuery(picking ? shiftId : null);
-  const { create, remove } = useAssignmentMutations();
+  const { create, remove, confirm } = useAssignmentMutations();
 
 
   const nameOf = (person: { firstName?: string; lastName?: string; email?: string }): string =>
@@ -77,14 +77,26 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
                 <span className="badge bg-light text-dark">{t(`assignments.status.${assignment.status}`, assignment.status)}</span>
               </span>
               {canManage && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-danger"
-                  onClick={() => act(remove.mutateAsync(Number(assignment.id)))}
-                  disabled={remove.isPending}
-                >
-                  {t('shiftAssignmentPanel.remove')}
-                </button>
+                <span className="d-flex gap-2">
+                  {assignment.status === 'pending' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-success"
+                      onClick={() => act(confirm.mutateAsync(Number(assignment.id)))}
+                      disabled={confirm.isPending}
+                    >
+                      {t('shiftAssignmentPanel.confirm')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-danger"
+                    onClick={() => act(remove.mutateAsync(Number(assignment.id)))}
+                    disabled={remove.isPending}
+                  >
+                    {t('shiftAssignmentPanel.remove')}
+                  </button>
+                </span>
               )}
             </li>
           ))}

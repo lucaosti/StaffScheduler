@@ -2895,6 +2895,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           }
         }
       },
@@ -2922,7 +2925,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         },
         "requestBody": {
@@ -2994,7 +2997,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Assignment is neither confirmed nor completed."
+            "description": "Assignment is neither confirmed nor completed, or the schedule is archived."
           }
         }
       }
@@ -3025,7 +3028,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending status."
+            "description": "Not in pending status, or the schedule is archived."
           }
         }
       }
@@ -3053,7 +3056,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending or confirmed status."
+            "description": "Not in pending or confirmed status, or the schedule is archived."
           }
         }
       }
@@ -9870,11 +9873,6 @@
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
-                  "departmentId": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 2147483647
-                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000
@@ -9914,7 +9912,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department or does not end after it starts, or the previous schedule is not usable (`CONFLICT`)."
+            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`)."
           }
         }
       },
@@ -9954,7 +9952,7 @@
           "Schedules"
         ],
         "summary": "Archive schedule",
-        "description": "Transitions status to `archived`. Requires `schedule.manage`.",
+        "description": "Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9974,7 +9972,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not a draft or published schedule, or some of its assignments are still pending."
+            "description": "Not a draft or published schedule, or its last day has not passed and some of its assignments are still open."
           }
         }
       }
@@ -10025,7 +10023,7 @@
         },
         "responses": {
           "201": {
-            "description": "Cloned schedule."
+            "description": "Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -10115,7 +10113,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first.",
+            "description": "CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10220,7 +10218,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, or the plan refers to shifts or people that have since changed."
+            "description": "Already decided, the schedule is archived, or the plan refers to shifts or people that have since changed."
           }
         },
         "requestBody": {
@@ -10884,6 +10882,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved."
           }
         }
       }
@@ -11178,6 +11179,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The swap is not pending, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -12126,7 +12130,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         }
       }

@@ -641,6 +641,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -672,7 +679,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -772,7 +779,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Assignment is neither confirmed nor completed. */
+                /** @description Assignment is neither confirmed nor completed, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -821,7 +828,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending status. */
+                /** @description Not in pending status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -869,7 +876,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending or confirmed status. */
+                /** @description Not in pending or confirmed status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6934,7 +6941,6 @@ export interface paths {
                         startDate?: string;
                         /** Format: date */
                         endDate?: string;
-                        departmentId?: number;
                         notes?: string;
                         previousScheduleId?: number | null;
                     };
@@ -6952,7 +6958,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or does not end after it starts, or the previous schedule is not usable (`CONFLICT`). */
+                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7016,7 +7022,7 @@ export interface paths {
         head?: never;
         /**
          * Archive schedule
-         * @description Transitions status to `archived`. Requires `schedule.manage`.
+         * @description Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.
          */
         patch: {
             parameters: {
@@ -7039,7 +7045,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Not a draft or published schedule, or some of its assignments are still pending. */
+                /** @description Not a draft or published schedule, or its last day has not passed and some of its assignments are still open. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7084,7 +7090,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Cloned schedule. */
+                /** @description Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -7165,7 +7171,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
+                /** @description CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7316,7 +7322,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, or the plan refers to shifts or people that have since changed. */
+                /** @description Already decided, the schedule is archived, or the plan refers to shifts or people that have since changed. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7935,6 +7941,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8256,6 +8269,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The swap is not pending, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8824,7 +8844,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;

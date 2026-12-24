@@ -371,11 +371,12 @@ describe('ScheduleService.getPredecessorCandidates', () => {
 });
 
 describe('ScheduleService.archiveSchedule', () => {
-  it('marks a draft/published schedule with no pending assignments as archived', async () => {
+  it('marks a draft/published schedule with no open assignments as archived', async () => {
     const { pool, conn, execute } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'published' }], null]) // SELECT status ... FOR UPDATE
-      .mockResolvedValueOnce([[{ pending_count: 0 }], null]) // pending-assignment check
+      .mockResolvedValueOnce([[{ status: 'published', is_over: 0 }], null]) // SELECT status ... FOR UPDATE
+      .mockResolvedValueOnce([[], null]) // open assignments
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // undecided plans
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE
     execute.mockResolvedValueOnce([[buildScheduleRow({ status: 'archived' })], null]);
     const service = new ScheduleService(pool);
@@ -383,14 +384,30 @@ describe('ScheduleService.archiveSchedule', () => {
     expect(out.status).toBe('archived');
   });
 
-  it('refuses to archive a schedule with pending shift assignments', async () => {
+  it('refuses to archive a schedule with open assignments before it is over', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([[{ status: 'published' }], null])
-      .mockResolvedValueOnce([[{ pending_count: 2 }], null]);
+      .mockResolvedValueOnce([[{ status: 'published', is_over: 0 }], null])
+      .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }], null]);
     const service = new ScheduleService(pool);
-    await expect(service.archiveSchedule(1)).rejects.toThrow(/2 pending shift assignment/);
+    await expect(service.archiveSchedule(1)).rejects.toThrow(/2 assignment\(s\) on it are still open/);
     expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the open assignments of a schedule that is over, and records how many', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ status: 'published', is_over: 1 }], null])
+      .mockResolvedValueOnce([[{ id: 1 }, { id: 2 }, { id: 3 }], null])
+      .mockResolvedValueOnce([{ affectedRows: 2 }, null]) // completed
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // expired
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // undecided plans
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE
+    execute.mockResolvedValueOnce([[buildScheduleRow({ status: 'archived' })], null]);
+    await new ScheduleService(pool).archiveSchedule(1, 9);
+    const audit = execute.mock.calls.find((c) => /INSERT INTO audit_logs/.test(c[0]))!;
+    expect(audit[1]).toContain(JSON.stringify({ id: 1, status: 'archived', completed: 2, expired: 1 }));
   });
 
   it('refuses to archive an already-archived schedule', async () => {

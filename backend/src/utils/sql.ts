@@ -188,3 +188,13 @@ export const SHIFT_OVERLAP_SQL = `(
   AND TIMESTAMP(s.date, s.start_time) < ?
   AND ${SHIFT_ABS_END_SQL} > ?
 )`;
+
+/**
+ * Which assignments count, for a `shift_assignments` row aliased `sa`.
+ *
+ * Active ones take a place on the shift and the person's time: a completed
+ * shift still counts toward rest, hours and capacity. Worked ones are hours to
+ * report and pay: a pending shift may still be declined.
+ */
+export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
+export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";

@@ -39,9 +39,9 @@
  */
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
-import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { ConflictError, NotFoundError } from '../errors';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
@@ -50,6 +50,7 @@ import { evaluateAssignmentCompliance, recordComplianceViolations } from './Comp
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
+import { lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { WebhookService } from './WebhookService';
@@ -149,8 +150,8 @@ export class AssignmentService {
 
         const [countRows] = await connection.execute<RowDataPacket[]>(
           `SELECT COUNT(*) AS current_assignments
-             FROM shift_assignments
-            WHERE shift_id = ? AND status IN ('pending', 'confirmed')`,
+             FROM shift_assignments sa
+            WHERE sa.shift_id = ? AND ${ACTIVE_ASSIGNMENT}`,
           [assignmentData.shiftId]
         );
         const currentAssignments = Number((countRows[0] as any).current_assignments);
@@ -446,7 +447,11 @@ export class AssignmentService {
 
       if (updateData.notes === undefined) return existing;
 
-      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
+      const { notes } = updateData;
+      await withTransaction(this.pool, async (conn) => {
+        await lockOpenShifts(conn, [existing.shiftId]);
+        await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
+      });
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');

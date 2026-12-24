@@ -88,16 +88,18 @@ export function useScheduleActions() {
   const handleSaveSchedule = async ({ name, startDate, endDate, departmentId, notes }: CreateScheduleValues) => {
     setCreateError(null);
     const editing = source?.mode === 'edit';
+    let message = t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name });
     try {
       if (!source) {
         await mutations.create.mutateAsync({ name, startDate, endDate, departmentId, notes });
       } else if (editing) {
         await mutations.update.mutateAsync({ id: source.schedule.id, name, startDate, endDate, notes });
       } else {
-        await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
+        const { data } = await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
+        if (data?.skippedShifts) message += ` ${t('schedule.duplicateSkipped', { skipped: data.skippedShifts })}`;
       }
       setShowCreateModal(false);
-      setInfo(t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name }));
+      setInfo(message);
     } catch (err) {
       setCreateError(failureMessage(err, t(editing ? 'schedule.saveFailed' : 'schedule.createFailed')));
     }

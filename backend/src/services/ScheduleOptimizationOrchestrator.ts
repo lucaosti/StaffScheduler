@@ -29,6 +29,7 @@ import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shar
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type ScheduleShift = ScheduleWithShifts['shifts'][number];
@@ -47,7 +48,7 @@ export class ScheduleOptimizationOrchestrator {
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
       LEFT JOIN shifts sh ON s.id = sh.schedule_id
-      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       WHERE s.id = ?
       GROUP BY s.id`,
       [id]
@@ -93,11 +94,11 @@ export class ScheduleOptimizationOrchestrator {
           SUM(CASE WHEN assigned_count > s.max_staff THEN 1 ELSE 0 END) as overstaffed,
           SUM(CASE WHEN assigned_count = 0 THEN 1 ELSE 0 END) as empty_shifts
         FROM shifts s
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         LEFT JOIN (
           SELECT shift_id, COUNT(*) as assigned_count
-          FROM shift_assignments
-          WHERE status IN ('pending', 'confirmed')
+          FROM shift_assignments sa
+          WHERE ${ACTIVE_ASSIGNMENT}
           GROUP BY shift_id
         ) ac ON s.id = ac.shift_id
         WHERE s.schedule_id = ?`,
@@ -134,7 +135,7 @@ export class ScheduleOptimizationOrchestrator {
           u.first_name, u.last_name
         FROM shifts s
         JOIN departments d ON s.department_id = d.id
-        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         LEFT JOIN users u ON u.id = sa.user_id
         WHERE s.schedule_id = ?
         ORDER BY s.date ASC, s.start_time ASC, s.id ASC, u.last_name ASC, u.first_name ASC`,
@@ -190,11 +191,11 @@ export class ScheduleOptimizationOrchestrator {
           s.status, s.published_at, s.notes, s.created_at, s.updated_at,
           d.name as department_name,
           COUNT(DISTINCT sh2.id) as total_shifts,
-          COUNT(DISTINCT sa2.id) as total_assignments
+          COUNT(DISTINCT sa.id) as total_assignments
         FROM schedules s
         LEFT JOIN departments d ON s.department_id = d.id
         LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id
-        LEFT JOIN shift_assignments sa2 ON sh2.id = sa2.shift_id AND sa2.status IN ('pending', 'confirmed')
+        LEFT JOIN shift_assignments sa ON sh2.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.id IN (
           SELECT DISTINCT sh.schedule_id
           FROM shifts sh

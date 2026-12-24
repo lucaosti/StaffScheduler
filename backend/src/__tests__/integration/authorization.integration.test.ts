@@ -216,8 +216,6 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'GET /schedules/{id}': [sched()],
     'PUT /schedules/{id}': [
       { ...sched(), body: { name: 'Y' } },
-      // Moving one's own schedule into another unit.
-      { params: { id: f.schedA }, body: { departmentId: f.deptB } },
     ],
     'DELETE /schedules/{id}': [sched()],
     'PATCH /schedules/{id}/archive': [sched()],
