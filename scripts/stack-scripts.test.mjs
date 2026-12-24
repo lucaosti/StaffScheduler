@@ -22,7 +22,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // One line per invocation, arguments separated by spaces. `compose version`
 // must succeed: demo.sh checks for the plugin before doing anything. Only the
-// equal to `fail` reports an error.
+// call equal to `fail` reports an error.
 const RECORDER = `#!/bin/sh
 echo "docker $*" >> "$STUB_LOG"
 [ "$*" != "$STUB_FAIL" ]
