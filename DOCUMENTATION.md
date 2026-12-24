@@ -2794,7 +2794,7 @@ npx playwright install --with-deps chromium   # one-time
 npm run test:e2e
 ```
 
-Environment variables: `E2E_BASE_URL` (default `http://localhost:3000`), `REACT_APP_API_URL` (default `http://localhost:3001/api/v1`), `E2E_SKIP_WEB_SERVER` (reuse an already running dev server), and `E2E_ADMIN_*` / `E2E_MANAGER_*` to override the seeded credentials.
+Environment variables: `E2E_BASE_URL` (default `http://localhost:3000`), `REACT_APP_API_URL` (default `http://localhost:3001/api/v1`), `E2E_SKIP_WEB_SERVER` (reuse an already running dev server), `E2E_HOST` (the address of this machine for a backend in a container, default `127.0.0.1`; `sso.spec.ts` and `webhooks.spec.ts` start a server on it), and `E2E_ADMIN_*` / `E2E_MANAGER_*` to override the seeded credentials.
 
 Demo credentials: `admin@demo.staffscheduler.local / demo1234`.
 
@@ -2802,27 +2802,47 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 
 | Spec | Flow |
 |---|---|
+| `accounts.spec.ts` | Admin gives an account a role and a password, and deactivates it; a new employee is invited, chooses a password and signs in |
+| `assign.spec.ts` | A planner puts a person on a shift from the shift panel |
+| `attendance.spec.ts` | An employee punches in and out; their manager corrects and approves the record, closes the period and exports the hours |
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `calendar-feed.spec.ts` | A calendar address made in Settings gives a client without a session the shifts of its owner, until it is revoked |
+| `contracts.spec.ts` | A person gets a contract, then another that ends the first; the history keeps both |
 | `cost-plans.spec.ts` | Admin sets a cost plan for a department; the dashboard compares its share of this month with the cost of the confirmed work, before and after the plan is changed, and drops the comparison when it is removed |
 | `csv-import.spec.ts` | Admin imports a CSV file with a wrong row, sees its number and reason, corrects it, and an imported person signs in |
 | `delegation.spec.ts` | The approver of a swap request hands it to a colleague by name, who is notified and approves it; an approver who is away delegates time-off decisions for the unit to a deputy, who decides until the delegation is revoked |
+| `draft-and-changes.spec.ts` | An employee does not see a shift while its schedule is a draft, sees it once published, and is told when it is moved, taken away or cancelled |
+| `employees.spec.ts` | The second page of the employee list shows other people; a skill given to a person is still there after a reload |
+| `governance.spec.ts` | Admin adds a responsibility rule, finds it in the matrix, turns it off and on, and deletes it |
 | `kiosk.spec.ts` | Admin draws a geofence and registers a shared tablet; a person clocks in on the tablet, and on their own device is refused outside the geofence and accepted inside |
+| `layout.spec.ts` | The demo banner covers neither a dialog nor the sidebar; pages in Arabic fit a phone and are mirrored |
 | `live-updates.spec.ts` | With "My shifts" open, a person sees a shift just assigned to them, and the bell announcing it, within seconds and without a reload; once read, it stays read |
 | `loans.spec.ts` | Admin asks to lend a person for one day and the manager of the borrowing unit approves; a planner of that unit alone can put them on its shift of that day, not of the next, and no longer once the loan is ended |
+| `menus.spec.ts` | The shift card menu and the notification bell open, and their items take the click |
+| `mobile-nav.spec.ts` | On a phone the menu button opens the drawer, and a link in it navigates |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
 | `on-call.spec.ts` | A manager creates an on-call period, puts a person on it and changes its hours; the person sees it on their own page |
 | `organization.spec.ts` | Admin creates a unit, a department and two people, edits each of them, and finds the people in the unit |
+| `password.spec.ts` | A person changes their password and the old one stops working; a link from an administrator replaces a forgotten one |
+| `policies.spec.ts` | Admin locks a schedule; its manager cannot staff a shift, asks for an exception, and can once it is approved |
+| `preferences.spec.ts` | A stated preference decides which of two equal people gets a generated shift |
 | `public-holidays.spec.ts` | Admin adds a public holiday to a unit; a manager sees it there, on the unit below and on the Schedule page, without the buttons to change it, until it is removed |
+| `replan.spec.ts` | A planner rejects a proposed re-plan with a reason, then applies the next one |
+| `reports.spec.ts` | A manager adds and approves a missing punch; Reports shows the punch without a shift, the rule a refused assignment broke and the skills of a department |
 | `restricted.spec.ts` | An employee sees no administration entry and is refused an administration URL; a manager of one org unit sees only that unit's people, schedules and requests, and another unit's records are not found; a module the administrator disables leaves the menu and its page is not found |
 | `roles.spec.ts` | A role created by the administrator opens the reports to the person who gets it, and closes them when revoked |
-| `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `schedule-lifecycle.spec.ts` | Manager creates, staffs, generates, reviews and publishes a schedule; the assigned person sees the shift |
+| `schedule.spec.ts` | Admin creates a schedule via the UI |
 | `self-service.spec.ts` | A person takes an open shift, declares days an approver sees and removes, and withdraws approved leave |
 | `session.spec.ts` | A new employee keeps working past the access token's life, turns on two-factor sign-in, signs out (the old cookies are refused), signs in with a code, and uses a recovery code once |
 | `shift-swaps.spec.ts` | One employee proposes a swap, the other declines or accepts, their manager sees names, shifts and approves with a note, and both see the exchanged shifts; an open-board offer is withdrawn, then claimed |
-| `time-off.spec.ts` | An employee asks for time off; only the unit's manager gets it, approves or rejects with a note, and the employee sees the outcome and the note, or cancels |
+| `sick-call.spec.ts` | A planner records a sick call and gives the shift to somebody else; both are told |
+| `skills.spec.ts` | Only people who hold the skill a shift requires, at its level, can be picked for it |
+| `sso.spec.ts` | Admin sets up an identity provider, a person signs in with it, somebody without an account is told so, and a deleted provider is not offered |
 | `theme.spec.ts` | Theme toggle cycles between light and dark |
+| `time-off.spec.ts` | An employee asks for time off; only the unit's manager gets it, approves or rejects with a note, and the employee sees the outcome and the note, or cancels |
+| `webhooks.spec.ts` | Admin adds a webhook, publishing a schedule sends its address a signed request, and the delivery is listed with the answer |
 
 ### Backend integration tests (real MySQL)
 
