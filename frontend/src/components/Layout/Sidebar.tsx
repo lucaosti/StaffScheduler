@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useEnabledModules } from '../../hooks/useModules';
 import { APP_ROUTES } from '../../routes';
 import { can } from '../../utils/permissions';
 
@@ -21,6 +22,7 @@ interface SidebarProps {
  */
 const Sidebar: React.FC<SidebarProps> = ({ collapsed, drawerOpen = false }) => {
   const { user, logout } = useAuth();
+  const { isModuleOn } = useEnabledModules();
   const navigate = useNavigate();
 
   /**
@@ -31,7 +33,9 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, drawerOpen = false }) => {
     navigate('/login');
   };
 
-  const menuItems = user ? APP_ROUTES.filter(({ anyOf }) => !anyOf || can(user, ...anyOf)) : [];
+  const menuItems = user
+    ? APP_ROUTES.filter(({ anyOf, module }) => isModuleOn(module) && (!anyOf || can(user, ...anyOf)))
+    : [];
 
   return (
     <div id="app-sidebar" className={`sidebar ${collapsed ? 'collapsed' : ''} ${drawerOpen ? 'show' : ''}`}>

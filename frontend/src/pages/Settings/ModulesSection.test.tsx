@@ -8,8 +8,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test-utils/renderWithClient';
 import userEvent from '@testing-library/user-event';
 import ModulesSection from './ModulesSection';
+import { useEnabledModules } from '../../hooks/useModules';
 
 const mockListModules = jest.fn();
+const mockListEnabledModules = jest.fn();
 const mockListModulesForOrg = jest.fn();
 const mockSetModuleEnabled = jest.fn();
 const mockSetModuleOrgOverride = jest.fn();
@@ -17,6 +19,7 @@ const mockRemoveModuleOrgOverride = jest.fn();
 
 jest.mock('../../services/moduleService', () => ({
   listModules: () => mockListModules(),
+  listEnabledModules: () => mockListEnabledModules(),
   listModulesForOrg: (org: string) => mockListModulesForOrg(org),
   setModuleEnabled: (code: string, isEnabled: boolean, justification?: string) =>
     mockSetModuleEnabled(code, isEnabled, justification),
@@ -105,6 +108,21 @@ describe('<ModulesSection />', () => {
     expect(mockSetModuleEnabled).toHaveBeenCalledWith('audit', true, 'Needed for compliance');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText(/enabled globally/i)).toBeInTheDocument();
+  });
+
+  it('updates what the rest of the app sees, without a reload', async () => {
+    const Menu = () => <p>{useEnabledModules().isModuleOn('audit') ? 'audit on' : 'audit off'}</p>;
+    mockListEnabledModules
+      .mockResolvedValueOnce({ success: true, data: [] })
+      .mockResolvedValue({ success: true, data: ['audit'] });
+    render(<><Menu /><ModulesSection /></>);
+    await waitFor(() => expect(mockListEnabledModules).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('audit off')).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: /enable module audit/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^enable$/i }));
+
+    expect(await screen.findByText('audit on')).toBeInTheDocument();
   });
 
   it('cancels the modal without calling the API', async () => {

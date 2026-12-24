@@ -28,15 +28,19 @@ interface PoliciesPageData {
 
 export const policiesKey = ['policies-page'] as const;
 
-/** All Policies-page data as one cached unit. */
-export function usePoliciesPageData() {
+/** All Policies-page data as one cached unit; the exceptions belong to an optional module. */
+export function usePoliciesPageData(withExceptions: boolean) {
   return useQuery({
-    queryKey: policiesKey,
+    queryKey: [...policiesKey, withExceptions],
     queryFn: async (): Promise<PoliciesPageData> => {
-      const [p, e, pr] = await Promise.all([listPolicies(), listExceptions({}), listPresets()]);
+      const [p, e, pr] = await Promise.all([
+        listPolicies(),
+        withExceptions ? listExceptions({}) : null,
+        listPresets(),
+      ]);
       return {
         policies: p.data ?? [],
-        exceptions: e.data ?? [],
+        exceptions: e?.data ?? [],
         presets: pr.data ?? [],
       };
     },

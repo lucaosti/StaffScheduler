@@ -36,6 +36,11 @@ jest.mock('../../services/attendanceService', () => ({
   rejectAttendance: (...a: unknown[]) => rejectAttendance(...a),
 }));
 
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
 const record = (over: Record<string, unknown> = {}) => ({
   id: 1,
   userId: 5,
@@ -51,6 +56,7 @@ const ordinaryUser = { user: { id: 5, permissions: [] } };
 const approverUser = { user: { id: 9, permissions: ['attendance.approve', 'attendance.read'] } };
 
 beforeEach(() => {
+  mockModules = ['budgets'];
   mockUseAuth.mockReturnValue(ordinaryUser);
   getAttendanceRecords.mockReset().mockImplementation(() => okResponse([]));
   getPendingApprovals.mockReset().mockImplementation(() => okResponse([]));
@@ -199,13 +205,21 @@ describe('<Attendance />', () => {
       expect(screen.getByText('€760.00')).toBeInTheDocument();
     });
 
-    it('hides the cost panel rather than showing an error when the endpoint 404s (module off)', async () => {
-      getCostEstimate.mockImplementation(() => Promise.reject(new Error('Not found')));
+    it('asks for no estimate while the budgets module is off', async () => {
+      mockModules = [];
       render(<Attendance />);
 
       await screen.findByText(/not clocked in/i);
       expect(screen.queryByText(/labor cost/i)).not.toBeInTheDocument();
-      // The 404 is a "panel not available" case, not a page-level error banner.
+      expect(getCostEstimate).not.toHaveBeenCalled();
+    });
+
+    it('hides the cost panel rather than showing an error when the estimate fails', async () => {
+      getCostEstimate.mockImplementation(() => Promise.reject(new Error('Not found')));
+      render(<Attendance />);
+
+      await waitFor(() => expect(getCostEstimate).toHaveBeenCalled());
+      expect(screen.queryByText(/labor cost/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });

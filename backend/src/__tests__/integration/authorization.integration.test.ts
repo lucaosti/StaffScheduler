@@ -408,6 +408,8 @@ let closeAppPool: () => Promise<void>;
 let f: Fixtures;
 const cookies: Partial<Record<Principal, string>> = {};
 let spec: { paths: Record<string, Record<string, unknown>> };
+/** The `modules` table as the migrations leave it. */
+let seededModules: Array<{ code: string; is_enabled: number }>;
 
 const insert = async (sql: string, params: unknown[] = []): Promise<number> => {
   const [res] = await admin.query<mysql.ResultSetHeader>(sql, params);
@@ -460,6 +462,9 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE \`${ITEST_DB}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await admin.query(`USE \`${ITEST_DB}\``);
   await admin.query(migrationUpSql());
+  const [modules] = await admin.query<mysql.RowDataPacket[]>('SELECT code, is_enabled FROM modules');
+  seededModules = modules as typeof seededModules;
+  await admin.query('UPDATE modules SET is_enabled = TRUE');
 
   const unitA = await insert(`INSERT INTO org_units (name, is_active) VALUES ('Unit A', 1)`);
   const unitA1 = await insert(`INSERT INTO org_units (name, parent_id, is_active) VALUES ('Unit A1', ?, 1)`, [unitA]);
@@ -665,6 +670,14 @@ describe('each operation carries exactly its declared gate', () => {
     return resolveRoute(app, m, `${API}${concretePath(p)}`)!.chain;
   };
 
+  it('the module guard matches the table', () => {
+    const mismatches = Object.entries(AUTHORIZATION_MATRIX).flatMap(([op, rule]) => {
+      const guards = chainOf(op).flatMap((handler) => handler.requiredModule ?? []);
+      return guards.join() === (rule.module ?? '') ? [] : [`${op}: route has [${guards}], table says ${rule.module}`];
+    });
+    expect(mismatches).toEqual([]);
+  });
+
   it('authenticate and requirePermission match the table', () => {
     const mismatches: string[] = [];
     for (const [op, rule] of Object.entries(AUTHORIZATION_MATRIX)) {
@@ -777,6 +790,59 @@ describe('the gate refuses callers without it', () => {
       if (res.status !== 403) wrong.push(`${op} as ${as} → ${res.status}`);
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('optional modules (#755)', () => {
+  const moduleOperations = (code: string, skipPublic = false): string[] =>
+    Object.entries(AUTHORIZATION_MATRIX)
+      .filter(([, rule]) => rule.module === code && !(skipPublic && rule.requires === 'public'))
+      .map(([op]) => op);
+
+  /** Operations of the module that answer anything but the guard's 404. */
+  const reachable = async (ops: string[], cookie: string): Promise<string[]> => {
+    const answered: string[] = [];
+    for (const op of ops) {
+      const [method, path] = op.split(' ');
+      const res = await request(app)[method.toLowerCase() as 'get'](`${API}${concretePath(path)}`).set('Cookie', cookie);
+      if (res.status !== 404 || res.body.error?.message !== 'Not Found') answered.push(`${op} → ${res.status}`);
+    }
+    return answered;
+  };
+
+  it('seeds exactly the modules that guard an operation, all of them off', () => {
+    const guarded = new Set(Object.values(AUTHORIZATION_MATRIX).flatMap((rule) => rule.module ?? []));
+    expect(seededModules.map((m) => m.code).sort()).toEqual([...guarded].sort());
+    expect(seededModules.filter((m) => m.is_enabled)).toEqual([]);
+  });
+
+  it('answers 404 on every operation of a module that is off', async () => {
+    for (const { code } of seededModules) {
+      const toggle = (isEnabled: boolean) => call('admin', 'PUT /modules/{code}', { params: { code }, body: { isEnabled } });
+      expect((await toggle(false)).status).toBe(200);
+      const answered = await reachable(moduleOperations(code), cookies.admin!);
+      expect((await toggle(true)).status).toBe(200);
+      expect({ code, answered }).toEqual({ code, answered: [] });
+    }
+  });
+
+  it('answers 404 to an organization that turned the module off, and only to it', async () => {
+    const org = 'authz-org';
+    const email = 'authz-org-admin@example.com';
+    const userId = await createUser(email, null, 'Administrator');
+    await admin.query('UPDATE users SET organization_name = ? WHERE id = ?', [org, userId]);
+    const orgCookie = await login(email);
+    for (const { code } of seededModules) {
+      const override = { params: { code, org }, body: { isEnabled: false } };
+      expect((await call('admin', 'PUT /modules/{code}/org/{org}', override)).status).toBe(200);
+      expect({ code, answered: await reachable(moduleOperations(code, true), orgCookie) }).toEqual({ code, answered: [] });
+    }
+    expect((await call('admin', 'GET /on-call/periods')).status).toBe(200);
+
+    const enabledFor = async (cookie: string): Promise<string[]> =>
+      (await request(app).get(`${API}/modules/enabled`).set('Cookie', cookie)).body.data;
+    expect(await enabledFor(orgCookie)).toEqual([]);
+    expect((await enabledFor(cookies.admin!)).sort()).toEqual(seededModules.map((m) => m.code).sort());
   });
 });
 

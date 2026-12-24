@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '../../test-utils/renderWithClient';
 import { MemoryRouter, Routes, Route } from 'react-router';
 
 import Layout from './Layout';
@@ -18,6 +18,11 @@ import { ThemeProvider } from '../../contexts/ThemeContext';
 import * as notificationService from '../../services/notificationService';
 
 jest.mock('../../services/notificationService');
+
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
 
 const mockedAuth: {
   user: { id: number; role: string; email: string; permissions?: string[] } | null;
@@ -103,6 +108,19 @@ describe('Sidebar', () => {
     mockedAuth.user = { id: 2, role: 'staff', email: 'e@x', permissions: [code] };
     render(wrap(<Sidebar collapsed={false} />));
     expect(screen.queryAllByRole('link', { name: 'Shifts' })).toHaveLength(times);
+  });
+});
+
+describe('Sidebar and the optional modules', () => {
+  afterEach(() => {
+    mockModules = [];
+  });
+
+  it('shows the entries of a module only while it is on', async () => {
+    mockModules = ['on_call'];
+    render(wrap(<Sidebar collapsed={false} />));
+    expect(await screen.findByRole('link', { name: 'On call' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Authority' })).not.toBeInTheDocument();
   });
 });
 

@@ -138,7 +138,7 @@ renders, and a re-render silently undoes them (#840).
 | `approval_workflows` | Ordered multi-step approval chains per change type |
 | `approval_steps` | Individual step in a workflow with approver scope and escalation timeout |
 | `responsibility_rules` | Multi-dimensional matrix: (subject group × permission code) → responsible org unit |
-| `modules` | Runtime feature flags; `requireModule(code)` returns 404 for disabled modules |
+| `modules` | Switches of the optional modules; a disabled module's routes answer 404 (§7) |
 | `audit_logs` | Immutable record of every sensitive mutation |
 | `policies` | Configurable business rules (with exception requests) |
 
@@ -356,19 +356,19 @@ or request a page.
 | `/api/modules` | Module enable / disable | `settings.manage` |
 | `/api/time-off` | Time-off requests | authenticated / `timeoff.approve` |
 | `/api/shift-swap` | Shift swap requests | authenticated / `shiftswap.approve` |
-| `/api/on-call` | On-call roster | `oncall.manage` |
-| `/api/org` | Org units, memberships, loans | `org_unit.manage` |
-| `/api/policies` | Business policies and exceptions | `policy.manage` |
-| `/api/reports` | Reports and analytics (module: `reporting`) | `report.read` |
+| `/api/on-call` | On-call roster (module: `on_call`) | `oncall.manage` |
+| `/api/org` | Org units, memberships, loans (module: `loans`) | `org_unit.manage` |
+| `/api/policies` | Business policies and exceptions (module: `policy_exceptions`) | `policy.manage` |
+| `/api/reports` | Reports and analytics | `report.read` |
 | `/api/skill-gap` | Skill gap analysis (`?departmentId=&start=&end=`, dates YYYY-MM-DD) | `report.read` |
-| `/api/audit-logs` | Audit trail viewer (module: `audit`) | `audit.read` |
-| `/api/notifications` | In-app notifications (module: `notifications`) | authenticated |
+| `/api/audit-logs` | Audit trail viewer | `audit.read` |
+| `/api/notifications` | In-app notifications | authenticated |
 | `/api/import` | Bulk CSV import | `employee.manage` |
 | `/api/calendar` | Calendar subscription tokens and iCal feeds (§7h) | authenticated for tokens; feeds authenticate by token |
 | `/api/events` | Server-sent events stream | authenticated |
 | `/api/directory` | User directory + vCard export/import | `user.read` |
 | `/api/dashboard` | Dashboard statistics | authenticated |
-| `/api/cost-plans` | Cost plan CRUD (admin-set labor-cost targets) | `report.read` (read) / `report.manage` (write) |
+| `/api/cost-plans` | Cost plan CRUD (admin-set labor-cost targets; module: `budgets`) | `report.read` (read) / `report.manage` (write) |
 | `/api/settings` | System settings | `settings.manage` |
 | `/api/health` | Health check (unauthenticated) | — |
 
@@ -561,14 +561,14 @@ Enterprise identity-provider login alongside password auth: `sso_providers` (per
 
 **Security properties the ID-token verification depends on, stated explicitly:**
 - Signature verified against the provider's OWN JWKS endpoint (`jwks-rsa`), with the algorithm PINNED to `RS256` rather than trusted from the token's own `alg` header — the standard defense against algorithm-confusion attacks.
-- `iss` and `aud` verified against the configured provider, so a validly-signed token from a different client registration on the same IdP cannot be replayed here.
+- `iss` and `aud` verified against the configured provider, so a validly-signed token from a different client registration on the same IdP cannot be replayed here. A token with several audiences must also name this client in `azp`.
 - `nonce` checked against the login attempt's own cookie — without it, a previously-issued, still-valid ID token could be replayed against a fresh login.
 
 **The state/nonce cookies are `SameSite=Lax`, not `Strict`** — the one deliberate exception to this codebase's usual cookie policy. Every other cookie here is `Strict` (first-party XHR/fetch only), but this cookie must survive the trip TO the identity provider and back: a cross-SITE, top-level redirect FROM the IdP's own domain. `Strict` is never sent on a cross-site navigation, even a top-level GET, so a `Strict` state cookie would make every SSO login fail with a false "state mismatch" — indistinguishable from an actual CSRF attempt. `Lax` is sent on top-level cross-site GETs (exactly what an IdP redirect is) while still refusing it on a cross-site POST or embed.
 
-**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch — successfully authenticating at the IdP is not by itself a reason to override an administrator having deactivated the local account.
+**Account resolution** (`SsoAuthService.findOrCreateUser`), in order: (1) an existing `sso_identities` link — the ordinary returning-user case; (2) an existing local account matched by email — account linking, recorded as a link so future logins skip to (1); (3) a newly-created account, ONLY when the provider has `jit_provisioning_enabled` — an access-control decision an administrator opts into per provider, defaulting off, never assumed. A JIT-provisioned account gets a random, never-revealed password (it only ever authenticates through the IdP) and the provider's configured `default_role_id`, if set. An inactive account is refused at every branch: authenticating at the IdP does not override an administrator having deactivated the local account. An account with two-factor authentication is refused too, because the flow has no step that asks for the code. Its owner signs in with password and code.
 
-**Trust assumption in step (2), stated explicitly**: linking by email trusts that the identity provider verifies email ownership before asserting an `email` claim — true of every mainstream IdP (Google, Microsoft Entra ID, Okta, Auth0), and the reason "Sign in with Google" account-linking works the same way everywhere. It would NOT be safe for a self-service IdP that lets a user register any email unverified. An administrator configuring a `sso_providers` row is vouching for that IdP's own email verification, the same trust already extended by choosing to enable JIT provisioning at all.
+Steps (2) and (3) require the ID token to carry `email_verified: true`; otherwise the callback answers 403 and stores no link. Without this, whoever registers a colleague's address at the IdP would take over that colleague's account. The address must be the same except for letter case: the database column also ignores accents and trailing spaces when it compares, so the service checks again. A provider that has an `organization_name` links only accounts of that organization.
 
 ### Model
 
@@ -1080,25 +1080,26 @@ as lexicographic stages.
 
 ## 7. Module system
 
-Runtime feature flags persisted in the `modules` table. All 11 default modules are enabled on a fresh install.
+The core has no switches. Each optional feature is a row in the `modules` table, off on a new installation and turned on in Settings → Modules, for everyone or for one organization. The demo seed turns every module on.
 
 | Module code | What it guards |
 |---|---|
-| `scheduling` | Shift scheduling, optimizer, calendar |
-| `approvals` | Approval workflows |
-| `notifications` | In-app notifications, SSE stream |
-| `reporting` | Reports and analytics |
-| `analytics` | Advanced workforce analytics |
-| `forecasting` | Demand forecasting |
-| `integrations` | Third-party integrations — gates `/api/integrations`, currently payroll export |
-| `audit` | Audit log viewer |
-| `compliance` | Policies and exception tracking |
-| `attendance` | Clock-in/clock-out punches and approval — see [7a](#7a-attendance-tracking) |
-| `payroll` | Planned-vs-actual labor cost estimation, gates `GET /api/attendance/cost-estimate` on top of `attendance` |
+| `on_call` | `/api/on-call` |
+| `loans` | `/api/org/loans` |
+| `policy_exceptions` | `/api/policies/exceptions` |
+| `kiosk` | `/api/departments/:id/kiosks`, `/api/departments/:id/geofences`, `/api/attendance/kiosk/punch` |
+| `budgets` | `/api/cost-plans`, `/api/attendance/cost-estimate`, `/api/shifts/staffing-suggestion` |
+| `governance` | `/api/responsibility-rules`, `/api/org/authority`, `/api/org/history`, `/api/roles/:id/timeline`, `/api/roles/users/:userId/timeline` |
+| `sso` | `/api/sso/providers`, `/api/auth/sso` |
+| `integrations` | `/api/integrations` (payroll export), `/api/webhooks`, `/api/notifications/push/device-token` |
 
-A disabled module's routes return **404** (not 401) so consumers cannot infer the route's existence. Two guards exist: `requireModuleForUser(code)` runs after `authenticate` and resolves the module for the caller's organization, including per-organization overrides — every gated router uses it; `requireModule(code)` runs before `authenticate` and is used only by the kiosk punch route, which has no authenticated user.
+A disabled module's routes return **404** (not 401) so consumers cannot infer the route's existence. `requireModuleForUser(code)` runs after `authenticate` and resolves the module for the caller's organization, including per-organization overrides; every signed-in route of a module uses it. `requireModule(code)` reads only the global switch and guards the routes that have no user: the kiosk punch and the SSO login. An override for one organization therefore does not open or close those two.
 
-Six modules are enforced by a guard: `attendance`, `payroll`, `notifications`, `audit`, `reporting`, `integrations`. The other five seeded modules (`scheduling`, `approvals`, `analytics`, `forecasting`, `compliance`) can be toggled but gate no route.
+Core requests skip the data of a module that is off (`moduleEnabledSql`): a clock-in ignores geofences, and no webhook delivery or native push is queued. Jobs already in a queue are still delivered.
+
+`authorizationMatrix.ts` names the module of each operation. Its suite fails when a route's guard differs from the table, when a seeded module guards nothing, or when an operation answers anything but 404 while its module is off.
+
+The interface asks `GET /api/modules/enabled`, open to every signed-in user, which modules are on for the caller. The menu, the tabs and the panels of a module that is off are hidden and make no request, and the address of such a page redirects to the dashboard like an unknown one. A page belongs to a module through `module` in `frontend/src/routes.ts`; inside a page use `useEnabledModules()`.
 
 Admin API: `GET /api/modules`, `PUT /api/modules/:code` (requires `settings.manage`).
 
@@ -1117,7 +1118,7 @@ GET  /api/attendance                     list (own for employees, all for holder
 GET  /api/attendance/:id                 read one (own or approver)
 POST /api/attendance/:id/approve         requires attendance.approve
 POST /api/attendance/:id/reject          requires attendance.approve
-GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the payroll module and attendance.read
+GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a date range — requires the budgets module and attendance.read
 ```
 
 **Lifecycle**: `clock-in` creates a record with `clock_out = NULL, status = 'pending'`. `clock-out` fills `clock_out`. Only a clocked-out record (`clock_out IS NOT NULL`) can be approved; a still-open record can only be rejected outright.
@@ -1128,7 +1129,7 @@ GET  /api/attendance/cost-estimate       planned vs. actual hours/cost for a dat
 
 **Separation of duties**: a reviewer holding `attendance.approve` still cannot approve or reject their own record — `AttendanceService.approve`/`reject` guard on `user_id != reviewerId` in the same atomic `UPDATE ... WHERE status = 'pending'` used elsewhere in the codebase, returning a clear "cannot approve your own attendance record" error rather than a generic conflict.
 
-**Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `payroll` module in addition to `attendance`, and by `attendance.read`.
+**Cost estimate**: compares planned cost (sum of `shift_assignments` hours × `users.hourly_rate` for the date range) against actual cost (sum of approved `attendance_records` hours × hourly rate) per department. Gated by the `budgets` module and by `attendance.read`.
 
 Required permissions: `attendance.approve` (approve/reject), `attendance.read` (view others' records and cost estimates). Clock-in/out require no special permission beyond authentication — every user can punch for themselves.
 
@@ -2125,7 +2126,7 @@ simply defaults to it, unused.
 
 1. Create `backend/src/routes/myFeature.ts` with `export const createMyFeatureRouter = (pool: Pool): Router => { ... }`.
 2. Register in `backend/src/app.ts`, inside `mountRoutes`, under the versioned prefix (`${prefix}/my-feature`), and add the router to `ROUTE_MOUNTS` in `backend/scripts/generate-openapi.ts` so its operations are checked against the spec.
-3. Add `requireModule('my-module')` and `requirePermission('my.perm')` guards as needed.
+3. Add `requirePermission('my.perm')`, and `requireModuleForUser('my_module')` when the route belongs to an optional module, after `authenticate`.
 
 ### Adding a new permission
 
@@ -2135,8 +2136,9 @@ simply defaults to it, unused.
 
 ### Adding a new module
 
-1. Add an `INSERT IGNORE INTO modules` row in a new migration.
-2. Apply `requireModule('my-module')` to the relevant router.
+1. Add a row to `modules` in a new migration, with `is_enabled = FALSE`.
+2. Apply `requireModuleForUser('my_module')` after `authenticate` on every route of the module.
+3. Name the module on those operations in `authorizationMatrix.ts`.
 
 ---
 
@@ -2213,7 +2215,7 @@ npx jest src/__tests__/schedule.service.test.ts
 
 ### Adding a test
 
-Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, and `requireModule` all set to pass-through. Service tests inject a `jest.fn()` pool. Do not mock the database at the driver level — mock `pool.execute`/`pool.getConnection` on the Pool object.
+Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, and `requireModuleForUser` all set to pass-through. Service tests inject a `jest.fn()` pool. Do not mock the database at the driver level — mock `pool.execute`/`pool.getConnection` on the Pool object.
 
 ### Adding a new API endpoint
 
@@ -2240,7 +2242,8 @@ Route tests mock `../middleware/auth` with `authenticate`, `requirePermission`, 
    mutations that invalidate the relevant key) rather than hand-written loading/error
    state in the component. Service modules call the generated typed client
    (`src/api/client`) where the endpoint exists in the OpenAPI spec.
-3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it. The
+3. Add it to the table in `frontend/src/routes.ts` with the permission that opens it, and with `module` when
+   it belongs to an optional module. The
    router and the sidebar both read that table. Gate each control on the code its
    endpoint requires with `can(user, 'code')` from `src/utils/permissions.ts`.
 4. Reuse the contract types: import request/response shapes from

@@ -13,6 +13,7 @@ let currentUser: { id: number; organizationName: string | null; permissions: str
 };
 
 jest.mock('../middleware/auth', () => ({
+  requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: any, _res: any, next: any) => {
     req.user = { ...currentUser, isActive: true };
     next();
