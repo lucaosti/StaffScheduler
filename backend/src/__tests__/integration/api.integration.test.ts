@@ -1018,8 +1018,20 @@ describe('workflow actions run against the real schema', () => {
 
   const fileTimeOff = (): Promise<number> =>
     file('/time-off', { startDate: '2031-01-01', endDate: '2031-01-03', type: 'vacation' });
-  /** Under its own policy each time: a waived one accepts no further request. */
+  /** On a schedule of its own: the policy stays, and would refuse every later assignment on a shared one. */
   const filePolicyException = async (): Promise<number> => {
+    const insert = async (sql: string, params: (string | number)[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const scheduleId = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES (?, '2031-03-01', '2031-03-07', ?, 'draft', ?)`,
+      [`locked-${stamp()}`, departmentId, userId]
+    );
+    const shiftId = await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff)
+       VALUES (?, ?, '2031-03-01', '09:00', '17:00', 1, 1)`,
+      [scheduleId, departmentId]
+    );
     const policyId = await file('/policies', {
       scopeType: 'schedule',
       scopeId: scheduleId,

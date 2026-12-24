@@ -701,8 +701,17 @@ beforeAll(async () => {
 
   // The demo dataset gives every operation real rows to point at: schedules
   // in each status, pending requests, an org tree, delegations, tokens.
-  // The seed opens its own connection; pin that session's clock as well.
+  // The seed opens a connection and a pool of its own; pin their sessions as well.
   const { seedDemo } = require('../../../scripts/seed-demo') as typeof import('../../../scripts/seed-demo');
+  // Registered before the first query, so every pooled session is pinned.
+  const pinPool = (pool: mysql.Pool): mysql.Pool =>
+    pool.on('connection', (conn: { query: (sql: string, values: unknown[]) => unknown }) => {
+      conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
+    });
+  const realCreatePool = mysql.createPool.bind(mysql);
+  const pinnedPool = jest
+    .spyOn(mysql, 'createPool')
+    .mockImplementation(((options: mysql.PoolOptions) => pinPool(realCreatePool(options))) as unknown as typeof mysql.createPool);
   const realCreateConnection = mysql.createConnection.bind(mysql);
   const pinned = jest.spyOn(mysql, 'createConnection').mockImplementation((async (options: mysql.ConnectionOptions) => {
     const conn = await realCreateConnection(options);
@@ -713,14 +722,12 @@ beforeAll(async () => {
     await seedDemo();
   } finally {
     pinned.mockRestore();
+    pinnedPool.mockRestore();
   }
 
   const { database } = require('../../config/database');
   const { buildApp } = require('../../app');
-  // Registered before the first query, so every pooled session is pinned.
-  database.getPool().on('connection', (conn: { query: (sql: string, values: unknown[]) => unknown }) => {
-    conn.query('SET TIMESTAMP = ?', [FUZZ_NOW_SECONDS]);
-  });
+  pinPool(database.getPool());
   appPool = database.getPool();
   app = buildApp(database.getPool(), { silent: true });
   // The 500 body is deliberately generic (#895); the cause is in the log.
