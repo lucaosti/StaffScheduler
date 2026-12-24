@@ -1005,7 +1005,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/loans | undocumented-status | 400': 903,
   'POST /org/loans | undocumented-status | 409': 903,
   'POST /org/loans/{id}/approve | undocumented-status | 409': 903,
-  'POST /org/loans/{id}/cancel | undocumented-status | 403': 903,
   'POST /org/loans/{id}/reject | undocumented-status | 409': 903,
   'POST /org/units | undocumented-status | 400': 903,
   'POST /org/units/{id}/members | undocumented-status | 201': 903,
