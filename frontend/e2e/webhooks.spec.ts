@@ -51,10 +51,12 @@ test('publishing a schedule reaches the address of a webhook, signed', async ({ 
     });
     await send('patch', `schedules/${schedule.id}/publish`, {});
 
-    await expect.poll(() => received.length, { timeout: 45_000 }).toBe(1); // sent every 30 seconds
-    const [{ body, signature, event }] = received;
+    // The webhook hears of every schedule published meanwhile, not only of this one.
+    const ofThisSchedule = () => received.filter(({ body }) => JSON.parse(body).scheduleId === schedule.id);
+    await expect.poll(() => ofThisSchedule().length, { timeout: 45_000 }).toBe(1); // sent every 30 seconds
+    const [{ body, signature, event }] = ofThisSchedule();
     expect(event).toBe('schedule.published');
-    expect(JSON.parse(body)).toMatchObject({ scheduleId: schedule.id, name });
+    expect(JSON.parse(body).name).toBe(name);
     expect(signature).toBe(`sha256=${createHmac('sha256', secret).update(body).digest('hex')}`);
   });
 
@@ -64,7 +66,7 @@ test('publishing a schedule reaches the address of a webhook, signed', async ({ 
       await openWebhooks();
       await webhook.getByRole('button', { name: 'Deliveries' }).click();
       const delivery = admin.getByRole('region', { name: 'Deliveries' }).getByRole('row').filter({ hasText: 'Delivered' });
-      await expect(delivery).toContainText('202', { timeout: 2_000 });
+      await expect(delivery.first()).toContainText('202', { timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
   });
 
