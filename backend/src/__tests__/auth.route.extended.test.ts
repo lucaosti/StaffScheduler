@@ -3,7 +3,6 @@
  *   - GET /verify: the success path, and the error catch.
  *   - POST /refresh: the success path and the error catch.
  *   - POST /refresh/logout: what it revokes, with and without a valid access token.
- *   - POST /login: service throws (catch block).
  */
 
 import express from 'express';
@@ -208,18 +207,6 @@ describe('POST /api/auth/refresh/logout', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.message).toBe('Logged out successfully');
-  });
-});
-
-describe('POST /api/auth/login — service throws', () => {
-  it('returns 401 with the error message when validatePassword throws', async () => {
-    (UserService.prototype.validatePassword as jest.Mock) = jest.fn().mockRejectedValue(new Error('service failure'));
-
-    const res = await request(buildApp()).post('/api/auth/login').send({ email: 'a@x.com', password: 'pw' });
-
-    expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe('LOGIN_FAILED');
-    expect(res.body.error.message).toBe('Invalid email or password');
   });
 });
 

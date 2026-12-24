@@ -2188,13 +2188,13 @@ describe('auth router (extended)', () => {
     expect(res.headers['set-cookie']).toBeDefined();
   });
 
-  it('POST /login 401 on service throw', async () => {
+  it('POST /login does not call a fault a wrong password', async () => {
     (UserService.prototype.validatePassword as jest.Mock) = jest.fn().mockRejectedValue(new Error('x'));
     const res = await request(app()).post('/api/auth/login').send({
       email: 'a@x',
       password: 'pw',
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(500);
   });
 
   it('GET /verify 200', async () => {

@@ -97,91 +97,18 @@ export const createAuthRouter = (pool: Pool) => {
  * }
  */
 router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request, res: Response) => {
-  try {
-    const { email, password, code, methodType } = res.locals.body as {
-      email: string;
-      password: string;
-      code?: string;
-      methodType?: TwoFactorMethodType;
-    };
+  const { email, password, code, methodType } = res.locals.body as {
+    email: string;
+    password: string;
+    code?: string;
+    methodType?: TwoFactorMethodType;
+  };
 
-    // Authenticate user and generate token
-    const user = await userService.validatePassword(email, password);
+  // Authenticate user and generate token
+  const user = await userService.validatePassword(email, password);
 
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        error: {
-          code: 'LOGIN_FAILED',
-          message: 'Invalid email or password'
-        }
-      });
-    }
-
-    // Enforce two-factor authentication when the account has ANY method
-    // enabled. The check is only made after the password is verified so
-    // this endpoint never leaks whether 2FA is enabled for arbitrary emails.
-    if (await twoFactorService.hasAnyEnabled(user.id)) {
-      if (!code) {
-        const methods = await twoFactorService.listEnabledMethods(user.id);
-        return res.status(401).json({
-          success: false,
-          error: {
-            code: 'TWO_FACTOR_REQUIRED',
-            message: 'Two-factor authentication code required'
-          },
-          data: { methods }
-        });
-      }
-      const resolvedMethod = methodType ?? 'totp';
-      const codeValid =
-        (await twoFactorService.verifyCode(user.id, code, resolvedMethod)) ||
-        (await twoFactorService.consumeRecoveryCode(user.id, code));
-      if (!codeValid) {
-        return res.status(401).json({
-          success: false,
-          error: {
-            code: 'TWO_FACTOR_INVALID',
-            message: 'Invalid two-factor authentication code'
-          }
-        });
-      }
-    }
-
-    // Resolve effective permissions/roles so the client can gate its UI.
-    const [permissions, roles] = await Promise.all([
-      rbacService.getEffectivePermissions(user.id),
-      rbacService.getUserRoles(user.id),
-    ]);
-
-    // Issue the short-lived access token (JTI-tagged so it can be revoked) and
-    // a rotating refresh token that carries the session's real longevity.
-    // The access token carries no permissions: the auth middleware resolves
-    // them from the database on every request.
-    const accessToken = setAccessCookie(res, user);
-    const refreshToken = await setRefreshCookie(req, res, user.id);
-    res.json({
-      success: true,
-      data: {
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          roles,
-          permissions
-        },
-        // Mobile-client response mode only (see MOBILE_CLIENT_HEADER): the
-        // cookies above are still set unconditionally, but a native client
-        // cannot rely on them, so it also gets the raw values to hand to its
-        // own secure storage. A plain web request never has these fields —
-        // isMobileClient(req) is false and the object is not spread in.
-        ...(isMobileClient(req) ? { accessToken, refreshToken } : {}),
-      }
-    });
-  } catch (error) {
-    logger.error('Login error:', error);
-    res.status(401).json({
+  if (!user) {
+    return res.status(401).json({
       success: false,
       error: {
         code: 'LOGIN_FAILED',
@@ -189,6 +116,68 @@ router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request
       }
     });
   }
+
+  // Enforce two-factor authentication when the account has ANY method
+  // enabled. The check is only made after the password is verified so
+  // this endpoint never leaks whether 2FA is enabled for arbitrary emails.
+  if (await twoFactorService.hasAnyEnabled(user.id)) {
+    if (!code) {
+      const methods = await twoFactorService.listEnabledMethods(user.id);
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'TWO_FACTOR_REQUIRED',
+          message: 'Two-factor authentication code required'
+        },
+        data: { methods }
+      });
+    }
+    const resolvedMethod = methodType ?? 'totp';
+    const codeValid =
+      (await twoFactorService.verifyCode(user.id, code, resolvedMethod)) ||
+      (await twoFactorService.consumeRecoveryCode(user.id, code));
+    if (!codeValid) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'TWO_FACTOR_INVALID',
+          message: 'Invalid two-factor authentication code'
+        }
+      });
+    }
+  }
+
+  // Resolve effective permissions/roles so the client can gate its UI.
+  const [permissions, roles] = await Promise.all([
+    rbacService.getEffectivePermissions(user.id),
+    rbacService.getUserRoles(user.id),
+  ]);
+
+  // Issue the short-lived access token (JTI-tagged so it can be revoked) and
+  // a rotating refresh token that carries the session's real longevity.
+  // The access token carries no permissions: the auth middleware resolves
+  // them from the database on every request.
+  const accessToken = setAccessCookie(res, user);
+  const refreshToken = await setRefreshCookie(req, res, user.id);
+  res.json({
+    success: true,
+    data: {
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        roles,
+        permissions
+      },
+      // Mobile-client response mode only (see MOBILE_CLIENT_HEADER): the
+      // cookies above are still set unconditionally, but a native client
+      // cannot rely on them, so it also gets the raw values to hand to its
+      // own secure storage. A plain web request never has these fields —
+      // isMobileClient(req) is false and the object is not spread in.
+      ...(isMobileClient(req) ? { accessToken, refreshToken } : {}),
+    }
+  });
 });
 
 /**

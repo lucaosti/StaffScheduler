@@ -127,7 +127,6 @@ export class UserService {
         if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
           throw new ConflictError('Email or employee ID already exists');
         }
-        logger.error('Failed to create user:', error);
         throw error;
       }
     });
@@ -161,59 +160,49 @@ export class UserService {
   }
 
   async getUserById(id: number): Promise<User | null> {
-    try {
-      const [userRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, created_at, updated_at, erased_at, token_version,
-                EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
-           FROM users WHERE id = ?`,
-        [id]
-      );
-      if (userRows.length === 0) return null;
-      const row = userRows[0];
-      const [[dRows], [sRows]] = await Promise.all([
-        this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ?', [id]),
-        this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ?', [id]),
-      ]);
-      const deptRows = dRows;
-      const skillRows = sRows;
-      return {
-        id: row.id,
-        email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        employeeId: row.employee_id,
-        phone: row.phone,
-        position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
-        isActive: Boolean(row.is_active),
-        // Whether the account has two-factor enabled — NOT the secret, which
-        // never leaves the server. Without this the enrolment UI cannot say
-        // whether 2FA is already on, so the feature was unusable from the
-        // application even though the endpoints all existed.
-        twoFactorEnabled: Boolean(row.two_factor_enabled),
-        lastLogin: row.last_login,
-        tokenVersion: row.token_version,
-        departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
-        skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        erasedAt: row.erased_at ?? undefined
-      };
-    } catch (error) {
-      logger.error('Failed to get user by ID:', error);
-      throw error;
-    }
+    const [userRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT id, email, first_name, last_name, employee_id, phone, position, hourly_rate, is_active, last_login, created_at, updated_at, erased_at, token_version,
+              EXISTS(SELECT 1 FROM two_factor_methods m WHERE m.user_id = users.id AND m.enabled = 1) AS two_factor_enabled
+         FROM users WHERE id = ?`,
+      [id]
+    );
+    if (userRows.length === 0) return null;
+    const row = userRows[0];
+    const [[dRows], [sRows]] = await Promise.all([
+      this.pool.execute<RowDataPacket[]>('SELECT d.id, d.name FROM departments d JOIN user_departments ud ON d.id = ud.department_id WHERE ud.user_id = ?', [id]),
+      this.pool.execute<RowDataPacket[]>('SELECT s.id, s.name, s.description, s.is_active, s.created_at FROM skills s JOIN user_skills us ON s.id = us.skill_id WHERE us.user_id = ?', [id]),
+    ]);
+    const deptRows = dRows;
+    const skillRows = sRows;
+    return {
+      id: row.id,
+      email: row.email,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      employeeId: row.employee_id,
+      phone: row.phone,
+      position: row.position ?? undefined,
+      hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
+      isActive: Boolean(row.is_active),
+      // Whether the account has two-factor enabled — NOT the secret, which
+      // never leaves the server. Without this the enrolment UI cannot say
+      // whether 2FA is already on, so the feature was unusable from the
+      // application even though the endpoints all existed.
+      twoFactorEnabled: Boolean(row.two_factor_enabled),
+      lastLogin: row.last_login,
+      tokenVersion: row.token_version,
+      departments: deptRows.map((d: any) => ({ id: d.id, name: d.name })),
+      skills: skillRows.map((s: any) => ({ id: s.id, name: s.name, description: s.description, isActive: Boolean(s.is_active), createdAt: s.created_at })),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      erasedAt: row.erased_at ?? undefined
+    };
   }
 
   async getUserByEmail(email: string): Promise<User | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
-      if (rows.length === 0) return null;
-      return this.getUserById(rows[0].id);
-    } catch (error) {
-      logger.error('Failed to get user by email:', error);
-      throw error;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (rows.length === 0) return null;
+    return this.getUserById(rows[0].id);
   }
 
   async getAllUsers(filters?: {
@@ -229,81 +218,76 @@ export class UserService {
     /** Only people in a department this user manages. */
     managerId?: number;
   }, pagination?: { limit: number; offset: number }): Promise<User[]> {
-    try {
-      let query = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name, u.employee_id, u.phone,
-        u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at, u.erased_at,
-        (SELECT d.name FROM departments d
-         JOIN user_departments ud2 ON d.id = ud2.department_id
-         WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
-        (SELECT GROUP_CONCAT(d.id ORDER BY d.name ASC, d.id ASC) FROM departments d
-         JOIN user_departments ud3 ON d.id = ud3.department_id
-         WHERE ud3.user_id = u.id) AS department_ids
-        FROM users u`;
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
-      if (filters?.departmentId) {
-        query += ' JOIN user_departments ud ON u.id = ud.user_id';
-        conditions.push('ud.department_id = ?');
-        params.push(filters.departmentId);
-      }
-      if (filters?.departmentName) {
-        query += filters?.departmentId
-          ? ''
-          : ' JOIN user_departments ud ON u.id = ud.user_id';
-        query += ' JOIN departments dept_f ON ud.department_id = dept_f.id';
-        conditions.push('dept_f.name = ?');
-        params.push(filters.departmentName);
-      }
-      if (filters?.roleId) {
-        query += ' JOIN user_roles ur ON u.id = ur.user_id';
-        conditions.push('ur.role_id = ?');
-        params.push(filters.roleId);
-      }
-      // A subquery rather than a join, so a person in two units of the scope is
-      // listed once; and an empty scope matches nobody (see AccessPolicy).
-      const scope = memberCondition('u.id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.managerId !== undefined) {
-        conditions.push(MANAGED_BY);
-        params.push(filters.managerId);
-      }
-      if (filters?.isActive !== undefined) {
-        conditions.push('u.is_active = ?');
-        params.push(filters.isActive ? 1 : 0);
-      }
-      if (filters?.search) {
-        conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
-        const searchPattern = `%${filters.search}%`;
-        params.push(searchPattern, searchPattern, searchPattern, searchPattern);
-      }
-      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
-      // `u.id` breaks name ties: without a total order MySQL may return the
-      // same row on two pages and skip another.
-      query += ' ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC';
-      query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      if (!pagination) assertNotCut(rows, 'users');
-      return rows.map((row: any) => ({
-        id: row.id,
-        email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        employeeId: row.employee_id,
-        phone: row.phone,
-        position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
-        isActive: Boolean(row.is_active),
-        lastLogin: row.last_login,
-        department: row.department_name ?? undefined,
-        departmentIds: row.department_ids?.split(',').map(Number) ?? [],
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        erasedAt: row.erased_at ?? undefined
-      }));
-    } catch (error) {
-      logger.error('Failed to get all users:', error);
-      throw error;
+    let query = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name, u.employee_id, u.phone,
+      u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at, u.erased_at,
+      (SELECT d.name FROM departments d
+       JOIN user_departments ud2 ON d.id = ud2.department_id
+       WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
+      (SELECT GROUP_CONCAT(d.id ORDER BY d.name ASC, d.id ASC) FROM departments d
+       JOIN user_departments ud3 ON d.id = ud3.department_id
+       WHERE ud3.user_id = u.id) AS department_ids
+      FROM users u`;
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
+    if (filters?.departmentId) {
+      query += ' JOIN user_departments ud ON u.id = ud.user_id';
+      conditions.push('ud.department_id = ?');
+      params.push(filters.departmentId);
     }
+    if (filters?.departmentName) {
+      query += filters?.departmentId
+        ? ''
+        : ' JOIN user_departments ud ON u.id = ud.user_id';
+      query += ' JOIN departments dept_f ON ud.department_id = dept_f.id';
+      conditions.push('dept_f.name = ?');
+      params.push(filters.departmentName);
+    }
+    if (filters?.roleId) {
+      query += ' JOIN user_roles ur ON u.id = ur.user_id';
+      conditions.push('ur.role_id = ?');
+      params.push(filters.roleId);
+    }
+    // A subquery rather than a join, so a person in two units of the scope is
+    // listed once; and an empty scope matches nobody (see AccessPolicy).
+    const scope = memberCondition('u.id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.managerId !== undefined) {
+      conditions.push(MANAGED_BY);
+      params.push(filters.managerId);
+    }
+    if (filters?.isActive !== undefined) {
+      conditions.push('u.is_active = ?');
+      params.push(filters.isActive ? 1 : 0);
+    }
+    if (filters?.search) {
+      conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
+      const searchPattern = `%${filters.search}%`;
+      params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+    }
+    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+    // `u.id` breaks name ties: without a total order MySQL may return the
+    // same row on two pages and skip another.
+    query += ' ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC';
+    query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    if (!pagination) assertNotCut(rows, 'users');
+    return rows.map((row: any) => ({
+      id: row.id,
+      email: row.email,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      employeeId: row.employee_id,
+      phone: row.phone,
+      position: row.position ?? undefined,
+      hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : null,
+      isActive: Boolean(row.is_active),
+      lastLogin: row.last_login,
+      department: row.department_name ?? undefined,
+      departmentIds: row.department_ids?.split(',').map(Number) ?? [],
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      erasedAt: row.erased_at ?? undefined
+    }));
   }
 
   async countUsers(filters?: {
@@ -315,50 +299,45 @@ export class UserService {
     orgUnitIds?: number[];
     managerId?: number;
   }): Promise<number> {
-    try {
-      let query = 'SELECT COUNT(DISTINCT u.id) AS total FROM users u';
-      const conditions: string[] = [];
-      const params: SqlParam[] = [];
-      if (filters?.departmentId) {
-        query += ' JOIN user_departments ud ON u.id = ud.user_id';
-        conditions.push('ud.department_id = ?');
-        params.push(filters.departmentId);
-      }
-      if (filters?.departmentName) {
-        query += filters?.departmentId ? '' : ' JOIN user_departments ud ON u.id = ud.user_id';
-        query += ' JOIN departments dept_f ON ud.department_id = dept_f.id';
-        conditions.push('dept_f.name = ?');
-        params.push(filters.departmentName);
-      }
-      if (filters?.roleId) {
-        query += ' JOIN user_roles ur ON u.id = ur.user_id';
-        conditions.push('ur.role_id = ?');
-        params.push(filters.roleId);
-      }
-      // A subquery rather than a join, so a person in two units of the scope is
-      // listed once; and an empty scope matches nobody (see AccessPolicy).
-      const scope = memberCondition('u.id', filters?.orgUnitIds);
-      if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
-      if (filters?.managerId !== undefined) {
-        conditions.push(MANAGED_BY);
-        params.push(filters.managerId);
-      }
-      if (filters?.isActive !== undefined) {
-        conditions.push('u.is_active = ?');
-        params.push(filters.isActive ? 1 : 0);
-      }
-      if (filters?.search) {
-        conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
-        const searchPattern = `%${filters.search}%`;
-        params.push(searchPattern, searchPattern, searchPattern, searchPattern);
-      }
-      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
-      const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
-      return Number(rows[0]?.total ?? 0);
-    } catch (error) {
-      logger.error('Failed to count users:', error);
-      throw error;
+    let query = 'SELECT COUNT(DISTINCT u.id) AS total FROM users u';
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
+    if (filters?.departmentId) {
+      query += ' JOIN user_departments ud ON u.id = ud.user_id';
+      conditions.push('ud.department_id = ?');
+      params.push(filters.departmentId);
     }
+    if (filters?.departmentName) {
+      query += filters?.departmentId ? '' : ' JOIN user_departments ud ON u.id = ud.user_id';
+      query += ' JOIN departments dept_f ON ud.department_id = dept_f.id';
+      conditions.push('dept_f.name = ?');
+      params.push(filters.departmentName);
+    }
+    if (filters?.roleId) {
+      query += ' JOIN user_roles ur ON u.id = ur.user_id';
+      conditions.push('ur.role_id = ?');
+      params.push(filters.roleId);
+    }
+    // A subquery rather than a join, so a person in two units of the scope is
+    // listed once; and an empty scope matches nobody (see AccessPolicy).
+    const scope = memberCondition('u.id', filters?.orgUnitIds);
+    if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+    if (filters?.managerId !== undefined) {
+      conditions.push(MANAGED_BY);
+      params.push(filters.managerId);
+    }
+    if (filters?.isActive !== undefined) {
+      conditions.push('u.is_active = ?');
+      params.push(filters.isActive ? 1 : 0);
+    }
+    if (filters?.search) {
+      conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
+      const searchPattern = `%${filters.search}%`;
+      params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+    }
+    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+    const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
+    return Number(rows[0]?.total ?? 0);
   }
 
   async updateUser(id: number, userData: UpdateUserRequest, actor?: Actor): Promise<User> {
@@ -488,7 +467,6 @@ export class UserService {
         if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
           throw new ConflictError('Email or employee ID already exists');
         }
-        logger.error('Failed to update user:', error);
         throw error;
       }
     });
@@ -539,7 +517,6 @@ export class UserService {
         return true;
       } catch (error) {
         await connection.rollback();
-        logger.error('Failed to delete user:', error);
         throw error;
       }
     });
@@ -574,27 +551,16 @@ export class UserService {
   }
 
   private async getUserPasswordHash(userId: number): Promise<string | null> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT password_hash FROM users WHERE id = ? LIMIT 1',
-        [userId]
-      );
-      return rows.length > 0 ? (rows[0] as any).password_hash : null;
-    } catch (error) {
-      logger.error('Failed to get password hash:', error);
-      return null;
-    }
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT password_hash FROM users WHERE id = ? LIMIT 1',
+      [userId]
+    );
+    return rows[0]?.password_hash ?? null;
   }
 
   async verifyPassword(userId: number, password: string): Promise<boolean> {
-    try {
-      const hash = await this.getUserPasswordHash(userId);
-      if (!hash) return false;
-      return await bcrypt.compare(password, hash);
-    } catch (error) {
-      logger.error('Failed to verify password:', error);
-      return false;
-    }
+    const hash = await this.getUserPasswordHash(userId);
+    return hash !== null && bcrypt.compare(password, hash);
   }
 
   async validatePassword(email: string, password: string): Promise<User | null> {
@@ -620,27 +586,22 @@ export class UserService {
   }
 
   async getUserStatistics(): Promise<{ total: number; active: number; inactive: number; byRole: Array<{ role: string; count: number }> }> {
-    try {
-      const [totalRows] = await this.pool.execute<RowDataPacket[]>('SELECT COUNT(*) as count FROM users');
-      const [activeRows] = await this.pool.execute<RowDataPacket[]>('SELECT COUNT(*) as count FROM users WHERE is_active = 1');
-      // Headcount per role, derived from role assignments (a user may hold
-      // more than one role and therefore count under several role names).
-      const [roleRows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT r.name AS role, COUNT(DISTINCT ur.user_id) AS count
-           FROM roles r
-           LEFT JOIN user_roles ur ON ur.role_id = r.id
-           GROUP BY r.id
-           ORDER BY r.name ASC`
-      );
-      return {
-        total: totalRows[0].count || 0,
-        active: activeRows[0].count || 0,
-        inactive: (totalRows[0].count || 0) - (activeRows[0].count || 0),
-        byRole: roleRows.map((row: any) => ({ role: row.role, count: row.count || 0 }))
-      };
-    } catch (error) {
-      logger.error('Failed to get user statistics:', error);
-      throw error;
-    }
+    const [totalRows] = await this.pool.execute<RowDataPacket[]>('SELECT COUNT(*) as count FROM users');
+    const [activeRows] = await this.pool.execute<RowDataPacket[]>('SELECT COUNT(*) as count FROM users WHERE is_active = 1');
+    // Headcount per role, derived from role assignments (a user may hold
+    // more than one role and therefore count under several role names).
+    const [roleRows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT r.name AS role, COUNT(DISTINCT ur.user_id) AS count
+         FROM roles r
+         LEFT JOIN user_roles ur ON ur.role_id = r.id
+         GROUP BY r.id
+         ORDER BY r.name ASC`
+    );
+    return {
+      total: totalRows[0].count || 0,
+      active: activeRows[0].count || 0,
+      inactive: (totalRows[0].count || 0) - (activeRows[0].count || 0),
+      byRole: roleRows.map((row: any) => ({ role: row.role, count: row.count || 0 }))
+    };
   }
 }
