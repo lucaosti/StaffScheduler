@@ -186,9 +186,8 @@ export type Schedule = z.infer<typeof scheduleSchema>;
  * is the RBAC model (`roles`, plus flattened `permissions`). Anything rendering
  * `user.role` was rendering `undefined`.
  *
- * Backend-only enrichments (`allowedOrgUnitIds`, `delegationScopes`,
- * `departments`, `skills`, `preferences`, …) stay on the backend type, which
- * extends this one.
+ * Backend-only enrichments (`permissionScopes`, `departments`, `skills`,
+ * `preferences`, …) stay on the backend type, which extends this one.
  */
 export const userSchema = z.object({
   id: z.number().int(),
@@ -454,6 +453,28 @@ export const shiftAssignmentSchema = z.object({
 });
 export type ShiftAssignment = z.infer<typeof shiftAssignmentSchema>;
 
+const shiftPersonSchema = z.object({ shiftId: z.number().int(), userId: z.number().int() });
+
+/** A re-plan of a published schedule, waiting for a decision or already decided. */
+export const replanProposalSchema = z.object({
+  id: z.number().int(),
+  scheduleId: z.number().int(),
+  proposedBy: z.number().int().nullable(),
+  status: z.enum(['pending', 'applied', 'rejected', 'superseded']),
+  engine: z.string(),
+  payload: z.object({
+    /** The whole solved plan, not only what it changes. */
+    assignments: z.array(shiftPersonSchema),
+    brokenCommitments: z.array(shiftPersonSchema),
+    keptCommitments: z.number().int(),
+    totalShifts: z.number().int(),
+  }),
+  decidedBy: z.number().int().nullable(),
+  decisionReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type ReplanProposal = z.infer<typeof replanProposalSchema>;
+
 /** A skill a person holds; `id` is the skill's, level 1 is the lowest and 5 the highest. */
 export const employeeSkillSchema = z.object({
   id: z.number().int(),
@@ -480,6 +501,15 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
   ),
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
+
+/** A person who can still be put on a shift. */
+export const availableEmployeeSchema = z.object({
+  userId: z.number().int(),
+  firstName: z.string(),
+  lastName: z.string(),
+  email: z.string(),
+});
+export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
 
 /** What a generation run did, and how good its schedule is. */
 export const generationResultSchema = z.object({

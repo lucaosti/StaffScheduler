@@ -25,6 +25,7 @@
  */
 
 import { ApiResponse, LoginRequest, LoginResponse, User } from '../types';
+import type { paths } from '../api/schema';
 import { apiClient, setSessionRefresher } from '../api/client';
 import { API_BASE_URL, ApiError, getAuthHeaders } from './apiUtils';
 import {
@@ -35,6 +36,11 @@ import {
   isNativePlatform,
   storeTokens,
 } from './mobileAuthStorage';
+
+type PasswordResetRequestBody =
+  paths['/auth/password-reset/request']['post']['requestBody']['content']['application/json'];
+type PasswordResetConfirmBody =
+  paths['/auth/password-reset/confirm']['post']['requestBody']['content']['application/json'];
 
 /** `X-Client-Type: mobile` when running inside Capacitor; no extra headers otherwise. */
 const clientTypeHeaders = (): Record<string, string> | undefined =>
@@ -65,6 +71,18 @@ export const login = async (credentials: LoginRequest): Promise<ApiResponse<Logi
   if (response.success && response.data) await persistMobileTokens(response.data);
   return response;
 };
+
+/** Succeeds whether or not the address has an account; the server never says. */
+export const requestPasswordReset = (
+  body: PasswordResetRequestBody
+): Promise<ApiResponse<null>> =>
+  apiClient.post<null, '/auth/password-reset/request'>('/auth/password-reset/request', body);
+
+/** Spends the token of a reset or invitation link. */
+export const setPasswordWithToken = (
+  body: PasswordResetConfirmBody
+): Promise<ApiResponse<null>> =>
+  apiClient.post<null, '/auth/password-reset/confirm'>('/auth/password-reset/confirm', body);
 
 export const verifyToken = (): Promise<ApiResponse<User>> =>
   apiClient.get<User, '/auth/verify'>('/auth/verify');

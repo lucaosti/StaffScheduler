@@ -124,8 +124,8 @@ describe('cacheStore — Redis backend', () => {
 
   it('blacklists via SET with a native expiry and checks via EXISTS', async () => {
     redisMock.set.mockResolvedValue('OK');
-    await blacklistJti('jti-x', 5000);
-    expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-x', '1', 'EX', 5);
+    await blacklistJti('jti-x', 1500);
+    expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-x', '1', 'PX', 1500);
 
     redisMock.exists.mockResolvedValue(1);
     await expect(isJtiBlacklisted('jti-x')).resolves.toBe(true);
@@ -187,7 +187,7 @@ describe('cacheStore — Redis backend', () => {
       redisMock.del.mockResolvedValue(1);
       await blacklistJti('jti-bypass', 5000);
       await invalidateAuthContext(12);
-      expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-bypass', '1', 'EX', 5);
+      expect(redisMock.set).toHaveBeenCalledWith('jti:blacklist:jti-bypass', '1', 'PX', 5000);
       expect(redisMock.del).toHaveBeenCalledWith('auth:ctx:12');
     } finally {
       requestPathBypassed = false;

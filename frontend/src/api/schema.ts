@@ -46,14 +46,16 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        changeType: string;
+                        /** @enum {string} */
+                        changeType: "TimeOff.Request" | "Loan.Request" | "ShiftSwap.Request" | "Policy.Exception";
                         description?: string;
                         steps: {
                             stepOrder: number;
                             /** @enum {string} */
-                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
+                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "unit_structure" | "company_role" | "company_user" | "responsibility_rule";
                             approverRoleId?: number | null;
                             approverUserId?: number | null;
+                            approverPermissionCode?: string | null;
                             autoApproveForOwner?: boolean;
                             escalateAfterHours?: number | null;
                         }[];
@@ -142,9 +144,10 @@ export interface paths {
                         steps?: {
                             stepOrder: number;
                             /** @enum {string} */
-                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "company_role" | "company_user";
+                            approverScope: "policy_owner" | "unit_manager" | "unit_manager_chain" | "unit_structure" | "company_role" | "company_user" | "responsibility_rule";
                             approverRoleId?: number | null;
                             approverUserId?: number | null;
+                            approverPermissionCode?: string | null;
                             autoApproveForOwner?: boolean;
                             escalateAfterHours?: number | null;
                         }[];
@@ -477,6 +480,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -497,7 +501,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns users in the shift's department who have no conflicting assignment.
+         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.
          */
         get: {
             parameters: {
@@ -515,7 +519,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["AvailableEmployee"][];
+                        };
+                    };
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
@@ -596,7 +605,10 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
-        /** Update assignment status or notes */
+        /**
+         * Update assignment notes
+         * @description The status changes only through `confirm`, `decline` and `complete`; sending one is refused.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -609,8 +621,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        /** @enum {string} */
-                        status?: "pending" | "confirmed" | "completed" | "cancelled";
                         notes?: string;
                         reason?: string;
                     };
@@ -756,15 +766,16 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Assignment is not confirmed. */
-                400: {
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description Assignment is neither confirmed nor completed. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
@@ -804,15 +815,16 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
                 /** @description Not in pending status. */
-                400: {
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
@@ -854,6 +866,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description Not in pending or confirmed status. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         trace?: never;
@@ -1471,6 +1490,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a password-reset email
+         * @description Emails a one-time link to the address if it belongs to an active account. The answer is the same whether or not it does, and when email is not configured (see `passwordResetAvailable` on `GET /system/info`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Request received. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                /** @description Throttled per client address and, for a request, per email address. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a password with a one-time link
+         * @description Sets the password behind the link of a reset or an invitation, uses the link up and ends every session of the account. An invalid, expired, replaced or used token, and one of a deactivated account, all answer the same 400. Does not sign in.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        token: string;
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password set. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                /** @description Throttled per client address. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -2000,7 +2123,7 @@ export interface paths {
         };
         /**
          * Understaffed shifts and aging pending approvals
-         * @description A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Visibility mirrors the rest of the app — without `report.read`, understaffed shifts are limited to the org units the caller belongs to; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.
+         * @description A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Understaffed shifts are limited to the org units the caller holds `report.read` for, or belongs to when they do not hold it; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.
          */
         get: {
             parameters: {
@@ -2038,7 +2161,7 @@ export interface paths {
         };
         /**
          * Aggregated dashboard statistics
-         * @description Aggregate counters for the landing dashboard. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`.
+         * @description Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`.
          */
         get: {
             parameters: {
@@ -2114,6 +2237,7 @@ export interface paths {
                     "application/json": {
                         delegateeId: number;
                         permissionCodes: string[];
+                        /** Format: date-time */
                         expiresAt: string;
                         scopeOrgUnitId?: number | null;
                         justification?: string | null;
@@ -2237,7 +2361,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List departments */
+        /**
+         * List departments
+         * @description The departments of the org units the caller manages, and the ones they head or belong to. `settings.manage` lists every department in its scope.
+         */
         get: {
             parameters: {
                 query?: {
@@ -2623,6 +2750,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -2726,7 +2854,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped.
+         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -2739,7 +2867,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         vcf: string;
-                        defaultPassword: string;
+                        orgUnitId: number;
+                        defaultPassword?: string;
+                        sendInvitation?: boolean;
                     };
                 };
             };
@@ -2751,6 +2881,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -2825,6 +2956,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -2864,7 +2996,7 @@ export interface paths {
                     "application/json": {
                         fields: {
                             key: string;
-                            value: unknown;
+                            value: string;
                         }[];
                     };
                 };
@@ -2959,6 +3091,7 @@ export interface paths {
                         "text/vcard": string;
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -3001,6 +3134,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -3053,7 +3187,7 @@ export interface paths {
         put?: never;
         /**
          * Create employee profile
-         * @description Creates the employee record for an existing user. Requires `employee.manage`.
+         * @description Creates the employee record for an existing user. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.
          */
         post: {
             parameters: {
@@ -3067,7 +3201,8 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email: string;
-                        password: string;
+                        password?: string;
+                        sendInvitation?: boolean;
                         firstName: string;
                         lastName: string;
                         roleIds?: number[];
@@ -3076,6 +3211,7 @@ export interface paths {
                         position?: string;
                         hourlyRate?: number;
                         departmentIds?: number[];
+                        orgUnitId?: number;
                         skillIds?: number[];
                     };
                 };
@@ -3492,7 +3628,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import employees from CSV/JSON
-         * @description Admin only. Idempotent by email — existing employees are updated.
+         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -3505,7 +3641,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         csv: string;
-                        defaultPassword: string;
+                        orgUnitId: number;
+                        defaultPassword?: string;
+                        sendInvitation?: boolean;
                     };
                 };
             };
@@ -3517,6 +3655,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -3538,7 +3677,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import shifts
-         * @description Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written.
+         * @description Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`.
          */
         post: {
             parameters: {
@@ -3562,6 +3701,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -3591,6 +3731,44 @@ export interface paths {
             requestBody?: never;
             responses: {
                 /** @description Module list with enabled/disabled state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modules/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the codes of the modules that are on for the caller
+         * @description Any signed-in user. The caller's organization override wins over the global switch.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Module codes. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3918,6 +4096,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -4012,6 +4191,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -4083,6 +4263,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -4128,6 +4309,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -4219,6 +4401,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -4320,7 +4503,9 @@ export interface paths {
                         userId: number;
                         fromOrgUnitId: number;
                         toOrgUnitId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         reason?: string;
                     };
@@ -4542,6 +4727,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -4651,6 +4837,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         post?: never;
@@ -4849,7 +5036,7 @@ export interface paths {
         };
         /**
          * Chain of superiors for a user
-         * @description Walks up from the target user's primary org unit to the root, resolving each unit's manager. Open to any authenticated user, same visibility as the rest of the org tree.
+         * @description Walks up from the target user's primary org unit to the root, resolving each unit's manager. Reading someone else's requires `org_unit.read` over a unit they belong to; reading your own needs nothing beyond being authenticated.
          */
         get: {
             parameters: {
@@ -4871,6 +5058,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -5123,7 +5312,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger a payroll export
-         * @description Queues a payroll export job for the given pay period; PayrollExportWorker delivers it asynchronously to the provider, with retry.
+         * @description Queues an export of the hours in the attendance periods closed inside the range; PayrollExportWorker delivers it asynchronously to the provider, with retry.
          */
         post: {
             parameters: {
@@ -5135,7 +5324,9 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         provider?: string;
                     };
@@ -5150,6 +5341,13 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description No closed attendance period with hours in this range. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -5262,6 +5460,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -5318,6 +5523,7 @@ export interface paths {
                         policyId: number;
                         targetType: string;
                         targetId: number;
+                        userId: number;
                         reason?: string | null;
                     };
                 };
@@ -5331,6 +5537,8 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 /** @description No approver can be found. */
                 409: {
                     headers: {
@@ -5488,7 +5696,7 @@ export interface paths {
         put?: never;
         /**
          * Validate assignment against policies
-         * @description Dry-runs policy checks without creating an assignment. Returns violations.
+         * @description Dry-runs policy checks without creating an assignment. Returns violations. Requires `assignment.manage` over the shift and the person.
          */
         post: {
             parameters: {
@@ -5514,6 +5722,8 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -5584,6 +5794,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description Nothing would enforce the policy: unknown key, working-time key outside the global scope, or missing scopeId. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -5761,11 +5978,9 @@ export interface paths {
         /** Labour cost by department */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5846,11 +6061,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5891,11 +6104,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -5933,11 +6144,9 @@ export interface paths {
         /** Hours worked report */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -6326,11 +6535,19 @@ export interface paths {
             };
             responses: {
                 /** @description Role granted. */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: {
+                                /** @description Number of users who received the role. */
+                                assigned?: number;
+                            };
+                        };
+                    };
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
@@ -6451,6 +6668,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -6549,7 +6767,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         departmentId: number;
                         templateIds?: number[];
@@ -6569,6 +6789,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 /** @description Overlapping schedule exists for this department and date range. */
                 409: {
                     headers: {
@@ -6691,7 +6912,7 @@ export interface paths {
         };
         /**
          * Update schedule
-         * @description Updates name, dates, notes, or status. Requires `schedule.manage`. Archived schedules cannot be modified.
+         * @description Updates name, dates or notes. The status changes only through `publish` and `archive`; sending one is refused. Requires `schedule.manage`. Archived schedules cannot be modified.
          */
         put: {
             parameters: {
@@ -6706,10 +6927,10 @@ export interface paths {
                 content: {
                     "application/json": {
                         name?: string;
+                        /** Format: date */
                         startDate?: string;
+                        /** Format: date */
                         endDate?: string;
-                        /** @enum {string} */
-                        status?: "draft" | "published" | "archived";
                         departmentId?: number;
                         notes?: string;
                         previousScheduleId?: number | null;
@@ -6728,6 +6949,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or does not end after it starts, or the previous schedule is not usable (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -6808,6 +7036,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Not a draft or published schedule, or some of its assignments are still pending. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         trace?: never;
@@ -6838,7 +7073,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                     };
                 };
@@ -6854,6 +7091,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The new period overlaps another draft or published schedule of the department, or does not end after it starts (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -6892,7 +7136,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["GenerationResult"];
+                        "application/json": {
+                            success?: boolean;
+                            data?: components["schemas"]["GenerationResult"];
+                        };
                     };
                 };
                 /** @description Optimization queued; poll the optimization endpoint for status. */
@@ -7179,16 +7426,17 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description No shifts or wrong status. */
-                400: {
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule has no shifts or is not a draft. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
-                404: components["responses"]["NotFound"];
             };
         };
         trace?: never;
@@ -7262,7 +7510,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         templateId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         daysOfWeek: number[];
                     };
@@ -8162,6 +8412,7 @@ export interface paths {
                     "application/json": {
                         scheduleId: number;
                         departmentId: number;
+                        /** Format: date */
                         date: string;
                         startTime: string;
                         endTime: string;
@@ -8488,6 +8739,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
             };
@@ -8505,6 +8757,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** Format: date */
                         date?: string;
                         startTime?: string;
                         endTime?: string;
@@ -8613,6 +8866,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -8766,6 +9021,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -9034,7 +9290,7 @@ export interface paths {
         };
         /**
          * Runtime metadata
-         * @description Returns mode (production | demo | development), version, and active modules. No authentication required.
+         * @description Returns `mode` (production | demo | development) and `passwordResetAvailable`, whether this deployment can email a password-reset link. No authentication required.
          */
         get: {
             parameters: {
@@ -9112,7 +9368,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         userId?: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         /** @enum {string} */
                         type?: "vacation" | "sick" | "personal" | "other";
@@ -9480,6 +9738,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/attendance/timesheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hours worked per person of an org unit
+         * @description Requires `attendance.read`. Counts approved records: total, ordinary, overtime, night and Sunday hours. A closed period answers with the hours stored when it was closed.
+         */
+        get: {
+            parameters: {
+                query: {
+                    orgUnitId: number;
+                    startDate: string;
+                    endDate: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Hours per person and the number of records still pending. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attendance/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List closed attendance periods
+         * @description Requires `attendance.read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Closed periods, newest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Close an attendance period
+         * @description Requires `attendance.approve`. Stores the hours of the people of the unit; their records of those days can no longer be corrected.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        orgUnitId: number;
+                        /** Format: date */
+                        startDate: string;
+                        /** Format: date */
+                        endDate: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Period closed. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The period overlaps a closed one, has pending records, or the unit has no people. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attendance/periods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Reopen a closed attendance period
+         * @description Requires `attendance.approve`. The stored hours are kept in the audit log.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Period reopened. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attendance/periods/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the hours of a closed attendance period as CSV
+         * @description Requires `attendance.read`. One row per person with the hours by category. Audited.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    format?: "csv" | "xlsx";
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The matching rows as a UTF-8 CSV attachment (BOM included, CRLF line endings). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/attendance/{id}": {
         parameters: {
             query?: never;
@@ -9629,6 +10104,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/attendance/{id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct the times of an attendance record
+         * @description Requires `attendance.approve`. The record becomes pending again; the old times and the reason are kept in the audit log.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        clockIn: string;
+                        /** Format: date-time */
+                        clockOut: string;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Corrected. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The times overlap another record of the same person, or the days are in a closed period. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-off/{id}/reject": {
         parameters: {
             query?: never;
@@ -9691,7 +10226,7 @@ export interface paths {
         };
         /**
          * List users
-         * @description Returns the user directory. Callers holding `user.read_all` get the complete, unscoped list; everyone else receives only users in departments they manage.
+         * @description Returns the user directory. Callers holding `user.read_all` get every user in that permission's scope; everyone else receives only users in departments they manage, within the scope of `user.read`.
          */
         get: {
             parameters: {
@@ -9728,7 +10263,7 @@ export interface paths {
         put?: never;
         /**
          * Create user
-         * @description Creates a new user account. Requires admin permissions.
+         * @description Creates a new user account. Requires admin permissions. Exactly one of `password` and `sendInvitation: true` is required. An invitation answers `data.invitationLink`: `null` when it was emailed, otherwise the one-time link to hand over.
          */
         post: {
             parameters: {
@@ -9742,7 +10277,8 @@ export interface paths {
                     "application/json": {
                         /** Format: email */
                         email: string;
-                        password: string;
+                        password?: string;
+                        sendInvitation?: boolean;
                         firstName: string;
                         lastName: string;
                         roleIds?: number[];
@@ -9751,6 +10287,7 @@ export interface paths {
                         position?: string;
                         hourlyRate?: number;
                         departmentIds?: number[];
+                        orgUnitId?: number;
                         skillIds?: number[];
                     };
                 };
@@ -9883,6 +10420,56 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite a user to choose a password
+         * @description Sends a new invitation to an active account that has never signed in; any earlier link stops working. `data.invitationLink` is `null` when it was emailed, otherwise the one-time link to hand over. Requires `user.manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitation sent, or link returned. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The account is deactivated or has already signed in (`CONFLICT`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10575,6 +11162,7 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -10629,6 +11217,7 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -10855,6 +11444,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         contractId: number;
+                        /** Format: date */
                         effectiveFrom: string;
                         effectiveTo?: string | null;
                     };
@@ -11358,11 +11948,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -11407,11 +11995,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -11911,6 +12497,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -12426,7 +13013,7 @@ export interface paths {
         put?: never;
         /**
          * Batch-create employees
-         * @description Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`.
+         * @description Creates up to 200 employees in one request. Unlike a transactional import, one row's failure does not affect the others: the response reports one outcome per input row (`results[]`, index-correlated), so a high-volume integration can retry only the rows that failed. Requires `employee.manage`. Exactly one of `password` and `sendInvitation: true` is required per employee; an invited one carries `invitationLink`, as on `POST /employees`.
          */
         post: {
             parameters: {
@@ -12441,7 +13028,8 @@ export interface paths {
                         employees: {
                             /** Format: email */
                             email: string;
-                            password: string;
+                            password?: string;
+                            sendInvitation?: boolean;
                             firstName: string;
                             lastName: string;
                             roleIds?: number[];
@@ -12450,6 +13038,7 @@ export interface paths {
                             position?: string;
                             hourlyRate?: number;
                             departmentIds?: number[];
+                            orgUnitId?: number;
                             skillIds?: number[];
                         }[];
                     };
@@ -12855,6 +13444,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 /** @description Not found, or belongs to a different organization. */
@@ -12970,7 +13560,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         departmentId: number;
+                        /** Format: date */
                         startDate: string;
+                        /** Format: date */
                         endDate: string;
                         targetAmount: number;
                     };
@@ -13122,11 +13714,13 @@ export interface components {
                 message: string;
                 /** @description Present on INTERNAL_ERROR (500): the request id, also sent as the X-Request-Id header, under which the fault's details are logged. The message of a 500 is always generic; quote this id to find the cause. */
                 requestId?: string;
-                /** @description Field-level validation errors (present on VALIDATION_ERROR, with `field`), or every rule a refused assignment broke (present on COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`). */
+                /** @description Field-level validation errors (VALIDATION_ERROR, with `field`), the rejected rows of a file (IMPORT_INVALID), or every rule a refused assignment broke (COMPLIANCE_* and POLICY_* 409s, with the rule's `code` or `policyKey`). */
                 details?: {
                     field?: string;
                     code?: string;
                     message?: string;
+                    /** @description Row number in the imported file. */
+                    row?: number;
                 }[];
             };
         };
@@ -13493,6 +14087,12 @@ export interface components {
             }[];
             degraded: boolean;
             degradedReason?: string;
+        };
+        AvailableEmployee: {
+            userId: number;
+            firstName: string;
+            lastName: string;
+            email: string;
         };
     };
     responses: {

@@ -13,12 +13,6 @@
  * write then absorbs an employee already assigned, since re-assigning them
  * is a no-op, not an error.
  *
- * `getDepartmentsForUser` (member of) and `getDepartmentsByManager` (manages)
- * are deliberately separate queries rather than one parameterized by role:
- * they answer different questions and return different columns, and
- * collapsing them would make the caller branch on which fields are
- * meaningful instead of the service doing it once.
- *
  * @author Luca Ostinelli
  */
 
@@ -30,7 +24,7 @@ import {
   CreateDepartmentRequest, 
   UpdateDepartmentRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
-import { visibleSchedule } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 /**
  * DepartmentService Class
@@ -173,10 +167,13 @@ export class DepartmentService {
   /**
    * Retrieves all departments with optional filtering
    * 
-   * @param filters - Optional filters for active status and search
+   * @param filters - Optional filters; `visibleTo` keeps the departments of
+   *   those org units and the ones that person heads or belongs to
    * @returns Promise resolving to array of departments
    */
   async getAllDepartments(filters?: {
+    id?: number;
+    visibleTo?: { userId: number; orgUnitIds: number[] };
     isActive?: boolean;
     search?: string;
   }): Promise<Department[]> {
@@ -195,6 +192,18 @@ export class DepartmentService {
 
       const conditions: string[] = [];
       const params: SqlParam[] = [];
+
+      if (filters?.id !== undefined) {
+        conditions.push('d.id = ?');
+        params.push(filters.id);
+      }
+
+      if (filters?.visibleTo) {
+        const { userId, orgUnitIds } = filters.visibleTo;
+        const units = unitCondition('d.org_unit_id', orgUnitIds)!;
+        conditions.push(`(${units.sql} OR d.manager_id = ? OR d.id IN (SELECT department_id FROM user_departments WHERE user_id = ?))`);
+        params.push(...units.params, userId, userId);
+      }
 
       if (filters?.isActive !== undefined) {
         conditions.push('d.is_active = ?');
@@ -562,44 +571,6 @@ export class DepartmentService {
       }));
     } catch (error) {
       logger.error('Failed to get departments by manager:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Gets all departments for a specific user
-   * 
-   * @param userId - User ID
-   * @returns Promise resolving to array of departments
-   */
-  async getDepartmentsForUser(userId: number): Promise<Department[]> {
-    try {
-      const [rows] = await this.pool.execute<RowDataPacket[]>(
-        `SELECT 
-          d.id,
-          d.name,
-          d.description,
-          d.manager_id AS managerId,
-          d.org_unit_id AS orgUnitId,
-          d.is_active AS isActive,
-          d.created_at AS createdAt,
-          d.updated_at AS updatedAt,
-          COUNT(DISTINCT ud.user_id) AS employeeCount,
-          CONCAT(u.first_name, ' ', u.last_name) AS managerName
-        FROM departments d
-        INNER JOIN user_departments ud2 ON d.id = ud2.department_id
-        LEFT JOIN user_departments ud ON d.id = ud.department_id
-        LEFT JOIN users u ON d.manager_id = u.id
-        WHERE ud2.user_id = ?
-        GROUP BY d.id
-        ORDER BY d.name
-        LIMIT 1000`, // Bounded at 1000.
-        [userId]
-      );
-
-      return rows as Department[];
-    } catch (error) {
-      logger.error('Error getting departments for user:', error);
       throw error;
     }
   }

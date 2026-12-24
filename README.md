@@ -90,13 +90,17 @@ Constraints, objective levels and the fallback rules are in
 
 ### Attendance
 
-Employees clock in and out, a manager approves or rejects each record, and the
-records can be exported.
+Employees clock in and out, and a manager corrects, approves or rejects each
+record. A timesheet shows the hours per person of an org unit: ordinary,
+overtime, night and Sunday. A manager closes a period to lock its hours, and the
+records and the hours of a closed period can be exported.
 
 ### Security and access control
 
 - A short-lived access token and a rotating refresh token in httpOnly cookies,
   with reuse detection and revocation on the server.
+- Invitations and password reset through one-time links, sent by email or,
+  without email, handed over by the administrator.
 - Two-factor authentication with TOTP and recovery codes, passkeys (WebAuthn)
   or one-time codes by email.
 - Configurable roles and permission codes, resolved from the database and
@@ -123,7 +127,8 @@ are API only.
 ### Optional modules
 
 An administrator turns a module on in Settings → Modules, for everyone or for
-one organization. While it is off, its API routes answer 404.
+one organization. While it is off, its pages are hidden and its API routes
+answer 404.
 
 | Module | What it adds | State |
 |---|---|---|
@@ -134,7 +139,7 @@ one organization. While it is off, its API routes answer 404.
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
 | Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has open defects ([#826](https://github.com/lucaosti/StaffScheduler/issues/826), [#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
@@ -177,6 +182,10 @@ The production stack needs only Docker with Compose v2.
    ```bash
    cp .env.example .env
    ```
+
+   Set `TZ` to the time zone of your organization, for example `Europe/Rome`.
+   Shift times and the current day follow it, so set it before the first use
+   ([what a later change does](./DOCUMENTATION.md#time-zone)).
 
    Set `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`
    and `GRAFANA_ADMIN_PASSWORD` to random values, for example from
@@ -387,8 +396,9 @@ docker compose --profile backup up -d   # plus scheduled backups only
 
 Compose reads the root `.env` (start from [`.env.example`](./.env.example)) and
 refuses to start without `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `JWT_SECRET`
-and `GRAFANA_ADMIN_PASSWORD`, whichever profiles are active. phpMyAdmin and
-Grafana listen on `127.0.0.1` only.
+and `GRAFANA_ADMIN_PASSWORD`, whichever profiles are active. It passes on only
+the variables listed in `.env.example`; any other has no effect on the
+containers. phpMyAdmin and Grafana listen on `127.0.0.1` only.
 
 ## Configuration
 
@@ -410,6 +420,7 @@ Defaults worth knowing:
 |---|---|---|
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | session length; the refresh token rotates on every use |
+| `PASSWORD_RESET_TTL` / `INVITATION_TTL` | `1h` / `7d` | how long a password-reset and an invitation link work |
 | `OPTIMIZATION_ENGINE` | `or-tools` | `or-tools` or `greedy` |
 | `ESCALATION_INTERVAL_MS` | `300000` | how often overdue approval steps are escalated; `0` turns the worker off |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `60000` / `200` | per-caller request budget |

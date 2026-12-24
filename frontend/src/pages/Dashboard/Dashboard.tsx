@@ -187,11 +187,9 @@ const Dashboard: React.FC = () => {
                   </div>
                   <div className="flex-grow-1 ms-3">
                     <h6 className="card-title text-muted mb-1">{t('dashboard.stats.pendingApprovals')}</h6>
-                    {/* The caller's own queue (#894). `stats.pendingApprovals`
-                        is organisation-wide: it read 248 to a manager whose
-                        queue was empty. The attention items carry the count of
-                        what this caller can decide; until they load, a dash
-                        rather than a number that may be wrong. */}
+                    {/* The caller's own queue (#894), from the attention items:
+                        until they load, a dash rather than a number that may
+                        be wrong. */}
                     <h3 className="mb-0">
                       {attention
                         ? attention.pendingApprovalsAging.count

@@ -42,6 +42,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { apiClient } from '../api/client';
 import { navigateBrowser } from '../utils/navigateBrowser';
 import { isNativePlatform } from './mobileAuthStorage';
+import { listEnabledModules } from './moduleService';
 
 const NOTIFICATIONS_PATH = '/notifications';
 
@@ -79,9 +80,10 @@ export function resetNativePushListeners(): void {
 export const registerForNativePush = async (): Promise<void> => {
   if (!isNativePlatform() || !isNativePushEnabled()) return;
 
-  attachListeners();
-
   try {
+    // With the module off the server has no route for the token.
+    if (!(await listEnabledModules()).data?.includes('integrations')) return;
+    attachListeners();
     const permission = await PushNotifications.requestPermissions();
     if (permission.receive !== 'granted') return;
     await PushNotifications.register();

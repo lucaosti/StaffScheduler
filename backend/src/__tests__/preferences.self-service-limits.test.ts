@@ -33,7 +33,7 @@ jest.mock('../services/PreferencesService', () => ({
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
-    (req as unknown as { user: unknown }).user = { id: 7, permissions: ['preferences.manage'] };
+    (req as unknown as { user: unknown }).user = { id: 7, ...require('./helpers/permissions').orgWide(['preferences.manage']) };
     next();
   },
   requirePermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),

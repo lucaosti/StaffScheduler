@@ -8,11 +8,14 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Policy, PolicyExceptionRequest } from '../../services/policyService';
 import EmptyState from '../../components/EmptyState';
+import PersonOptions from '../../components/PersonOptions';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 
 interface ExceptionFormState {
   policyId: string;
   targetType: string;
   targetId: string;
+  userId: string;
   reason: string;
 }
 
@@ -21,6 +24,7 @@ interface Props {
   policies: Policy[];
   busy: boolean;
   canDecide: boolean;
+  canNameOthers: boolean;
   currentUserId: string | number | undefined;
   exceptionForm: ExceptionFormState;
   onFormChange: (v: ExceptionFormState) => void;
@@ -30,11 +34,18 @@ interface Props {
   onCancel: (id: number) => void;
 }
 
+/** A component of its own so that only callers who may name others load the list. */
+const OtherPeople: React.FC<Pick<Props, 'currentUserId'>> = ({ currentUserId }) => {
+  const people = usePeopleQuery().data ?? [];
+  return <PersonOptions people={people.filter((p) => String(p.id) !== String(currentUserId))} />;
+};
+
 const ExceptionList: React.FC<Props> = ({
   exceptions,
   policies,
   busy,
   canDecide,
+  canNameOthers,
   currentUserId,
   exceptionForm,
   onFormChange,
@@ -69,7 +80,18 @@ const ExceptionList: React.FC<Props> = ({
             ))}
           </select>
         </div>
-        <div className="col-md-3">
+        <div className="col-md-2">
+          <select
+            className="form-select"
+            aria-label={t('policies.exceptions.columns.person')}
+            value={exceptionForm.userId}
+            onChange={(e) => onFormChange({ ...exceptionForm, userId: e.target.value })}
+          >
+            <option value="">{t('policies.exceptions.form.myself')}</option>
+            {canNameOthers && <OtherPeople currentUserId={currentUserId} />}
+          </select>
+        </div>
+        <div className="col-md-2">
           <input
             className="form-control"
             placeholder={t('policies.exceptions.form.targetTypePlaceholder')}
@@ -88,7 +110,7 @@ const ExceptionList: React.FC<Props> = ({
             required
           />
         </div>
-        <div className="col-md-3">
+        <div className="col-md-2">
           <input
             className="form-control"
             placeholder={t('policies.exceptions.form.reasonPlaceholder')}
@@ -115,6 +137,7 @@ const ExceptionList: React.FC<Props> = ({
             <tr>
               <th scope="col">{t('policies.exceptions.columns.policy')}</th>
               <th scope="col">{t('policies.exceptions.columns.target')}</th>
+              <th scope="col">{t('policies.exceptions.columns.person')}</th>
               <th scope="col">{t('policies.exceptions.columns.requestedBy')}</th>
               <th scope="col">{t('policies.exceptions.columns.status')}</th>
               <th scope="col" className="text-end">{t('policies.exceptions.columns.actions')}</th>
@@ -127,6 +150,7 @@ const ExceptionList: React.FC<Props> = ({
                 <td>
                   {e.targetType}#{e.targetId}
                 </td>
+                <td>{e.userId}</td>
                 <td>{e.requestedByUserId}</td>
                 <td>
                   <span

@@ -97,6 +97,7 @@ declare module 'express-serve-static-core' {
 interface JWTPayload {
   userId: string;
   jti?: string;
+  tokenVersion?: number;
   iat?: number;
   exp?: number;
 }
@@ -173,15 +174,16 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       });
     }
 
-    if (decodedToken.jti && (await isJtiBlacklisted(decodedToken.jti))) {
-      return res.status(401).json({
+    const rejectRevoked = () =>
+      res.status(401).json({
         success: false,
         error: {
           code: 'TOKEN_REVOKED',
           message: 'Token has been revoked'
         }
       });
-    }
+
+    if (decodedToken.jti && (await isJtiBlacklisted(decodedToken.jti))) return rejectRevoked();
 
     if (decodedToken.jti) {
       req.tokenJti = decodedToken.jti;
@@ -200,7 +202,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     }
 
     const cachedUser = await _getCachedAuthContext(userId);
-    if (cachedUser) {
+    if (cachedUser && cachedUser.tokenVersion === decodedToken.tokenVersion) {
       req.user = cachedUser;
       return next();
     }
@@ -215,24 +217,15 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
         }
       });
     }
+    if (user.tokenVersion !== decodedToken.tokenVersion) return rejectRevoked();
 
     // Resolve effective permissions and role assignments for this request.
     const rbac = new RbacService(pool);
-    const [permissions, roles] = await Promise.all([
+    [user.permissions, user.roles, user.permissionScopes] = await Promise.all([
       rbac.getEffectivePermissions(userId),
       rbac.getUserRoles(userId),
+      rbac.getPermissionScopes(userId),
     ]);
-    user.permissions = permissions;
-    user.roles = roles;
-
-    // Compute the org-unit scope for data filtering. For users with no scoped
-    // roles this is a no-op (null = full access, zero extra queries).
-    user.allowedOrgUnitIds = await rbac.computeAllowedOrgUnitIds(roles);
-
-    // The org-unit scope of each delegated code, which overrides the role scope
-    // for that code (AccessPolicy.scopeFor). Empty — one query, nothing more —
-    // for the common case of a user with no active delegations.
-    user.delegationScopes = await rbac.getEffectiveDelegationScopes(userId, user.allowedOrgUnitIds);
 
     await _setCachedAuthContext(userId, user);
     req.user = user;

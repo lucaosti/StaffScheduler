@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('usePoliciesPageData', () => {
   it('loads policies, exceptions and presets as one unit', async () => {
-    const { result } = renderHook(() => usePoliciesPageData(), { wrapper: makeWrapper() });
+    const { result } = renderHook(() => usePoliciesPageData(true), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({
       policies: [{ id: 1 }],
@@ -41,7 +41,7 @@ describe('usePoliciesPageData', () => {
     [listPolicies, listExceptions, listPresets].forEach((fn) =>
       (fn as jest.Mock).mockResolvedValue({ data: undefined })
     );
-    const { result } = renderHook(() => usePoliciesPageData(), { wrapper: makeWrapper() });
+    const { result } = renderHook(() => usePoliciesPageData(true), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({ policies: [], exceptions: [], presets: [] });
   });

@@ -528,7 +528,7 @@ describe('AssignmentService.updateAssignment', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new AssignmentService(pool);
-    await expect(svc.updateAssignment(99, { status: 'confirmed' })).rejects.toThrow(/not found/);
+    await expect(svc.updateAssignment(99, { notes: 'ok' })).rejects.toThrow(/not found/);
   });
 
   it('returns existing when no fields to update', async () => {
@@ -539,52 +539,57 @@ describe('AssignmentService.updateAssignment', () => {
     expect(r.id).toBe(1);
   });
 
-  it('updates status and notes and refreshes', async () => {
+  it('updates the notes and refreshes', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)          // getAssignmentById initial
-      .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple); // getAssignmentById refresh
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)        // UPDATE
+      .mockResolvedValueOnce([[assignmentRow({ notes: 'ok' })], null] as Tuple); // getAssignmentById refresh
     const svc = new AssignmentService(pool);
-    const r = await svc.updateAssignment(1, { status: 'confirmed', notes: 'ok' });
-    expect(r.status).toBe('confirmed');
+    const r = await svc.updateAssignment(1, { notes: 'ok' });
+    expect(execute.mock.calls[1]).toEqual([expect.stringContaining('SET notes = ?'), ['ok', 1]]);
+    expect(r.notes).toBe('ok');
   });
 
   it('throws when refresh returns null', async () => {
     const { pool, execute } = makePool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)  // getAssignmentById initial
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE
       .mockResolvedValueOnce([[], null] as Tuple);                 // getAssignmentById refresh (null)
     const svc = new AssignmentService(pool);
-    await expect(svc.updateAssignment(1, { status: 'x' })).rejects.toThrow(/Failed to retrieve/);
+    await expect(svc.updateAssignment(1, { notes: 'x' })).rejects.toThrow(/Failed to retrieve/);
   });
 });
 
 describe('AssignmentService.completeAssignment', () => {
   it('throws when missing', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[], null] as Tuple);
+    execute.mockResolvedValue([[], null] as Tuple);
     const svc = new AssignmentService(pool);
     await expect(svc.completeAssignment(1)).rejects.toThrow(/not found/);
   });
 
-  it('idempotent on already completed', async () => {
+  it('answers for an already completed one without a second audit row', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[assignmentRow({ status: 'completed' })], null] as Tuple);
     const svc = new AssignmentService(pool);
     const r = await svc.completeAssignment(1);
     expect(r.status).toBe('completed');
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('rejects non-confirmed', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[assignmentRow({ status: 'pending' })], null] as Tuple);
+    execute.mockResolvedValue([[assignmentRow({ status: 'pending' })], null] as Tuple);
     const svc = new AssignmentService(pool);
-    await expect(svc.completeAssignment(1)).rejects.toThrow(/Only confirmed/);
+    await expect(svc.completeAssignment(1)).rejects.toThrow(/Cannot complete an assignment that is pending/);
   });
 
   it('completes confirmed assignment', async () => {
     const { pool, execute, conn } = makePool();
     execute
+      .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple) // service snapshot
       .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple)
       .mockResolvedValueOnce([[assignmentRow({ status: 'completed' })], null] as Tuple);
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
@@ -593,14 +598,16 @@ describe('AssignmentService.completeAssignment', () => {
     expect(r.status).toBe('completed');
   });
 
-  it('throws when refresh returns null after complete', async () => {
+  it('does not overwrite a status that changed since it was read', async () => {
     const { pool, execute, conn } = makePool();
-    execute
-      .mockResolvedValueOnce([[assignmentRow({ status: 'confirmed' })], null] as Tuple)
-      .mockResolvedValueOnce([[], null] as Tuple);
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValue([[assignmentRow({ status: 'confirmed' })], null] as Tuple);
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 0 }, null]);
     const svc = new AssignmentService(pool);
-    await expect(svc.completeAssignment(1)).rejects.toThrow(/Failed to retrieve/);
+    await expect(svc.completeAssignment(1)).rejects.toThrow(/no longer confirmed/);
+    expect(conn.execute.mock.calls[0]).toEqual([
+      expect.stringContaining('WHERE id = ? AND status = ?'),
+      ['completed', 1, 'confirmed'],
+    ]);
   });
 });
 

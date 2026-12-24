@@ -3,7 +3,7 @@
  *
  * The scope is derived from the caller and never accepted from them. The test
  * that matters most is the one asserting a plain employee's scope is their own
- * org units: `allowedOrgUnitIds` is NULL for anyone whose roles carry no scope,
+ * org units: the scope of a code is NULL for anyone whose roles carry none,
  * and NULL means unrestricted, so reaching for it alone would publish the whole
  * organization's movements to everyone in it.
  *
@@ -12,6 +12,7 @@
 
 import express from 'express';
 import request from 'supertest';
+import { orgWide } from './helpers/permissions';
 
 export {};
 
@@ -56,7 +57,7 @@ beforeEach(() => {
   build.mockReset().mockResolvedValue({ from: '', to: '', lanes: [], bars: [], sources: [] });
   getUserOrgUnitSubtreeIds.mockReset().mockResolvedValue([3, 4]);
   requiredPermissions.length = 0;
-  currentUser = { id: 7, permissions: ['timeline.read'], allowedOrgUnitIds: null };
+  currentUser = { id: 7, ...orgWide(['timeline.read']) };
 });
 
 describe('scope resolution', () => {
@@ -68,13 +69,13 @@ describe('scope resolution', () => {
   it('bounds an ordinary employee to their own org units', async () => {
     const res = await request(mountApp()).get(`/api/timeline?${RANGE}`);
     expect(res.status).toBe(200);
-    // `allowedOrgUnitIds` is null here — unrestricted authority — and using it
+    // The scope of `timeline.read` is null here — unrestricted authority — and using it
     // would show this employee the entire organization.
     expect(build).toHaveBeenCalledWith(expect.objectContaining({ orgUnitIds: [3, 4] }));
   });
 
   it('lifts the membership bound for timeline.read_all', async () => {
-    currentUser = { id: 7, permissions: ['timeline.read', 'timeline.read_all'], allowedOrgUnitIds: null };
+    currentUser = { id: 7, ...orgWide(['timeline.read', 'timeline.read_all']) };
     await request(mountApp()).get(`/api/timeline?${RANGE}`);
     expect(build).toHaveBeenCalledWith(expect.objectContaining({ orgUnitIds: null }));
     // No membership lookup at all: a planner is not limited to the ward they
@@ -86,7 +87,7 @@ describe('scope resolution', () => {
     currentUser = {
       id: 7,
       permissions: ['timeline.read', 'timeline.read_all'],
-      allowedOrgUnitIds: [4, 9],
+      permissionScopes: { 'timeline.read': [4, 9], 'timeline.read_all': [4, 9] },
     };
     await request(mountApp()).get(`/api/timeline?${RANGE}`);
     // `read_all` lifts the MEMBERSHIP bound, not the role scope. Lifting both
@@ -97,7 +98,7 @@ describe('scope resolution', () => {
   });
 
   it('lets a role scope narrow the membership scope, never widen it', async () => {
-    currentUser = { id: 7, permissions: ['timeline.read'], allowedOrgUnitIds: [4, 9] };
+    currentUser = { id: 7, permissions: ['timeline.read'], permissionScopes: { 'timeline.read': [4, 9] } };
     await request(mountApp()).get(`/api/timeline?${RANGE}`);
     // Membership says 3 and 4; the role scope says 4 and 9. The intersection
     // is 4 — a scoped role must not become a way to see somewhere you do not

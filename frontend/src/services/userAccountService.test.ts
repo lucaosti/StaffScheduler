@@ -7,6 +7,7 @@
 import { ApiError } from './apiUtils';
 import {
   getUserAccounts,
+  inviteUserAccount,
   createUserAccount,
   updateUserAccount,
   deactivateUserAccount,
@@ -80,5 +81,14 @@ describe('deactivateUserAccount', () => {
   it('propagates ApiError on failure', async () => {
     global.fetch = jest.fn().mockResolvedValue(errJson(403, 'FORBIDDEN', 'no access'));
     await expect(deactivateUserAccount(8)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('inviteUserAccount', () => {
+  it('POSTs to /users/:id/invitation', async () => {
+    await inviteUserAccount(8);
+    const [url, init] = fetchMock().mock.calls[0];
+    expect(url).toMatch(/\/users\/8\/invitation$/);
+    expect(init?.method).toBe('POST');
   });
 });

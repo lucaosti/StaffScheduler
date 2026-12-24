@@ -41,6 +41,7 @@ import {
 } from '../schemas';
 import { EmployeePairingService } from '../services/EmployeePairingService';
 import { accessScope } from '../middleware/accessScope';
+import { scopeFilter } from '../services/access/AccessPolicy';
 
 export const createEmployeePairingsRouter = (pool: Pool) => {
   const router = Router();
@@ -54,9 +55,9 @@ export const createEmployeePairingsRouter = (pool: Pool) => {
     authenticate,
     requirePermission('employee.manage'),
     validateQuery(employeePairingListQuery),
-    async (_req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const userId = res.locals.query.userId as number | undefined;
-      res.json({ success: true, data: await service.list(userId) });
+      res.json({ success: true, data: await service.list(userId, scopeFilter(req.user!, 'employee.manage')) });
     }
   );
 

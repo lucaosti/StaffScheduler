@@ -1,15 +1,15 @@
 /**
  * Policy exception requests (deroghe).
  *
- * A user requests a per-target derogation to a specific policy. The request
- * is routed through the modern `approval_workflows`/`pending_approvals`
+ * A user requests a derogation to a specific policy for one person and target.
+ * The request is routed through the modern `approval_workflows`/`pending_approvals`
  * engine, exactly like time-off, loans, and shift-swap decisions, with the same ordered
  * multi-step routing, structure delegation, and responsibility rules those
  * request types get, including the immediate approval of a policy owner's own
  * request when the workflow allows it.
  *
  * Scheduling code uses `hasApproved()` to know whether a policy violation
- * has been waived for the target.
+ * has been waived for the person on the target.
  *
  * @author Luca Ostinelli
  */
@@ -23,6 +23,7 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
 import { AuditLogService } from './AuditLogService';
+import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
@@ -31,6 +32,8 @@ interface PolicyExceptionRequest {
   policyId: number;
   targetType: string;
   targetId: number;
+  /** Null on requests older than the column; those waive nothing. */
+  userId: number | null;
   reason: string | null;
   status: ExceptionStatus;
   requestedByUserId: number;
@@ -45,6 +48,7 @@ interface CreateExceptionInput {
   policyId: number;
   targetType: string;
   targetId: number;
+  userId: number;
   reason?: string | null;
   requestedByUserId: number;
 }
@@ -55,6 +59,8 @@ interface ListExceptionFilters {
   targetId?: number;
   status?: ExceptionStatus;
   requestedByUserId?: number;
+  /** The approver's scope (AccessPolicy.scopeFilter); absent = unrestricted. */
+  orgUnitIds?: number[];
 }
 
 const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
@@ -62,6 +68,7 @@ const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
   policyId: row.policy_id as number,
   targetType: row.target_type as string,
   targetId: row.target_id as number,
+  userId: row.user_id as number | null,
   reason: (row.reason as string | null) ?? null,
   status: row.status as ExceptionStatus,
   requestedByUserId: row.requested_by_user_id as number,
@@ -91,6 +98,8 @@ export class PolicyExceptionService {
   async create(input: CreateExceptionInput): Promise<PolicyExceptionRequest> {
     const policy = await this.policies.getById(input.policyId);
     if (!policy) throw new NotFoundError('Policy not found');
+    const [people] = await this.pool.execute<RowDataPacket[]>('SELECT id FROM users WHERE id = ?', [input.userId]);
+    if (people.length === 0) throw new NotFoundError('User not found');
 
     const workflowCtx = { actorUserId: input.requestedByUserId, policyOwnerId: policy.imposedByUserId };
     const { workflow } = await this.resolution.resolveFirstStep('Policy.Exception', workflowCtx);
@@ -106,12 +115,13 @@ export class PolicyExceptionService {
 
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policy_exception_requests
-         (policy_id, target_type, target_id, reason, status, requested_by_user_id)
-       VALUES (?, ?, ?, ?, 'pending', ?)`,
+         (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
       [
         input.policyId,
         input.targetType,
         input.targetId,
+        input.userId,
         input.reason ?? null,
         input.requestedByUserId,
       ]
@@ -124,7 +134,7 @@ export class PolicyExceptionService {
       action: 'policy_exception.create',
       entityType: 'policy_exception_request',
       entityId: created.id,
-      description: `Policy exception requested for policy ${input.policyId} on ${input.targetType}#${input.targetId}`,
+      description: `Policy exception requested for policy ${input.policyId} on ${input.targetType}#${input.targetId} for user ${input.userId}`,
       justification: input.reason ?? null,
       after: { id: created.id, status: created.status, policyId: input.policyId },
     });
@@ -179,6 +189,17 @@ export class PolicyExceptionService {
       conditions.push('requested_by_user_id = ?');
       params.push(filters.requestedByUserId);
     }
+    if (filters.orgUnitIds) {
+      // The same rule as the `policyException` kind: the shift's unit, or the requester's units.
+      const units = unitCondition('d.org_unit_id', filters.orgUnitIds)!;
+      const requester = memberCondition('requested_by_user_id', filters.orgUnitIds)!;
+      conditions.push(
+        `IF(target_type IN ('shift_assignment', 'shift'),
+            target_id IN (SELECT s.id FROM shifts s JOIN departments d ON d.id = s.department_id WHERE ${units.sql}),
+            ${requester.sql})`
+      );
+      params.push(...units.params, ...requester.params);
+    }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT * FROM policy_exception_requests${where} ORDER BY created_at DESC LIMIT 500`,
@@ -187,17 +208,18 @@ export class PolicyExceptionService {
     return rows.map(mapRow);
   }
 
-  /** True when an approved exception covers the given target. */
+  /** True when an approved exception covers the person on the given target. */
   async hasApproved(
     policyId: number,
     targetType: string,
     targetId: number,
+    userId: number,
     db: Pool | PoolConnection = this.pool
   ): Promise<boolean> {
     const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT COUNT(*) AS c FROM policy_exception_requests
-        WHERE policy_id = ? AND target_type = ? AND target_id = ? AND status = 'approved'`,
-      [policyId, targetType, targetId]
+        WHERE policy_id = ? AND target_type = ? AND target_id = ? AND user_id = ? AND status = 'approved'`,
+      [policyId, targetType, targetId, userId]
     );
     return ((rows[0] as { c: number }).c) > 0;
   }

@@ -29,10 +29,20 @@ jest.mock('../../services/policyService', () => ({
   applyPreset: (...args: unknown[]) => mockApplyPreset(...args),
 }));
 
-const ALL_CODES = ['policy.read', 'policy.manage', 'policy.approve'];
+const mockGetEmployees = jest.fn();
+jest.mock('../../services/employeeService', () => ({
+  getEmployees: (...args: unknown[]) => mockGetEmployees(...args),
+}));
+
+const ALL_CODES = ['policy.read', 'policy.manage', 'policy.approve', 'assignment.manage'];
 let mockPermissions = ALL_CODES;
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
+}));
+
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
 }));
 
 const Policies = require('./Policies').default;
@@ -42,6 +52,7 @@ const ok = <T,>(data: T) => Promise.resolve({ success: true as const, data });
 describe('<Policies />', () => {
   beforeEach(() => {
     mockPermissions = ALL_CODES;
+    mockModules = ['policy_exceptions'];
     mockListPolicies.mockResolvedValue(
       ok([
         {
@@ -64,6 +75,7 @@ describe('<Policies />', () => {
           policyId: 1,
           targetType: 'shift_assignment',
           targetId: 123,
+          userId: null,
           status: 'pending',
           requestedByUserId: 1,
           createdAt: 'x',
@@ -71,6 +83,12 @@ describe('<Policies />', () => {
       ])
     );
 
+    mockGetEmployees.mockResolvedValue(
+      ok([
+        { id: 1, firstName: 'Ada', lastName: 'Admin', isActive: true },
+        { id: 5, firstName: 'Eve', lastName: 'Colleague', isActive: true },
+      ])
+    );
     mockCreatePolicy.mockResolvedValue(ok({ id: 2 }));
     mockUpdatePolicy.mockResolvedValue(ok({ id: 1 }));
     mockDeletePolicy.mockResolvedValue(ok(undefined));
@@ -99,10 +117,10 @@ describe('<Policies />', () => {
     render(<Policies />);
     expect(await screen.findByRole('heading', { name: /policies/i })).toBeInTheDocument();
     // Wait for the policy list / form to appear (loading must be done first)
-    expect(await screen.findByPlaceholderText(/policy key/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText('Key')).toBeInTheDocument();
 
     // Create policy with invalid JSON -> keep string branch
-    await userEvent.type(screen.getByPlaceholderText(/policy key/i), 'max_hours');
+    await userEvent.selectOptions(screen.getByLabelText('Key'), 'max_hours_week');
     await userEvent.clear(screen.getByPlaceholderText(/value json/i));
     fireEvent.change(screen.getByPlaceholderText(/value json/i), {
       target: { value: '{invalid' },
@@ -122,11 +140,11 @@ describe('<Policies />', () => {
 
     // Exceptions tab + create exception + approve/reject/cancel
     await userEvent.click(screen.getByRole('button', { name: /exceptions/i }));
-    await userEvent.selectOptions(screen.getByRole('combobox'), '1');
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], '1');
     await userEvent.type(screen.getByPlaceholderText(/target id/i), '123');
     await userEvent.type(screen.getByPlaceholderText(/^reason$/i), 'because');
     await userEvent.click(screen.getByRole('button', { name: /^request$/i }));
-    expect(mockCreateException).toHaveBeenCalled();
+    expect(mockCreateException).toHaveBeenLastCalledWith(expect.objectContaining({ userId: 1 }));
 
     await userEvent.click(await screen.findByRole('button', { name: /approve/i }));
     expect(mockApproveException).toHaveBeenCalled();
@@ -134,6 +152,19 @@ describe('<Policies />', () => {
     expect(mockRejectException).toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
     expect(mockCancelException).toHaveBeenCalled();
+  });
+
+  it('files an exception for the colleague picked', async () => {
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /exceptions/i }));
+    await screen.findByRole('option', { name: 'Eve Colleague' });
+    expect(screen.queryByRole('option', { name: 'Ada Admin' })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], '1');
+    await userEvent.selectOptions(screen.getByLabelText('Person'), '5');
+    await userEvent.type(screen.getByPlaceholderText(/target id/i), '123');
+    await userEvent.click(screen.getByRole('button', { name: /^request$/i }));
+    expect(mockCreateException).toHaveBeenLastCalledWith(expect.objectContaining({ targetId: 123, userId: 5 }));
   });
 
   it.each([
@@ -160,9 +191,18 @@ describe('<Policies />', () => {
     expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
   });
 
+  it('has no exceptions tab and asks for no exceptions while the module is off', async () => {
+    mockModules = [];
+    mockListExceptions.mockClear();
+    render(<Policies />);
+    expect(await screen.findByRole('button', { name: /^policies$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /exceptions/i })).not.toBeInTheDocument();
+    expect(mockListExceptions).not.toHaveBeenCalled();
+  });
+
   it('loads a compliance preset after confirmation', async () => {
     render(<Policies />);
-    await screen.findByPlaceholderText(/policy key/i);
+    await screen.findByLabelText('Key');
 
     await userEvent.selectOptions(
       screen.getByLabelText(/load compliance preset/i),

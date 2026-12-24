@@ -15,10 +15,12 @@ import {
   StaffingSuggestion,
   StaffingSuggestionQuery,
 } from '../services/shiftService';
+import { useEnabledModules } from './useModules';
 
 export function useStaffingSuggestion(query: Partial<StaffingSuggestionQuery>) {
+  const budgetsOn = useEnabledModules().isModuleOn('budgets');
   const { departmentId, date, startTime, endTime } = query;
-  const ready = Boolean(departmentId && date && startTime && endTime);
+  const ready = budgetsOn && Boolean(departmentId && date && startTime && endTime);
 
   return useQuery({
     queryKey: ['staffing-suggestion', departmentId, date, startTime, endTime],

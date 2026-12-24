@@ -67,6 +67,8 @@ export interface PolicyExceptionRequest {
   policyId: number;
   targetType: string;
   targetId: number;
+  /** Null on requests older than this field; those waive nothing. */
+  userId: number | null;
   reason: string | null;
   status: ExceptionStatus;
   requestedByUserId: number;

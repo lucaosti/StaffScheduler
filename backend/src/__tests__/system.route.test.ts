@@ -29,7 +29,7 @@ describe('GET /api/system/info', () => {
     const res = await request(app).get('/api/system/info');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, data: { mode: 'demo' } });
+    expect(res.body).toEqual({ success: true, data: { mode: 'demo', passwordResetAvailable: false } });
   });
 
   it('defaults to mode=production when no row is present', async () => {
@@ -40,7 +40,7 @@ describe('GET /api/system/info', () => {
     const res = await request(app).get('/api/system/info');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, data: { mode: 'production' } });
+    expect(res.body).toEqual({ success: true, data: { mode: 'production', passwordResetAvailable: false } });
   });
 
   it('falls back to production when the database query fails', async () => {
@@ -52,6 +52,6 @@ describe('GET /api/system/info', () => {
 
     // The endpoint must never 500 — it's polled at app boot.
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, data: { mode: 'production' } });
+    expect(res.body).toEqual({ success: true, data: { mode: 'production', passwordResetAvailable: false } });
   });
 });

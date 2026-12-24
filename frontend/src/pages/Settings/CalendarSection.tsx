@@ -22,6 +22,8 @@
 import React, { useState } from 'react';
 import AggregateFeedBuilder from './AggregateFeedBuilder';
 import { useDepartmentsQuery } from '../../hooks/useDepartments';
+import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import { useCalendarTokensQuery, useCalendarTokenMutations } from '../../hooks/useCalendarTokens';
 import { CalendarToken, buildFeedUrl } from '../../services/calendarService';
@@ -88,11 +90,12 @@ const CalendarSection: React.FC = () => {
   // handling is.
   const { error: actionError, setError, run } = useSettingsSectionSave();
 
-  // The filter options for the aggregate builder. Both are ordinary cached
-  // queries; a failure leaves the selects empty rather than breaking the page,
+  // The filter options for the aggregate builder. Only a role manager may list
+  // the roles. Both are ordinary cached queries; a failure leaves the selects empty rather than breaking the page,
   // which is the right degradation for something that only shapes a URL.
   const departmentsQuery = useDepartmentsQuery();
-  const rolesQuery = useRolesAndPermissionsQuery();
+  const { user } = useAuth();
+  const rolesQuery = useRolesAndPermissionsQuery(can(user, 'role.manage'));
 
   const tokensQuery = useCalendarTokensQuery();
   const tokens: CalendarToken[] = tokensQuery.data ?? [];

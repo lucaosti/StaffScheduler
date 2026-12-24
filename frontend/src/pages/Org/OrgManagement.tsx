@@ -9,7 +9,7 @@
  *   - Members: list memberships of a selected unit and add / promote-to-primary / remove.
  *     Renders MemberList; its handlers live in useOrgMembersActions.
  *   - Loans: create a cross-department loan request, view the list, and act on pending ones.
- *     Fully self-contained in LoansTab.
+ *     Fully self-contained in LoansTab. Shown only while the loans module is on.
  *
  * The error banner and the remove confirm modal of the members tab stay here.
  * Auto-approval is decided server-side by the `Loan.Request` workflow — the UI
@@ -29,6 +29,8 @@ import {
   useOrgUnitMembersQuery,
   useOrgLoansQuery,
 } from '../../hooks/useOrg';
+import { useEnabledModules } from '../../hooks/useModules';
+import { usePeopleQuery } from '../../hooks/useEmployees';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
 import DepartmentsTab from './DepartmentsTab';
@@ -58,6 +60,7 @@ const OrgManagement: React.FC = () => {
   const { user } = useAuth();
   const canManageUnits = can(user, 'org_unit.manage');
   const canManageMembers = can(user, 'employee.manage');
+  const loansOn = useEnabledModules().isModuleOn('loans');
 
   const [activeTab, setActiveTab] = useState<Tab>('tree');
   const [error, setError] = useState<string | null>(null);
@@ -70,8 +73,9 @@ const OrgManagement: React.FC = () => {
   // re-fetching into local state by hand.
   const queryClient = useQueryClient();
   const unitsQuery = useOrgUnitsQuery();
-  const loansQuery = useOrgLoansQuery();
+  const loansQuery = useOrgLoansQuery(loansOn);
   const membersQuery = useOrgUnitMembersQuery(selectedUnitId);
+  const people = usePeopleQuery().data ?? [];
 
   const units = unitsQuery.data?.units ?? [];
   const tree = unitsQuery.data?.tree ?? [];
@@ -106,7 +110,7 @@ const OrgManagement: React.FC = () => {
         isLoading={unitsQuery.isLoading || loansQuery.isLoading}
         isError={unitsQuery.isError || loansQuery.isError}
         error={unitsQuery.error ?? loansQuery.error}
-        onRetry={() => { unitsQuery.refetch(); loansQuery.refetch(); }}
+        onRetry={() => { unitsQuery.refetch(); if (loansOn) loansQuery.refetch(); }}
         loadingMessage={t('orgManagement.loading')}
       >
       <ul className="nav nav-tabs mb-3">
@@ -134,14 +138,16 @@ const OrgManagement: React.FC = () => {
             {t('orgManagement.tabs.members')}
           </button>
         </li>
-        <li className="nav-item">
-          <button
-            className={`nav-link ${activeTab === 'loans' ? 'active' : ''}`}
-            onClick={() => setActiveTab('loans')}
-          >
-            {t('orgManagement.tabs.loans')}
-          </button>
-        </li>
+        {loansOn && (
+          <li className="nav-item">
+            <button
+              className={`nav-link ${activeTab === 'loans' ? 'active' : ''}`}
+              onClick={() => setActiveTab('loans')}
+            >
+              {t('orgManagement.tabs.loans')}
+            </button>
+          </li>
+        )}
       </ul>
 
       {activeTab === 'tree' && (
@@ -163,6 +169,7 @@ const OrgManagement: React.FC = () => {
           units={units}
           selectedUnitId={selectedUnitId}
           members={members}
+          people={people}
           busy={memberActions.busy}
           canManage={canManageMembers}
           memberForm={memberActions.memberForm}
@@ -174,10 +181,11 @@ const OrgManagement: React.FC = () => {
         />
       )}
 
-      {activeTab === 'loans' && (
+      {activeTab === 'loans' && loansOn && (
         <LoansTab
           units={units}
           loans={loans}
+          people={people}
           refreshLoans={refreshLoans}
           setError={setError}
         />

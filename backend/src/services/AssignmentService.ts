@@ -41,7 +41,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
-import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
+import { ShiftAssignment, CreateAssignmentRequest } from '../types';
 import { AssignmentRuleViolationError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { logger } from '../config/logger';
@@ -481,28 +481,14 @@ export class AssignmentService {
     });
   }
 
-  async updateAssignment(id: number, updateData: { status?: string; notes?: string; actorId?: number; reason?: string }): Promise<ShiftAssignment> {
+  async updateAssignment(id: number, updateData: { notes?: string; actorId?: number; reason?: string }): Promise<ShiftAssignment> {
     try {
       const existing = await this.getAssignmentById(id);
       if (!existing) throw new NotFoundError('Assignment not found');
 
-      const updates: string[] = [];
-      const values: SqlParam[] = [];
+      if (updateData.notes === undefined) return existing;
 
-      if (updateData.status) { updates.push('status = ?'); values.push(updateData.status); }
-      if (updateData.notes !== undefined) { updates.push('notes = ?'); values.push(updateData.notes); }
-
-      if (updates.length === 0) return existing;
-
-      values.push(id);
-      await withTransaction(this.pool, (conn) =>
-        withShiftNotices(this.pool, conn, [existing.shiftId], updateData.actorId, () =>
-          conn.execute(
-            `UPDATE shift_assignments SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            values
-          )
-        )
-      );
+      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');
@@ -514,8 +500,8 @@ export class AssignmentService {
         entityId: id,
         description: `Assignment updated`,
         justification: updateData.reason ?? null,
-        before: existing ? { status: existing.status, notes: existing.notes } : null,
-        after: { status: updated.status, notes: updated.notes },
+        before: { notes: existing.notes },
+        after: { notes: updated.notes },
       });
       return updated;
     } catch (error) {
@@ -627,6 +613,8 @@ export class AssignmentService {
   }
 
   async completeAssignment(id: number, actorId?: number): Promise<ShiftAssignment> {
+    const existing = await this.getAssignmentById(id);
+    if (existing?.status === 'completed') return existing;
     const result = await this.orchestrator.completeAssignment(id);
     await this.audit.write({
       actorId: actorId ?? null,
@@ -654,7 +642,7 @@ export class AssignmentService {
     return this.orchestrator.getAssignmentsByDepartment(departmentId, status);
   }
 
-  async getAvailableEmployeesForShift(shiftId: number): Promise<Array<{ userId: number; firstName: string; lastName: string; email: string }>> {
+  async getAvailableEmployeesForShift(shiftId: number): Promise<AvailableEmployee[]> {
     return this.orchestrator.getAvailableEmployeesForShift(shiftId);
   }
 }

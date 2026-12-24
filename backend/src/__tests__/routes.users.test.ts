@@ -18,7 +18,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { ...currentUser, isActive: true, permissions: require("./helpers/permissions").permissionsForRole(currentUser.role) };
+    req.user = { ...currentUser, isActive: true, ...require('./helpers/permissions').grantsForRole(currentUser.role) };
     next();
   },
   // Enforces the code like the real guard: some routes now carry their gate as
@@ -377,5 +377,34 @@ describe('users router DELETE /:id', () => {
     (UserService.prototype.deleteUser as jest.Mock) = jest.fn().mockRejectedValue(new Error('x'));
     const res = await request(mountApp()).delete('/api/users/9');
     expect(res.status).toBe(500);
+  });
+});
+
+describe('users router POST /:id/invitation', () => {
+  const invite = () => request(mountApp()).post('/api/users/9/invitation');
+  let inviteUser: jest.Mock;
+  beforeEach(() => {
+    inviteUser = jest.fn().mockResolvedValue('https://app.example/set-password#token=t');
+    (UserService.prototype.inviteUser as jest.Mock) = inviteUser;
+  });
+
+  it('invites the account in the name of the caller and returns the link', async () => {
+    const res = await invite();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ invitationLink: 'https://app.example/set-password#token=t' });
+    expect(inviteUser).toHaveBeenCalledWith(9, 1);
+  });
+
+  it('refuses a caller without user.manage', async () => {
+    currentUser = { id: 5, role: 'employee', email: 'e@x' };
+    expect((await invite()).status).toBe(403);
+    expect(inviteUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a link to an account that holds more than the caller', async () => {
+    currentUser = { id: 2, role: 'manager', email: 'm@x' };
+    (RbacService.prototype.getEffectivePermissions as jest.Mock).mockResolvedValue(['role.manage']);
+    expect((await invite()).status).toBe(403);
+    expect(inviteUser).not.toHaveBeenCalled();
   });
 });

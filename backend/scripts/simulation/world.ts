@@ -5,7 +5,7 @@
  * Every actor is a person with their own HttpClient (cookie jar). What a
  * person may do is read from the API, not assumed: after login each actor
  * calls `GET /auth/verify` and keeps the `permissions` and
- * `allowedOrgUnitIds` it returns. Actors decide whether an attempt should
+ * `permissionScopes` it returns. Actors decide whether an attempt should
  * succeed from that profile, so a change to the authorization model (a new
  * route-level permission, a narrower scope) changes what the simulation
  * expects instead of breaking it.
@@ -43,8 +43,8 @@ export interface Actor {
   client: HttpClient;
   /** From `GET /auth/verify` — what the server says this person may do. */
   permissions: Set<string>;
-  /** `null` means unscoped (company-wide); otherwise the reachable units. */
-  allowedOrgUnitIds: number[] | null;
+  /** The units each permission reaches; `null` means company-wide. */
+  permissionScopes: Record<string, number[] | null>;
   /** The person's own unit and department in the simulated structure. */
   orgUnitId: number | null;
   departmentId: number | null;
@@ -99,9 +99,10 @@ export class World {
     return actor.permissions.has(permission);
   }
 
-  /** Whether `orgUnitId` is inside the actor's reach as the server reported it. */
-  reaches(actor: Actor, orgUnitId: number): boolean {
-    return actor.allowedOrgUnitIds === null || actor.allowedOrgUnitIds.includes(orgUnitId);
+  /** Whether the actor's `permission` reaches `orgUnitId`, as the server reported it. */
+  reaches(actor: Actor, permission: string, orgUnitId: number): boolean {
+    const scope = actor.permissionScopes[permission];
+    return scope === null || Boolean(scope?.includes(orgUnitId));
   }
 
   private finding(kind: Finding['kind'], actor: Actor, res: HttpResult, what: string, note: string): void {

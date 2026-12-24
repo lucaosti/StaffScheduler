@@ -60,6 +60,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
+import { createHash } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { config } from '../config';
@@ -233,6 +234,18 @@ export const createRateLimiter = (pool: Pool) =>
     message: 'Too many requests, please try again later.',
   });
 
+const CREDENTIAL_WINDOW_MS = 15 * 60 * 1000;
+const PASSWORD_LINK_MESSAGE = 'Too many password requests, please try again later.';
+
+const createCredentialLimiter = (scope: string, message: string) =>
+  createFixedWindowLimiter({
+    windowMs: CREDENTIAL_WINDOW_MS,
+    limit: () => (config.server.env === 'test' ? 1000 : 10),
+    key: async (req) => ({ key: `${scope}:${req.ip ?? 'unknown'}`, kind: 'ip' }),
+    code: 'TOO_MANY_REQUESTS',
+    message,
+  });
+
 /**
  * Brute-force protection for the login endpoint.
  *
@@ -250,10 +263,23 @@ export const createRateLimiter = (pool: Pool) =>
  * `/login` repeatedly without tripping it.
  */
 export const createLoginLimiter = () =>
+  createCredentialLimiter('login', 'Too many login attempts, please try again later.');
+
+/** The same protection, with its own count, for requesting and using password links. */
+export const createPasswordLinkLimiter = () => createCredentialLimiter('password', PASSWORD_LINK_MESSAGE);
+
+/**
+ * Bounds the reset emails one address can be sent, whoever asks. Runs after the
+ * body is validated. The key is a hash, so the shared store holds no address.
+ */
+export const createResetAddressLimiter = () =>
   createFixedWindowLimiter({
-    windowMs: 15 * 60 * 1000,
-    limit: () => (config.server.env === 'test' ? 1000 : 10),
-    key: async (req) => ({ key: `login:${req.ip ?? 'unknown'}`, kind: 'ip' }),
+    windowMs: CREDENTIAL_WINDOW_MS,
+    limit: () => 5,
+    key: async (req) => ({
+      key: `password-address:${createHash('sha256').update(req.body.email.toLowerCase()).digest('hex')}`,
+      kind: 'ip',
+    }),
     code: 'TOO_MANY_REQUESTS',
-    message: 'Too many login attempts, please try again later.',
+    message: PASSWORD_LINK_MESSAGE,
   });

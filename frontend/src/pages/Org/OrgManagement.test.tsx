@@ -39,13 +39,25 @@ jest.mock('../../services/orgService', () => ({
 
 jest.mock('../../services/employeeService', () => ({
   __esModule: true,
-  getEmployees: () => Promise.resolve({ success: true, data: [] }),
+  getEmployees: () =>
+    Promise.resolve({
+      success: true,
+      data: [
+        { id: 2, firstName: 'Ada', lastName: 'Lovelace', isActive: true },
+        { id: 3, firstName: 'Grace', lastName: 'Hopper', isActive: true },
+      ],
+    }),
 }));
 
 const ALL_CODES = ['org_unit.read', 'org_unit.manage', 'employee.manage', 'loan.request', 'loan.approve'];
 let mockPermissions = ALL_CODES;
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, email: 'admin@x', permissions: mockPermissions } }),
+}));
+
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
 }));
 
 const OrgManagement = require('./OrgManagement').default;
@@ -63,6 +75,7 @@ const createUnit = async (name: string) => {
 describe('<OrgManagement />', () => {
   beforeEach(() => {
     mockPermissions = ALL_CODES;
+    mockModules = ['loans'];
     mockListUnits.mockResolvedValue(ok([{ id: 10, name: 'ER', parentId: null, managerUserId: 1 }]));
     mockGetTree.mockResolvedValue(ok([{ id: 10, name: 'ER', managerUserId: 1, children: [], isActive: true }]));
     mockListLoans.mockResolvedValue(
@@ -100,6 +113,15 @@ describe('<OrgManagement />', () => {
     jest.restoreAllMocks();
   });
 
+  it('has no loans tab and asks for no loans while the module is off', async () => {
+    mockModules = [];
+    mockListLoans.mockClear();
+    render(<OrgManagement />);
+    expect(await screen.findByRole('button', { name: 'Departments' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /loans/i })).not.toBeInTheDocument();
+    expect(mockListLoans).not.toHaveBeenCalled();
+  });
+
   it('covers tree, members, and loans actions', async () => {
     render(<OrgManagement />);
     expect(await screen.findByRole('heading', { name: /^organization$/i })).toBeInTheDocument();
@@ -123,9 +145,10 @@ describe('<OrgManagement />', () => {
     // Members: switch tab, select unit, add member, set primary, remove
     await userEvent.click(screen.getAllByRole('button', { name: /^members$/i })[0]);
     await userEvent.selectOptions(screen.getByRole('combobox'), '10');
-    await userEvent.type(screen.getByPlaceholderText(/user id/i), '2');
+    expect(await screen.findByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Person'), 'Grace Hopper');
     await userEvent.click(screen.getByRole('button', { name: /add member/i }));
-    expect(mockAddMember).toHaveBeenCalled();
+    expect(mockAddMember).toHaveBeenCalledWith(10, 3, false);
 
     await userEvent.click(await screen.findByRole('button', { name: /make primary/i }));
     expect(mockSetPrimary).toHaveBeenCalled();
@@ -140,7 +163,8 @@ describe('<OrgManagement />', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /^loans$/i })[0]);
     const requestBtn = screen.getByRole('button', { name: /request loan/i });
 
-    await userEvent.type(screen.getAllByPlaceholderText(/user id/i)[0], '2');
+    expect(screen.getByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Person'), 'Ada Lovelace');
     const selects = screen.getAllByRole('combobox');
     // In Loans tab, the from/to selects are the last 2 comboboxes.
     await userEvent.selectOptions(selects[selects.length - 2], '10');
@@ -156,7 +180,7 @@ describe('<OrgManagement />', () => {
     await userEvent.type(loanDateInputs[1], '2026-04-02');
 
     await userEvent.click(requestBtn);
-    expect(mockCreateLoan).toHaveBeenCalled();
+    expect(mockCreateLoan).toHaveBeenCalledWith(expect.objectContaining({ userId: 2 }));
 
     await userEvent.click(await screen.findByRole('button', { name: /approve/i }));
     expect(mockApproveLoan).toHaveBeenCalled();

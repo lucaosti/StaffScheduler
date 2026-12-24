@@ -24,6 +24,7 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as employeeService from '../services/employeeService';
 import type { CreateEmployeeData, EmployeeFilters, UpdateEmployeeData } from '../services/employeeService';
+import type { ApiResponse, Employee, Invited } from '../types';
 import { getDepartments } from '../services/departmentService';
 
 /**
@@ -115,7 +116,7 @@ export function useSaveEmployee() {
     }: {
       id?: number | string;
       data: CreateEmployeeData | UpdateEmployeeData;
-    }) =>
+    }): Promise<ApiResponse<Employee & Invited>> =>
       id !== undefined
         ? employeeService.updateEmployee(id, data as UpdateEmployeeData)
         : employeeService.createEmployee(data as CreateEmployeeData),

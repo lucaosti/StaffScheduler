@@ -7,6 +7,8 @@ export interface AppRoute {
   page: ComponentType;
   /** Any one of these codes opens the page; without it every signed-in user may. */
   anyOf?: string[];
+  /** The optional module the page belongs to; core pages have none. */
+  module?: string;
 }
 
 /**
@@ -68,6 +70,7 @@ export const APP_ROUTES: AppRoute[] = [
     label: 'Governance',
     page: lazy(() => import('./pages/Governance/Governance')),
     anyOf: ['responsibility.read'],
+    module: 'governance',
   },
   // Open to everyone: your own profile shows who decides your requests, and
   // the server refuses another person's without org_unit.read.
@@ -76,6 +79,7 @@ export const APP_ROUTES: AppRoute[] = [
     icon: 'bi-person-check',
     label: 'Authority',
     page: lazy(() => import('./pages/Org/Authority')),
+    module: 'governance',
   },
   {
     path: '/org-chart',
@@ -90,6 +94,7 @@ export const APP_ROUTES: AppRoute[] = [
     label: 'RACI Matrix',
     page: lazy(() => import('./pages/Governance/RaciMatrix')),
     anyOf: ['responsibility.read'],
+    module: 'governance',
   },
   {
     path: '/admin/rbac',
@@ -98,12 +103,12 @@ export const APP_ROUTES: AppRoute[] = [
     page: lazy(() => import('./pages/Admin/RbacManagement')),
     anyOf: ['role.manage'],
   },
+  // Open to everyone: the tabs about the organization are gated inside.
   {
     path: '/settings',
     icon: 'bi-gear',
     label: 'Settings',
     page: lazy(() => import('./pages/Settings/Settings')),
-    anyOf: ['settings.manage'],
   },
   {
     path: '/attendance',
@@ -147,6 +152,7 @@ export const APP_ROUTES: AppRoute[] = [
     icon: 'bi-telephone',
     label: 'On call',
     page: lazy(() => import('./pages/OnCall/OnCall')),
+    module: 'on_call',
   },
   {
     path: '/timeline',

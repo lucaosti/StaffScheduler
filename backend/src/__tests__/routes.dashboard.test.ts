@@ -24,7 +24,7 @@ let currentPermissions: string[] = [];
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: 1, email: 'a@x', isActive: true, permissions: currentPermissions };
+    req.user = { id: 1, email: 'a@x', isActive: true, ...require('./helpers/permissions').orgWide(currentPermissions) };
     next();
   },
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
@@ -61,7 +61,6 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ count: 50 }], null]) // employees
       .mockResolvedValueOnce([[{ count: 3 }], null]) // schedules
       .mockResolvedValueOnce([[{ count: 8 }], null]) // todayShifts
-      .mockResolvedValueOnce([[{ count: 2 }], null]) // pending
       .mockResolvedValueOnce([[{ total_hours: 320 }], null])
       .mockResolvedValueOnce([[{ total_cost: 7200.55 }], null])
       .mockResolvedValueOnce([[{ total_target: 8000 }], null])
@@ -73,7 +72,6 @@ describe('GET /api/dashboard/stats', () => {
     expect(res.body.data.totalEmployees).toBe(50);
     expect(res.body.data.activeSchedules).toBe(3);
     expect(res.body.data.todayShifts).toBe(8);
-    expect(res.body.data.pendingApprovals).toBe(2);
     expect(res.body.data.monthlyHours).toBe(320);
     expect(res.body.data.coverageRate).toBe(90);
     expect(res.body.data.employeeSatisfaction).toBe(25);
@@ -83,15 +81,6 @@ describe('GET /api/dashboard/stats', () => {
 
   it('omits the labor cost and cost plan for users without report.read', async () => {
     currentPermissions = ['schedule.read']; // no report.read
-    execute
-      .mockResolvedValueOnce([[{ count: 50 }], null])
-      .mockResolvedValueOnce([[{ count: 3 }], null])
-      .mockResolvedValueOnce([[{ count: 8 }], null])
-      .mockResolvedValueOnce([[{ count: 2 }], null])
-      .mockResolvedValueOnce([[{ total_hours: 320 }], null])
-      // no cost or cost-plan query issued for this user; next mock feeds coverage/satisfaction
-      .mockResolvedValueOnce([[{ total_shifts: 10, covered_shifts: 9 }], null]);
-
     const res = await request(mountApp()).get('/api/dashboard/stats');
     expect(res.status).toBe(200);
     // Null, not zero: a zero would be a claim about the data rather than about
@@ -124,7 +113,6 @@ describe('GET /api/dashboard/stats', () => {
       .mockResolvedValueOnce([[{ count: 0 }], null])
       .mockResolvedValueOnce([[{ count: 0 }], null])
       .mockResolvedValueOnce([[{ count: 0 }], null])
-      .mockResolvedValueOnce([[{ count: 0 }], null])
       .mockResolvedValueOnce([[{ total_hours: 0 }], null])
       .mockResolvedValueOnce([[{ total_cost: 0 }], null])
       .mockResolvedValueOnce([[{ total_target: 0 }], null])
@@ -138,7 +126,6 @@ describe('GET /api/dashboard/stats', () => {
 
   it('rounds money to cents and rates to one decimal', async () => {
     execute
-      .mockResolvedValueOnce([[{ count: 1 }], null])
       .mockResolvedValueOnce([[{ count: 1 }], null])
       .mockResolvedValueOnce([[{ count: 1 }], null])
       .mockResolvedValueOnce([[{ count: 1 }], null])
@@ -232,18 +219,15 @@ describe('GET /api/dashboard/attention-items', () => {
     expect(String(shiftSql)).not.toMatch(/org_unit_id IN/);
   });
 
-  it('scopes understaffed shifts to the caller org units without report.read, and skips the query entirely when they belong to none', async () => {
-    currentPermissions = ['schedule.read']; // no report.read
-    execute
-      .mockResolvedValueOnce([[], null]) // RbacService.getUserOrgUnitSubtreeIds -> no memberships
-      .mockResolvedValueOnce([[], null]); // PendingApprovalService.listForUser
+  it('matches no shift when a caller without report.read belongs to no org unit', async () => {
+    currentPermissions = ['schedule.read'];
 
     const res = await request(mountApp()).get('/api/dashboard/attention-items');
     expect(res.status).toBe(200);
-    expect(res.body.data.understaffedShifts).toEqual({ count: 0, truncated: false, items: [] });
-    // Exactly two queries: the subtree lookup, then pending approvals — the
-    // shift query is skipped rather than sent as an invalid `IN ()`.
-    expect(execute).toHaveBeenCalledTimes(2);
+    const shiftSql = execute.mock.calls
+      .map((c) => String(c[0]))
+      .find((sql) => sql.includes('HAVING assigned_staff < s.min_staff'));
+    expect(shiftSql).toContain('AND 1 = 0');
   });
 
   it('scopes the shift query to the org units a caller without report.read belongs to', async () => {
@@ -256,10 +240,9 @@ describe('GET /api/dashboard/attention-items', () => {
 
     await request(mountApp()).get('/api/dashboard/attention-items');
 
-    const shiftSql = execute.mock.calls
-      .map((c) => String(c[0]))
-      .find((sql) => sql.includes('HAVING assigned_staff < s.min_staff'));
-    expect(shiftSql).toMatch(/d\.org_unit_id IN \(4, ?7\)/);
+    const shiftQuery = execute.mock.calls.find((c) => String(c[0]).includes('HAVING assigned_staff < s.min_staff'));
+    expect(shiftQuery?.[0]).toContain('d.org_unit_id IN (?, ?)');
+    expect(shiftQuery?.[1]).toEqual([4, 7]);
   });
 
   it('buckets pending approvals by how long they have been waiting', async () => {
