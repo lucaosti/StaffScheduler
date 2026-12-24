@@ -32,7 +32,7 @@ import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
 import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import { AuditLogService } from './AuditLogService';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
@@ -202,6 +202,7 @@ export class ScheduleService {
     startDate?: string;
     endDate?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }, pagination?: { limit: number; offset: number }): Promise<Schedule[]> {
     try {
       let query = `
@@ -227,6 +228,7 @@ export class ScheduleService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
 
       if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
       // `s.id` breaks start-date ties, so a page boundary never repeats or
@@ -267,6 +269,7 @@ export class ScheduleService {
     startDate?: string;
     endDate?: string;
     orgUnitIds?: number[];
+    draftUnitIds?: number[];
   }): Promise<number> {
     try {
       let query = `SELECT COUNT(DISTINCT s.id) AS total FROM schedules s LEFT JOIN departments d ON s.department_id = d.id`;
@@ -280,6 +283,7 @@ export class ScheduleService {
       // An empty scope matches nothing — never everything (see AccessPolicy).
       const scope = unitCondition('d.org_unit_id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.draftUnitIds) conditions.push(visibleSchedule(filters.draftUnitIds, 's.id'));
 
       if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
 
@@ -554,7 +558,7 @@ export class ScheduleService {
    * left for the caller to re-derive, so the UI can show "current default"
    * without reimplementing the rule.
    */
-  async getPredecessorCandidates(id: number): Promise<Array<{
+  async getPredecessorCandidates(id: number, draftUnitIds?: number[]): Promise<Array<{
     id: number;
     name: string;
     startDate: string;
@@ -571,10 +575,11 @@ export class ScheduleService {
     const self = selfRows[0];
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, name, start_date, end_date, status FROM schedules
+      `SELECT id, name, start_date, end_date, status FROM schedules s
         WHERE department_id = ?
           AND id != ?
           AND start_date <= ?
+          AND ${visibleSchedule(draftUnitIds, 's.id')}
         ORDER BY end_date DESC, id DESC`,
       [self.department_id, id, self.start_date]
     );
@@ -772,12 +777,12 @@ export class ScheduleService {
     return this.getAllSchedules({ startDate, endDate, departmentId });
   }
 
-  async getSchedulesByDepartment(departmentId: number): Promise<Schedule[]> {
-    return this.getAllSchedules({ departmentId });
+  async getSchedulesByDepartment(departmentId: number, draftUnitIds?: number[]): Promise<Schedule[]> {
+    return this.getAllSchedules({ departmentId, draftUnitIds });
   }
 
-  async getSchedulesByUser(userId: number, orgUnitIds?: number[]): Promise<Schedule[]> {
-    return this.orchestrator.getSchedulesByUser(userId, orgUnitIds);
+  async getSchedulesByUser(userId: number, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<Schedule[]> {
+    return this.orchestrator.getSchedulesByUser(userId, orgUnitIds, draftUnitIds);
   }
 
   async getScheduleStatistics(id: number): Promise<{

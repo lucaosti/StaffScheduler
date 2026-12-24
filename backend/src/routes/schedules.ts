@@ -45,7 +45,7 @@ import {
 } from '../services/OptimizationQueue';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
-import { scopeFilter } from '../services/access/AccessPolicy';
+import { draftUnits, scopeFilter } from '../services/access/AccessPolicy';
 import { parsePagination, sendPaginated } from '../middleware/pagination';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import {
@@ -74,7 +74,7 @@ export const createSchedulesRouter = (pool: Pool) => {
 // every schedule the caller could see.
 router.get('/', authenticate, requirePermission('schedule.read'), validateQuery(scheduleListQuery), async (req: Request, res: Response) => {
   const { page: _page, pageSize: _pageSize, ...queryFilters } = res.locals.query;
-  const filters = { ...queryFilters, orgUnitIds: scopeFilter(req.user!, 'schedule.read') };
+  const filters = { ...queryFilters, orgUnitIds: scopeFilter(req.user!, 'schedule.read'), draftUnitIds: draftUnits(req.user!) };
   const pagination = parsePagination(req);
   if (pagination) {
     const [total, schedules] = await Promise.all([
@@ -152,10 +152,10 @@ router.delete('/:id', authenticate, requirePermission('schedule.manage'), valida
   });
 });
 
-router.get('/department/:departmentId', authenticate, requirePermission('schedule.read'), validateParams(departmentIdParam), scope.reach('schedule.read', 'department', 'params.departmentId'), async (_req: Request, res: Response) => {
+router.get('/department/:departmentId', authenticate, requirePermission('schedule.read'), validateParams(departmentIdParam), scope.reach('schedule.read', 'department', 'params.departmentId'), async (req: Request, res: Response) => {
   const { departmentId } = res.locals.params;
 
-  const schedules = await scheduleService.getSchedulesByDepartment(departmentId);
+  const schedules = await scheduleService.getSchedulesByDepartment(departmentId, draftUnits(req.user!));
   res.json({ success: true, data: schedules });
 });
 
@@ -166,7 +166,7 @@ router.get('/user/:userId', authenticate, validateParams(userIdParam), scope.own
   const { userId } = res.locals.params;
 
   const orgUnitIds = req.user!.id === userId ? undefined : scopeFilter(req.user!, 'schedule.manage');
-  const schedules = await scheduleService.getSchedulesByUser(userId, orgUnitIds);
+  const schedules = await scheduleService.getSchedulesByUser(userId, orgUnitIds, draftUnits(req.user!));
   res.json({ success: true, data: schedules });
 });
 
@@ -250,8 +250,8 @@ router.post('/:id/generate', authenticate, requirePermission('schedule.optimize'
 // cover the same period, which one actually happened is a manager's judgement
 // rather than something the system can infer. This is the list to choose from;
 // `PUT /schedules/:id` records the choice as `previousScheduleId`.
-router.get('/:id/predecessor-candidates', authenticate, requirePermission('schedule.read'), validateParams(idParam), scope.reach('schedule.read', 'schedule', 'params.id'), async (_req: Request, res: Response) => {
-  res.json({ success: true, data: await scheduleService.getPredecessorCandidates(res.locals.params.id) });
+router.get('/:id/predecessor-candidates', authenticate, requirePermission('schedule.read'), validateParams(idParam), scope.reach('schedule.read', 'schedule', 'params.id'), async (req: Request, res: Response) => {
+  res.json({ success: true, data: await scheduleService.getPredecessorCandidates(res.locals.params.id, draftUnits(req.user!)) });
 });
 
 // Replanning proposals.

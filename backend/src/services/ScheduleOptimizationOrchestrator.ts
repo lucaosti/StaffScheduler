@@ -29,7 +29,7 @@ import type { ScheduleWithShifts } from '@staff-scheduler/shared';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
-import { unitCondition } from './access/AccessPolicy';
+import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type ScheduleShift = ScheduleWithShifts['shifts'][number];
 
@@ -178,9 +178,10 @@ export class ScheduleOptimizationOrchestrator {
   /**
    * `orgUnitIds` bounds the list to schedules of those units — for a manager
    * reading someone else's schedules, who may see the person but not every unit
-   * the person has worked in (#813 review). Absent = unrestricted.
+   * the person has worked in (#813 review). `draftUnitIds` bounds the drafts
+   * among them (AccessPolicy.draftUnits). Absent = unrestricted.
    */
-  async getSchedulesByUser(userId: number, orgUnitIds?: number[]): Promise<Schedule[]> {
+  async getSchedulesByUser(userId: number, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<Schedule[]> {
     const scope = unitCondition('d.org_unit_id', orgUnitIds);
     try {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -199,7 +200,7 @@ export class ScheduleOptimizationOrchestrator {
           FROM shifts sh
           JOIN shift_assignments sa ON sh.id = sa.shift_id
           WHERE sa.user_id = ?
-        )${scope ? ` AND ${scope.sql}` : ''}
+        ) AND ${visibleSchedule(draftUnitIds, 's.id')}${scope ? ` AND ${scope.sql}` : ''}
         GROUP BY s.id
         ORDER BY s.start_date DESC`,
         [userId, ...(scope?.params ?? [])]

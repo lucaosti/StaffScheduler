@@ -13,12 +13,14 @@ import {
   AccessPolicy,
   assertInScope,
   assertOwnerOr,
+  draftUnits,
   inScope,
   memberCondition,
   RESOLVE_CHUNK,
   scopeFilter,
   scopeFor,
   unitCondition,
+  visibleSchedule,
 } from '../services/access/AccessPolicy';
 import { accessScope, idsAt } from '../middleware/accessScope';
 import { errorHandler } from '../middleware/errorHandler';
@@ -94,14 +96,47 @@ describe('SQL conditions', () => {
   });
 });
 
+describe('drafts (#999)', () => {
+  const planner = user({ permissions: ['schedule.read', 'shift.manage'] });
+
+  it('are visible in the units of a planning permission, never through schedule.read alone', () => {
+    expect(draftUnits(user())).toEqual([]);
+    expect(draftUnits(planner)).toBeUndefined();
+    expect(draftUnits({ ...planner, allowedOrgUnitIds: [4] })).toEqual([4]);
+  });
+
+  it('are filtered out of a query unless their unit is allowed', () => {
+    const published =
+      "s.id IN (SELECT sc.id FROM schedules sc WHERE NOT (sc.status = 'draft' OR (sc.status = 'archived' AND sc.published_at IS NULL)))";
+    expect(visibleSchedule(undefined)).toBe('1 = 1');
+    expect(visibleSchedule([], 's.id')).toBe(published);
+    expect(visibleSchedule([4, 5], 's.id')).toBe(
+      `(${published} OR s.department_id IN (SELECT id FROM departments WHERE org_unit_id IN (4,5)))`
+    );
+  });
+
+  it('answer 404 to anyone but a planner of their unit, the assigned person included', async () => {
+    const p = policyPool();
+    const policy = new AccessPolicy(p.pool);
+    p.execute.mockResolvedValue([[{ id: 9, unit: 2, owner: 1, draft: 1 }], null]);
+    await expect(policy.assertReach(user(), 'schedule.read', 'schedule', 9)).rejects.toThrow('Schedule not found');
+    await expect(policy.assertOwnerOrReach(user(), 'assignment.manage', 'assignment', 9)).rejects.toThrow('Assignment not found');
+    await expect(policy.assertReach({ ...planner, allowedOrgUnitIds: [2] }, 'schedule.read', 'shift', 9)).resolves.toBeUndefined();
+    p.execute.mockResolvedValue([[{ id: 9, unit: 2, owner: 1, draft: 0 }], null]);
+    await expect(policy.assertReach(user(), 'schedule.read', 'schedule', 9)).resolves.toBeUndefined();
+    await expect(policy.assertOwnerOrReach(user(), 'assignment.manage', 'assignment', 9)).resolves.toBeUndefined();
+  });
+});
+
 describe('AccessPolicy', () => {
   const scoped = user({ allowedOrgUnitIds: [1] });
+  const planner = user({ permissions: ['schedule.read', 'schedule.manage'] });
 
   it('lets unrestricted callers through without a query', async () => {
     const p = policyPool();
     const policy = new AccessPolicy(p.pool);
-    await policy.assertReach(user(), 'schedule.read', 'schedule', 9);
-    await policy.assertOwnerOrReach(user(), 'schedule.read', 'assignment', 9);
+    await policy.assertReach(planner, 'schedule.read', 'schedule', 9);
+    await policy.assertOwnerOrReach(planner, 'schedule.read', 'assignment', 9);
     expect(p.execute).not.toHaveBeenCalled();
   });
 
@@ -198,7 +233,7 @@ describe('AccessPolicy', () => {
     expect(() => check(5)).toThrow('Shift not found');
     expect(() => check(6)).toThrow('Shift not found');
     expect(p.execute).toHaveBeenCalledTimes(1);
-    const unscoped = await new AccessPolicy(p.pool).reachChecker(user(), 'schedule.read', 'shift', [9]);
+    const unscoped = await new AccessPolicy(p.pool).reachChecker(planner, 'schedule.read', 'shift', [9]);
     expect(() => unscoped(9)).not.toThrow();
     expect(p.execute).toHaveBeenCalledTimes(1);
   });
