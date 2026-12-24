@@ -73,6 +73,9 @@ interface Fixtures {
   attB: number; loanB: number; cpB: number; skill: number; swapA: number; swapAB: number;
   onCallA: number; onCallB: number; templateA: number; templateB: number; pairingAB: number; exceptionB: number; changeB: number;
   unassigned2: number;
+  /** A department of unit A's subtree that the scoped manager neither heads nor belongs to. */
+  deptA1: number;
+  fenceB: number; kioskB: number; pairingA: number; exceptionA: number;
   /** A person in no org unit whom no probe ever places. */
   loose: number;
   users: Record<Principal, number>;
@@ -90,6 +93,7 @@ interface Probe {
 
 const D1 = '2031-03-03';
 const D2 = '2031-03-30';
+const FENCE = { name: 'Fence', polygon: [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }] };
 
 /**
  * Cross-unit probes: unit B's ids, as the Manager scoped to unit A. Every `unit`
@@ -237,7 +241,28 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
     'PUT /departments/{id}': [
       // Moving one's own department — and its schedules — into another unit.
       { params: { id: f.deptA }, body: { orgUnitId: f.unitB } },
+      { params: { id: f.deptB }, body: { name: 'Renamed' } },
       { as: 'scopedAdmin', params: { id: f.deptB }, body: { name: 'Renamed' } },
+    ],
+    'GET /departments/{id}': [{ params: { id: f.deptB } }, { as: 'scopedAdmin', params: { id: f.deptB } }],
+    'GET /departments/{id}/stats': [{ params: { id: f.deptB } }],
+    'GET /departments/{id}/geofences': [{ params: { id: f.deptB } }],
+    'POST /departments/{id}/geofences': [{ params: { id: f.deptB }, body: FENCE }],
+    // The second probe names a fence (or kiosk) of B under one's own department.
+    'PUT /departments/{id}/geofences/{geofenceId}': [
+      { params: { id: f.deptB, geofenceId: f.fenceB }, body: { name: 'x' } },
+      { params: { id: f.deptA, geofenceId: f.fenceB }, body: { name: 'x' } },
+      { params: { id: f.deptA, geofenceId: f.fenceB }, body: {} },
+    ],
+    'DELETE /departments/{id}/geofences/{geofenceId}': [
+      { params: { id: f.deptB, geofenceId: f.fenceB } },
+      { params: { id: f.deptA, geofenceId: f.fenceB } },
+    ],
+    'GET /departments/{id}/kiosks': [{ params: { id: f.deptB } }],
+    'POST /departments/{id}/kiosks': [{ params: { id: f.deptB }, body: { name: 'Tablet' } }],
+    'DELETE /departments/{id}/kiosks/{kioskId}': [
+      { params: { id: f.deptB, kioskId: f.kioskB } },
+      { params: { id: f.deptA, kioskId: f.kioskB } },
     ],
     'DELETE /departments/{id}': [{ as: 'scopedAdmin', params: { id: f.deptB } }],
     'POST /departments/{id}/users': [
@@ -253,6 +278,16 @@ const crossUnitProbes = (f: Fixtures): Record<string, Probe[]> => {
 
     'GET /directory/users/{id}': [{ params: { id: f.empB } }],
     'GET /directory/users/{id}/vcard': [{ params: { id: f.empB } }],
+    // One person of B in the list refuses the whole export.
+    'GET /directory/vcard.vcf': [{ query: { ids: `${f.empA},${f.empB}` } }],
+    'GET /org/authority/{userId}': [{ params: { userId: f.empB } }],
+    'GET /org/history/{userId}': [{ params: { userId: f.empB }, query: { asOf: '2026-06-01' } }],
+    'GET /org/manager-chain/{userId}': [{ params: { userId: f.empB } }, { as: 'nobody', params: { userId: f.empB }, status: 403 }],
+    'GET /skill-gap': [{ query: { departmentId: f.deptB, start: D1, end: D2 } }],
+    'POST /policies/validate/assignment': [
+      { body: { shiftId: f.shiftB, userId: f.empA } },
+      { body: { shiftId: f.shiftA2, userId: f.empB } },
+    ],
     'GET /org/units/{id}/members': [{ params: { id: f.unitB } }],
     'GET /org/units/{id}/members/detailed': [{ params: { id: f.unitB } }],
 
@@ -338,6 +373,14 @@ const inUnitProbes = (f: Fixtures): Array<[string, Probe]> => [
   ['POST /users', { body: { email: 'authz-new4@example.com', password: 'longenough1', firstName: 'N', lastName: 'U', departmentIds: [f.deptA] }, status: 201 }],
   ['PUT /departments/{id}', { params: { id: f.deptA }, body: { description: 'in unit' }, status: 200 }],
   ['GET /users/{id}', { params: { id: f.empA }, status: 200 }],
+  // The manager of a unit manages its departments without heading each one.
+  ['GET /departments/{id}/stats', { params: { id: f.deptA1 }, status: 200 }],
+  ['PUT /departments/{id}', { params: { id: f.deptA1 }, body: { description: 'in unit' }, status: 200 }],
+  ['POST /departments/{id}/geofences', { params: { id: f.deptA1 }, body: FENCE, status: 201 }],
+  ['GET /directory/vcard.vcf', { query: { ids: f.empA }, status: 200 }],
+  ['GET /org/manager-chain/{userId}', { params: { userId: f.empA }, status: 200 }],
+  ['GET /skill-gap', { query: { departmentId: f.deptA, start: D1, end: D2 }, status: 200 }],
+  ['POST /policies/validate/assignment', { body: { shiftId: f.shiftA2, userId: f.empA }, status: 200 }],
   // An account in no unit — the one just created — is a scoped manager's to staff.
   ['POST /departments/{id}/users', { params: { id: f.deptA }, body: { userId: f.unassigned2 }, status: 201 }],
   ['PUT /employees/{id}', { params: { id: f.unassigned2 }, body: { position: 'Nurse' }, status: 200 }],
@@ -397,6 +440,24 @@ const listProbes = (f: Fixtures): Record<string, ListProbe[]> => {
     'GET /on-call/periods': [{ leaks: (r) => idsOf(r).includes(f.onCallB), has: (r) => idsOf(r).includes(f.onCallA) }],
     'GET /shifts/templates': [{ leaks: (r) => idsOf(r).includes(f.templateB), has: (r) => idsOf(r).includes(f.templateA) }],
     'GET /reports/compliance-violations-trend': [{ query: { startDate: '2031-03-01', endDate: '2031-03-31' }, leaks: textLeaks }],
+    'GET /departments': [
+      { leaks: (r) => idsOf(r).includes(f.deptB), has: (r) => idsOf(r).includes(f.deptA) && idsOf(r).includes(f.deptA1) },
+      { as: 'scopedAdmin', leaks: (r) => idsOf(r).includes(f.deptB), has: (r) => idsOf(r).includes(f.deptA) },
+      // Someone who manages nothing sees the departments they belong to.
+      { as: 'employee', leaks: (r) => idsOf(r).some((id) => id !== f.deptA), has: (r) => idsOf(r).includes(f.deptA) },
+    ],
+    'GET /employee-pairings': [{ leaks: (r) => idsOf(r).includes(f.pairingAB), has: (r) => idsOf(r).includes(f.pairingA) }],
+    'GET /policies/exceptions': [{ leaks: (r) => idsOf(r).includes(f.exceptionB), has: (r) => idsOf(r).includes(f.exceptionA) }],
+    'GET /users': [
+      { leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) },
+      { as: 'scopedAdmin', leaks: (r) => idsOf(r).includes(f.empB), has: (r) => idsOf(r).includes(f.empA) },
+    ],
+    // Each department has a cost plan of 100 for the current month.
+    'GET /dashboard/stats': [
+      { leaks: (r) => r.body.data.monthlyCostPlan > 100, has: (r) => r.body.data.monthlyCostPlan === 100 },
+      { as: 'nobody', leaks: (r) => r.body.data.totalEmployees > 0 || r.body.data.monthlyCostPlan !== null },
+    ],
+    'GET /dashboard/attention-items': [{ leaks: textLeaks, has: (r) => r.text.includes('Dept A') }],
     'GET /timeline': [
       { query: { from: '2031-03-01', to: '2031-03-31' }, leaks: textLeaks },
       // Delegated timeline.read_all for unit A lifts the membership bound only there (#814 review).
@@ -534,6 +595,24 @@ beforeAll(async () => {
     `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id) VALUES (?, ?, ?, 100, ?)`,
     [deptB, D1, D2, users.admin]
   );
+  // Published, so that only its unit hides it.
+  const liveB = await insert(
+    `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Live B', ?, ?, ?, 'published', ?)`,
+    [D1, D2, deptB, users.admin]
+  );
+  for (const [dept, sched] of [[deptA, schedA], [deptB, liveB]]) {
+    await insert(
+      `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
+       VALUES (?, DATE_FORMAT(CURDATE(), '%Y-%m-01'), LAST_DAY(CURDATE()), 100, ?)`,
+      [dept, users.admin]
+    );
+    // Nobody is assigned: an understaffed shift for the dashboard.
+    await insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, CURDATE() + INTERVAL 3 DAY, '09:00:00', '17:00:00', 1, 3, 'open')`,
+      [sched, dept]
+    );
+  }
   const skill = await insert(`INSERT INTO skills (name) VALUES ('Authz skill')`);
   // A swap between unit A's and unit B's assignment, and a violation only B has.
   const onCall = (dept: number) => insert(
@@ -549,14 +628,21 @@ beforeAll(async () => {
   const templateA = await template(deptA, 'Authz template A');
   const templateB = await template(deptB, 'Authz template B');
   const pairingAB = await insert(`INSERT INTO employee_pairings (user_id, other_user_id, kind) VALUES (?, ?, 'apart')`, [empA, empB]);
+  const pairingA = await insert(`INSERT INTO employee_pairings (user_id, other_user_id, kind) VALUES (?, ?, 'apart')`, [empA, users.scopedManager]);
+  const deptA1 = await insert(`INSERT INTO departments (name, is_active, org_unit_id) VALUES ('Dept A1', 1, ?)`, [unitA1]);
+  const fenceB = await insert(`INSERT INTO department_geofences (department_id, name, polygon) VALUES (?, 'Fence B', ?)`, [deptB, JSON.stringify(FENCE.polygon)]);
+  const kioskB = await insert(`INSERT INTO kiosk_devices (name, department_id, token_hash) VALUES ('Kiosk B', ?, ?)`, [deptB, 'b'.repeat(64)]);
   const policyId = await insert(
     `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'authz_policy', '{}', ?)`,
     [users.admin]
   );
-  const exceptionB = await insert(
+  const exception = (shiftId: number) => insert(
     `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, requested_by_user_id) VALUES (?, 'shift_assignment', ?, ?)`,
-    [policyId, shiftB, empB]
+    [policyId, shiftId, empB]
   );
+  const exceptionB = await exception(shiftB);
+  // Requested by a person of B, for a shift of A: the shift decides.
+  const exceptionA = await exception(shiftA);
   const changeB = await insert(
     `INSERT INTO change_requests (change_type, proposer_user_id, target_entity_type, target_entity_id, proposed_payload, status)
      VALUES ('authz', ?, 'user', ?, '{}', 'approved')`,
@@ -576,6 +662,7 @@ beforeAll(async () => {
     unitA, unitA1, unitB, deptA, deptB, schedA, schedB, shiftA, shiftA2, shiftB, asgA, asgB,
     empA, empB, unassigned, toA, toB, attB, loanB, cpB, skill, swapA, swapAB,
     onCallA, onCallB, templateA, templateB, pairingAB, exceptionB, changeB, unassigned2, loose, users,
+    deptA1, fenceB, kioskB, pairingA, exceptionA,
   };
 
   const { database } = require('../../config/database');
@@ -850,6 +937,16 @@ describe('org-unit scope (#813)', () => {
   });
 });
 
+describe('an organization-wide department.manage', () => {
+  it('manages only the departments its holder heads', async () => {
+    const op = 'PUT /departments/{id}';
+    const probe = { params: { id: f.deptA1 }, body: { description: 'x' } };
+    expect((await call('unscopedManager', op, probe)).status).toBe(403);
+    await admin.query('UPDATE departments SET manager_id = ? WHERE id = ?', [f.users.unscopedManager, f.deptA1]);
+    expect((await call('unscopedManager', op, probe)).status).toBe(200);
+  });
+});
+
 describe('scope follows the grant that carries the permission (#926)', () => {
   it('does not spread one role\'s permissions over another role\'s unit', async () => {
     const id = await createUser('authz-two-roles@example.com', null, 'Manager', f.unitA);
@@ -1002,7 +1099,7 @@ describe('drafts are hidden from employees (#999)', () => {
     return seen;
   };
   const allSurfaces = () => surfaces('').map(([op]) => op);
-  const pendingOnDashboard = async (as: Principal) => (await call(as, 'GET /dashboard/stats')).body.data.pendingApprovals as number;
+  const shiftsToday = async (as: Principal) => (await call(as, 'GET /dashboard/stats')).body.data.todayShifts as number;
 
   it('shows the draft to the planner of its unit and to no employee, on any surface', async () => {
     expect(await seenBy('employee')).toEqual([]);
@@ -1039,14 +1136,14 @@ describe('drafts are hidden from employees (#999)', () => {
       (await call('employee', 'GET /assignments/{id}/swap-candidates', { params: { id: live.mine } }))
         .body.data.candidates.map((c: { assignmentId: number }) => c.assignmentId);
     expect(await candidates()).not.toContain(draft.theirs);
-    const pendingBefore = await pendingOnDashboard('employee');
+    const shiftsBefore = await shiftsToday('employee');
 
     const published = await call('scopedManager', 'PATCH /schedules/{id}/publish', { params: { id: draft.schedule } });
     expect(published.status).toBe(200);
 
     expect(await seenBy('employee')).toEqual(allSurfaces());
     expect(await candidates()).toContain(draft.theirs);
-    expect(await pendingOnDashboard('employee')).toBe(pendingBefore + 3);
+    expect(await shiftsToday('employee')).toBe(shiftsBefore + 1);
     const confirmed = await call('employee', 'PATCH /assignments/{id}/confirm', { params: { id: draft.mine } });
     expect(confirmed.status).toBe(200);
   });

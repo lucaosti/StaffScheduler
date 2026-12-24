@@ -198,10 +198,13 @@ export const UNIT_SCOPED_PERMISSIONS: ReadonlySet<string> = new Set([
   'assignment.manage',
   'attendance.approve',
   'attendance.read',
+  'department.manage',
   'loan.approve',
   'loan.request',
   'oncall.manage',
+  'policy.approve',
   'report.manage',
+  'report.read',
   'schedule.manage',
   'schedule.optimize',
   'schedule.publish',
@@ -211,6 +214,8 @@ export const UNIT_SCOPED_PERMISSIONS: ReadonlySet<string> = new Set([
   'timeline.read',
   'timeline.read_all',
   'timeoff.approve',
+  'user.read',
+  'user.read_all',
 ]);
 
 

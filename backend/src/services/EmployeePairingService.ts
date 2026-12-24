@@ -35,6 +35,7 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
+import { memberCondition } from './access/AccessPolicy';
 
 export type PairingKind = 'apart' | 'requires';
 
@@ -84,9 +85,22 @@ export class EmployeePairingService {
    * supervisor's rule as the trainee's, and someone reviewing either person's
    * constraints needs to see it.
    */
-  async list(userId?: number): Promise<EmployeePairing[]> {
-    const where = userId === undefined ? '' : ' WHERE p.user_id = ? OR p.other_user_id = ?';
-    const params = userId === undefined ? [] : [userId, userId];
+  async list(userId?: number, orgUnitIds?: number[]): Promise<EmployeePairing[]> {
+    const conditions: string[] = [];
+    const params: number[] = [];
+    if (userId !== undefined) {
+      conditions.push('(p.user_id = ? OR p.other_user_id = ?)');
+      params.push(userId, userId);
+    }
+    // Both people must be in scope, as for a single rule (the `pairing` kind).
+    for (const column of ['p.user_id', 'p.other_user_id']) {
+      const member = memberCondition(column, orgUnitIds);
+      if (member) {
+        conditions.push(member.sql);
+        params.push(...member.params);
+      }
+    }
+    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `${SELECT_PAIRING}${where} ORDER BY p.id`,
       params

@@ -74,8 +74,8 @@ const PAYROLL = 'payroll export covers the organization';
 const RESPONSIBILITY = 'responsibility rules are organization-wide routing configuration';
 const POLICY = 'policies are organization-wide configuration';
 const PUBLIC = 'outside authenticate: answers before any session exists';
-const DEPARTMENTS = 'department routes gate on department.* in the handler and are not scoped yet';
-const PAIRINGS = 'pairings name people of any unit';
+const MANAGES = 'settings.manage or department.manage over its unit; an organization-wide department.manage only as its head';
+const SEES = 'whoever manages its unit, heads it or belongs to it';
 
 export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /approval-workflows': org(APPROVAL_CONFIG, 'approval.manage'),
@@ -152,8 +152,8 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /cost-plans/{id}': unit('report.manage'),
   'DELETE /cost-plans/{id}': unit('report.manage'),
 
-  'GET /dashboard/attention-items': h(gap([], 'organization-wide counts behind in-handler permission checks'), 'report.read'),
-  'GET /dashboard/stats': h(gap([], 'organization-wide counts behind in-handler permission checks'), 'report.read'),
+  'GET /dashboard/attention-items': h({ requires: [], owner: 'the units the caller belongs to; report.read sees its scope', scope: 'filtered' }, 'report.read'),
+  'GET /dashboard/stats': h({ requires: [], owner: 'the units the caller belongs to; report.read sees its scope', scope: 'filtered' }, 'report.read'),
 
   // On CONSTANT_ENDPOINTS: the rule itself, the same for every caller.
   'GET /delegations/delegable-for-unit': { requires: [], scope: 'self', note: 'the codes a unit-scoped delegation may carry: a constant' },
@@ -163,21 +163,21 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
 
   // Creating, moving, deleting and staffing a department change which unit its
   // schedules, shifts and assignments belong to, so both ends are scoped.
-  'GET /departments': h(gap([], DEPARTMENTS), 'settings.manage'),
+  'GET /departments': h({ requires: [], owner: SEES, scope: 'filtered' }, 'department.manage', 'settings.manage'),
   'POST /departments': owned('the department must be placed in one of the caller\'s units', 'department.manage'),
-  'GET /departments/{id}': h(gap([], DEPARTMENTS), 'settings.manage'),
-  'PUT /departments/{id}': h(owned('settings.manage, or department.manage as its manager; the department and any new unit must be in scope'), 'department.manage', 'settings.manage'),
+  'GET /departments/{id}': h(owned(SEES), 'department.manage', 'settings.manage'),
+  'PUT /departments/{id}': h(owned(`${MANAGES}; any new unit must be in scope`), 'department.manage', 'settings.manage'),
   'DELETE /departments/{id}': h(owned('settings.manage over its unit'), 'settings.manage'),
-  'GET /departments/{id}/geofences': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'POST /departments/{id}/geofences': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'PUT /departments/{id}/geofences/{geofenceId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
-  'DELETE /departments/{id}/geofences/{geofenceId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
-  'GET /departments/{id}/kiosks': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'POST /departments/{id}/kiosks': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'DELETE /departments/{id}/kiosks/{kioskId}': h(gap([], `${DEPARTMENTS}; child id not bound to the department (#850)`), 'department.manage', 'settings.manage'),
-  'GET /departments/{id}/stats': h(gap([], DEPARTMENTS), 'department.manage', 'settings.manage'),
-  'POST /departments/{id}/users': h(owned('settings.manage, or department.manage as its manager; department and person in scope'), 'department.manage', 'settings.manage'),
-  'DELETE /departments/{id}/users/{userId}': h(owned('settings.manage, or department.manage as its manager; department and person in scope'), 'department.manage', 'settings.manage'),
+  'GET /departments/{id}/geofences': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'POST /departments/{id}/geofences': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'PUT /departments/{id}/geofences/{geofenceId}': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'DELETE /departments/{id}/geofences/{geofenceId}': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'GET /departments/{id}/kiosks': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'POST /departments/{id}/kiosks': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'DELETE /departments/{id}/kiosks/{kioskId}': h(owned(MANAGES), 'department.manage', 'settings.manage'),
+  'GET /departments/{id}/stats': h(owned(SEES), 'department.manage', 'settings.manage'),
+  'POST /departments/{id}/users': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
+  'DELETE /departments/{id}/users/{userId}': h(owned(`${MANAGES}; the person must be in scope`), 'department.manage', 'settings.manage'),
 
   'POST /directory/import-vcard': org('creates accounts organization-wide, in no unit; role names are held to UserAuthorityService', 'user.manage'),
   'POST /directory/import-vcard/preview': org('parses a file of accounts for the whole organization; writes nothing', 'user.manage'),
@@ -186,13 +186,13 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /directory/users/{id}/fields': unit('user.manage'),
   'DELETE /directory/users/{id}/fields/{key}': unit('user.manage'),
   'GET /directory/users/{id}/vcard': unit('user.read'),
-  'GET /directory/vcard.vcf': gap(['user.read'], 'the whole-directory export is not filtered by unit'),
+  'GET /directory/vcard.vcf': unit('user.read'),
 
   'GET /employee-field-policies': h(org('the caller\'s organization field rules')),
   'PUT /employee-field-policies': org(CONFIG, 'settings.manage'),
   'DELETE /employee-field-policies': org(CONFIG, 'settings.manage'),
 
-  'GET /employee-pairings': gap(['employee.manage'], PAIRINGS),
+  'GET /employee-pairings': filtered('employee.manage'),
   'POST /employee-pairings': unit('employee.manage'),
   'GET /employee-pairings/{id}': unit('employee.manage'),
   'PUT /employee-pairings/{id}': unit('employee.manage'),
@@ -219,7 +219,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /employment-contracts/users/{userId}': unit('employee.read'),
   'POST /employment-contracts/users/{userId}': unit('preferences.manage'),
 
-  'GET /events/stream': h(gap([], 'events are fanned out to every subscriber')),
+  'GET /events/stream': self('events published to the caller'),
   'GET /health': pub('liveness probe'),
   'GET /health/ready': pub('readiness probe'),
 
@@ -267,11 +267,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'GET /on-call/periods/{id}/assignments': unit('schedule.read'),
 
   'GET /org/authority': self('who has authority over the caller'),
-  'GET /org/authority/{userId}': h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read'),
+  'GET /org/authority/{userId}': h(owned('the person themselves, or org_unit.read over a unit they belong to'), 'org_unit.read'),
   'GET /org/history': self('the caller\'s own history'),
-  'GET /org/history/{userId}': h(gap([], 'self, or org_unit.read for anyone in any unit'), 'org_unit.read'),
+  'GET /org/history/{userId}': h(owned('the person themselves, or org_unit.read over a unit they belong to'), 'org_unit.read'),
   'GET /org/manager-chain': self('the caller\'s own superiors'),
-  'GET /org/manager-chain/{userId}': h(gap([], 'no permission check (#850)')),
+  'GET /org/manager-chain/{userId}': h(owned('the person themselves, or org_unit.read over a unit they belong to'), 'org_unit.read'),
   'GET /org/loans': h({ requires: [], owner: 'own loans; loan.approve sees loans touching their scope', scope: 'filtered' }, 'loan.approve'),
   'POST /org/loans': unit('loan.request'),
   'POST /org/loans/{id}/approve': unit('loan.approve'),
@@ -306,14 +306,14 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'GET /policies/approval-matrix': h(org(APPROVAL_CONFIG)),
   'PUT /policies/approval-matrix/{changeType}': org(APPROVAL_CONFIG, 'approval.manage'),
-  'GET /policies/exceptions': h(gap([], 'exceptions of any unit'), 'policy.approve'),
-  'POST /policies/exceptions': h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped')),
+  'GET /policies/exceptions': h({ requires: [], owner: 'own requests; policy.approve sees its scope', scope: 'filtered' }, 'policy.approve'),
+  'POST /policies/exceptions': self('the caller\'s own request; it changes nothing until decided, and deciding is scoped to its target'),
   'POST /policies/exceptions/{id}/approve': unit('policy.approve'),
   'POST /policies/exceptions/{id}/cancel': self('the requester only'),
   'POST /policies/exceptions/{id}/reject': unit('policy.approve'),
   'GET /policies/presets': org(POLICY, 'policy.read'),
   'POST /policies/presets/{code}/apply': org(POLICY, 'policy.manage'),
-  'POST /policies/validate/assignment': h(gap([], 'any signed-in caller evaluates the policies for any person and shift')),
+  'POST /policies/validate/assignment': unit('assignment.manage'),
 
   'GET /preferences/me': self('the caller\'s own preferences'),
   'PUT /preferences/me': self('the caller\'s own preferences'),
@@ -408,7 +408,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /shifts/templates/{id}': unit('shift.manage'),
   'DELETE /shifts/templates/{id}': unit('shift.manage'),
 
-  'GET /skill-gap': gap(['report.read'], 'organization-wide aggregate'),
+  'GET /skill-gap': unit('report.read'),
   'GET /skills': shared('the skills catalog is reference data for every unit', 'employee.read'),
   'POST /skills': org('the skills catalog is organization-wide; writing it changes every unit\'s vocabulary', 'employee.manage'),
   'GET /skills/{id}': shared('the skills catalog is reference data for every unit', 'employee.read'),
@@ -434,7 +434,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   // On CONSTANT_ENDPOINTS: it returns constants, so there is no owner to name.
   'GET /timeline/sources': { requires: ['timeline.read'], scope: 'self', note: 'returns the fixed list of event sources: constants, no data about anyone' },
 
-  'GET /users': h(gap([], 'user.read in the handler; account administration lists every unit'), 'user.read', 'user.read_all'),
+  'GET /users': h({ requires: [], owner: 'people in the departments the caller heads; user.read_all and settings.manage see their scope', scope: 'filtered' }, 'user.read', 'user.read_all', 'settings.manage'),
   'POST /users': unit('user.manage'),
   'GET /users/{id}': owned('the user themselves, or user.read over a unit they belong to'),
   'PUT /users/{id}': h(unit(), 'user.manage'),

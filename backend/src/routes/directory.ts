@@ -89,12 +89,13 @@ export const createDirectoryRouter = (pool: Pool): Router => {
       .send(vcf);
   });
 
-  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (_req: Request, res: Response) => {
+  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (req: Request, res: Response) => {
     const ids = (res.locals.query.ids as string)
       .split(',')
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isFinite(n) && n > 0);
     if (ids.length === 0) return error(res, 400, 'VALIDATION_ERROR', 'ids query param is required');
+    await scope.policy.assertReach(req.user!, 'user.read', 'user', ids);
     const vcf = await service.exportVcf(ids);
     res
       .status(200)

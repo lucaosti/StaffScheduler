@@ -66,10 +66,10 @@ export class KioskService {
     return { device: rowToDevice(rows[0]), token };
   }
 
-  async revoke(id: number): Promise<void> {
+  async revoke(departmentId: number, id: number): Promise<void> {
     const [result] = await this.pool.execute<ResultSetHeader>(
-      'UPDATE kiosk_devices SET is_active = 0 WHERE id = ?',
-      [id]
+      'UPDATE kiosk_devices SET is_active = 0 WHERE id = ? AND department_id = ?',
+      [id, departmentId]
     );
     if (result.affectedRows === 0) throw new NotFoundError('Kiosk device not found');
   }

@@ -254,7 +254,7 @@ describe('departments router happy paths', () => {
   });
 
   it('GET /:id returns 404 for missing', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     const app = mountApp('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app).get('/api/departments/99');
     expect(res.status).toBe(404);

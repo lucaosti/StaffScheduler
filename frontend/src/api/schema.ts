@@ -2308,7 +2308,7 @@ export interface paths {
         };
         /**
          * Understaffed shifts and aging pending approvals
-         * @description A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Visibility mirrors the rest of the app — without `report.read`, understaffed shifts are limited to the org units the caller belongs to; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.
+         * @description A short, capped shortlist rather than a report: shifts in the next two weeks that are below their minimum staffing, and the caller's own pending approvals sorted oldest-first with counts over 24h/48h/7d. Understaffed shifts are limited to the org units the caller holds `report.read` for, or belongs to when they do not hold it; pending-approval aging needs no separate scoping, since it already only includes items assigned to the caller or their structure. `truncated: true` on the shift list means more matched than the cap shows.
          */
         get: {
             parameters: {
@@ -2346,7 +2346,7 @@ export interface paths {
         };
         /**
          * Aggregated dashboard statistics
-         * @description Aggregate counters for the landing dashboard. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`.
+         * @description Counters for the landing dashboard, over the org units the caller holds `report.read` for, or belongs to when they do not hold it. `monthlyCost` (labor cost derived from hourly rates) is only computed for callers holding `report.read`; for other users it is `null`.
          */
         get: {
             parameters: {
@@ -2545,7 +2545,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List departments */
+        /**
+         * List departments
+         * @description The departments of the org units the caller manages, and the ones they head or belong to. `settings.manage` lists every department in its scope.
+         */
         get: {
             parameters: {
                 query?: {
@@ -3308,6 +3311,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -5142,7 +5146,7 @@ export interface paths {
         };
         /**
          * Chain of superiors for a user
-         * @description Walks up from the target user's primary org unit to the root, resolving each unit's manager. Open to any authenticated user, same visibility as the rest of the org tree.
+         * @description Walks up from the target user's primary org unit to the root, resolving each unit's manager. Reading someone else's requires `org_unit.read` over a unit they belong to; reading your own needs nothing beyond being authenticated.
          */
         get: {
             parameters: {
@@ -5164,6 +5168,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -5860,7 +5866,7 @@ export interface paths {
         put?: never;
         /**
          * Validate assignment against policies
-         * @description Dry-runs policy checks without creating an assignment. Returns violations.
+         * @description Dry-runs policy checks without creating an assignment. Returns violations. Requires `assignment.manage` over the shift and the person.
          */
         post: {
             parameters: {
@@ -5886,6 +5892,8 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -8876,6 +8884,8 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -9915,7 +9925,7 @@ export interface paths {
         };
         /**
          * List users
-         * @description Returns the user directory. Callers holding `user.read_all` get the complete, unscoped list; everyone else receives only users in departments they manage.
+         * @description Returns the user directory. Callers holding `user.read_all` get every user in that permission's scope; everyone else receives only users in departments they manage, within the scope of `user.read`.
          */
         get: {
             parameters: {
@@ -12080,6 +12090,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;

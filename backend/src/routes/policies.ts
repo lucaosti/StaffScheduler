@@ -27,6 +27,7 @@ import { createPolicyExceptionBody, createPolicyBody, updatePolicyBody, validate
 import { PolicyService } from '../services/PolicyService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { accessScope } from '../middleware/accessScope';
+import { scopeFilter } from '../services/access/AccessPolicy';
 import { ApprovalMatrixService } from '../services/ApprovalMatrixService';
 import { PolicyValidator } from '../services/PolicyValidator';
 import { CompliancePresetService } from '../services/CompliancePresetService';
@@ -68,7 +69,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
 
   // ------------- Validation -------------
 
-  router.post('/validate/assignment', validateBody(validateAssignmentBody), async (_req: Request, res: Response) => {
+  router.post('/validate/assignment', requirePermission('assignment.manage'), validateBody(validateAssignmentBody), scope.reach('assignment.manage', 'shift', 'body.shiftId'), scope.reach('assignment.manage', 'user', 'body.userId'), async (_req: Request, res: Response) => {
     const result = await validator.validateAssignment({
       userId: res.locals.body.userId,
       shiftId: res.locals.body.shiftId,
@@ -98,6 +99,7 @@ export const createPoliciesRouter = (pool: Pool): Router => {
       ...rest,
       status: status as never,
       requestedByUserId: isManager ? requestedByUserId : req.user!.id,
+      orgUnitIds: isManager ? scopeFilter(req.user!, 'policy.approve') : undefined,
     };
     res.json({ success: true, data: await exceptions.list(filters) });
   });

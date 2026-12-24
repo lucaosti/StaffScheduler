@@ -70,14 +70,14 @@ describe('pairing rule routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([rule]);
     // No filter given means no filter applied, not a filter on `undefined`.
-    expect(service.list).toHaveBeenCalledWith(undefined);
+    expect(service.list).toHaveBeenCalledWith(undefined, undefined);
   });
 
   it('passes the userId filter through as a number', async () => {
     service.list.mockResolvedValue([]);
     const res = await request(mountApp()).get('/api/employee-pairings?userId=4');
     expect(res.status).toBe(200);
-    expect(service.list).toHaveBeenCalledWith(4);
+    expect(service.list).toHaveBeenCalledWith(4, undefined);
   });
 
   it('rejects a non-numeric filter rather than passing it to SQL', async () => {

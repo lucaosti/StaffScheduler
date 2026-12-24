@@ -26,6 +26,7 @@ import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { PolicyService } from './PolicyService';
 import { AuditLogService } from './AuditLogService';
+import { memberCondition, unitCondition } from './access/AccessPolicy';
 
 type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
@@ -58,6 +59,8 @@ interface ListExceptionFilters {
   targetId?: number;
   status?: ExceptionStatus;
   requestedByUserId?: number;
+  /** The approver's scope (AccessPolicy.scopeFilter); absent = unrestricted. */
+  orgUnitIds?: number[];
 }
 
 const mapRow = (row: RowDataPacket): PolicyExceptionRequest => ({
@@ -212,6 +215,17 @@ export class PolicyExceptionService {
     if (filters.requestedByUserId !== undefined) {
       conditions.push('requested_by_user_id = ?');
       params.push(filters.requestedByUserId);
+    }
+    if (filters.orgUnitIds) {
+      // The same rule as the `policyException` kind: the shift's unit, or the requester's units.
+      const units = unitCondition('d.org_unit_id', filters.orgUnitIds)!;
+      const requester = memberCondition('requested_by_user_id', filters.orgUnitIds)!;
+      conditions.push(
+        `IF(target_type IN ('shift_assignment', 'shift'),
+            target_id IN (SELECT s.id FROM shifts s JOIN departments d ON d.id = s.department_id WHERE ${units.sql}),
+            ${requester.sql})`
+      );
+      params.push(...units.params, ...requester.params);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(

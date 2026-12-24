@@ -36,7 +36,8 @@ import { GeofenceService } from '../services/GeofenceService';
 import { KioskService } from '../services/KioskService';
 import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
-import { assertInScope } from '../services/access/AccessPolicy';
+import { assertInScope, scopeFilter, scopeFor } from '../services/access/AccessPolicy';
+import { ForbiddenError, NotFoundError } from '../errors';
 import { validateParams, validateBody, validateQuery } from '../middleware/validation';
 import {
   idParam,
@@ -62,52 +63,41 @@ export const createDepartmentsRouter = (pool: Pool) => {
   // Creating, moving, deleting or staffing a department changes which unit its
   // schedules, shifts and assignments belong to (#813 review), so these writes
   // are held to scope: the department, the unit it moves to, and the person.
-  // The checks run after each route's own permission check, so a caller with
-  // neither code still gets 403 rather than a scope answer.
   const scope = accessScope(pool);
   const MANAGE_CODES = ['department.manage', 'settings.manage'];
 
-  // The isActive/orgUnitId filters were documented but never read; they now
-  // apply to the unrestricted listing. The scoped listing stays unfiltered:
-  // it already returns only the caller's own departments.
+  // `department.manage` granted for units reaches their departments. Granted
+  // for the whole organization, it reaches only those its holder heads.
+  const unitCodes = (user: User): string[] =>
+    scopeFor(user, 'department.manage') === null ? ['settings.manage'] : MANAGE_CODES;
+
+  /** Refuses (403 without a permission that applies, 404 out of scope) a caller who does not manage the department. */
+  const assertManages = async (user: User, departmentId: number): Promise<void> => {
+    const heads = (await departmentService.getDepartmentById(departmentId))?.managerId === user.id;
+    const codes = heads ? MANAGE_CODES : unitCodes(user);
+    if (!codes.some((code) => userHasPermission(user, code))) throw new ForbiddenError('Insufficient permissions');
+    await scope.policy.assertReach(user, codes, 'department', departmentId);
+  };
+
+  /** The departments of the units the caller manages, and those they head or belong to. */
+  const visibleTo = (user: User) => {
+    const orgUnitIds = scopeFilter(user, unitCodes(user));
+    return orgUnitIds && { userId: user.id, orgUnitIds };
+  };
+
+  const getVisible = async (user: User, id: number) => {
+    const [department] = await departmentService.getAllDepartments({ id, visibleTo: visibleTo(user) });
+    if (!department) throw new NotFoundError('Department not found');
+    return department;
+  };
+
   router.get('/', authenticate, validateQuery(departmentListQuery), async (req, res) => {
-    const user = req.user!;
-
-    let departments;
-    if (userHasPermission(user, 'settings.manage')) {
-      departments = await departmentService.getAllDepartments(res.locals.query);
-    } else {
-      departments = await departmentService.getDepartmentsForUser(user.id);
-    }
-
+    const departments = await departmentService.getAllDepartments({ ...res.locals.query, visibleTo: visibleTo(req.user!) });
     res.json({ success: true, data: departments });
   });
 
   router.get('/:id', authenticate, validateParams(idParam), async (req, res) => {
-    const user = req.user!;
-    const departmentId = res.locals.params.id;
-
-    if (!userHasPermission(user, 'settings.manage')) {
-      const userDepartments = await departmentService.getDepartmentsForUser(user.id);
-      const hasAccess = userDepartments.some((d) => d.id === departmentId);
-
-      if (!hasAccess) {
-        return res.status(403).json({
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-        });
-      }
-    }
-
-    const department = await departmentService.getDepartmentById(departmentId);
-    if (!department) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Department not found' }
-      });
-    }
-
-    res.json({ success: true, data: department });
+    res.json({ success: true, data: await getVisible(req.user!, res.locals.params.id) });
   });
 
   router.post('/', authenticate, requirePermission('department.manage'), validateBody(createDepartmentBody), scope.reach('department.manage', 'orgUnit', 'body.orgUnitId'), async (req, res) => {
@@ -135,26 +125,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     const departmentId = res.locals.params.id;
     const departmentData: UpdateDepartmentRequest = res.locals.body;
 
-    if (userHasPermission(user, 'settings.manage')) {
-      // Full administrators can update any department
-    } else if (userHasPermission(user, 'department.manage')) {
-      const userDepartments = await departmentService.getDepartmentsForUser(user.id);
-      const canManage = userDepartments.some((d) => d.id === departmentId && d.managerId === user.id);
-
-      if (!canManage) {
-        return res.status(403).json({
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-        });
-      }
-    } else {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-      });
-    }
-
-    await scope.policy.assertReach(user, MANAGE_CODES, 'department', departmentId);
+    await assertManages(user, departmentId);
     if (departmentData.orgUnitId !== undefined) await scope.policy.assertReach(user, MANAGE_CODES, 'orgUnit', departmentData.orgUnitId);
 
     if (departmentData.managerId) {
@@ -194,26 +165,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     const departmentId = res.locals.params.id;
     const { userId } = res.locals.body;
 
-    if (userHasPermission(user, 'settings.manage')) {
-      // Full administrators can add users to any department
-    } else if (userHasPermission(user, 'department.manage')) {
-      const userDepartments = await departmentService.getDepartmentsForUser(user.id);
-      const canManage = userDepartments.some((d) => d.id === departmentId && d.managerId === user.id);
-
-      if (!canManage) {
-        return res.status(403).json({
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-        });
-      }
-    } else {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-      });
-    }
-
-    await scope.policy.assertReach(user, MANAGE_CODES, 'department', departmentId);
+    await assertManages(user, departmentId);
     // placeableUser: an account in no unit yet may be placed here (AccessPolicy).
     await scope.policy.assertReach(user, MANAGE_CODES, 'placeableUser', userId);
 
@@ -243,26 +195,7 @@ export const createDepartmentsRouter = (pool: Pool) => {
     const departmentId = res.locals.params.id;
     const targetUserId = res.locals.params.userId;
 
-    if (userHasPermission(user, 'settings.manage')) {
-      // Full administrators can remove users from any department
-    } else if (userHasPermission(user, 'department.manage')) {
-      const userDepartments = await departmentService.getDepartmentsForUser(user.id);
-      const canManage = userDepartments.some((d) => d.id === departmentId && d.managerId === user.id);
-
-      if (!canManage) {
-        return res.status(403).json({
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-        });
-      }
-    } else {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-      });
-    }
-
-    await scope.policy.assertReach(user, MANAGE_CODES, 'department', departmentId);
+    await assertManages(user, departmentId);
     await scope.policy.assertReach(user, MANAGE_CODES, 'user', targetUserId);
     await departmentService.removeUserFromDepartment(departmentId, targetUserId);
 
@@ -270,79 +203,43 @@ export const createDepartmentsRouter = (pool: Pool) => {
   });
 
   router.get('/:id/stats', authenticate, validateParams(idParam), async (req, res) => {
-    const user = req.user!;
-    const departmentId = res.locals.params.id;
-
-    if (!userHasPermission(user, 'settings.manage')) {
-      const userDepartments = await departmentService.getDepartmentsForUser(user.id);
-      const hasAccess = userDepartments.some((d) => d.id === departmentId);
-
-      if (!hasAccess) {
-        return res.status(403).json({
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
-        });
-      }
-    }
-
-    const stats = await departmentService.getDepartmentStatsByDepartment(departmentId);
+    const { id } = await getVisible(req.user!, res.locals.params.id);
+    const stats = await departmentService.getDepartmentStatsByDepartment(id);
 
     res.json({ success: true, data: stats });
   });
 
-  /**
-   * Same access rule as every other department sub-resource in this file:
-   * a full administrator (`settings.manage`) manages any department's fences
-   * or kiosk devices; a department manager (`department.manage`) only their own.
-   */
-  const canManageDepartment = async (actor: User, departmentId: number): Promise<boolean> => {
-    if (userHasPermission(actor, 'settings.manage')) return true;
-    if (!userHasPermission(actor, 'department.manage')) return false;
-    const managed = await departmentService.getDepartmentsForUser(actor.id);
-    return managed.some((d) => d.id === departmentId && d.managerId === actor.id);
-  };
-
   router.get('/:id/geofences', authenticate, validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
+    await assertManages(req.user!, departmentId);
     const geofences = await geofenceService.listForDepartment(departmentId);
     res.json({ success: true, data: geofences });
   });
 
   router.post('/:id/geofences', authenticate, validateParams(idParam), validateBody(createGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
+    await assertManages(req.user!, departmentId);
     const geofence = await geofenceService.create(departmentId, res.locals.body);
     res.status(201).json({ success: true, data: geofence });
   });
 
   router.put('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), validateBody(updateGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
-    const geofence = await geofenceService.update(res.locals.params.geofenceId, res.locals.body);
+    await assertManages(req.user!, departmentId);
+    const geofence = await geofenceService.update(departmentId, res.locals.params.geofenceId, res.locals.body);
     res.json({ success: true, data: geofence });
   });
 
   router.delete('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
-    await geofenceService.delete(res.locals.params.geofenceId);
+    await assertManages(req.user!, departmentId);
+    await geofenceService.delete(departmentId, res.locals.params.geofenceId);
     res.json({ success: true, data: { message: 'Geofence deleted successfully' } });
   });
 
   router.get('/:id/kiosks', authenticate, validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
+    await assertManages(req.user!, departmentId);
     const devices = await kioskService.listForDepartment(departmentId);
     res.json({ success: true, data: devices });
   });
@@ -352,19 +249,15 @@ export const createDepartmentsRouter = (pool: Pool) => {
   // to display it again, since it genuinely cannot be recovered afterward.
   router.post('/:id/kiosks', authenticate, validateParams(idParam), validateBody(createKioskDeviceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
+    await assertManages(req.user!, departmentId);
     const { device, token } = await kioskService.create(departmentId, res.locals.body.name, req.user!.id);
     res.status(201).json({ success: true, data: { ...device, token } });
   });
 
   router.delete('/:id/kiosks/:kioskId', authenticate, validateParams(idAndKioskIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
-    if (!(await canManageDepartment(req.user!, departmentId))) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } });
-    }
-    await kioskService.revoke(res.locals.params.kioskId);
+    await assertManages(req.user!, departmentId);
+    await kioskService.revoke(departmentId, res.locals.params.kioskId);
     res.json({ success: true, data: { message: 'Kiosk device revoked successfully' } });
   });
 

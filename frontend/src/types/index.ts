@@ -189,7 +189,6 @@ export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
   todayShifts: number;
-  pendingApprovals: number;
   monthlyHours: number;
   /** Labor cost for the month; null when the caller lacks `report.read`. */
   monthlyCost: number | null;

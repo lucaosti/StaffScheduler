@@ -17,10 +17,10 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { SHIFT_HOURS_SQL, inClause } from '../utils/sql';
+import { SHIFT_HOURS_SQL } from '../utils/sql';
 import { DateUtils } from '../utils';
 import { PendingApprovalService } from './PendingApprovalService';
-import { visibleSchedule } from './access/AccessPolicy';
+import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 /**
  * Sargable month window: [first day of current month, first day of next month).
@@ -48,7 +48,6 @@ export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
   todayShifts: number;
-  pendingApprovals: number;
   monthlyHours: number;
   /** Null for callers without `report.read`: it derives from hourly rates. */
   monthlyCost: number | null;
@@ -84,18 +83,18 @@ export interface AttentionItems {
 export class DashboardService {
   constructor(private pool: Pool) {}
 
-  private async rows<T>(sql: string): Promise<T[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(sql);
+  private async rows<T>(sql: string, params: number[]): Promise<T[]> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(sql, params);
     return rows as T[];
   }
 
-  private async one<T>(sql: string): Promise<T | null> {
-    const rows = await this.rows<T>(sql);
+  private async one<T>(sql: string, params: number[]): Promise<T | null> {
+    const rows = await this.rows<T>(sql, params);
     return rows.length > 0 ? rows[0] : null;
   }
 
   /**
-   * The summary counters.
+   * The summary counters over `orgUnitIds` (absent = the whole organization).
    *
    * `canSeeCost` gates the two money figures: labor cost derives from hourly
    * rates, and the plan target is the other half of the same comparison, so
@@ -104,27 +103,25 @@ export class DashboardService {
    * about what this caller may see. Drafts count only in `draftUnitIds`
    * (AccessPolicy.draftUnits; absent = all).
    */
-  async getStats(canSeeCost: boolean, draftUnitIds?: number[]): Promise<DashboardStats> {
-    const visible = visibleSchedule(draftUnitIds);
+  async getStats(canSeeCost: boolean, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<DashboardStats> {
+    const member = memberCondition('id', orgUnitIds);
+    const units = unitCondition('org_unit_id', orgUnitIds);
+    const inUnits = (column: string) =>
+      units ? ` AND ${column} IN (SELECT id FROM departments WHERE ${units.sql})` : '';
+    const shown = visibleSchedule(draftUnitIds) + inUnits('s.department_id');
+    const params = units?.params ?? [];
 
     // Every active user is schedulable staff, so the headcount is the count of
     // active users.
-    const totalEmployeesQuery = 'SELECT COUNT(*) as count FROM users WHERE is_active = TRUE';
+    const totalEmployeesQuery = `SELECT COUNT(*) as count FROM users WHERE is_active = TRUE${member ? ` AND ${member.sql}` : ''}`;
 
     const activeSchedulesQuery =
-      'SELECT COUNT(*) as count FROM schedules WHERE status = "published"';
+      `SELECT COUNT(*) as count FROM schedules WHERE status = 'published'${inUnits('department_id')}`;
 
     const todayShiftsQuery = `
         SELECT COUNT(*) as count
         FROM shifts s
-        WHERE s.date = CURDATE() AND s.status IN ('open', 'assigned', 'confirmed') AND ${visible}
-      `;
-
-    const pendingApprovalsQuery = `
-        SELECT COUNT(*) as count
-        FROM shift_assignments sa
-        JOIN shifts s ON sa.shift_id = s.id
-        WHERE sa.status = 'pending' AND ${visible}
+        WHERE s.date = CURDATE() AND s.status IN ('open', 'assigned', 'confirmed') AND ${shown}
       `;
 
     const monthlyHoursQuery = `
@@ -132,7 +129,7 @@ export class DashboardService {
         FROM shift_assignments sa
         JOIN shifts s ON sa.shift_id = s.id
         WHERE ${MONTH_WINDOW}
-          AND ${visible}
+          AND ${shown}
           AND sa.status = 'confirmed'
       `;
 
@@ -142,7 +139,7 @@ export class DashboardService {
         JOIN shifts s ON sa.shift_id = s.id
         JOIN users u ON sa.user_id = u.id
         WHERE ${MONTH_WINDOW}
-          AND ${visible}
+          AND ${shown}
           AND sa.status = 'confirmed'
       `;
 
@@ -155,7 +152,7 @@ export class DashboardService {
         SELECT COALESCE(SUM(target_amount), 0) as total_target
         FROM cost_plans
         WHERE start_date <= LAST_DAY(CURDATE())
-          AND end_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+          AND end_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')${inUnits('department_id')}
       `;
 
     const coverageQuery = `
@@ -165,7 +162,7 @@ export class DashboardService {
         FROM shifts s
         LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND sa.status = 'confirmed'
         WHERE ${MONTH_WINDOW}
-          AND ${visible}
+          AND ${shown}
       `;
 
     // Preference-match satisfaction: ratio of this month's assignments where
@@ -185,7 +182,7 @@ export class DashboardService {
         JOIN shifts s ON sa.shift_id = s.id
         LEFT JOIN user_preferences up ON up.user_id = sa.user_id
         WHERE ${MONTH_WINDOW}
-          AND ${visible}
+          AND ${shown}
           AND sa.status IN ('confirmed', 'completed')
       `;
 
@@ -194,22 +191,20 @@ export class DashboardService {
       totalEmployees,
       activeSchedules,
       todayShifts,
-      pendingApprovals,
       monthlyHoursResult,
       monthlyCostResult,
       monthlyCostPlanResult,
       coverageResult,
       satisfactionResult,
     ] = await Promise.all([
-      this.one<{ count: number }>(totalEmployeesQuery),
-      this.one<{ count: number }>(activeSchedulesQuery),
-      this.one<{ count: number }>(todayShiftsQuery),
-      this.one<{ count: number }>(pendingApprovalsQuery),
-      this.one<{ total_hours: number }>(monthlyHoursQuery),
-      canSeeCost ? this.one<{ total_cost: number }>(monthlyCostQuery) : null,
-      canSeeCost ? this.one<{ total_target: number }>(monthlyCostPlanQuery) : null,
-      this.one<{ total_shifts: number; covered_shifts: number }>(coverageQuery),
-      this.one<{ total_assignments: number; preferred_assignments: number }>(satisfactionQuery),
+      this.one<{ count: number }>(totalEmployeesQuery, params),
+      this.one<{ count: number }>(activeSchedulesQuery, params),
+      this.one<{ count: number }>(todayShiftsQuery, params),
+      this.one<{ total_hours: number }>(monthlyHoursQuery, params),
+      canSeeCost ? this.one<{ total_cost: number }>(monthlyCostQuery, params) : null,
+      canSeeCost ? this.one<{ total_target: number }>(monthlyCostPlanQuery, params) : null,
+      this.one<{ total_shifts: number; covered_shifts: number }>(coverageQuery, params),
+      this.one<{ total_assignments: number; preferred_assignments: number }>(satisfactionQuery, params),
     ]);
 
     const ratio = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
@@ -222,7 +217,6 @@ export class DashboardService {
       totalEmployees: totalEmployees?.count || 0,
       activeSchedules: activeSchedules?.count || 0,
       todayShifts: todayShifts?.count || 0,
-      pendingApprovals: pendingApprovals?.count || 0,
       monthlyHours: Math.round(monthlyHoursResult?.total_hours || 0),
       monthlyCost: canSeeCost ? round(monthlyCostResult?.total_cost || 0, 2) : null,
       monthlyCostPlan: canSeeCost ? round(monthlyCostPlanResult?.total_target || 0, 2) : null,
@@ -246,50 +240,40 @@ export class DashboardService {
    * report — capped, and pointing at the endpoint that has the whole picture
    * rather than trying to be it.
    *
-   * `visibleOrgUnitIds` is null for a caller who may see everything, and
-   * otherwise the org units they belong to. An EMPTY (non-null) list means the
-   * caller belongs to no org unit at all — visible to nobody, not "unfiltered"
-   * — so the shift query is skipped rather than asked to match `IN ()`, which
-   * is invalid SQL.
+   * `orgUnitIds` bounds the shifts as it bounds the counters above.
    *
    * Pending-approval aging needs no separate scoping:
    * `PendingApprovalService.listForUser` already answers "assigned to this
    * person, or their structure", which is exactly the right set here.
    */
-  async getAttentionItems(
-    userId: number,
-    visibleOrgUnitIds: number[] | null,
-    draftUnitIds?: number[]
-  ): Promise<AttentionItems> {
-    const understaffedRows =
-      visibleOrgUnitIds !== null && visibleOrgUnitIds.length === 0
-        ? []
-        : await this.rows<{
-            id: number;
-            date: string;
-            start_time: string;
-            end_time: string;
-            min_staff: number;
-            assigned_staff: number;
-            department_name: string;
-          }>(`
-            SELECT s.id, s.date, s.start_time, s.end_time, s.min_staff,
-                   d.name AS department_name,
-                   COUNT(DISTINCT sa.id) AS assigned_staff
-              FROM shifts s
-              JOIN departments d ON d.id = s.department_id
-              LEFT JOIN shift_assignments sa
-                ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
-             WHERE s.date >= CURDATE()
-               AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
-               AND s.status IN ('open', 'assigned', 'confirmed')
-               AND ${visibleSchedule(draftUnitIds)}
-               ${visibleOrgUnitIds !== null ? `AND d.org_unit_id IN (${inClause(visibleOrgUnitIds)})` : ''}
-             GROUP BY s.id, s.date, s.start_time, s.end_time, s.min_staff, d.name
-            HAVING assigned_staff < s.min_staff
-             ORDER BY s.date ASC, s.start_time ASC
-             LIMIT ${MAX_ATTENTION_ITEMS + 1}
-          `);
+  async getAttentionItems(userId: number, orgUnitIds?: number[], draftUnitIds?: number[]): Promise<AttentionItems> {
+    const units = unitCondition('d.org_unit_id', orgUnitIds);
+    const understaffedRows = await this.rows<{
+      id: number;
+      date: string;
+      start_time: string;
+      end_time: string;
+      min_staff: number;
+      assigned_staff: number;
+      department_name: string;
+    }>(
+      `SELECT s.id, s.date, s.start_time, s.end_time, s.min_staff,
+              d.name AS department_name,
+              COUNT(DISTINCT sa.id) AS assigned_staff
+         FROM shifts s
+         JOIN departments d ON d.id = s.department_id
+         LEFT JOIN shift_assignments sa
+           ON sa.shift_id = s.id AND sa.status IN ('pending', 'confirmed')
+        WHERE s.date >= CURDATE()
+          AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
+          AND s.status IN ('open', 'assigned', 'confirmed')
+          AND ${visibleSchedule(draftUnitIds)}${units ? ` AND ${units.sql}` : ''}
+        GROUP BY s.id, s.date, s.start_time, s.end_time, s.min_staff, d.name
+       HAVING assigned_staff < s.min_staff
+        ORDER BY s.date ASC, s.start_time ASC
+        LIMIT ${MAX_ATTENTION_ITEMS + 1}`,
+      units?.params ?? []
+    );
 
     const pending = await new PendingApprovalService(this.pool).listForUser(userId, 'pending');
     const now = Date.now();
