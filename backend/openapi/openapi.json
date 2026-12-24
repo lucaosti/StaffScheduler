@@ -12836,6 +12836,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided, or the request behind it can no longer be decided."
           }
         }
       }
@@ -12895,6 +12898,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided, or the request behind it can no longer be decided."
           }
         }
       }
@@ -12934,6 +12940,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }
@@ -12993,6 +13002,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }
@@ -13032,6 +13044,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The item is already decided."
           }
         }
       }
