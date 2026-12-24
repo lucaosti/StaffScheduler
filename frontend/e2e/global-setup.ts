@@ -1,5 +1,6 @@
 /**
- * Signs ADMIN in once per run and saves the session for `adminPage`.
+ * Signs each demo account in once per run and saves the session for its page
+ * helper (`adminPage`, `managerPage`, `employeePage`).
  *
  * The backend allows ten logins per IP per 15 minutes outside NODE_ENV=test,
  * and the e2e suite runs against a development backend. With every spec
@@ -12,7 +13,7 @@
  */
 
 import { chromium, type FullConfig } from '@playwright/test';
-import { ADMIN, ADMIN_STATE_FILE, MANAGER, MANAGER_STATE_FILE, login } from './helpers';
+import { ADMIN, ADMIN_STATE_FILE, EMPLOYEE, EMPLOYEE_STATE_FILE, MANAGER, MANAGER_STATE_FILE, login } from './helpers';
 
 export default async function globalSetup(config: FullConfig): Promise<void> {
   const baseURL = config.projects[0].use.baseURL;
@@ -22,6 +23,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   for (const [account, path] of [
     [ADMIN, ADMIN_STATE_FILE],
     [MANAGER, MANAGER_STATE_FILE],
+    [EMPLOYEE, EMPLOYEE_STATE_FILE],
   ] as const) {
     const context = await browser.newContext({ baseURL });
     const page = await context.newPage();
