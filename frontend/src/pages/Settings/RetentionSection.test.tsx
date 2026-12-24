@@ -44,7 +44,7 @@ it('shows the stored periods and saves a change', async () => {
   expect(updateRetention).toHaveBeenCalledWith('notifications_months', '6');
 });
 
-it('keeps a period that is not saved when the stored ones change', async () => {
+it('keeps a period that is not saved when the stored ones change, and follows them once saved', async () => {
   render(<RetentionSection />);
   await userEvent.clear(await attendance());
   await userEvent.type(await attendance(), '24');
@@ -53,6 +53,12 @@ it('keeps a period that is not saved when the stored ones change', async () => {
 
   await waitFor(() => expect(screen.getByLabelText('Notifications and sent messages (months)')).toHaveValue(3));
   expect(await attendance()).toHaveValue(24);
+
+  await save();
+  expect(await screen.findByText('Retention periods saved.')).toBeInTheDocument();
+  getRetention.mockResolvedValue({ success: true, data: [{ key: 'attendance_months', value: '36' }] });
+  fireEvent(window, new Event('visibilitychange'));
+  await waitFor(async () => expect(await attendance()).toHaveValue(36));
 });
 
 it.each(['', '241', '1.5'])('refuses %p months', async (months) => {

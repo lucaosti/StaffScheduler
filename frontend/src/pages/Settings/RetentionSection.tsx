@@ -32,7 +32,7 @@ const RetentionSection: React.FC = () => {
   const {
     register,
     handleSubmit,
-    reset,
+    resetDefaultValues,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(retentionForm),
@@ -68,7 +68,7 @@ const RetentionSection: React.FC = () => {
                   run(
                     async () => {
                       await save.mutateAsync(periods);
-                      reset(periods);
+                      resetDefaultValues(periods);
                     },
                     t('settings.retention.saved'),
                     t('settings.retention.failed')

@@ -20,7 +20,7 @@ const SystemSection: React.FC = () => {
   const currencyQuery = useCurrencyQuery();
   const save = useSaveCurrency();
   const { success, error, saving, run } = useSettingsSectionSave();
-  const { register, handleSubmit, reset } = useForm({
+  const { register, handleSubmit, resetDefaultValues } = useForm({
     resolver: zodResolver(updateCurrencyBody),
     values: { currency: currencyQuery.data ?? '' },
     resetOptions: { keepDirtyValues: true },
@@ -63,7 +63,7 @@ const SystemSection: React.FC = () => {
                   run(
                     async () => {
                       await save.mutateAsync(currency);
-                      reset({ currency });
+                      resetDefaultValues({ currency });
                     },
                     'System settings saved successfully.',
                     'Failed to save system settings.'
