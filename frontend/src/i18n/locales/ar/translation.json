@@ -707,8 +707,6 @@
   "shifts.form.noSchedulesAvailable": "لا توجد جداول متاحة",
   "shifts.form.selectSchedule": "اختر جدولًا",
   "shifts.form.department": "القسم *",
-  "shifts.form.noDepartmentsAvailable": "لا توجد أقسام متاحة",
-  "shifts.form.selectDepartment": "اختر قسمًا",
   "shifts.form.date": "التاريخ *",
   "shifts.form.template": "القالب",
   "shifts.form.noTemplate": "بدون قالب",

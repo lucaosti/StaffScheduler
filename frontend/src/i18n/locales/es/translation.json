@@ -707,8 +707,6 @@
   "shifts.form.noSchedulesAvailable": "No hay horarios disponibles",
   "shifts.form.selectSchedule": "Selecciona un horario",
   "shifts.form.department": "Departamento *",
-  "shifts.form.noDepartmentsAvailable": "No hay departamentos disponibles",
-  "shifts.form.selectDepartment": "Selecciona un departamento",
   "shifts.form.date": "Fecha *",
   "shifts.form.template": "Plantilla",
   "shifts.form.noTemplate": "Sin plantilla",

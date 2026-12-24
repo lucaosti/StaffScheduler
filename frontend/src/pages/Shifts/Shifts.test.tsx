@@ -94,6 +94,8 @@ describe('<Shifts />', () => {
           startDate: '2026-04-01',
           endDate: '2026-04-07',
           status: 'draft',
+          departmentId: 10,
+          departmentName: 'Emergency Medicine',
           createdAt: 'x',
           updatedAt: 'x',
         },
@@ -155,7 +157,6 @@ describe('<Shifts />', () => {
 
     // Fill minimal required fields and create
     await userEvent.selectOptions(within(dialog).getByLabelText(/^schedule \*/i), '1');
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^department \*/i), '10');
     await userEvent.clear(within(dialog).getByLabelText(/^date \*/i));
     await userEvent.type(within(dialog).getByLabelText(/^date \*/i), '2026-04-03');
     await userEvent.clear(within(dialog).getByLabelText(/^start time \*/i));
@@ -253,7 +254,7 @@ describe('<Shifts />', () => {
       await userEvent.click((await screen.findAllByRole('button', { name: /shift actions/i }))[index]);
       await userEvent.click(screen.getByRole('menuitem', { name: /^edit$/i }));
       const dialog = within(screen.getByRole('dialog'));
-      expect(dialog.getByLabelText(/^department \*/i)).toHaveValue('10');
+      expect(dialog.getByLabelText(/^department \*/i)).toHaveValue('Emergency Medicine');
       expect(dialog.getByLabelText(/^date \*/i)).toHaveValue(date);
       expect(dialog.getByLabelText(/^start time \*/i)).toHaveValue(start);
       expect(dialog.getByLabelText(/^end time \*/i)).toHaveValue(end);
@@ -323,7 +324,6 @@ describe('<Shifts />', () => {
     expect(dialog.getByLabelText('Template')).toBeDisabled();
 
     await userEvent.selectOptions(dialog.getByLabelText(/^schedule \*/i), '1');
-    await userEvent.selectOptions(dialog.getByLabelText(/^department \*/i), '10');
     await dialog.findByRole('option', { name: 'Morning' });
     expect(dialog.queryByRole('option', { name: 'Elsewhere' })).not.toBeInTheDocument();
     await userEvent.selectOptions(dialog.getByLabelText('Template'), 'Morning');
@@ -347,6 +347,29 @@ describe('<Shifts />', () => {
       maxStaff: 3,
       requiredSkills: [{ skillId: 1, minProficiency: 2 }],
     });
+  });
+
+  it('offers only the days and the department of the chosen schedule, and no archived one (#1209)', async () => {
+    const other = { id: 2, name: 'S2', startDate: '2031-05-01', endDate: '2031-05-31', status: 'draft', departmentId: 20, departmentName: 'Surgery' };
+    mockGetSchedules.mockResolvedValue(ok([other, { ...other, id: 3, name: 'Old', status: 'archived' }]));
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: /add new shift/i })).not.toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: /add new shift/i }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('option', { name: 'Old' })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(dialog.getByLabelText(/^schedule \*/i), '2');
+    expect(dialog.getByLabelText(/^department \*/i)).toHaveValue('Surgery');
+    const date = dialog.getByLabelText(/^date \*/i);
+    expect(date).toHaveValue('2031-05-01');
+    expect(date).toHaveAttribute('min', '2031-05-01');
+    expect(date).toHaveAttribute('max', '2031-05-31');
+
+    fireEvent.change(dialog.getByLabelText(/^start time \*/i), { target: { value: '08:00' } });
+    fireEvent.change(dialog.getByLabelText(/^end time \*/i), { target: { value: '16:00' } });
+    await userEvent.click(dialog.getByRole('button', { name: /create shift/i }));
+    await waitFor(() => expect(mockCreateShift).toHaveBeenCalled());
+    expect(createShiftBody.parse(mockCreateShift.mock.calls[0][0])).toMatchObject({ scheduleId: 2, departmentId: 20, date: '2031-05-01' });
   });
 
   it('names the template a shift came from', async () => {
