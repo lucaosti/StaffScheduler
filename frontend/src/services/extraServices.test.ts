@@ -196,7 +196,7 @@ describe('policyService', () => {
   });
 
   it('exception lifecycle', async () => {
-    await policyService.createException({ policyId: 1, targetType: 'a', targetId: 2 });
+    await policyService.createException({ policyId: 1, targetType: 'a', targetId: 2, userId: 3 });
     expect(lastInit().method).toBe('POST');
 
     fetchMock().mockClear();

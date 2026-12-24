@@ -60,7 +60,7 @@ const Policies: React.FC = () => {
   const refresh = () => queryClient.invalidateQueries({ queryKey: policiesKey });
 
   const policyActions = usePolicyActions(!!isManager, presets, refresh, setError, setConfirm);
-  const exceptionActions = useExceptionActions(refresh, setError);
+  const exceptionActions = useExceptionActions(user?.id, refresh, setError);
 
   return (
     <div className="container-fluid py-3">
@@ -150,6 +150,7 @@ const Policies: React.FC = () => {
           policies={policies}
           busy={exceptionActions.busy}
           isManager={!!isManager}
+          canNameOthers={!!user?.permissions?.includes('assignment.manage')}
           currentUserId={user?.id}
           exceptionForm={exceptionActions.exceptionForm}
           onFormChange={exceptionActions.setExceptionForm}

@@ -297,7 +297,7 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'PUT /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'DELETE /policies/{id}': h(org(POLICY, 'policy.manage'), 'settings.manage'),
   'GET /policies/exceptions': h(gap([], 'exceptions of any unit'), 'policy.approve'),
-  'POST /policies/exceptions': h(gap([], 'requesting needs no permission and the target is not scope-checked; deciding is scoped')),
+  'POST /policies/exceptions': owned('for oneself, or assignment.manage over the person\'s unit; deciding is scoped to the target'),
   'POST /policies/exceptions/{id}/approve': unit('policy.approve'),
   'POST /policies/exceptions/{id}/cancel': self('the requester only'),
   'POST /policies/exceptions/{id}/reject': unit('policy.approve'),

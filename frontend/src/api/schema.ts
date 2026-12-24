@@ -5279,6 +5279,7 @@ export interface paths {
                         policyId: number;
                         targetType: string;
                         targetId: number;
+                        userId: number;
                         reason?: string | null;
                     };
                 };
@@ -5292,6 +5293,8 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;

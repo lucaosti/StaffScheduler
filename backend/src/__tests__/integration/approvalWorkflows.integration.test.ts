@@ -22,6 +22,7 @@ let services: {
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
+  validator: import('../../services/PolicyValidator').PolicyValidator;
 };
 
 /** Manages both units and owns the policy, so every first step resolves to them. */
@@ -98,12 +99,14 @@ beforeAll(async () => {
   const { EmployeeLoanService } = require('../../services/EmployeeLoanService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
+  const { PolicyValidator } = require('../../services/PolicyValidator');
   const pool = database.getPool();
   services = {
     timeOff: new TimeOffService(pool),
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
+    validator: new PolicyValidator(pool),
   };
   closeAppPool = () => database.close();
 }, 90_000);
@@ -143,6 +146,7 @@ const requestTypes: Array<[string, () => Promise<{ status: string }>]> = [
         policyId: policy,
         targetType: 'user',
         targetId: colleague,
+        userId: colleague,
         requestedByUserId: manager,
       }),
   ],
@@ -165,6 +169,48 @@ const setAutoApprove = (changeType: string, enabled: boolean) =>
         SET s.auto_approve_for_owner = ? WHERE w.change_type = ?`,
     [enabled, changeType]
   );
+
+describe('an approved policy exception', () => {
+  let locked: number;
+  let shiftId: number;
+  const allowed = async (userId: number) => (await services.validator.validateAssignment({ userId, shiftId })).ok;
+
+  beforeEach(async () => {
+    await setAutoApprove('Policy.Exception', true);
+    locked = await insert(
+      `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'manual_assignment_locked', '{}', ?)`,
+      [manager]
+    );
+    const assignment = await makeAssignment(colleague);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT shift_id FROM shift_assignments WHERE id = ?', [assignment]);
+    shiftId = rows[0].shift_id;
+  });
+
+  // Global: left in place it would lock every later assignment.
+  afterEach(() => admin.query('DELETE FROM policies WHERE id = ?', [locked]));
+
+  it('waives the rule for the person it names, not for a colleague on the same shift', async () => {
+    const exception = await services.exceptions.create({
+      policyId: locked,
+      targetType: 'shift_assignment',
+      targetId: shiftId,
+      userId: colleague,
+      requestedByUserId: manager,
+    });
+    expect(exception).toMatchObject({ status: 'approved', userId: colleague });
+    expect(await allowed(colleague)).toBe(true);
+    expect(await allowed(manager)).toBe(false);
+  });
+
+  it('waives nothing when it is older than the person column', async () => {
+    await insert(
+      `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, status, requested_by_user_id)
+       VALUES (?, 'shift_assignment', ?, 'approved', ?)`,
+      [locked, shiftId, manager]
+    );
+    expect(await allowed(manager)).toBe(false);
+  });
+});
 
 describe('auto_approve_for_owner', () => {
   it.each(requestTypes)('%s: on, the owner\'s own request is approved at once', async (changeType, file) => {

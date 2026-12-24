@@ -927,6 +927,8 @@ export const createPolicyExceptionBody = z.object({
   policyId: z.number().int().positive(),
   targetType: z.string().min(1, 'Target type is required'),
   targetId: z.number().int().positive(),
+  // The one person the exception is for.
+  userId: z.number().int().positive(),
   reason: z.string().nullable().optional(),
 });
 

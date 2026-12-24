@@ -991,7 +991,7 @@ describe('workflow actions run against the real schema', () => {
   const fileTimeOff = (): Promise<number> =>
     file('/time-off', { startDate: '2031-01-01', endDate: '2031-01-03', type: 'vacation' });
   const filePolicyException = (): Promise<number> =>
-    file('/policies/exceptions', { policyId: 1, targetType: 'user', targetId: delegateeId });
+    file('/policies/exceptions', { policyId: 1, targetType: 'user', targetId: delegateeId, userId: delegateeId });
   const fileLoan = (): Promise<number> =>
     file('/org/loans', {
       userId: delegateeId,

@@ -108,8 +108,9 @@ describe('exceptions', () => {
     (PolicyExceptionService.prototype.create as jest.Mock) = jest.fn().mockResolvedValue({ id: 1 });
     const res = await request(mountApp())
       .post('/api/policies/exceptions')
-      .send({ policyId: 1, targetType: 'user', targetId: 2, reason: 'r' });
+      .send({ policyId: 1, targetType: 'user', targetId: 2, userId: 2, reason: 'r' });
     expect(res.status).toBe(201);
+    expect(PolicyExceptionService.prototype.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 2 }));
   });
 
   it('POST 400 on error', async () => {
