@@ -12,7 +12,6 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { ConflictError } from '../errors';
 import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope } from '../types';
 import { ResponsibilityRuleService } from './ResponsibilityRuleService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
