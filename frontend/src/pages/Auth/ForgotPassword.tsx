@@ -16,7 +16,7 @@ import { passwordResetRequestBody } from '@staff-scheduler/shared';
 import AuthCard from '../../components/Auth/AuthCard';
 import ButtonSpinner from '../../components/ButtonSpinner';
 import ErrorAlert from '../../components/ErrorAlert';
-import { usePasswordResetAvailable, useRequestPasswordReset } from '../../hooks/usePasswordReset';
+import { usePasswordResetAvailable, useRequestPasswordReset } from '../../hooks/usePassword';
 
 const ForgotPassword: React.FC = () => {
   const { t } = useTranslation();

@@ -83,6 +83,15 @@ describe('constraintValidator catches deliberate violations', () => {
     expect(v.some((x) => x.rule === 'unavailability')).toBe(true);
   });
 
+  it('flags an assignment that an absence of some hours overlaps', () => {
+    const { problem: partial } = feasibleFixtures.find((f) => f.name.includes('some hours'))!;
+    const v = findConstraintViolations(partial, [
+      { employeeId: 'e1', shiftId: 's1' },
+      { employeeId: 'e2', shiftId: 's1' },
+    ]);
+    expect(v.filter((x) => x.rule === 'unavailability').map((x) => x.employeeId)).toEqual(['e1']);
+  });
+
   it('flags a double-booking on overlapping shifts', () => {
     const overlapProblem = feasibleFixtures[3].problem; // s1 09-13 overlaps s2 11-15
     const v = findConstraintViolations(overlapProblem, [
@@ -2275,6 +2284,7 @@ describe('per-employee rest reaches both engines', () => {
       ]),
       unavailableByUser: new Map(),
       barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2563,6 +2573,7 @@ describe("a draft's held work reaches both engines", () => {
       ),
       unavailableByUser: new Map([[8, ['2026-03-02']]]),
       barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2613,6 +2624,7 @@ describe('a held qualified person reaches both engines', () => {
       workingTimeLimits: new Map([[8, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }]]),
       unavailableByUser: new Map(),
       barredShiftsByUser: new Map(),
+      unavailableShiftsByUser: new Map(),
       externalAssignmentsByUser: new Map(),
       carried: new Map(),
       rotationHistory: new Map(),
@@ -2667,6 +2679,7 @@ describe.each([
     ),
     unavailableByUser: new Map(),
     barredShiftsByUser: new Map(),
+    unavailableShiftsByUser: new Map(),
     externalAssignmentsByUser: new Map(),
     carried: new Map(),
     rotationHistory: new Map(),

@@ -90,7 +90,7 @@ export class AssignmentValidator {
     }
   }
 
-  /** Whether a person may take over a shift: present on its day and holding every skill it or a policy requires. */
+  /** Whether a person may take over a shift: present for it and holding every skill it or a policy requires. */
   async canTake(userId: number, shiftId: number): Promise<boolean> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 1

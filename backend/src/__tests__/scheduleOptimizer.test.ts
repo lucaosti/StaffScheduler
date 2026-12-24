@@ -277,6 +277,13 @@ describe('ScheduleOptimizer.evaluateCandidate (pure unit tests)', () => {
     expect(opt.evaluateCandidate(emp, buildCtx())).toBe(false);
   });
 
+  it('returns false only for the shifts an absence of some hours overlaps', () => {
+    const opt = new ScheduleOptimizer();
+    const emp = buildEmployee({ unavailable_shift_ids: ['s1'] }) as any;
+    expect(opt.evaluateCandidate(emp, buildCtx({ shift: buildShift({ id: 's1' }) as any }))).toBe(false);
+    expect(opt.evaluateCandidate(emp, buildCtx({ shift: buildShift({ id: 's2' }) as any }))).toBe(true);
+  });
+
   it('returns false when daily hours budget would be exceeded', () => {
     const opt = new ScheduleOptimizer();
     // budget = max(8, 16/5=3.2) = 8h; shift is 8h; already has 1h today → total 9h > 8h

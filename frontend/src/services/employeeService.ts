@@ -37,9 +37,10 @@
  */
 
 import type { EmployeeSkillInput } from '@staff-scheduler/shared';
-import type { ApiResponse, Employee, EmployeeSkill, Invited } from '../types';
+import type { ApiResponse, CsvImportResult, Employee, EmployeeSkill, InitialCredential, Invited } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
+import { importCredential } from './directoryService';
 
 export type EmployeeFilters = NonNullable<paths['/employees']['get']['parameters']['query']>;
 export type CreateEmployeeData =
@@ -69,6 +70,18 @@ export const createEmployee = (
   employeeData: CreateEmployeeData
 ): Promise<ApiResponse<Employee & Invited>> =>
   apiClient.post<Employee & Invited, '/employees'>('/employees', employeeData);
+
+/** Creates everyone in the file, or nobody when a row is refused. */
+export const importEmployees = (
+  csv: string,
+  orgUnitId: number,
+  credential: InitialCredential
+): Promise<ApiResponse<CsvImportResult>> =>
+  apiClient.post<CsvImportResult, '/import/employees'>('/import/employees', {
+    csv,
+    orgUnitId,
+    ...importCredential(credential),
+  });
 
 export const updateEmployee = (
   id: number | string,

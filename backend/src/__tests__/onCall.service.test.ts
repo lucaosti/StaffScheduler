@@ -216,7 +216,7 @@ describe('OnCallService.assign', () => {
     ['the period does not exist', { period: null }, /On-call period not found/],
     ['the person is not active', { people: [] }, /User not found or inactive/],
     ['the period is full', { assigned: [1, 2, 3, 4] }, /max capacity/],
-    ['the person is absent that day', { absent: true }, /Ada Lovelace is absent on 2026-05-01/],
+    ['the person is absent at that time', { absent: true }, /Ada Lovelace is absent on 2026-05-01/],
     ['the person works a shift then', { clash: CLASH }, /Ada Lovelace works a shift at that time: 2026-05-02 07:00–15:00/],
   ])('refuses when %s', async (_case, state, message) => {
     const { service, conn, statement } = transactionOn(state);
@@ -329,7 +329,7 @@ describe('OnCallService.takeOffForAbsence', () => {
   const absent = async (rows: unknown[], approver = ACTOR) => {
     const { service, conn, statement, told } = transactionOn({});
     conn.execute.mockResolvedValueOnce([rows]);
-    await service.takeOffForAbsence(conn as never, 7, { startDate: '2026-05-01', endDate: '2026-05-03' }, approver);
+    await service.takeOffForAbsence(conn as never, 7, 12, approver);
     return { statement, told: told() };
   };
 

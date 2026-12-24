@@ -163,17 +163,20 @@ describe('DelegationService.listForUser', () => {
     expect(result).toEqual([]);
   });
 
-  it('correctly maps all fields including isActive and scopeOrgUnitId', async () => {
+  it('names the two people and the org unit', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[
-      makeDelegationRow({ scope_org_unit_id: 5, is_active: 0 }),
+      makeDelegationRow({
+        delegator_name: 'Anna Rossi', delegatee_name: 'Luca Verdi', scope_org_unit_id: 5, scope_org_unit_name: 'Ward A', is_active: 0,
+      }),
     ], null]);
 
     const svc = new DelegationService(pool);
     const [d] = await svc.listForUser(10);
 
-    expect(d.scopeOrgUnitId).toBe(5);
-    expect(d.isActive).toBe(false);
+    expect(d).toMatchObject({
+      delegatorName: 'Anna Rossi', delegateeName: 'Luca Verdi', scopeOrgUnitId: 5, scopeOrgUnitName: 'Ward A', isActive: false,
+    });
   });
 });
 

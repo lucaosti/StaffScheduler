@@ -5,7 +5,7 @@
  * active duty; an on-call period means "be reachable, come in if paged".
  * Each period needs `min_staff..max_staff` users available; assignments
  * are tracked separately so a user can be on-call for one window while
- * actively working a different shift in another. Nobody is put on call on a day
+ * actively working a different shift in another. Nobody is put on call while
  * they are absent or during their own shift. On-call hours are not working
  * time: no working-time limit counts them (#1058).
  *
@@ -14,7 +14,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
-import { ABSENT_SQL, assertNotCut, inClause, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ABSENT_SQL, assertNotCut, inClause, UNAVAILABLE_FOR_SHIFT_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
@@ -310,17 +310,17 @@ export class OnCallService {
   }
 
   /**
-   * Refuses to have people on call on a day they are absent, or while they work
-   * a shift. The caller has locked them, so no shift is booked for them between
-   * this and the commit.
+   * Refuses to have people on call while they are absent or work a shift. The caller
+   * has locked them, so no shift is booked for them between this and the commit.
    */
   private async assertFree(conn: PoolConnection, userIds: number[], { date, startTime, endTime }: Times): Promise<void> {
     for (const id of userIds) {
       const [[{ name, absent }]] = await conn.execute<RowDataPacket[]>(
         `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, ${ABSENT_SQL} AS absent
-           FROM users u CROSS JOIN (SELECT CAST(? AS DATE) AS date) s
+           FROM users u
+           CROSS JOIN (SELECT CAST(? AS DATE) AS date, CAST(? AS TIME) AS start_time, CAST(? AS TIME) AS end_time) s
           WHERE u.id = ?`,
-        [date, id]
+        [date, startTime, endTime, id]
       );
       if (absent) throw new ConflictError(`${name} is absent on ${date}`);
       const [shift] = await this.validator.checkConflicts(id, date, startTime, endTime, conn);
@@ -403,28 +403,29 @@ export class OnCallService {
   }
 
   /**
-   * Takes someone off call on the days of an absence, in the transaction that
+   * Takes someone off call during an absence, in the transaction that
    * approves it. The manager of each department is told what to cover, or
    * `approverId` where there is none or the manager is the one absent.
    */
   async takeOffForAbsence(
     conn: PoolConnection,
     userId: number,
-    { startDate, endDate }: { startDate: string; endDate: string },
+    unavailabilityId: number,
     approverId: number
   ): Promise<void> {
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, p.date, p.start_time, p.end_time, d.name AS department_name, d.manager_id,
+      `SELECT a.id, s.date, s.start_time, s.end_time, d.name AS department_name, d.manager_id,
               CONCAT(u.first_name, ' ', u.last_name) AS user_name, sc.status AS schedule_status
          FROM on_call_assignments a
-         JOIN on_call_periods p ON p.id = a.period_id
-         JOIN departments d ON d.id = p.department_id
+         JOIN on_call_periods s ON s.id = a.period_id
+         JOIN departments d ON d.id = s.department_id
          JOIN users u ON u.id = a.user_id
-         LEFT JOIN schedules sc ON sc.id = p.schedule_id
-        WHERE a.user_id = ? AND p.date BETWEEN ? AND ? AND p.date >= CURDATE()
-        ORDER BY p.date, p.start_time
+         JOIN user_unavailability un ON un.id = ? AND un.user_id = a.user_id
+         LEFT JOIN schedules sc ON sc.id = s.schedule_id
+        WHERE a.user_id = ? AND ${UNAVAILABLE_FOR_SHIFT_SQL} AND s.date >= CURDATE()
+        ORDER BY s.date, s.start_time
           FOR UPDATE OF a`,
-      [userId, startDate, endDate]
+      [unavailabilityId, userId]
     );
     if (rows.length === 0) return;
     await conn.execute(`DELETE FROM on_call_assignments WHERE id IN (${inClause(rows.map((r) => r.id as number))})`);

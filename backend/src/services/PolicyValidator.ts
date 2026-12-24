@@ -34,15 +34,9 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { NotFoundError } from '../errors';
+import { policyValues } from '../schemas';
 import { PolicyService, Policy } from './PolicyService';
-import { PolicyExceptionService } from './PolicyExceptionService';
 import { SKILL_VALID_SQL } from './requiredSkills';
-
-/** `policy_value.skillIds` as a clean number array; malformed/missing reads as empty. */
-const asSkillIds = (value: unknown): number[] => {
-  const raw = (value as Record<string, unknown> | null | undefined)?.skillIds;
-  return Array.isArray(raw) ? raw.filter((v): v is number => typeof v === 'number') : [];
-};
 
 interface PolicyViolation {
   policyId: number;
@@ -66,11 +60,7 @@ interface ValidateAssignmentResult {
 }
 
 export class PolicyValidator {
-  private exceptions: PolicyExceptionService;
-
-  constructor(private pool: Pool) {
-    this.exceptions = new PolicyExceptionService(pool);
-  }
+  constructor(private pool: Pool) {}
 
   /** `db`: the transaction's connection when the caller holds locks, so it never waits for a second one. */
   async validateAssignment(
@@ -101,13 +91,7 @@ export class PolicyValidator {
     for (const p of applicable) {
       const message = await this.evaluate(p, { userId: input.userId, shiftId: input.shiftId }, db);
       if (!message) continue;
-      const hasApprovedException = await this.exceptions.hasApproved(
-        p.id,
-        'shift_assignment',
-        input.shiftId,
-        input.userId,
-        db
-      );
+      const hasApprovedException = await this.hasApprovedException(p.id, input, db);
       violations.push({
         policyId: p.id,
         policyKey: p.policyKey,
@@ -120,6 +104,20 @@ export class PolicyValidator {
     }
     const ok = violations.every((v) => v.hasApprovedException);
     return { ok, violations };
+  }
+
+  private async hasApprovedException(
+    policyId: number,
+    { shiftId, userId }: ValidateAssignmentInput,
+    db: Pool | PoolConnection
+  ): Promise<boolean> {
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT 1 FROM policy_exception_requests
+        WHERE policy_id = ? AND target_type = 'shift_assignment' AND target_id = ? AND user_id = ? AND status = 'approved'
+        LIMIT 1`,
+      [policyId, shiftId, userId]
+    );
+    return rows.length > 0;
   }
 
   /**
@@ -144,8 +142,8 @@ export class PolicyValidator {
         return 'Manual assignments are locked by policy.';
       // LACKS_POLICY_SKILL_SQL (requiredSkills.ts) states this rule and its scopes for the engines and placement.ts.
       case 'skill_required': {
-        const required = asSkillIds(p.policyValue);
-        if (required.length === 0) return null; // malformed/empty config; nothing to enforce
+        const required = policyValues.skill_required.safeParse(p.policyValue).data?.skillIds;
+        if (!required) return null; // saved before the value was checked
         const [rows] = await db.execute<RowDataPacket[]>(
           `SELECT us.skill_id FROM user_skills us
              JOIN shifts s ON s.id = ?

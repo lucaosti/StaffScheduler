@@ -139,7 +139,10 @@ describe('EmployeeLoanService.create — notices', () => {
       .mockResolvedValueOnce([{ insertId: 5, affectedRows: 1 }, null] as Tuple) // INSERT loan
       .mockResolvedValueOnce([[loanRow], null] as Tuple)              // getById
       .mockResolvedValueOnce([{ insertId: 1 }, null] as Tuple)       // audit INSERT for loan.create
-      .mockResolvedValueOnce([[{ id: 1, manager_user_id: 4 }, { id: 2, manager_user_id: 8 }], null] as Tuple); // fanOut org_units
+      .mockResolvedValueOnce([[{ id: 1, manager_user_id: 4 }, { id: 2, manager_user_id: 8 }], null] as Tuple) // fanOut org_units
+      .mockResolvedValueOnce([[
+        { id: 5, name: 'Klara Demo', from_unit: 'Pediatrics', to_unit: 'Emergency', start_date: '2026-07-01', end_date: '2026-07-31' },
+      ], null] as Tuple); // what the loan is about
     const notifyAsync = jest.spyOn(NotificationService.prototype, 'notifyAsync').mockReturnValue(undefined);
 
     const svc = new EmployeeLoanService(pool);
@@ -172,7 +175,9 @@ describe('EmployeeLoanService.create — notices', () => {
     // loan was created as pending with approverUserId=8
     expect(result.status).toBe('pending');
     expect(result.approverUserId).toBe(8);
-    expect(notifyAsync.mock.calls.map(([notice]) => notice.userId)).toEqual([4]);
+    expect(notifyAsync.mock.calls).toEqual([
+      [expect.objectContaining({ userId: 4, body: 'Pediatrics lends Klara Demo to Emergency from 2026-07-01 to 2026-07-31.' })],
+    ]);
   });
 });
 

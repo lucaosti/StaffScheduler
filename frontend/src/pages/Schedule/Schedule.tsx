@@ -23,19 +23,23 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useSchedulePageData, useScheduleShifts, type ScheduleShift } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
+import { useHolidaysByDay } from '../../hooks/useOrg';
 import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import FillFromTemplateModal from '../Schedule/FillFromTemplateModal';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
 import GenerateScheduleModal from '../Schedule/GenerateScheduleModal';
+import ImportShiftsModal from '../Schedule/ImportShiftsModal';
 import ReplanReviewModal from '../Schedule/ReplanReviewModal';
 import WeekView from '../Schedule/WeekView';
 import MonthView from '../Schedule/MonthView';
 import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import StatsBadge from '../Schedule/StatsBadge';
 import { useScheduleActions } from '../Schedule/useScheduleActions';
+import CsvImportNotice from '../../components/CsvImportNotice';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import type { CsvImportResult } from '../../types';
 import { toLocalDateString } from '../../utils/format';
 import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
@@ -80,6 +84,17 @@ const Schedule: React.FC = () => {
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [staffingShift, setStaffingShift] = useState<ScheduleShift | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [showImport, setShowImport] = useState(false);
+  const [imported, setImported] = useState<CsvImportResult>();
+
+  const holidays = useHolidaysByDay(
+    can(user, 'org_unit.read')
+      ? departments
+          .filter((d) => !selectedDepartment || String(d.id) === selectedDepartment)
+          .flatMap((d) => d.orgUnitId ?? [])
+      : []
+  );
+  const holidayOn = (date: Date) => Array.from(holidays.byDay.get(toLocalDateString(date)) ?? []).join(', ');
 
   const formatDate = (date: Date) =>
     date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -214,6 +229,17 @@ const Schedule: React.FC = () => {
                   {t('schedule.generate')}
                 </button>
               )}
+              {canFill && (
+                <button
+                  className="btn btn-outline-secondary"
+                  type="button"
+                  disabled={schedules.length === 0}
+                  onClick={() => setShowImport(true)}
+                >
+                  <i className="bi bi-upload me-2" aria-hidden="true"></i>
+                  {t('schedule.importShifts')}
+                </button>
+              )}
               <div className="btn-group" role="group">
                 <button
                   type="button"
@@ -283,12 +309,15 @@ const Schedule: React.FC = () => {
       </div>
 
       {actions.error && <ErrorAlert message={actions.error} />}
+      {holidays.error && <ErrorAlert error={holidays.error} />}
       {actions.info && (
         <div className="alert alert-success" role="alert">
           <i className="bi bi-check-circle me-2"></i>
           {actions.info}
         </div>
       )}
+
+      <CsvImportNotice result={imported} />
 
       {viewMode === 'week' && (
         <QueryState
@@ -304,6 +333,7 @@ const Schedule: React.FC = () => {
             weekShifts={weekShifts}
             onAssign={canAssign ? setStaffingShift : undefined}
             formatDate={formatDate}
+            holidayOn={holidayOn}
           />
         </QueryState>
       )}
@@ -317,6 +347,7 @@ const Schedule: React.FC = () => {
           selectedMonth={selectedWeek}
           todayKey={todayKey}
           formatDate={formatDate}
+          holidayOn={holidayOn}
         />
       )}
 
@@ -382,6 +413,17 @@ const Schedule: React.FC = () => {
         onSubmit={actions.handleGenerateSchedule}
         onStop={actions.handleStopGeneration}
       />
+
+      {showImport && (
+        <ImportShiftsModal
+          schedules={schedules}
+          onImported={(result) => {
+            setImported(result);
+            setShowImport(false);
+          }}
+          onClose={() => setShowImport(false)}
+        />
+      )}
 
       {actions.reviewedScheduleId !== null && (
         <ReplanReviewModal

@@ -88,6 +88,12 @@ jest.mock('../services/EscalationWorker', () => ({
   startEscalationWorker: (...args: unknown[]) => mockStartEscalationWorker(...args),
   stopEscalationWorker: (...args: unknown[]) => mockStopEscalationWorker(...args),
 }));
+const mockStartRetentionWorker = jest.fn();
+const mockStopRetentionWorker = jest.fn();
+jest.mock('../services/RetentionWorker', () => ({
+  startRetentionWorker: (...args: unknown[]) => mockStartRetentionWorker(...args),
+  stopRetentionWorker: (...args: unknown[]) => mockStopRetentionWorker(...args),
+}));
 
 const mockStartSkillExpiryWorker = jest.fn();
 const mockStopSkillExpiryWorker = jest.fn();
@@ -134,6 +140,8 @@ describe('startServer()', () => {
     mockStopEscalationWorker.mockReset();
     mockStartSkillExpiryWorker.mockReset();
     mockStopSkillExpiryWorker.mockReset();
+    mockStartRetentionWorker.mockReset();
+    mockStopRetentionWorker.mockReset();
 
     // Prevent process.exit from terminating the test runner.
     exitSpy = jest
@@ -221,6 +229,7 @@ describe('startServer()', () => {
       expect(mockStartNativePushWorker).not.toHaveBeenCalled();
       expect(mockStartEscalationWorker).not.toHaveBeenCalled();
       expect(mockStartSkillExpiryWorker).not.toHaveBeenCalled();
+      expect(mockStartRetentionWorker).not.toHaveBeenCalled();
       expect(mockListen).not.toHaveBeenCalled();
     });
   });
@@ -250,6 +259,7 @@ describe('startServer()', () => {
       expect(processOnSpy).toHaveBeenCalledWith('unhandledRejection', expect.any(Function));
       expect(mockStartEscalationWorker).toHaveBeenCalledWith(mockPool);
       expect(mockStartSkillExpiryWorker).toHaveBeenCalledWith(mockPool);
+      expect(mockStartRetentionWorker).toHaveBeenCalledWith(mockPool);
     });
   });
 });

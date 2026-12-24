@@ -167,7 +167,7 @@ describe('OrgUnitService.listMembersDetailed', () => {
       ],
       null,
     ] as Tuple);
-    execute.mockResolvedValueOnce([[], null] as Tuple); // listActiveLoansInto: none
+    execute.mockResolvedValueOnce([[], null] as Tuple); // listLoansInto: none
 
     const service = new OrgUnitService(pool);
     const members = await service.listMembersDetailed(11);
@@ -189,7 +189,7 @@ describe('OrgUnitService.listMembersDetailed', () => {
     execute.mockResolvedValueOnce([
       [{ user_id: 9, start_date: '2026-08-01', end_date: '2026-08-14' }],
       null,
-    ] as Tuple); // listActiveLoansInto
+    ] as Tuple); // listLoansInto
     execute.mockResolvedValueOnce([
       [{ user_id: 9, first_name: 'Anna', last_name: 'Bianchi', email: 'anna@demo.local', position: null }],
       null,

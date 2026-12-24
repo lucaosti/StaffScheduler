@@ -23,7 +23,7 @@
  */
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { usingConnection, withTransaction } from '../utils/transaction';
+import { commit, usingConnection, withTransaction } from '../utils/transaction';
 import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { DateUtils } from '../utils';
@@ -34,7 +34,7 @@ import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './
 import { assertNoRecords } from './assignmentRecords';
 import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
 import { lockOpenShifts } from './archivedSchedules';
-import { assertFitsSchedule } from './shiftPlacement';
+import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
 import {
   Shift,
   CreateShiftRequest,
@@ -82,15 +82,7 @@ export class ShiftService {
         await connection.beginTransaction();
 
         await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
-
-        const [deptRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM departments WHERE id = ? AND is_active = 1 LIMIT 1',
-          [shiftData.departmentId]
-        );
-
-        if (deptRows.length === 0) {
-          throw new NotFoundError('Department not found');
-        }
+        await assertActiveDepartment(connection, shiftData.departmentId);
 
         if (shiftData.templateId) await this.templateOf(connection, shiftData.templateId, shiftData.departmentId);
 
@@ -509,7 +501,7 @@ export class ShiftService {
           throw new NotFoundError('Shift not found');
         }
 
-        await connection.commit();
+        await commit(connection);
 
         logger.info(`Shift deleted successfully: ${id}`);
         return true;

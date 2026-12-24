@@ -8,6 +8,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Employee } from '../../types';
+import { useFormatCurrency } from '../../hooks/useSystemSettings';
 
 interface Props {
   employees: Employee[];
@@ -16,6 +17,8 @@ interface Props {
   canManage: boolean;
   onEdit: (employee: Employee) => void;
   onEditSkills: (employee: Employee) => void;
+  /** Absent when the caller may not set limits. */
+  onEditLimits?: (employee: Employee) => void;
   onDelete: (id: number | string) => void;
   onAddFirst: () => void;
 }
@@ -27,10 +30,12 @@ const EmployeeTable: React.FC<Props> = ({
   canManage,
   onEdit,
   onEditSkills,
+  onEditLimits,
   onDelete,
   onAddFirst,
 }) => {
   const { t } = useTranslation();
+  const formatCurrency = useFormatCurrency();
 
   return (
     <>
@@ -67,7 +72,7 @@ const EmployeeTable: React.FC<Props> = ({
                 <td>{employee.department || t('common.emptyValue')}</td>
                 <td>{employee.position || t('common.emptyValue')}</td>
                 <td>
-                  {employee.hourlyRate ? `€${employee.hourlyRate.toFixed(2)}` : t('common.emptyValue')}
+                  {employee.hourlyRate ? formatCurrency(employee.hourlyRate) : t('common.emptyValue')}
                 </td>
                 <td>
                   <span className={`badge ${
@@ -96,6 +101,16 @@ const EmployeeTable: React.FC<Props> = ({
                     >
                       <i className="bi bi-award" aria-hidden="true"></i>
                     </button>
+                    {onEditLimits && (
+                      <button
+                        className="btn btn-outline-primary"
+                        onClick={() => onEditLimits(employee)}
+                        title={t('employees.limits.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                        aria-label={t('employees.limits.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                      >
+                        <i className="bi bi-hourglass-split" aria-hidden="true"></i>
+                      </button>
+                    )}
                     {canManage && (
                       <button
                         className="btn btn-outline-danger"

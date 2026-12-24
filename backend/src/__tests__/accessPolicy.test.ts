@@ -241,6 +241,22 @@ describe('AccessPolicy', () => {
     expect(p.execute).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a person on loan be placed on the shifts of the loan only (#1196)', async () => {
+    const p = policyPool();
+    p.row(null, [4]);
+    const query = jest.fn().mockResolvedValue([[{ shiftId: 8, userId: 3 }], null]);
+    const policy = new AccessPolicy({ execute: p.execute, query } as never);
+    const placements = [{ shiftId: 8, userId: 3 }, { shiftId: 9, userId: 3 }];
+    const check = await policy.placementChecker(scoped, 'schedule.read', placements);
+    expect(() => check(placements[0])).not.toThrow();
+    expect(() => check(placements[1])).toThrow('User not found');
+    expect(query.mock.calls[0][1]).toEqual([[[8, 3], [9, 3]]]);
+
+    const unrestricted = await policy.placementChecker(planner, 'schedule.read', placements);
+    expect(() => unrestricted(placements[1])).not.toThrow();
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('reaches a swap only when both of its assignments are in scope', async () => {
     const p = policyPool();
     const policy = new AccessPolicy(p.pool);
@@ -334,6 +350,27 @@ describe('accessScope guards', () => {
     expect((scope.ownerOr(['a', 'b'], 'user', 'params.userId') as unknown as { accessRule: unknown }).accessRule).toEqual({
       type: 'ownerOr', permissions: ['a', 'b'], kind: 'user', at: 'params.userId',
     });
+  });
+
+  it('checks each person against the shift they are put on', async () => {
+    const p = policyPool();
+    p.missing();
+    const query = jest.fn().mockResolvedValue([[{ shiftId: 8, userId: 3 }], null]);
+    const app = express();
+    app.use(express.json());
+    app.post(
+      '/x',
+      (req, res, next) => {
+        req.user = user({ permissionScopes: { 'schedule.read': [1] } });
+        res.locals.body = req.body;
+        next();
+      },
+      accessScope({ execute: p.execute, query } as never).place('schedule.read', 'body.shiftId', 'body.userId'),
+      (_req, res) => res.json({ success: true })
+    );
+    app.use(errorHandler);
+    expect((await request(app).post('/x').send({ shiftId: 8, userId: 3 })).status).toBe(200);
+    expect((await request(app).post('/x').send({ shiftId: 9, userId: 3 })).status).toBe(404);
   });
 
   it('passes in scope and answers 404 outside it', async () => {

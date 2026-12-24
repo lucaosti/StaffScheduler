@@ -31,6 +31,7 @@ import type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -55,6 +56,7 @@ export type {
   OrgUnit,
   Timestamp,
   TimeOffRequest,
+  LeaveYear,
   ShiftSwapRequest,
   ShiftAssignment,
   ReplanProposal,
@@ -137,8 +139,8 @@ export interface AttendanceRecord {
   clockOut?: string | Date | null;
   /** The geofence that contained the punch; null when none was checked. */
   geofenceId?: ID | null;
-  /** Where the record was opened: the employee's own device or a shared kiosk. */
-  source?: 'self' | 'kiosk';
+  /** Where the record was opened: the employee's own device, a shared kiosk, or added by a reviewer. */
+  source?: 'self' | 'kiosk' | 'manual';
   kioskDeviceId?: ID | null;
   status: 'pending' | 'approved' | 'rejected';
   reviewerId?: ID | null;
@@ -218,6 +220,13 @@ export interface Invited {
   invitationLink?: string | null;
 }
 
+/** What a CSV import created. */
+export interface CsvImportResult {
+  inserted: number;
+  /** One-time links to hand over; empty when the invitations were emailed. */
+  invitationLinks?: Array<{ email: string; link: string }>;
+}
+
 // Authentication types
 export interface LoginRequest {
   email: string;
@@ -229,6 +238,14 @@ export interface LoginRequest {
   rememberMe?: boolean;
 }
 
+interface DepartmentCost {
+  departmentId: number;
+  departmentName: string;
+  cost: number;
+  /** The share of the cost plans that falls in the month; null without a plan. */
+  target: number | null;
+}
+
 export interface DashboardStats {
   totalEmployees: number;
   activeSchedules: number;
@@ -236,13 +253,9 @@ export interface DashboardStats {
   monthlyHours: number;
   /** Labor cost for the month; null when the caller lacks `report.read`. */
   monthlyCost: number | null;
-  /**
-   * Admin-set cost plan target for the month, summed across departments;
-   * null under the same `report.read` gate as `monthlyCost`.
-   */
-  monthlyCostPlan: number | null;
+  /** Departments with a cost or a plan this month; null under the same gate. */
+  monthlyCostByDepartment: DepartmentCost[] | null;
   coverageRate: number;
-  employeeSatisfaction: number;
 }
 
 interface AttentionUnderstaffedShift {

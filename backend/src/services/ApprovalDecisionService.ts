@@ -18,20 +18,13 @@ import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/pro
 import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { nextState, actionForDecision } from './ApprovalStateMachine';
-import { ApprovalStep, ApproverScope, PendingApproval, DecisionChain } from '../types';
+import { ApprovalStep, ApproverScope, PendingApproval, PendingApprovalEntityRef, DecisionChain } from '../types';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, MAX_ORG_DEPTH, ResolveContext } from './ApproverResolutionService';
 import { NotificationService } from './NotificationService';
 import { WebhookService } from './WebhookService';
+import { describeRequest } from './requestDescriptions';
 import { DecisionAuthority, notAParty } from './access/DecisionAuthority';
-
-/** Exactly one of these must be set — identifies which entity a pending_approvals row decides on. */
-export interface PendingApprovalEntityRef {
-  timeOffRequestId?: number;
-  employeeLoanId?: number;
-  shiftSwapRequestId?: number;
-  policyExceptionId?: number;
-}
 
 export interface DecidePendingApprovalResult {
   pendingApproval: PendingApproval;
@@ -43,13 +36,6 @@ export interface DecidePendingApprovalResult {
 }
 
 const AUTO_APPROVAL_NOTE = 'auto-approved (the requester is the approver)';
-
-const REQUEST_NAMES: Record<keyof PendingApprovalEntityRef, string> = {
-  timeOffRequestId: 'Time-off request',
-  employeeLoanId: 'Loan request',
-  shiftSwapRequestId: 'Shift swap request',
-  policyExceptionId: 'Policy exception request',
-};
 
 const REQUEST_COLUMNS: Record<keyof PendingApprovalEntityRef, string> = {
   timeOffRequestId: 'time_off_request_id',
@@ -144,12 +130,11 @@ export class ApprovalDecisionService {
 
   /** Tells `userId` that a step now waits for them. */
   private async notifyApprover(conn: PoolConnection, userId: number, entityRef: PendingApprovalEntityRef): Promise<void> {
-    const [[kind, id]] = Object.entries(entityRef) as Array<[keyof PendingApprovalEntityRef, number]>;
     await this.notifications.notifyWithin(conn, {
       userId,
       type: 'approval.requested',
       title: 'Approval requested',
-      body: `${REQUEST_NAMES[kind]} #${id} is waiting for your decision.`,
+      body: `Waiting for your decision: ${await describeRequest(conn, entityRef)}.`,
       link: '/approvals/pending',
     });
   }

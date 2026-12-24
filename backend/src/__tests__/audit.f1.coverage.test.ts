@@ -10,6 +10,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { AuditLogService } from '../services/AuditLogService';
 import { TimeOffService } from '../services/TimeOffService';
 import { ShiftSwapService } from '../services/ShiftSwapService';
@@ -94,6 +95,7 @@ const timeOffRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const swapRow = (overrides: Record<string, unknown> = {}) => ({
+  ...swapParties,
   id: 1,
   requester_user_id: 7,
   requester_assignment_id: 100,

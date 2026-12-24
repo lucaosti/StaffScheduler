@@ -111,7 +111,7 @@ describe('findUnplaceable', () => {
     [
       'ABSENT',
       { people: [{ ...ANN, absent: 1 }] },
-      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they are absent that day',
+      'Ann Lee cannot take the shift on 2026-05-01 08:00-16:00: they are absent at that time',
     ],
     [
       'MISSING_SKILL',
@@ -306,7 +306,7 @@ describe('assertPlaceable', () => {
       code: 'PLACEMENT_REFUSED',
       userId: 1,
       message: expect.stringContaining('Ann Lee cannot take the shift'),
-      details: [{ code: 'ABSENT', message: 'they are absent that day' }],
+      details: [{ code: 'ABSENT', message: 'they are absent at that time' }],
     });
   });
 });

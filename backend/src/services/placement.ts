@@ -274,7 +274,7 @@ export const findUnplaceable = async (
     if (addsSeats && taken.length + (accepted.get(shiftId) ?? 0) >= shift.maxStaff) {
       violations.push({ code: 'SHIFT_FULL', message: 'it is already at maximum capacity' });
     }
-    if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent that day' });
+    if (person.absent) violations.push({ code: 'ABSENT', message: 'they are absent at that time' });
     if (person.unskilled) {
       violations.push({ code: 'MISSING_SKILL', message: 'they lack a required skill that day, or hold it at too low a level' });
     }

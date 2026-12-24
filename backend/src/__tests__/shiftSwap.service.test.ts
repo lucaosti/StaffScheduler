@@ -10,6 +10,7 @@
  */
 
 import { stubCancel } from './helpers/stubCancel';
+import { swapParties } from './helpers/swapParties';
 import { ShiftSwapService } from '../services/ShiftSwapService';
 import { assertPlaceable, lockPersons } from '../services/placement';
 import { lockOpenShifts } from '../services/archivedSchedules';
@@ -28,6 +29,7 @@ jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() })
 jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 const buildSwap = (overrides: Record<string, unknown> = {}) => ({
+  ...swapParties,
   id: 1,
   requester_user_id: 7,
   requester_assignment_id: 100,
@@ -137,13 +139,20 @@ describe('ShiftSwapService.create', () => {
       .mockResolvedValueOnce([{ insertId: 42 }, null])
       .mockResolvedValueOnce([[buildSwap({ id: 42, status: 'pending_target' })], null]); // getById
 
-    const service = new ShiftSwapService(pool);
+    const notifyAsync = jest.fn();
+    const service = new ShiftSwapService(pool, { notifyAsync } as never);
     const created = await service.create({
       requesterUserId: 7,
       requesterAssignmentId: 100,
       targetAssignmentId: 200,
       notes: 'Family event',
     });
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 8,
+        body: 'Klara Demo gives 2026-05-01 08:00-16:00 Pediatrics to Luca Demo and takes 2026-05-02 08:00-16:00 Pediatrics. Review it to accept or decline.',
+      })
+    );
     expect(created.id).toBe(42);
     expect(created.targetUserId).toBe(8);
     expect(created.status).toBe('pending_target');
@@ -293,9 +302,13 @@ describe('ShiftSwapService.decline', () => {
     queueDecideNoNextStep(conn.execute, 'rejected');
     conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
 
-    const service = new ShiftSwapService(pool);
+    const notifyAsync = jest.fn();
+    const service = new ShiftSwapService(pool, { notifyAsync } as never);
     const result = await service.decline(1, 99, 'no capacity');
     expect(result.status).toBe('declined');
+    expect(notifyAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 7, body: expect.stringMatching(/^Klara Demo gives .* Note: no capacity$/) })
+    );
   });
 });
 

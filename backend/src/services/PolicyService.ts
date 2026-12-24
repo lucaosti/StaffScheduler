@@ -12,67 +12,33 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { ConflictError, NotFoundError } from '../errors';
+import type { z } from 'zod';
+import { NotFoundError, ValidationError } from '../errors';
 import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { logger } from '../config/logger';
-import { policyKeysFor } from '../schemas';
+import { createPolicyBody, updatePolicyBody } from '../schemas';
 
-type PolicyScope = 'global' | 'org_unit' | 'schedule' | 'shift_template';
+type CreatePolicyInput = z.infer<typeof createPolicyBody> & { imposedByUserId: number };
+type UpdatePolicyInput = z.infer<typeof updatePolicyBody>;
+type PolicyScope = CreatePolicyInput['scopeType'];
 
 export interface Policy {
   id: number;
   scopeType: PolicyScope;
   scopeId: number | null;
+  /** Null for the global scope, or when the unit, schedule or template no longer exists. */
+  scopeName: string | null;
   policyKey: string;
   policyValue: unknown;
+  /** The skills of a `skill_required` policy. */
+  skillNames: string | null;
   description: string | null;
   imposedByUserId: number;
+  imposedByName: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
 }
-
-interface CreatePolicyInput {
-  scopeType: PolicyScope;
-  scopeId?: number | null;
-  policyKey: string;
-  policyValue: unknown;
-  description?: string | null;
-  imposedByUserId: number;
-}
-
-interface UpdatePolicyInput {
-  scopeType?: PolicyScope;
-  scopeId?: number | null;
-  policyKey?: string;
-  policyValue?: unknown;
-  description?: string | null;
-  isActive?: boolean;
-}
-
-/**
- * Refuses a policy nothing would enforce: saved, it would look configured
- * while doing nothing. `staffing_min` gets its own message because the check
- * it names exists elsewhere, as `min_staff` on a shift or shift template.
- */
-const assertEnforced = ({ scopeType, scopeId, policyKey }: Pick<CreatePolicyInput, 'scopeType' | 'scopeId' | 'policyKey'>): void => {
-  if (policyKey === 'staffing_min') {
-    throw new ConflictError(
-      `Policy key '${policyKey}' is not enforced by the policy engine — set 'minStaff' directly on the shift or shift template instead, which the scheduling engine already honors.`
-    );
-  }
-  if (!policyKeysFor('global').includes(policyKey)) {
-    throw new ConflictError(
-      `Unknown policy key '${policyKey}'. Valid keys: ${policyKeysFor('global').join(', ')}.`
-    );
-  }
-  if (!policyKeysFor(scopeType).includes(policyKey)) {
-    throw new ConflictError(`Policy key '${policyKey}' is enforced only with the 'global' scope.`);
-  }
-  if (scopeType !== 'global' && !scopeId) {
-    throw new ConflictError(`A policy with the '${scopeType}' scope needs a scopeId.`);
-  }
-};
 
 const parseValue = (raw: unknown): unknown => {
   if (raw === null || raw === undefined) return null;
@@ -90,22 +56,38 @@ const mapRow = (row: RowDataPacket): Policy => ({
   id: row.id as number,
   scopeType: row.scope_type as PolicyScope,
   scopeId: (row.scope_id as number | null) ?? null,
+  scopeName: row.scope_name as string | null,
   policyKey: row.policy_key as string,
   policyValue: parseValue(row.policy_value),
+  skillNames: row.skill_names as string | null,
   description: (row.description as string | null) ?? null,
   imposedByUserId: row.imposed_by_user_id as number,
+  imposedByName: row.imposed_by_name as string,
   isActive: Boolean(row.is_active),
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
 });
 
+const SELECT_POLICY = `
+  SELECT p.*, COALESCE(ou.name, s.name, st.name) AS scope_name,
+         CONCAT(u.first_name, ' ', u.last_name) AS imposed_by_name,
+         (SELECT GROUP_CONCAT(k.name ORDER BY k.name SEPARATOR ', ')
+            FROM skills k
+           WHERE p.policy_key = 'skill_required'
+             AND k.id MEMBER OF (p.policy_value->'$.skillIds')) AS skill_names
+    FROM policies p
+    JOIN users u ON u.id = p.imposed_by_user_id
+    LEFT JOIN org_units ou ON p.scope_type = 'org_unit' AND ou.id = p.scope_id
+    LEFT JOIN schedules s ON p.scope_type = 'schedule' AND s.id = p.scope_id
+    LEFT JOIN shift_templates st ON p.scope_type = 'shift_template' AND st.id = p.scope_id`;
+
 export class PolicyService {
   constructor(private pool: Pool | PoolConnection) {}
 
   async list(activeOnly = false): Promise<Policy[]> {
-    const where = activeOnly ? ' WHERE is_active = 1' : '';
+    const where = activeOnly ? ' WHERE p.is_active = 1' : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policies${where} ORDER BY scope_type ASC, policy_key ASC ${UNPAGINATED_LIMIT}`
+      `${SELECT_POLICY}${where} ORDER BY p.scope_type ASC, p.policy_key ASC ${UNPAGINATED_LIMIT}`
     );
     assertNotCut(rows, 'policies');
     return rows.map(mapRow);
@@ -113,7 +95,7 @@ export class PolicyService {
 
   async getById(id: number): Promise<Policy | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policies WHERE id = ? LIMIT 1`,
+      `${SELECT_POLICY} WHERE p.id = ?`,
       [id]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);
@@ -144,9 +126,6 @@ export class PolicyService {
   }
 
   async create(input: CreatePolicyInput): Promise<Policy> {
-    const policyKey = input.policyKey?.trim();
-    if (!policyKey) throw new ConflictError('policyKey is required');
-    assertEnforced({ ...input, policyKey });
     const [res] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO policies
          (scope_type, scope_id, policy_key, policy_value, description, imposed_by_user_id)
@@ -154,8 +133,8 @@ export class PolicyService {
       [
         input.scopeType,
         input.scopeId ?? null,
-        policyKey,
-        JSON.stringify(input.policyValue ?? null),
+        input.policyKey,
+        JSON.stringify(input.policyValue),
         input.description ?? null,
         input.imposedByUserId,
       ]
@@ -178,8 +157,10 @@ export class PolicyService {
       description: patch.description !== undefined ? patch.description : existing.description,
       isActive: patch.isActive ?? existing.isActive,
     };
-    // A policy saved before this check can still be switched off.
-    if (merged.isActive) assertEnforced(merged);
+    // Checked as a whole, because a patch holds only a part of the policy. One
+    // saved before its value was checked can still be switched off.
+    const issue = merged.isActive ? createPolicyBody.safeParse(merged).error?.issues[0] : undefined;
+    if (issue) throw new ValidationError(`${issue.path.join('.')}: ${issue.message}`);
     await this.pool.execute(
       `UPDATE policies
           SET scope_type = ?, scope_id = ?, policy_key = ?, policy_value = ?, description = ?, is_active = ?
@@ -201,6 +182,7 @@ export class PolicyService {
 
   /**
    * Active GLOBAL policy values for the given keys, keyed by `policy_key`.
+   * One key can have several active policies, and all of them hold.
    *
    * The seam that lets an organization's own regulatory rule set — including
    * one seeded from a jurisdiction preset (see `CompliancePresetService`) —
@@ -210,7 +192,7 @@ export class PolicyService {
    * here without a caller that resolves a user's org unit would be an
    * unused, untested branch.
    */
-  async getGlobalValues(keys: string[]): Promise<Record<string, unknown>> {
+  async getGlobalValues(keys: string[]): Promise<Record<string, unknown[]>> {
     if (keys.length === 0) return {};
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT policy_key, policy_value FROM policies
@@ -218,8 +200,8 @@ export class PolicyService {
           AND policy_key IN (${keys.map(() => '?').join(', ')})`,
       keys
     );
-    const out: Record<string, unknown> = {};
-    for (const row of rows) out[row.policy_key as string] = parseValue(row.policy_value);
+    const out: Record<string, unknown[]> = {};
+    for (const row of rows) (out[row.policy_key as string] ??= []).push(parseValue(row.policy_value));
     return out;
   }
 

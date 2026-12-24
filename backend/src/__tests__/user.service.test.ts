@@ -4,6 +4,11 @@
 
 import { UserService } from '../services/UserService';
 
+const mockCancelFutureAssignments = jest.fn();
+jest.mock('../services/futureShifts', () => ({
+  cancelFutureAssignments: (...args: unknown[]) => mockCancelFutureAssignments(...args),
+}));
+
 const buildUserRow = (overrides: Record<string, unknown> = {}) => ({
   id: 7,
   email: 'a@x.com',
@@ -51,6 +56,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null]) // dup check
       .mockResolvedValueOnce([{ insertId: 7 }, null]) // insert user
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // dept link
       .mockResolvedValueOnce([[{ org_unit_id: 4 }], null]) // the department's org unit
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // unit membership
@@ -83,6 +89,7 @@ describe('UserService.createUser', () => {
     conn.execute
       .mockResolvedValueOnce([[], null])
       .mockResolvedValueOnce([{ insertId: 7 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // default role
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])
       .mockResolvedValueOnce([[{ org_unit_id: 4 }, { org_unit_id: 5 }, { org_unit_id: 4 }], null]);
     execute
@@ -196,6 +203,7 @@ describe('UserService.deleteUser', () => {
     const service = new UserService(pool);
     expect(await service.deleteUser(7)).toBe(true);
     expect(conn.execute.mock.calls[1][0]).toMatch(/UPDATE users SET is_active = 0/);
+    expect(mockCancelFutureAssignments).toHaveBeenCalledWith(conn, 7);
   });
 
   it('throws User not found when the user does not exist', async () => {

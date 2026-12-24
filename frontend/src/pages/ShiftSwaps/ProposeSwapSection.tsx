@@ -12,7 +12,7 @@ import QueryState from '../../components/QueryState';
 import type { ShiftAssignment } from '../../types';
 import { useSwapCandidatesQuery, useSwapMutations } from '../../hooks/useShiftSwaps';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { describe, describeCandidate } from './shiftSwapFormat';
+import { describe, describeShift } from './shiftSwapFormat';
 
 interface Props {
   swappable: ShiftAssignment[];
@@ -82,7 +82,7 @@ const ProposeSwapSection: React.FC<Props> = ({ swappable, mineQuery, giving, onG
                 {/* Both sides, in one sentence, before anything is sent. */}
                 <span>
                   {t('shiftSwaps.candidateSummary', {
-                    theirs: describeCandidate(c),
+                    theirs: describeShift(c),
                     theirDept: c.departmentName,
                     userName: c.userName,
                     yours: describe(giving),

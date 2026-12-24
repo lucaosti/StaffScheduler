@@ -324,7 +324,7 @@ export class OrgUnitService {
     }));
 
     const memberIds = new Set(members.map((m) => m.userId));
-    const activeLoans = await this.loans.listActiveLoansInto(orgUnitId);
+    const activeLoans = await this.loans.listLoansInto(orgUnitId);
     const loanedUserIds = [...new Set(activeLoans.map((l) => l.userId))].filter(
       (id) => !memberIds.has(id)
     );

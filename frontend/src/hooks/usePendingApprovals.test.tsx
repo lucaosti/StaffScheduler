@@ -1,13 +1,17 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { pendingApprovalsKey, usePendingApprovalsQuery } from './usePendingApprovals';
-import { listPendingApprovals } from '../services/pendingApprovalService';
+import { pendingApprovalsKey, usePendingApprovalMutations, usePendingApprovalsQuery } from './usePendingApprovals';
+import { approvePendingItem, listPendingApprovals } from '../services/pendingApprovalService';
 
-jest.mock('../services/pendingApprovalService', () => ({ __esModule: true, listPendingApprovals: jest.fn() }));
+jest.mock('../services/pendingApprovalService', () => ({
+  __esModule: true,
+  approvePendingItem: jest.fn(),
+  listPendingApprovals: jest.fn(),
+}));
 
-const makeWrapper = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const makeWrapper = (client = makeClient()) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -40,5 +44,21 @@ describe('usePendingApprovalsQuery', () => {
 
   it('is keyed under ["pending-approvals", filter], so switching filters refetches', () => {
     expect(pendingApprovalsKey).toEqual(['pending-approvals']);
+  });
+});
+
+describe('usePendingApprovalMutations', () => {
+  it('refreshes every page a decision changes', async () => {
+    (approvePendingItem as jest.Mock).mockResolvedValue({ success: true });
+    const client = makeClient();
+    const pages = ['pending-approvals', 'time-off', 'shift-swap', 'shifts-page'];
+    for (const page of pages) client.setQueryData([page], []);
+    const { result } = renderHook(() => usePendingApprovalMutations(), { wrapper: makeWrapper(client) });
+
+    result.current.approve.mutate({ id: 1, note: 'ok' });
+
+    await waitFor(() => expect(result.current.approve.isSuccess).toBe(true));
+    expect(approvePendingItem).toHaveBeenCalledWith(1, 'ok');
+    expect(pages.filter((page) => !client.getQueryState([page])?.isInvalidated)).toEqual([]);
   });
 });

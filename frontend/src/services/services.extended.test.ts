@@ -245,6 +245,13 @@ describe('scheduleService', () => {
     });
   });
 
+  describe('getPredecessorCandidates', () => {
+    it('GETs /schedules/:id/predecessor-candidates', async () => {
+      await scheduleService.getPredecessorCandidates(2);
+      expect(lastUrl()).toMatch(/\/schedules\/2\/predecessor-candidates$/);
+    });
+  });
+
   describe('updateSchedule', () => {
     it('PUTs to /schedules/:id', async () => {
       await scheduleService.updateSchedule(2, { name: 'Updated' });

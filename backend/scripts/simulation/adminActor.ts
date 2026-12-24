@@ -43,7 +43,6 @@ const listOf = <T>(data: unknown): T[] => {
 
 /** Entities the administrator created, kept for later steps. */
 export interface AdminState {
-  exceptionPolicyId: number | null;
   contractId: number | null;
   skillId: number | null;
   kioskToken: string | null;
@@ -57,7 +56,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   const c = admin.client;
   const dept = world.departments[0];
   const someone = dept.employees[0] ?? dept.head;
-  const state: AdminState = { exceptionPolicyId: null, contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
+  const state: AdminState = { contractId: null, skillId: null, kioskToken: null, kioskId: null, disposable: [] };
   const ok = <T>(res: HttpResult<T>, what: string): res is HttpResult<T> & { body: { data: T } } =>
     world.expectOk(admin, res, `admin.${what}`);
   world.log.section('CONFIGURE: administrator sets the company up');
@@ -114,28 +113,27 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
     world.expectOk(d.head, await d.head.client.get('/shifts/templates'), 'shift_template.list');
   }
 
-  // Policies: a preset, a global policy employees may ask an exception to
-  // (it lists no skill, so it blocks nobody), and the read side.
+  // Policies: a preset, one policy edited and switched off (left on, it would
+  // block the department's manual assignments), and the read side.
   const presets = await c.get<Array<{ key: string }>>('/policies/presets');
   if (ok(presets, 'policy.presets')) {
     const first = listOf<{ key: string }>(presets.body.data)[0];
     if (first) ok(await c.post(`/policies/presets/${encodeURIComponent(first.key)}/apply`), 'policy.preset.apply');
   }
   const policy = await c.post<{ id: number }>('/policies', {
-    scopeType: 'global',
-    scopeId: null,
+    scopeType: 'org_unit',
+    scopeId: dept.orgUnitId,
     policyKey: 'skill_required',
-    policyValue: { skillIds: [] },
-    description: '[SIM] a policy employees ask exceptions to',
+    policyValue: { skillIds: [state.skillId] },
+    description: '[SIM]',
   });
-  if (world.outcome(admin, policy, 'policy.create') && policy.body.data) {
-    state.exceptionPolicyId = policy.body.data.id;
-    ok(await c.get(`/policies/${state.exceptionPolicyId}`), 'policy.get');
-    ok(await c.put(`/policies/${state.exceptionPolicyId}`, { description: '[SIM] edited' }), 'policy.update');
+  if (ok(policy, 'policy.create')) {
+    const path = `/policies/${policy.body.data.id}`;
+    ok(await c.get(path), 'policy.get');
+    ok(await c.put(path, { description: '[SIM] edited', isActive: false }), 'policy.update');
+    state.disposable.push(['DELETE', path]);
   }
   ok(await c.get('/policies'), 'policy.list');
-  const sparePolicy = await c.post<{ id: number }>('/policies', { scopeType: 'org_unit', scopeId: dept.orgUnitId, policyKey: 'skill_required', policyValue: { skillIds: [] } });
-  if (world.outcome(admin, sparePolicy, 'policy.create_spare') && sparePolicy.body.data) state.disposable.push(['DELETE', `/policies/${sparePolicy.body.data.id}`]);
 
   // Approval routing: each type has one workflow, so this one is replaced by
   // its equal, before anyone files a request that uses it.
@@ -151,6 +149,7 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   // Responsibility rules.
   ok(await c.get('/responsibility-rules'), 'responsibility.list');
   ok(await c.get('/responsibility-rules/matrix'), 'responsibility.matrix');
+  ok(await c.get('/responsibility-rules/options'), 'responsibility.options');
   ok(await c.get('/responsibility-rules/resolve', { permissionCode: 'timeoff.approve', orgUnitId: dept.orgUnitId }), 'responsibility.resolve');
   const rule = await c.post<{ id: number }>('/responsibility-rules', {
     subjectType: 'org_unit',
@@ -194,9 +193,8 @@ export async function configure(world: World, tag: string): Promise<AdminState> 
   ok(await c.get('/settings/category/general'), 'settings.category');
   ok(await c.get('/settings/general/currency'), 'settings.get');
   ok(await c.put('/settings/currency', { currency: 'EUR' }), 'settings.currency');
-  ok(await c.put('/settings/time-period', { timePeriod: 'monthly' }), 'settings.time_period');
-  ok(await c.put('/settings/scheduling/max_shifts_per_week', { value: '6' }), 'settings.put');
-  ok(await c.post('/settings/scheduling/max_shifts_per_week/reset'), 'settings.reset');
+  ok(await c.put('/settings/attendance/late_clock_in_grace_minutes', { value: '15' }), 'settings.put');
+  ok(await c.post('/settings/attendance/late_clock_in_grace_minutes/reset'), 'settings.reset');
   ok(await c.get('/modules'), 'modules.list');
 
   // Employee field policy, translations, integrations.

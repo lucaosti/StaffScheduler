@@ -12,8 +12,8 @@
  *   generate — run the optimizer through the API (queued when Redis is up,
  *              polled to completion), publish, and look at the result.
  *   manage   — the rest of a head's surface: pairings, preferences and
- *              contracts of their people, delegations, cost plans, reports
- *              and exports.
+ *              contracts of their people, delegations, policy exceptions,
+ *              cost plans, reports and exports.
  *   probe    — the same operations aimed at ANOTHER department. The head's
  *              reach is what `/auth/verify` reported, and every target here
  *              is outside it, so the only correct answer is 403/404.
@@ -490,6 +490,31 @@ export async function manage(world: World, dept: SimDepartment, ctx: RoundContex
     if (world.outcome(head, manual, 'assignment.create')) {
       world.expectOk(head, await c.put(`/assignments/${manual.body.data!.id}`, { notes: '[SIM] manual (edited)', reason: '[SIM]' }), 'assignment.update');
       world.expectOk(head, await c.get(`/assignments/shift/${round.extraShiftId}`), 'assignment.by_shift');
+    }
+
+    // The administrator then locks the schedule: a further manual assignment
+    // needs an exception. Three are filed and the last one is withdrawn, which
+    // leaves the administrator one to approve and one to reject.
+    const lock = await world.admin.client.post<{ id: number }>('/policies', {
+      scopeType: 'schedule',
+      scopeId: round.scheduleId,
+      policyKey: 'manual_assignment_locked',
+      policyValue: {},
+      description: '[SIM] schedule closed to manual changes',
+    });
+    if (world.expectOk(world.admin, lock, 'policy.lock_schedule')) {
+      for (let i = 0; i < 3; i++) {
+        const ex = await c.post<{ id: number }>('/policies/exceptions', {
+          policyId: lock.body.data.id,
+          shiftId: round.extraShiftId,
+          userId: people[i % people.length].userId,
+          reason: `[SIM] exception ${i + 1}`,
+        });
+        if (!world.outcome(head, ex, 'policy_exception.create')) continue;
+        const id = ex.body.data!.id;
+        const withdrawn = i === 2 && world.outcome(head, await c.post(`/policies/exceptions/${id}/cancel`), 'policy_exception.cancel');
+        ledger.policyExceptions.set(id, withdrawn ? 'cancelled' : 'pending');
+      }
     }
   }
 

@@ -125,6 +125,8 @@ export interface Employee {
   unavailable_dates: string[];
   /** Shifts this person may not work: a policy without an approved exception, or a required skill not valid that day. */
   barred_shift_ids?: string[];
+  /** Shifts an absence of some hours of their day overlaps. */
+  unavailable_shift_ids?: string[];
   max_consecutive_days?: number;
   /**
    * Shifts this employee already holds on *other* schedules, within reach of
