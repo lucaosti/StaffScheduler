@@ -244,6 +244,23 @@ describe('<Shifts />', () => {
     expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   });
 
+  it('tells an understaffed shift from a staffed and a cancelled one', async () => {
+    const shift = { date: '2026-04-02', startTime: '07:00', endTime: '15:00', scheduleId: 1, departmentId: 10, minStaff: 2, maxStaff: 3, status: 'open' };
+    mockGetShifts.mockResolvedValue(
+      ok([
+        { ...shift, id: 6, assignedStaff: 1 },
+        { ...shift, id: 7, assignedStaff: 2 },
+        { ...shift, id: 8, assignedStaff: 0, status: 'cancelled' },
+      ])
+    );
+    renderPage();
+
+    expect(await screen.findByText('Need 1 more')).toBeInTheDocument();
+    expect(screen.getByText('Staffed')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText('open')).not.toBeInTheDocument();
+  });
+
   it('keeps the shift actions closed until the ⋯ button opens them, and closes after a choice', async () => {
     renderPage();
     const toggle = (await screen.findAllByRole('button', { name: /shift actions/i }))[0];
