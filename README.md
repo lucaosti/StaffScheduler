@@ -33,8 +33,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 ### Scheduling
 
 - Schedules per department and date range, which move from `draft` to
-  `published` to `archived`. Duplicating a schedule and choosing its
-  predecessor are API only.
+  `published` to `archived`. A schedule can be duplicated onto new dates, and
+  names the one before it so that rest is checked across the boundary.
 - Shifts with a time window, minimum and maximum staffing and required skills,
   including overnight shifts. A skill can ask for a level from everyone, or for
   a number of people at a higher one.
@@ -45,8 +45,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
 - A timeline of shifts, on-call duties and absences across org units.
-- Re-planning of a published schedule as a proposal to review before it is
-  applied (API only).
+- Re-planning of a published schedule as a proposal: the page shows what
+  changes for whom, and a manager applies or rejects it with a reason.
 
 ### Automatic scheduling
 
@@ -85,12 +85,14 @@ Constraints, objective levels and the fallback rules are in
 ### Workforce
 
 - Employees with skills, hourly rate, position and contact data. They are
-  deactivated, never deleted. An administrator sets the field rules.
-- Employment contracts with working-time limits and an effective date. Pairing
-  rules between employees are API only.
+  deactivated, never deleted. An administrator sets the field rules, and can
+  export or erase the personal data of a person.
+- Employment contracts with working-time limits and an effective date.
+- Pairing rules: two people who must not share a shift, or one who works only
+  next to another. Automatic scheduling keeps them.
 - Departments, and an org-unit tree with memberships and an org chart.
 - A directory with custom fields and vCard import and export.
-- A skills catalogue. The skill-gap analysis per department is API only.
+- A skills catalogue, and a report of the skills a department lacks.
 - CSV import of employees and shifts, with a template and the refused rows by
   number.
 - Preferences for shifts, set by the employee. Working-time limits are set by a
@@ -120,7 +122,7 @@ lock its hours, and the records and the hours of a closed period can be exported
 
 ### Notifications and calendar
 
-- Notifications in the app. The live Server-Sent Events stream is API only.
+- Notifications in the app, which appear without reloading the page.
 - Email through a transactional outbox and Web Push, each active only when
   configured.
 - Personal, department and aggregate iCal feeds, with named tokens that can be
@@ -129,14 +131,14 @@ lock its hours, and the records and the hours of a closed period can be exported
 ### Reporting
 
 Dashboard figures, and reports on hours, cost and fairness with charts and CSV
-export (XLSX is API only). The compliance-violation trend and the attendance anomalies
-are API only.
+export (XLSX is API only). Further reports list the broken working-time rules
+per day and the attendance records that do not match a shift. The members of an
+org unit at a past date are API only.
 
 ### Optional modules
 
-An administrator turns a module on in Settings → Modules, for everyone or for
-one organization. While it is off, its pages are hidden and its API routes
-answer 404.
+An administrator turns a module on in Settings → Modules. While it is off, its
+pages are hidden and its API routes answer 404.
 
 | Module | What it adds | State |
 |---|---|---|
