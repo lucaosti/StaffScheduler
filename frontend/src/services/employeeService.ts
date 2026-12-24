@@ -13,7 +13,7 @@
  * WHY THE TYPES ARE DERIVED RATHER THAN MIRRORED: the hand-written copies here
  * caused the two worst frontend defects found in this codebase.
  *
- *   - `CreateEmployeeData` omitted `password`, which `createUserBody`
+ *   - `CreateEmployeeData` omitted `password`, which `createUserBody` then
  *     requires, so EVERY employee creation from the UI was rejected with a
  *     400. The type hid it: it described a request the server would never
  *     accept. It also declared eight fields the endpoint does not have
@@ -36,7 +36,7 @@
  * @author Luca Ostinelli
  */
 
-import type { ApiResponse, Employee } from '../types';
+import type { ApiResponse, Employee, Invited } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -66,7 +66,8 @@ export const getEmployee = (id: number | string): Promise<ApiResponse<Employee>>
 
 export const createEmployee = (
   employeeData: CreateEmployeeData
-): Promise<ApiResponse<Employee>> => apiClient.post<Employee, '/employees'>('/employees', employeeData);
+): Promise<ApiResponse<Employee & Invited>> =>
+  apiClient.post<Employee & Invited, '/employees'>('/employees', employeeData);
 
 export const updateEmployee = (
   id: number | string,

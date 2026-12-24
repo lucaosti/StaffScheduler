@@ -24,10 +24,13 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import CredentialChoice from '../../components/CredentialChoice';
+import InvitationNotice from '../../components/InvitationNotice';
 import QueryState from '../../components/QueryState';
 import { useUserAccountsQuery, useUserAccountMutations } from '../../hooks/useUserAccounts';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import type { UserAccount } from '../../services/userAccountService';
+import type { InitialCredential, Invited } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 
 const UserAccounts: React.FC = () => {
@@ -42,13 +45,13 @@ const UserAccounts: React.FC = () => {
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [password, setPassword] = useState('');
+  const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
   const [roleId, setRoleId] = useState('');
+  const [invited, setInvited] = useState<({ email: string } & Invited) | null>(null);
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
   const rbac = useRolesAndPermissionsQuery();
-  const { create, update, deactivate } = useUserAccountMutations();
-
+  const { create, update, deactivate, invite } = useUserAccountMutations();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,23 +61,15 @@ const UserAccounts: React.FC = () => {
           email,
           firstName,
           lastName,
-          // `POST /users` validates against the shared createUserBody, which
-          // requires a password of at least 8 characters. This form used to
-          // send none, on the premise that the holder would set their own
-          // through a reset flow — but no such flow exists, so every creation
-          // from this page was rejected with a 400. The mutation hook cast its
-          // body to `never`, which is why the compiler never said so. Until
-          // there is an invitation or reset flow, an initial password is the
-          // only way an account created here can sign in at all — the same
-          // conclusion the employee form reached for the same schema.
-          password,
+          ...credential,
           ...(roleId ? { roleIds: [Number(roleId)] } : {}),
         })
-        .then(() => {
+        .then(({ data }) => {
+          setInvited(data ?? null);
           setEmail('');
           setFirstName('');
           setLastName('');
-          setPassword('');
+          setCredential({ sendInvitation: true });
         })
     );
   };
@@ -100,6 +95,8 @@ const UserAccounts: React.FC = () => {
           {message}
         </div>
       )}
+
+      <InvitationNotice account={invited} />
 
       {canManage && (
         <form className="row g-2 align-items-end mb-4" onSubmit={submit}>
@@ -135,19 +132,6 @@ const UserAccounts: React.FC = () => {
             />
           </div>
           <div className="col-md-2">
-            <label className="form-label" htmlFor="account-password">{t('admin.userAccounts.form.initialPassword')}</label>
-            <input
-              id="account-password"
-              type="password"
-              className="form-control"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={8}
-              autoComplete="new-password"
-              required
-            />
-          </div>
-          <div className="col-md-2">
             <label className="form-label" htmlFor="account-role">{t('admin.userAccounts.form.role')}</label>
             <select
               id="account-role"
@@ -160,6 +144,9 @@ const UserAccounts: React.FC = () => {
                 <option key={String(r.id)} value={String(r.id)}>{r.name}</option>
               ))}
             </select>
+          </div>
+          <div className="col-12">
+            <CredentialChoice value={credential} onChange={setCredential} />
           </div>
           <div className="col-auto">
             <button type="submit" className="btn btn-primary" disabled={create.isPending}>
@@ -212,6 +199,18 @@ const UserAccounts: React.FC = () => {
                 </td>
                 {canManage && (
                   <td className="text-end">
+                    {a.isActive && !a.lastLogin && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary me-2"
+                        onClick={() =>
+                          act(invite.mutateAsync(a.id).then(({ data }) => setInvited({ email: a.email, ...data })))
+                        }
+                        disabled={invite.isPending}
+                      >
+                        {t('invitation.send')}
+                      </button>
+                    )}
                     {a.isActive ? (
                       <button
                         type="button"

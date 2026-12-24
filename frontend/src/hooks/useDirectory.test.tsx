@@ -97,7 +97,7 @@ describe('useDirectoryMutations', () => {
     const spy = jest.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useDirectoryMutations(), { wrapper: makeWrapper(client) });
 
-    result.current.runImport.mutate({ vcf: 'BEGIN:VCARD...', defaultPassword: 'Temp1234!' });
+    result.current.runImport.mutate({ vcf: 'BEGIN:VCARD...', credential: { sendInvitation: true } });
     await waitFor(() => expect(result.current.runImport.isSuccess).toBe(true));
 
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual(['directory']);

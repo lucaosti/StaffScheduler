@@ -69,7 +69,7 @@ export const handlers = [
         })
       : HttpResponse.json({ success: true, data: { total: 0, items: [] } });
   }),
-  http.get(`${apiUrl}/system/info`, ok({ mode: 'demo', appVersion: 'test', features: {} })),
+  http.get(`${apiUrl}/system/info`, ok({ mode: 'demo', passwordResetAvailable: true })),
   http.get(`${apiUrl}/auth/me`, ok({ id: 1, email: 'admin@demo.staffscheduler.local', role: 'admin' })),
   http.get(`${apiUrl}/employees`, ok([])),
   http.get(`${apiUrl}/schedules`, ok([])),

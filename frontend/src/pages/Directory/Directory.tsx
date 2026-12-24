@@ -34,12 +34,15 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import CredentialChoice from '../../components/CredentialChoice';
+import InvitationNotice from '../../components/InvitationNotice';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
 import { useEmployeesQuery } from '../../hooks/useEmployees';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
+import type { InitialCredential } from '../../types';
 
 const Directory: React.FC = () => {
   const { t } = useTranslation();
@@ -56,7 +59,7 @@ const Directory: React.FC = () => {
   const [vcfText, setVcfText] = useState<string | null>(null);
   const [vcfFileName, setVcfFileName] = useState('');
   const [preview, setPreview] = useState<VcardImportPreviewRow[] | null>(null);
-  const [importPassword, setImportPassword] = useState('');
+  const [credential, setCredential] = useState<InitialCredential>({ sendInvitation: true });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
@@ -78,13 +81,13 @@ const Directory: React.FC = () => {
   const doPreview = () =>
     act(previewImport.mutateAsync(vcfText as string).then((result) => setPreview(result.data?.rows ?? [])));
 
-  const doImport = () => act(runImport.mutateAsync({ vcf: vcfText as string, defaultPassword: importPassword }));
+  const doImport = () => act(runImport.mutateAsync({ vcf: vcfText as string, credential }));
 
   const resetImport = () => {
     setVcfText(null);
     setVcfFileName('');
     setPreview(null);
-    setImportPassword('');
+    setCredential({ sendInvitation: true });
     runImport.reset();
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -270,6 +273,9 @@ const Directory: React.FC = () => {
                   </>
                 )}
               </div>
+              {runImport.data.data.invitationLinks.map(({ email, link }) => (
+                <InvitationNotice key={email} account={{ email, invitationLink: link }} />
+              ))}
               <button type="button" className="btn btn-sm btn-outline-secondary" onClick={resetImport}>
                 {t('directory.bulkImport.importAnother')}
               </button>
@@ -333,26 +339,14 @@ const Directory: React.FC = () => {
                   {willCreate > 0 && (
                     <div className="row g-2 align-items-end">
                       <div className="col-md-4">
-                        <label className="form-label" htmlFor="vcf-password">
-                          {t('directory.bulkImport.initialPasswordLabel')}
-                        </label>
-                        <input
-                          id="vcf-password"
-                          type="password"
-                          className="form-control"
-                          minLength={8}
-                          autoComplete="new-password"
-                          value={importPassword}
-                          onChange={(e) => setImportPassword(e.target.value)}
-                          required
-                        />
+                        <CredentialChoice value={credential} onChange={setCredential} />
                       </div>
                       <div className="col-auto">
                         <button
                           type="button"
                           className="btn btn-primary"
                           onClick={doImport}
-                          disabled={runImport.isPending || importPassword.length < 8}
+                          disabled={runImport.isPending || ('password' in credential && credential.password.length < 8)}
                         >
                           {t('directory.bulkImport.confirmImport', {
                             count: willCreate,

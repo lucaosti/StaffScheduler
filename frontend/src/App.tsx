@@ -61,6 +61,8 @@ import DemoBanner from './components/DemoBanner';
 import LoadingSpinner from './components/LoadingSpinner';
 
 // Lazily loaded page components — split into separate chunks
+const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
+const SetPassword = lazy(() => import('./pages/Auth/SetPassword'));
 const Dashboard = lazy(() => import('./pages/Dashboard/Dashboard'));
 const Employees = lazy(() => import('./pages/Employees/Employees'));
 const Shifts = lazy(() => import('./pages/Shifts/Shifts'));
@@ -100,6 +102,7 @@ const Kiosk = lazy(() => import('./pages/Kiosk/Kiosk'));
  * 
  * Route Structure:
  * - /login: Public authentication page
+ * - /forgot-password, /set-password: Public password reset and invitation pages
  * - /: Protected layout with nested routes
  *   - /dashboard: Main overview and statistics
  *   - /employees: Employee management
@@ -122,6 +125,8 @@ const App: React.FC = () => {
         <Routes>
         {/* Public Routes - Accessible without authentication */}
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/set-password" element={<SetPassword />} />
         {/* Shared-tablet kiosk: authenticates by device token, not a user session. */}
         <Route path="/kiosk" element={<Kiosk />} />
         

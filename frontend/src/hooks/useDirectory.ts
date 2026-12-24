@@ -10,6 +10,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { InitialCredential } from '../types';
 import {
   DirectoryProfile,
   getMyProfile,
@@ -66,8 +67,8 @@ export function useDirectoryMutations() {
       mutationFn: (vcf: string) => previewVcardImport(vcf),
     }),
     runImport: useMutation({
-      mutationFn: ({ vcf, defaultPassword }: { vcf: string; defaultPassword: string }) =>
-        importVcard(vcf, defaultPassword),
+      mutationFn: ({ vcf, credential }: { vcf: string; credential: InitialCredential }) =>
+        importVcard(vcf, credential),
       onSuccess: invalidate,
     }),
   };

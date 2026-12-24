@@ -167,6 +167,14 @@ export interface ApiResponse<T = unknown> {
   };
 }
 
+/** How a new account first signs in; exactly one, as `createUserBody` requires. */
+export type InitialCredential = { password: string } | { sendInvitation: true };
+
+/** An answer that may carry an invitation: `null` when it was emailed, otherwise the one-time link to hand over. */
+export interface Invited {
+  invitationLink?: string | null;
+}
+
 // Authentication types
 export interface LoginRequest {
   email: string;
