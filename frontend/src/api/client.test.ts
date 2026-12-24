@@ -189,3 +189,15 @@ describe('apiClient — an expired access token', () => {
     expect(refreshCalls).toBe(0);
   });
 });
+
+describe('apiClient — a server that does not answer', () => {
+  it('says so in place of the text of the browser', async () => {
+    server.use(http.get(`${API_URL}/departments`, () => HttpResponse.error()));
+
+    await expect(apiClient.get('/departments')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: undefined,
+      message: 'The server cannot be reached. Check your connection and try again.',
+    });
+  });
+});

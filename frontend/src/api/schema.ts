@@ -1228,7 +1228,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's enabled 2FA methods */
+        /** List the caller's enabled 2FA methods, and those that can be set up */
         get: {
             parameters: {
                 query?: never;
@@ -1238,7 +1238,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Enabled method types, e.g. `{ methods: ["totp", "email"] }`. */
+                /** @description Method types, e.g. `{ methods: ["totp"], available: ["totp", "webauthn"] }`: `methods` are enabled for the caller, `available` can be set up. `email` is available only when the server can send email. */
                 200: {
                     headers: {
                         [name: string]: unknown;

@@ -2,7 +2,7 @@
  * Unit tests for the apiUtils helpers.
  */
 
-import { ApiError, getAuthHeaders, handleResponse } from './apiUtils';
+import { ApiError, getAuthHeaders, handleResponse, reportUnreachable } from './apiUtils';
 import * as mobileAuthStorage from './mobileAuthStorage';
 
 const jsonResponse = (status: number, body: unknown): Response =>
@@ -83,6 +83,19 @@ describe('handleResponse', () => {
     expect((err as ApiError).message).toBe(
       'Something went wrong on our side. Please try again in a moment.'
     );
+  });
+});
+
+describe('reportUnreachable', () => {
+  it('replaces the text of the browser', () => {
+    expect(() => reportUnreachable(new TypeError('Failed to fetch'))).toThrow(
+      new ApiError('The server cannot be reached. Check your connection and try again.')
+    );
+  });
+
+  it('leaves an aborted request recognisable', () => {
+    const aborted = new DOMException('Aborted', 'AbortError');
+    expect(() => reportUnreachable(aborted)).toThrow(aborted);
   });
 });
 

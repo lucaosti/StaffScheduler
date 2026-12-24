@@ -32,12 +32,16 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
+  /** Why it is not known yet whether there is a session: the server did not answer. */
+  restoreError: unknown;
 }
 
 interface AuthContextType extends AuthState {
   login: (credentials: LoginRequest) => Promise<void>;
   logout: () => void;
   refreshToken: () => Promise<void>;
+  /** Asks the server again who is signed in, after a `restoreError`. */
+  restoreSession: () => Promise<void>;
   /**
    * Re-reads the signed-in user.
    *
@@ -85,7 +89,7 @@ type AuthAction =
   | { type: 'LOGIN_FAILURE'; payload?: string }
   | { type: 'LOGOUT' }
   | { type: 'SET_USER'; payload: User }
-  | { type: 'SET_LOADING'; payload: boolean };
+  | { type: 'RESTORING'; payload: Pick<AuthState, 'isLoading' | 'restoreError'> };
 
 const authReducer = (state: AuthState, action: AuthAction): AuthState => {
   switch (action.type) {
@@ -98,6 +102,7 @@ const authReducer = (state: AuthState, action: AuthAction): AuthState => {
         isAuthenticated: true,
         isLoading: false,
         error: null,
+        restoreError: null,
       };
     case 'LOGIN_FAILURE':
       return {
@@ -111,8 +116,8 @@ const authReducer = (state: AuthState, action: AuthAction): AuthState => {
       return { ...state, user: null, isAuthenticated: false, isLoading: false };
     case 'SET_USER':
       return { ...state, user: action.payload };
-    case 'SET_LOADING':
-      return { ...state, isLoading: action.payload };
+    case 'RESTORING':
+      return { ...state, ...action.payload };
     default:
       return state;
   }
@@ -123,6 +128,7 @@ const initialState: AuthState = {
   isAuthenticated: false,
   isLoading: true,
   error: null,
+  restoreError: null,
 };
 
 interface AuthProviderProps {
@@ -166,13 +172,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, [userId, queryClient]);
 
-  useEffect(() => {
+  const restoreSession = useCallback(
     // On mount, try the access token first. Because access tokens are now
     // short-lived (~15m), a page reload after that window would otherwise log
     // the user out despite a still-valid refresh token — so a failed verify
     // falls back to a silent refresh (which rotates the refresh cookie and
     // mints a new access token) before giving up.
-    const initializeAuth = async () => {
+    async () => {
       // Native only: populate the in-memory token cache from secure storage
       // before the first API call, so `getAuthHeaders` has an access token to
       // attach. A no-op on the web platform (isNativePlatform() is false).
@@ -189,6 +195,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         establishSession(user);
         void registerForNativePush();
       };
+      dispatch({ type: 'RESTORING', payload: { isLoading: true, restoreError: null } });
       try {
         if (isNativePlatform()) await loadCachedTokens();
         const response = await authService.verifyToken();
@@ -205,14 +212,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           restored(refreshed.data.user);
           return;
         }
-      } catch {
-        // no valid session
+      } catch (error) {
+        // Only a refusal says there is no session; without an answer, nobody is sent to the login page.
+        if (!isSessionRefusal(error)) {
+          dispatch({ type: 'RESTORING', payload: { isLoading: false, restoreError: error } });
+          return;
+        }
       }
-      dispatch({ type: 'SET_LOADING', payload: false });
-    };
+      dispatch({ type: 'RESTORING', payload: { isLoading: false, restoreError: null } });
+    },
+    [establishSession]
+  );
 
-    initializeAuth();
-  }, [establishSession]);
+  useEffect(() => {
+    void restoreSession();
+  }, [restoreSession]);
 
   // The logout still in flight, if any, and the push cleanup it started —
   // see `logout`.
@@ -414,9 +428,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       login,
       logout,
       refreshToken,
+      restoreSession,
       refreshUser,
     }),
-    [state, login, logout, refreshToken, refreshUser]
+    [state, login, logout, refreshToken, restoreSession, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

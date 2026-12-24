@@ -131,6 +131,9 @@ const MethodRow: React.FC<Props> = ({
         >
           Send code to my email
         </button>
+        <button type="button" className="btn btn-link" onClick={onShowProofInput}>
+          Use a recovery code instead
+        </button>
         <button type="button" className="btn btn-link" onClick={onCancelProof}>
           Cancel
         </button>

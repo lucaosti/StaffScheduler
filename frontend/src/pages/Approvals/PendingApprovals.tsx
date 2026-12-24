@@ -27,7 +27,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePendingApprovalsQuery, usePendingApprovalMutations } from '../../hooks/usePendingApprovals';
 import ApprovalRow from './ApprovalRow';
 import QueryState from '../../components/QueryState';
-import ErrorAlert from '../../components/ErrorAlert';
 
 const PendingApprovals: React.FC = () => {
   const { t } = useTranslation();
@@ -74,17 +73,13 @@ const PendingApprovals: React.FC = () => {
         </div>
       </div>
 
-      {queueQuery.isError && (
-        <ErrorAlert
-          message={(queueQuery.error as Error).message ?? t('approvals.loadFailed')}
-          onRetry={() => queueQuery.refetch()}
-        />
-      )}
-
       <div className="card">
         <div className="card-body p-0">
           <QueryState
             isLoading={queueQuery.isLoading}
+            isError={queueQuery.isError}
+            error={queueQuery.error}
+            onRetry={() => queueQuery.refetch()}
             loadingMessage={t('common.loading')}
             isEmpty={items.length === 0}
             empty={

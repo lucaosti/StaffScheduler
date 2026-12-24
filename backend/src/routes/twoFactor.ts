@@ -4,7 +4,7 @@
  * email/WebAuthn method before the session exists), see
  * `POST /api/auth/login/challenge` in `routes/auth.ts`.
  *
- *   GET  /api/auth/2fa/methods  list the caller's own enabled method types
+ *   GET  /api/auth/2fa/methods  list the caller's own enabled method types, and those that can be set up
  *   POST /api/auth/2fa/setup    start setup for a method, returns provider-specific setup data (with a method already enabled, requires a code from one, or a recovery code)
  *   POST /api/auth/2fa/enable   verify a code/response, returns recovery codes
  *   POST /api/auth/2fa/disable  turn off ONE enrolled method (requires a valid code for THAT method, or a recovery code)
@@ -43,7 +43,7 @@ export const createTwoFactorRouter = (pool: Pool): Router => {
 
   router.get('/methods', async (req: Request, res: Response) => {
     const methods = await service.listEnabledMethods(req.user!.id);
-    res.json({ success: true, data: { methods } });
+    res.json({ success: true, data: { methods, available: service.listAvailableMethods() } });
   });
 
   // No try/catch: a resolveProvider() ConflictError (unregistered method

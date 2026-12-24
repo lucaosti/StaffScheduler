@@ -214,6 +214,7 @@ describe('useScheduleMutations', () => {
 
   it.each([
     ['keeps polling through a 503, which says nothing about the job', 503, { status: 'OK' }],
+    ['keeps polling while the server cannot be reached', undefined, { status: 'OK' }],
     ['gives up on any other failure', 500, expect.objectContaining({ status: 500 })],
   ])('%s', async (_case, status, expected) => {
     jest.useFakeTimers();

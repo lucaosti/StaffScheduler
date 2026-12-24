@@ -3344,6 +3344,24 @@ describe('TOTP two-factor authentication against the real schema (#899)', () => 
     expect(raced[0].secret_data).toEqual(before[0].secret_data);
   });
 
+  // The test server sends no email, so neither factor can answer (#1290).
+  it.each(['webauthn', 'email'])('signs in once with a recovery code when %s is the only factor', async (methodType) => {
+    const email = `itest-recovery-${methodType}-${Date.now()}@example.com`;
+    const code = 'ABCDE-FGHIJ';
+    const [{ insertId }] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active, two_factor_recovery_codes)
+       VALUES (?, ?, 'Recovery', 'User', 1, ?)`,
+      [email, await bcrypt.hash(PASSWORD, 4), JSON.stringify([await bcrypt.hash(code, 4)])]
+    );
+    await admin.query(`INSERT INTO two_factor_methods (user_id, method_type, enabled) VALUES (?, ?, 1)`, [insertId, methodType]);
+    const signIn = () => request(app).post('/api/v1/auth/login').send({ email, password: PASSWORD, code, methodType });
+
+    expect((await signIn()).status).toBe(200);
+    const again = await signIn();
+    expect(again.status).toBe(401);
+    expect(again.body.error.code).toBe('TWO_FACTOR_INVALID');
+  });
+
   it('adds another method only with a code from an enabled one (#912)', async () => {
     const email = `itest-second-factor-${Date.now()}@example.com`;
     await admin.query(

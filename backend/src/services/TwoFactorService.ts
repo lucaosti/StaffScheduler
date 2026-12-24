@@ -24,6 +24,7 @@ import { generateRecoveryCodes } from '../utils/totp';
 import { config } from '../config';
 import { logger } from '../config/logger';
 import { TwoFactorMethodProvider, TwoFactorMethodType, TwoFactorSetupPayload } from './TwoFactorMethodProvider';
+import { isEmailConfigured } from './MailerService';
 import { TotpProvider } from './TotpProvider';
 import { EmailCodeProvider } from './EmailCodeProvider';
 import { WebAuthnProvider } from './WebAuthnProvider';
@@ -200,6 +201,13 @@ export class TwoFactorService {
       [userId]
     );
     return rows.map((row) => row.method_type as TwoFactorMethodType);
+  }
+
+  /** The methods that can be set up now: a code cannot be sent while email is off. */
+  listAvailableMethods(): TwoFactorMethodType[] {
+    return (Object.keys(this.providers) as TwoFactorMethodType[]).filter(
+      (methodType) => methodType !== 'email' || isEmailConfigured()
+    );
   }
 
   /**

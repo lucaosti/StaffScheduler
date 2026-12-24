@@ -71,6 +71,11 @@ const Login: React.FC = () => {
   const [availableMethods, setAvailableMethods] = useState<TwoFactorMethodType[] | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<TwoFactorMethodType | null>(null);
   const [challengeRequested, setChallengeRequested] = useState(false);
+  const [usesRecoveryCode, setUsesRecoveryCode] = useState(false);
+  // A passkey answers from its own button, and an email code must be sent first; a recovery code stands in for both.
+  const asksForCode =
+    selectedMethod !== null &&
+    (!NEEDS_CHALLENGE[selectedMethod] || usesRecoveryCode || (selectedMethod === 'email' && challengeRequested));
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -118,10 +123,7 @@ const Login: React.FC = () => {
     e.preventDefault();
     if (!availableMethods) {
       await submitLogin();
-    } else if (selectedMethod && (!NEEDS_CHALLENGE[selectedMethod] || (selectedMethod === 'email' && challengeRequested))) {
-      // TOTP needs no challenge; email reaches here only once its code has
-      // been requested and typed in. WebAuthn submits from its own button
-      // (the ceremony itself produces the code — see requestChallenge).
+    } else if (selectedMethod && asksForCode) {
       await submitLogin(credentials.code, selectedMethod);
     }
   };
@@ -140,6 +142,8 @@ const Login: React.FC = () => {
       }
       // Email: the server just sent the code. Reveal the input.
       setChallengeRequested(true);
+      setUsesRecoveryCode(false);
+      setCredentials((prev) => ({ ...prev, code: '' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.challengeFailed'));
     } finally {
@@ -157,6 +161,15 @@ const Login: React.FC = () => {
 
   const handleSelectMethod = (methodType: TwoFactorMethodType) => {
     setSelectedMethod(methodType);
+    setChallengeRequested(false);
+    setUsesRecoveryCode(false);
+    setCredentials((prev) => ({ ...prev, code: '' }));
+    setError('');
+  };
+
+  const handleUseRecoveryCode = () => {
+    setUsesRecoveryCode(true);
+    // Brings back the button that sends an email code, for who changes their mind.
     setChallengeRequested(false);
     setCredentials((prev) => ({ ...prev, code: '' }));
     setError('');
@@ -220,29 +233,6 @@ const Login: React.FC = () => {
           </div>
         )}
 
-        {availableMethods && selectedMethod && !NEEDS_CHALLENGE[selectedMethod] && (
-          <div className="mb-4">
-            <label htmlFor="code" className="form-label">
-              {t('auth.twoFactorCode')}
-            </label>
-            <input
-              type="text"
-              id="code"
-              name="code"
-              className="form-control"
-              value={credentials.code}
-              onChange={handleChange}
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              required
-              autoFocus
-            />
-            <div className="form-text">
-              {t('auth.twoFactorCodeHelp')}
-            </div>
-          </div>
-        )}
-
         {availableMethods && selectedMethod === 'email' && !challengeRequested && (
           <div className="mb-4">
             <button
@@ -256,10 +246,10 @@ const Login: React.FC = () => {
           </div>
         )}
 
-        {availableMethods && selectedMethod === 'email' && challengeRequested && (
+        {asksForCode && (
           <div className="mb-4">
             <label htmlFor="code" className="form-label">
-              {t('auth.emailCode')}
+              {t(usesRecoveryCode ? 'auth.recoveryCode' : selectedMethod === 'email' ? 'auth.emailCode' : 'auth.twoFactorCode')}
             </label>
             <input
               type="text"
@@ -269,10 +259,15 @@ const Login: React.FC = () => {
               value={credentials.code}
               onChange={handleChange}
               autoComplete="one-time-code"
-              inputMode="numeric"
+              inputMode={usesRecoveryCode ? 'text' : 'numeric'}
               required
               autoFocus
             />
+            {selectedMethod === 'totp' && !usesRecoveryCode && (
+              <div className="form-text">
+                {t('auth.twoFactorCodeHelp')}
+              </div>
+            )}
           </div>
         )}
 
@@ -289,9 +284,13 @@ const Login: React.FC = () => {
           </div>
         )}
 
-        {(!availableMethods ||
-          (selectedMethod && !NEEDS_CHALLENGE[selectedMethod]) ||
-          (selectedMethod === 'email' && challengeRequested)) && (
+        {selectedMethod && !usesRecoveryCode && (
+          <button type="button" className="btn btn-link w-100 mb-3" onClick={handleUseRecoveryCode}>
+            {t('auth.useRecoveryCode')}
+          </button>
+        )}
+
+        {(!availableMethods || asksForCode) && (
           <button
             type="submit"
             className="btn btn-primary w-100"

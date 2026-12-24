@@ -22,7 +22,6 @@ import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useOrgUnitsQuery } from '../../hooks/useOrg';
 import PersonOptions from '../../components/PersonOptions';
 import QueryState from '../../components/QueryState';
-import ErrorAlert from '../../components/ErrorAlert';
 import ButtonSpinner from '../../components/ButtonSpinner';
 
 const EMPTY_FORM: CreateDelegationBody = {
@@ -39,10 +38,6 @@ const Delegations: React.FC = () => {
   const permissionLabel = (code: string) => t(`permissions.${code}`, code);
   const delegationsQuery = useDelegationsQuery();
   const items = delegationsQuery.data ?? [];
-  const loading = delegationsQuery.isLoading;
-  const error = delegationsQuery.isError
-    ? (delegationsQuery.error as Error).message ?? t('delegations.loadFailed')
-    : null;
   const { create, revoke } = useDelegationMutations();
   const unitDelegable = useUnitDelegableCodesQuery().data ?? [];
 
@@ -137,12 +132,13 @@ const Delegations: React.FC = () => {
         </div>
       </div>
 
-      {error && <ErrorAlert message={error} onRetry={() => delegationsQuery.refetch()} />}
-
       <div className="card">
         <div className="card-body p-0">
           <QueryState
-            isLoading={loading}
+            isLoading={delegationsQuery.isLoading}
+            isError={delegationsQuery.isError}
+            error={delegationsQuery.error}
+            onRetry={() => delegationsQuery.refetch()}
             isEmpty={items.length === 0}
             empty={
               <div className="text-center text-muted py-5">

@@ -42,26 +42,39 @@
  */
 
 import React from 'react';
+import QueryState from '../../components/QueryState';
 import { useTwoFactorMethodsQuery } from '../../hooks/useTwoFactorMethods';
 import { TwoFactorMethodType } from '../../services/twoFactorService';
 import MethodRow from './MethodRow';
 import { useTwoFactorEnrollment } from './useTwoFactorEnrollment';
 
-const AVAILABLE_METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
+/** In the order they are shown. */
+const METHODS: TwoFactorMethodType[] = ['totp', 'webauthn', 'email'];
 
 const TwoFactorSection: React.FC = () => {
   const methodsQuery = useTwoFactorMethodsQuery();
-  const methods = methodsQuery.data ?? null;
-  const enrollment = useTwoFactorEnrollment(methods ?? []);
+  const enrollment = useTwoFactorEnrollment(methodsQuery.data?.methods ?? []);
 
-  if (methods === null) {
+  if (!methodsQuery.data) {
     return (
       <section className="mb-4">
         <h2 className="h5">Two-factor authentication</h2>
-        <p className="text-muted">Loading…</p>
+        <QueryState
+          isLoading={methodsQuery.isLoading}
+          isError={methodsQuery.isError}
+          error={methodsQuery.error}
+          onRetry={() => methodsQuery.refetch()}
+          loadingMessage="Loading…"
+        >
+          {null}
+        </QueryState>
       </section>
     );
   }
+
+  const { methods, available } = methodsQuery.data;
+  // One that is enabled stays, available or not: it can still be turned off.
+  const shown = METHODS.filter((methodType) => available.includes(methodType) || methods.includes(methodType));
 
   return (
     <section className="mb-4">
@@ -93,7 +106,7 @@ const TwoFactorSection: React.FC = () => {
         </div>
       )}
 
-      {AVAILABLE_METHODS.map((methodType) => (
+      {shown.map((methodType) => (
         <MethodRow
           key={methodType}
           methodType={methodType}
