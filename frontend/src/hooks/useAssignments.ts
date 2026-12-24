@@ -1,7 +1,7 @@
 /**
  * Assignment server-state hooks (TanStack Query).
  *
- * Every mutation invalidates the whole assignment key rather than patching one
+ * Every mutation refreshes all that shows assignments rather than patching one
  * cached row. An assignment changing status changes what the OTHER rows on the
  * same shift mean — a shift one person declines may now be short-staffed — and
  * a surgical cache update would leave the screen internally consistent and
@@ -13,7 +13,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AvailableEmployee, ShiftAssignment } from '../types';
 import type { DateRange } from '../components/DateRangeFields';
-import { schedulePageKey } from './useSchedulePage';
+import { invalidateScheduleDependents } from './useSchedulePage';
 import {
   AssignmentFilters,
   completeAssignment,
@@ -27,7 +27,6 @@ import {
 } from '../services/assignmentService';
 
 const assignmentKeys = {
-  all: ['assignments'] as const,
   mine: (userId: number, range?: DateRange) => ['assignments', 'mine', userId, range] as const,
   list: (filters: AssignmentFilters) => ['assignments', filters] as const,
   available: (shiftId: number) => ['assignments', 'available', shiftId] as const,
@@ -76,16 +75,7 @@ export function useAvailableEmployeesQuery(shiftId: number | null) {
 
 export function useAssignmentMutations() {
   const queryClient = useQueryClient();
-  const invalidate = () => {
-    // Two caches hold the same underlying assignment rows: this feature's own
-    // ['assignments'] key, and the Schedule page's composite ['schedule-page']
-    // query (useSchedulePage.ts), which flattens assignments out of
-    // getScheduleWithShifts independently. Without invalidating both, staffing
-    // a shift from here leaves the Schedule page's grid showing stale data
-    // until its own staleTime lapses.
-    queryClient.invalidateQueries({ queryKey: assignmentKeys.all });
-    queryClient.invalidateQueries({ queryKey: schedulePageKey });
-  };
+  const invalidate = () => invalidateScheduleDependents(queryClient);
 
   return {
     create: useMutation({

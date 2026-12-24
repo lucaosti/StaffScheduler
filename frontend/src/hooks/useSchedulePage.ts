@@ -66,7 +66,7 @@ export const schedulePageKey = ['schedule-page'] as const;
  * reports (coverage, cost and fairness are computed from assignments). Matched
  * on the first key element because the owning hooks keep their full keys
  * private — and importing them from useAssignments would be a cycle, since it
- * imports `schedulePageKey` from here.
+ * imports `invalidateScheduleDependents` from here.
  */
 const SCHEDULE_DEPENDENT_KEYS = new Set(['schedule-page', 'shifts-page', 'shifts-range', 'assignments', 'dashboard', 'reports']);
 
