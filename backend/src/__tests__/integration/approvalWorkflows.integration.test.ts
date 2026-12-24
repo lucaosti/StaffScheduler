@@ -24,6 +24,7 @@ interface Services {
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
+  offers: import('../../services/ShiftSwapOfferService').ShiftSwapOfferService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
@@ -109,6 +110,7 @@ beforeAll(async () => {
   const { EmployeeLoanService } = require('../../services/EmployeeLoanService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
+  const { ShiftSwapOfferService } = require('../../services/ShiftSwapOfferService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
@@ -117,6 +119,7 @@ beforeAll(async () => {
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
+    offers: new ShiftSwapOfferService(pool, new ShiftSwapService(pool)),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
@@ -288,6 +291,37 @@ describe('a decision', () => {
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: winner })]);
   });
 
+  describe('on each request type', () => {
+    /** Files a request that waits for the manager, and returns a decision on its step. */
+    const decisionOn = async (changeType: string, file: () => Promise<{ id: number }>) => {
+      await setApprovers(manager);
+      await setAutoApprove(changeType, false);
+      await file();
+      const [[step]] = await admin.query<mysql.RowDataPacket[]>('SELECT MAX(id) AS id FROM pending_approvals');
+      return (decision: 'approved' | 'rejected') =>
+        services.decide(step.id, manager, decision) as Promise<{ status: string }>;
+    };
+
+    it.each(requestTypes)('%s: a rejection closes the request', async (changeType, file) => {
+      const decide = await decisionOn(changeType, file);
+      const closed = changeType === 'ShiftSwap.Request' ? 'declined' : 'rejected';
+      expect((await decide('rejected')).status).toBe(closed);
+    });
+
+    it.each(
+      requestTypes.flatMap(([changeType, file]) =>
+        (['approved', 'rejected'] as const).map((other) => [changeType, other, file] as const)
+      )
+    )('%s: approved and %s at the same time, one of the two counts', async (changeType, other, file) => {
+      const decide = await decisionOn(changeType, file);
+
+      const outcomes = await Promise.allSettled([decide('approved'), decide(other)]);
+
+      expect(outcomes).toContainEqual({ status: 'fulfilled', value: expect.anything() });
+      expect(outcomes).toContainEqual({ status: 'rejected', reason: expect.objectContaining({ status: 409 }) });
+    });
+  });
+
   it('on a step already decided does not decide the next one', async () => {
     await setApprovers(colleague, colleague);
     const request = await fileTimeOff();
@@ -295,6 +329,50 @@ describe('a decision', () => {
     await services.decide(first.id, colleague, 'approved');
     await expect(services.decide(first.id, colleague, 'approved')).rejects.toThrow(/already approved/);
     expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
+  });
+});
+
+describe('a shift swap', () => {
+  const holderOf = async (assignmentId: number) => {
+    const [[row]] = await admin.query<mysql.RowDataPacket[]>('SELECT user_id FROM shift_assignments WHERE id = ?', [
+      assignmentId,
+    ]);
+    return row.user_id;
+  };
+
+  beforeEach(() => setAutoApprove('ShiftSwap.Request', false));
+
+  it('exchanges the two shifts once approved', async () => {
+    const swap = await fileSwap();
+    await services.swaps.approve(swap.id, manager);
+    expect(await holderOf(swap.requesterAssignmentId)).toBe(colleague);
+    expect(await holderOf(swap.targetAssignmentId)).toBe(manager);
+  });
+
+  it('leaves the shifts alone once declined', async () => {
+    const swap = await fileSwap();
+    await services.swaps.decline(swap.id, manager);
+    expect(await holderOf(swap.requesterAssignmentId)).toBe(manager);
+    expect(await holderOf(swap.targetAssignmentId)).toBe(colleague);
+  });
+
+  it('comes once from an offer two people claim at the same time', async () => {
+    const offered = await makeAssignment(employee);
+    const offer = await services.offers.createOpenOffer(employee, offered);
+    const [first, second] = [await makeAssignment(colleague), await makeAssignment(standIn)];
+
+    const claims = await Promise.allSettled([
+      services.offers.claimOpenOffer(offer.id, colleague, first),
+      services.offers.claimOpenOffer(offer.id, standIn, second),
+    ]);
+
+    expect(claims.map((claim) => claim.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const swaps = await services.swaps.list({ userId: employee });
+    expect(swaps).toEqual([expect.objectContaining({ requesterAssignmentId: offered, status: 'pending' })]);
+    expect(await services.offers.getOpenOfferById(offer.id)).toMatchObject({
+      status: 'claimed',
+      claimedBySwapRequestId: swaps[0].id,
+    });
   });
 });
 
