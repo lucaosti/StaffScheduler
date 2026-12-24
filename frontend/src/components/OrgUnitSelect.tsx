@@ -19,6 +19,7 @@ const OrgUnitSelect: React.FC<Props> = ({ value, onChange }) => {
   const { t } = useTranslation();
   const id = useId();
   const { data, isError, error, refetch } = useOrgUnitsQuery();
+  const units = data?.units.filter((unit) => unit.isActive);
 
   if (isError) return <ErrorAlert error={error} onRetry={refetch} />;
   return (
@@ -32,10 +33,9 @@ const OrgUnitSelect: React.FC<Props> = ({ value, onChange }) => {
         required
       >
         <option value="">{t('orgUnitSelect.choose')}</option>
-        {(data?.units ?? []).filter((unit) => unit.isActive).map((unit) => (
-          <option key={unit.id} value={unit.id}>{unit.name}</option>
-        ))}
+        {units?.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
       </select>
+      {units?.length === 0 && <div className="form-text">{t('orgUnitSelect.none')}</div>}
     </>
   );
 };
