@@ -594,7 +594,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        status?: string;
+                        /** @enum {string} */
+                        status?: "pending" | "confirmed" | "completed" | "cancelled";
                         notes?: string;
                         reason?: string;
                     };
@@ -608,6 +609,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -2479,6 +2481,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8391,6 +8394,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -8755,6 +8759,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -8836,6 +8841,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         post?: never;
@@ -9883,6 +9889,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -10658,6 +10665,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -12089,6 +12097,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["ReferenceNotFound"];
             };
         };
         delete?: never;
@@ -13260,6 +13269,15 @@ export interface components {
         };
         /** @description Request body or path parameter failed Zod validation. */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description A record named in the request does not exist (`REFERENCE_NOT_FOUND`). */
+        ReferenceNotFound: {
             headers: {
                 [name: string]: unknown;
             };
