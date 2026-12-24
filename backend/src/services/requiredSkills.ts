@@ -25,6 +25,31 @@ export const LACKS_REQUIRED_SKILL_SQL = `EXISTS (
    WHERE ss.shift_id = ? AND (us.user_id IS NULL OR us.proficiency_level < ss.min_proficiency)
 )`;
 
+/**
+ * True when a `skill_required` policy bars the person aliased `u` from the
+ * shift aliased `s`: it applies to them, they lack one of its skills, and no
+ * exception for this person on this shift was approved. The scopes are those of
+ * `PolicyService.listApplicable`, which a manual assignment goes through.
+ */
+export const LACKS_POLICY_SKILL_SQL = `EXISTS (
+  SELECT 1 FROM policies p
+    JOIN JSON_TABLE(p.policy_value, '$.skillIds[*]' COLUMNS (skill_id INT PATH '$')) req
+   WHERE p.policy_key = 'skill_required'
+     AND p.is_active = 1
+     AND req.skill_id IS NOT NULL
+     AND (p.scope_type = 'global'
+       OR (p.scope_type = 'schedule' AND p.scope_id = s.schedule_id)
+       OR (p.scope_type = 'shift_template' AND p.scope_id = s.template_id)
+       OR (p.scope_type = 'org_unit' AND EXISTS (
+             SELECT 1 FROM user_org_units uo WHERE uo.user_id = u.id AND uo.org_unit_id = p.scope_id)))
+     AND NOT EXISTS (
+           SELECT 1 FROM user_skills held WHERE held.user_id = u.id AND held.skill_id = req.skill_id)
+     AND NOT EXISTS (
+           SELECT 1 FROM policy_exception_requests ex
+            WHERE ex.policy_id = p.id AND ex.status = 'approved'
+              AND ex.target_type = 'shift_assignment' AND ex.target_id = s.id AND ex.user_id = u.id)
+)`;
+
 /** The requirements of each owner that has any, by owner id. */
 export async function readRequiredSkills(
   db: Pool | PoolConnection,

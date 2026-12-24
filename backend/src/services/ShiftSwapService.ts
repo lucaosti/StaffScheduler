@@ -412,7 +412,7 @@ export class ShiftSwapService {
       ['Target', swap.targetUserId, reqRow.shift_id],
     ] as const) {
       if (!(await this.validator.canTake(userId, shiftId, conn))) {
-        throw new ConflictError(`${who} cannot take the other shift: absent on its day, or without a skill it requires`);
+        throw new ConflictError(`${who} cannot take the other shift: absent on its day, or without a skill that it or a policy requires`);
       }
     }
 

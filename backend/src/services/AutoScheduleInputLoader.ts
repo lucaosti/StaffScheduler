@@ -26,6 +26,7 @@ import { ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
+import { LACKS_POLICY_SKILL_SQL } from './requiredSkills';
 import {
   carriedLoads,
   type CategoryLoad,
@@ -375,6 +376,21 @@ export class AutoScheduleInputLoader {
       [schedule.department_id, schedule.department_id]
     );
 
+    const barredRows = await this.rowsForCandidates(
+      employeeIds,
+      (ids) => `SELECT u.id AS user_id, s.id AS shift_id
+         -- shifts a skill policy bars each candidate from
+         FROM users u
+         JOIN shifts s ON s.schedule_id = ?
+        WHERE u.id IN (${ids}) AND ${LACKS_POLICY_SKILL_SQL}`,
+      [scheduleId]
+    );
+    const barredShiftsByUser = new Map<number, string[]>();
+    for (const row of barredRows) {
+      const userId = row.user_id as number;
+      barredShiftsByUser.set(userId, [...(barredShiftsByUser.get(userId) ?? []), String(row.shift_id)]);
+    }
+
     // Equity history: category days worked in the window BEFORE this period,
     // from PUBLISHED schedules only — a draft is not what happened, and a
     // draft's weekends would follow someone into the next month having never
@@ -503,6 +519,7 @@ export class AutoScheduleInputLoader {
       contracts,
       workingTimeLimits,
       unavailableByUser: expandUnavailability(unavailRows),
+      barredShiftsByUser,
       externalAssignmentsByUser: groupAssignmentsByUser(externalRows),
       carried: carriedLoads(
         historyRows.map((r) => ({
