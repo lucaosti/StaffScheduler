@@ -1,5 +1,5 @@
 /**
- * useScheduleActions — the create/edit/copy/delete/generate/publish/archive flows for the
+ * useScheduleActions — the create/edit/copy/delete/fill/generate/publish/archive flows for the
  * Schedule page: local modal and banner state around the mutations in
  * `hooks/useSchedulePage`. Extracted out of Schedule.tsx so the page
  * component is left with data wiring and layout.
@@ -14,6 +14,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
+import type { Schedule } from '../../types';
 import { ApiError } from '../../services/apiUtils';
 import {
   useFinishedOptimizationRefresh,
@@ -21,7 +23,6 @@ import {
   type OptimizationOutcome,
   type ReplanDecision,
 } from '../../hooks/useSchedulePage';
-import type { Schedule } from '../../types';
 import type { CreateScheduleValues, ScheduleSource } from '../Schedule/CreateScheduleModal';
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
@@ -52,6 +53,10 @@ export function useScheduleActions() {
   const [stop, setStop] = useState<'unavailable' | 'available' | 'requested'>('unavailable');
   const [reviewedScheduleId, setReviewedScheduleId] = useState<string | number | null>(null);
   const [replanError, setReplanError] = useState<string | null>(null);
+
+  // The schedule being filled from a template; null keeps the modal closed.
+  const [scheduleToFill, setScheduleToFill] = useState<Schedule | null>(null);
+  const [fillError, setFillError] = useState<string | null>(null);
 
   // Optimization polling outlives a render but not the page: leaving it
   // aborts the poll instead of letting it run until the job ends against
@@ -84,18 +89,42 @@ export function useScheduleActions() {
   const handleSaveSchedule = async ({ name, startDate, endDate, departmentId, notes }: CreateScheduleValues) => {
     setCreateError(null);
     const editing = source?.mode === 'edit';
+    let message = t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name });
     try {
       if (!source) {
         await mutations.create.mutateAsync({ name, startDate, endDate, departmentId, notes });
       } else if (editing) {
         await mutations.update.mutateAsync({ id: source.schedule.id, name, startDate, endDate, notes });
       } else {
-        await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
+        const { data } = await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
+        if (data?.skippedShifts) message += ` ${t('schedule.duplicateSkipped', { skipped: data.skippedShifts })}`;
       }
       setShowCreateModal(false);
-      setInfo(t(editing ? 'schedule.savedMessage' : 'schedule.createdMessage', { name }));
+      setInfo(message);
     } catch (err) {
       setCreateError(failureMessage(err, t(editing ? 'schedule.saveFailed' : 'schedule.createFailed')));
+    }
+  };
+
+  const openFillModal = (schedule: Schedule) => {
+    setFillError(null);
+    setScheduleToFill(schedule);
+  };
+
+  const handleFillFromTemplate = async (values: CreateShiftsFromTemplateRequest) => {
+    if (!scheduleToFill) return;
+    setFillError(null);
+    try {
+      const { data } = await mutations.fillFromTemplate.mutateAsync({ scheduleId: scheduleToFill.id, ...values });
+      setScheduleToFill(null);
+      setInfo(
+        t('schedule.fill.done', {
+          created: data?.shiftIds.length ?? 0,
+          skipped: data?.skippedDates.length ?? 0,
+        })
+      );
+    } catch (err) {
+      setFillError(failureMessage(err, t('schedule.fill.failed')));
     }
   };
 
@@ -242,6 +271,12 @@ export function useScheduleActions() {
     openEditModal,
     openDuplicateModal,
     openGenerateModal,
+    scheduleToFill,
+    fillError,
+    isFilling: mutations.fillFromTemplate.isPending,
+    openFillModal,
+    closeFillModal: () => setScheduleToFill(null),
+    handleFillFromTemplate,
     closeCreateModal: () => setShowCreateModal(false),
     closeGenerateModal: () => setShowGenerateModal(false),
     handleSaveSchedule,

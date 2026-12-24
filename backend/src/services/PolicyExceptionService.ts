@@ -16,6 +16,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService } from './ApproverResolutionService';
@@ -202,9 +203,10 @@ export class PolicyExceptionService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM policy_exception_requests${where} ORDER BY created_at DESC LIMIT 500`,
+      `SELECT * FROM policy_exception_requests${where} ORDER BY created_at DESC ${UNPAGINATED_LIMIT}`,
       params
     );
+    assertNotCut(rows, 'exception requests');
     return rows.map(mapRow);
   }
 

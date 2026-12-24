@@ -28,8 +28,11 @@ jest.mock('../services/UserService', () => {
   return { ...actual };
 });
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
+
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 type Tuple = [unknown, unknown];
 

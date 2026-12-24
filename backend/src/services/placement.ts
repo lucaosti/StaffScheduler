@@ -10,7 +10,7 @@
  * THE LOCK ORDER, for every transaction that writes schedules, shifts or
  * assignments (#1260). Two writers that keep it cannot wait for each other:
  *
- *   1. the shifts, by id, then their schedules, by id (`lockShifts`)
+ *   1. the shifts, by id, then their schedules, by id (`lockOpenShifts`)
  *   2. the people, by id (`lockPersons`)
  *   3. the assignments, and only then plain reads
  *
@@ -91,21 +91,6 @@ const timesOf = (row: RowDataPacket): ShiftTimes => ({
 
 const append = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   map.set(key, [...(map.get(key) ?? []), value]);
-};
-
-/** Locks shifts and then their schedules, which `UPDATE` keeps for the caller alone: a shared lock cannot safely be raised later. */
-export const lockShifts = async (
-  conn: PoolConnection,
-  shiftIds: number[],
-  schedules: 'SHARE' | 'UPDATE' = 'SHARE'
-): Promise<void> => {
-  const [shifts] = await conn.execute<RowDataPacket[]>(
-    `SELECT id, schedule_id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`
-  );
-  if (shifts.length === 0) return;
-  // A second statement: joined, one schedule would be locked before the next shift.
-  const scheduleIds = [...new Set(shifts.map((shift) => shift.schedule_id as number))];
-  await conn.execute(`SELECT id FROM schedules WHERE id IN (${inClause(scheduleIds)}) ORDER BY id FOR ${schedules}`);
 };
 
 /** Locks people. Returns the active ones. */

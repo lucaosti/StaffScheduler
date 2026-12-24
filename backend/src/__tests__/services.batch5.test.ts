@@ -22,7 +22,10 @@ jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
 }));
 
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), findUnplaceable: async () => [] }));
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
+
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), findUnplaceable: async () => [] }));
 jest.mock('../services/PolicyValidator', () => ({
   PolicyValidator: jest.fn().mockImplementation(() => ({
     validateAssignment: jest.fn().mockResolvedValue({ ok: true, violations: [] }),

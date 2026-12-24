@@ -26,6 +26,12 @@ import { driverDate } from './helpers/driverDate';
 import { OptimizationFailedError } from '../errors';
 import { registry } from '../observability/metrics';
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({
+  ...jest.requireActual('../services/archivedSchedules'),
+  lockOpenSchedule: async () => undefined,
+}));
+
 jest.mock('../optimization/ScheduleOptimizerORTools');
 // Only the #811 test below reaches a real optimize(); everywhere else the
 // optimizer is mocked whole and never spawns anything.
@@ -97,6 +103,7 @@ interface Fixtures {
  */
 const MATCHERS: Array<[keyof Fixtures, string]> = [
   ['locks', 'FOR UPDATE'],
+  ['locks', 'FROM schedules WHERE id IN'],
   ['barred', '-- shifts a skill policy or a lapsed skill bars each candidate from'],
   ['schedule', 'FROM schedules WHERE id = ?'],
   ['predecessor', 'SELECT id FROM schedules'],
@@ -510,7 +517,7 @@ describe('AutoScheduleService.generate', () => {
     const order = [
       'FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
       'FROM schedules WHERE id IN (1) ORDER BY id FOR SHARE',
-      'SELECT status FROM schedules',
+      'SELECT status FROM schedules WHERE id = ?',
       'FROM users WHERE id IN (1,2)',
       '-- placement: the shifts',
     ].map(position);

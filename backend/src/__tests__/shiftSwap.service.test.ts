@@ -11,7 +11,8 @@
 
 import { stubCancel } from './helpers/stubCancel';
 import { ShiftSwapService } from '../services/ShiftSwapService';
-import { assertPlaceable, lockPersons, lockShifts } from '../services/placement';
+import { assertPlaceable, lockPersons } from '../services/placement';
+import { lockOpenShifts } from '../services/archivedSchedules';
 import { PlacementRefusedError } from '../errors';
 import { WebhookService } from '../services/WebhookService';
 
@@ -20,8 +21,11 @@ beforeEach(() => {
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
 });
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: jest.fn() }));
+
 // What fits a person is placement.test.ts's subject; here the check is told what to answer.
-jest.mock('../services/placement', () => ({ lockShifts: jest.fn(), lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
+jest.mock('../services/placement', () => ({ lockPersons: jest.fn(), assertPlaceable: jest.fn() }));
 
 const buildSwap = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -111,6 +115,17 @@ describe('ShiftSwapService.create', () => {
     await expect(
       service.create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
     ).rejects.toThrow(/different user/);
+  });
+
+  it.each(['completed', 'cancelled'])('refuses to swap an assignment that is %s', async (status) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[{ id: 100, user_id: 7, status: 'confirmed' }], null])
+      .mockResolvedValueOnce([[{ id: 200, user_id: 8, status }], null]);
+    await expect(
+      new ShiftSwapService(pool).create({ requesterUserId: 7, requesterAssignmentId: 100, targetAssignmentId: 200 })
+    ).rejects.toMatchObject({ status: 409, message: `Cannot swap an assignment that is ${status}` });
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('inserts the swap as pending_target and returns the persisted row (no workflow configured)', async () => {
@@ -540,9 +555,9 @@ describe('ShiftSwapService.approve — non-final step', () => {
     expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function));
     expect(conn.execute).not.toHaveBeenCalled();
     // Shifts, then people, then anything that reads.
-    expect(lockShifts).toHaveBeenCalledWith(conn, [71, 72]);
+    expect(lockOpenShifts).toHaveBeenCalledWith(conn, [71, 72]);
     expect(lockPersons).toHaveBeenCalledWith(conn, [7, 8]);
-    const order = [lockShifts, lockPersons, decide].map((fn) => (fn as jest.Mock).mock.invocationCallOrder[0]);
+    const order = [lockOpenShifts, lockPersons, decide].map((fn) => (fn as jest.Mock).mock.invocationCallOrder[0]);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });

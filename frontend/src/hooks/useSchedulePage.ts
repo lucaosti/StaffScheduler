@@ -40,6 +40,7 @@ import { useEffect } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { Schedule as ScheduleType, ScheduleWithShifts, Employee } from '../types';
 import * as scheduleService from '../services/scheduleService';
+import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
 import * as employeeService from '../services/employeeService';
 import * as shiftService from '../services/shiftService';
 import * as assignmentService from '../services/assignmentService';
@@ -286,6 +287,11 @@ export function useScheduleMutations() {
     create: useMutation({
       mutationFn: (params: Parameters<typeof scheduleService.createSchedule>[0]) =>
         ensureSuccess(scheduleService.createSchedule(params)),
+      onSuccess,
+    }),
+    fillFromTemplate: useMutation({
+      mutationFn: ({ scheduleId, ...body }: CreateShiftsFromTemplateRequest & { scheduleId: number }) =>
+        ensureSuccess(shiftService.createShiftsFromTemplate(scheduleId, body)),
       onSuccess,
     }),
     decideReplan: useMutation({

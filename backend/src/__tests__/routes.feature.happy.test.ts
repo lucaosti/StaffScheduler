@@ -473,7 +473,7 @@ describe('directory router', () => {
     (UserDirectoryService.prototype.getProfile as jest.Mock) = jest.fn().mockResolvedValue({ id: 7, fields: [] });
     const res = await request(mountApp('/api/directory', createDirectoryRouter(fakePool)))
       .put('/api/directory/users/7/fields')
-      .send({ fields: [{ key: 'birthday', value: '1990-01-01' }] });
+      .send({ fields: [{ key: 'birthday', value: '1990-01-01', isPublic: true }] });
     expect(res.status).toBe(200);
   });
 

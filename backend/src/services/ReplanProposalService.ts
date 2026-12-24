@@ -48,8 +48,9 @@ import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { DateUtils } from '../utils';
+import { lockOpenSchedule, lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
-import { assertPlaceable, lockPersons, lockShifts } from './placement';
+import { assertPlaceable, lockPersons } from './placement';
 import { inClause } from '../utils/sql';
 import { HAS_RECORDS_SQL } from './assignmentRecords';
 
@@ -99,6 +100,8 @@ export class ReplanProposalService {
     return usingConnection(this.pool, async (conn) => {
       try {
         await conn.beginTransaction();
+        // The schedule may have been archived while the engine ran.
+        await lockOpenSchedule(conn, input.scheduleId);
         const [superseded] = await conn.execute<ResultSetHeader>(
           `UPDATE schedule_replan_proposals
               SET status = 'superseded', updated_at = CURRENT_TIMESTAMP
@@ -302,7 +305,7 @@ export class ReplanProposalService {
       [scheduleId]
     );
     const shiftIds = shifts.map((s) => s.id as number);
-    if (shiftIds.length > 0) await lockShifts(conn, shiftIds);
+    if (shiftIds.length > 0) await lockOpenShifts(conn, shiftIds);
     if (payload.assignments.length === 0) return shiftIds;
 
     if (!payload.assignments.every((a) => shiftIds.includes(a.shiftId))) {

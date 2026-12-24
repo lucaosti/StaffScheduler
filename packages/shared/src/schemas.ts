@@ -380,7 +380,6 @@ export const updateScheduleBody = z.strictObject({
   name: name.optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-  departmentId: id.optional(),
   notes: note.optional(),
   ...previousScheduleIdField,
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
@@ -685,10 +684,18 @@ export const assignmentsByDepartmentQuery = z.object({
   status: assignmentStatus.optional(),
 });
 
+export const assignmentsByUserQuery = z.object({
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 export const shiftSwapListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
-});
+  /** The days of the shifts: a request is listed when one of its two shifts is on one of them. */
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /** `1` restricts the open-shift board to the caller's own posted offers. */
 export const shiftSwapOpenListQuery = z.object({
@@ -788,10 +795,12 @@ export const pendingApprovalListQuery = z.object({
 export const attendanceListQuery = z.object({
   userId: positiveInt.optional(),
   status: shortString.optional(),
+  /** Whether the person has yet to clock out. */
+  open: booleanFlag,
   startDate: dateString.optional(),
   endDate: dateString.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const costEstimateQuery = z.object({
   startDate: dateString,
@@ -1159,6 +1168,7 @@ export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
     key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
     value: note,
+    isPublic: z.boolean(),
   })),
 });
 

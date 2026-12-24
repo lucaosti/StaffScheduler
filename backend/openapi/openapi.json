@@ -487,6 +487,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "templateName": {
+            "type": "string"
+          },
           "date": {
             "type": "string",
             "format": "date-time"
@@ -1508,6 +1511,9 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "templateName": {
+                  "type": "string"
                 },
                 "date": {
                   "type": "string"
@@ -2840,14 +2846,41 @@
               "minimum": 1,
               "maximum": 2147483647
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "OK."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -2922,6 +2955,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           }
         }
       },
@@ -2949,7 +2985,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         },
         "requestBody": {
@@ -3021,7 +3057,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Assignment is neither confirmed nor completed."
+            "description": "Assignment is neither confirmed nor completed, or the schedule is archived."
           }
         }
       }
@@ -3052,7 +3088,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending status."
+            "description": "Not in pending status, or the schedule is archived."
           }
         }
       }
@@ -3080,7 +3116,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not in pending or confirmed status."
+            "description": "Not in pending or confirmed status, or the schedule is archived."
           }
         }
       }
@@ -5130,7 +5166,7 @@
           "Directory"
         ],
         "summary": "Bulk import from vCard",
-        "description": "Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
+        "description": "Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5232,7 +5268,7 @@
           "Directory"
         ],
         "summary": "Bulk upsert custom fields",
-        "description": "Replaces all custom fields for a user. Manager only.",
+        "description": "Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5258,11 +5294,15 @@
                         "value": {
                           "type": "string",
                           "maxLength": 2000
+                        },
+                        "isPublic": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "key",
-                        "value"
+                        "value",
+                        "isPublic"
                       ]
                     }
                   }
@@ -5278,11 +5318,17 @@
           "200": {
             "description": "Updated profile."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5329,6 +5375,7 @@
           "Directory"
         ],
         "summary": "Single-user vCard 4.0",
+        "description": "One's own card, or with `user.read` that of a person in scope.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -5350,6 +5397,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -9665,11 +9715,6 @@
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
-                  "departmentId": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 2147483647
-                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000
@@ -9709,7 +9754,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`)."
+            "description": "The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`)."
           }
         }
       },
@@ -9749,7 +9794,7 @@
           "Schedules"
         ],
         "summary": "Archive schedule",
-        "description": "Transitions status to `archived`. Requires `schedule.manage`.",
+        "description": "Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/id"
@@ -9769,7 +9814,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Not a draft or published schedule, or some of its assignments are still pending."
+            "description": "Not a draft or published schedule, or its last day has not passed and some of its assignments are still open."
           }
         }
       }
@@ -9820,7 +9865,7 @@
         },
         "responses": {
           "201": {
-            "description": "Cloned schedule."
+            "description": "Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9910,7 +9955,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written.",
+            "description": "CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10071,7 +10116,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
+            "description": "Already decided, the schedule is archived, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
           }
         },
         "requestBody": {
@@ -10685,6 +10730,24 @@
               "minLength": 1,
               "maxLength": 64
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
           }
         ]
       },
@@ -10735,6 +10798,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved."
           }
         }
       }
@@ -11031,7 +11097,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, an assignment has changed hands, or one of the two people cannot take the other shift."
+            "description": "The swap is not pending, a schedule is archived, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -11394,6 +11460,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The schedule is archived."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -11943,7 +12015,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`."
+            "description": "The schedule is archived, or PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"
@@ -11974,7 +12046,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Swap requests or attendance refer to it. Cancel the assignments instead."
+            "description": "Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived."
           }
         }
       }
@@ -12933,6 +13005,24 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -16388,6 +16478,24 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
             }
           },
           {

@@ -548,7 +548,10 @@ export interface paths {
         /** List a user's assignments */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    startDate?: string;
+                    endDate?: string;
+                };
                 header?: never;
                 path: {
                     userId: number;
@@ -564,7 +567,10 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -638,6 +644,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -669,7 +682,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -769,7 +782,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Assignment is neither confirmed nor completed. */
+                /** @description Assignment is neither confirmed nor completed, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -818,7 +831,7 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending status. */
+                /** @description Not in pending status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -866,7 +879,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                /** @description Not in pending or confirmed status. */
+                /** @description Not in pending or confirmed status, or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2852,7 +2865,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import from vCard
-         * @description Admin only. Existing emails are skipped. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
+         * @description Admin only. Existing emails are skipped. Custom fields (`X-` properties) are stored as private. Exactly one of `defaultPassword` and `sendInvitation: true` is required. With invitations but no email configured, `data.invitationLinks` lists the one-time link of each new account.
          */
         post: {
             parameters: {
@@ -2978,7 +2991,7 @@ export interface paths {
         get?: never;
         /**
          * Bulk upsert custom fields
-         * @description Replaces all custom fields for a user. Manager only.
+         * @description Creates or updates the given fields and leaves the others as they are. `isPublic` says whether a field appears in the exported vCard. Requires `user.manage`.
          */
         put: {
             parameters: {
@@ -2995,6 +3008,7 @@ export interface paths {
                         fields: {
                             key: string;
                             value: string;
+                            isPublic: boolean;
                         }[];
                     };
                 };
@@ -3007,8 +3021,10 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         post?: never;
@@ -3068,7 +3084,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Single-user vCard 4.0 */
+        /**
+         * Single-user vCard 4.0
+         * @description One's own card, or with `user.read` that of a person in scope.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -3091,6 +3110,7 @@ export interface paths {
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -6706,7 +6726,6 @@ export interface paths {
                         startDate?: string;
                         /** Format: date */
                         endDate?: string;
-                        departmentId?: number;
                         notes?: string;
                         previousScheduleId?: number | null;
                     };
@@ -6724,7 +6743,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department or ends before it starts, or the previous schedule is not usable (`CONFLICT`). */
+                /** @description The schedule is archived, the new period overlaps another draft or published schedule of the department, ends before it starts or leaves a shift outside, or the previous schedule is not usable (`CONFLICT`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6788,7 +6807,7 @@ export interface paths {
         head?: never;
         /**
          * Archive schedule
-         * @description Transitions status to `archived`. Requires `schedule.manage`.
+         * @description Transitions status to `archived`, after which nothing on the schedule can change. Once its last day has passed, confirmed assignments and those with attendance become completed, and unanswered invitations are cancelled. Requires `schedule.manage`.
          */
         patch: {
             parameters: {
@@ -6811,7 +6830,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Not a draft or published schedule, or some of its assignments are still pending. */
+                /** @description Not a draft or published schedule, or its last day has not passed and some of its assignments are still open. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6856,7 +6875,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Cloned schedule. */
+                /** @description Cloned schedule. `skippedShifts` counts the shifts left out because their day falls outside the new period. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -6937,7 +6956,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description CONFLICT: a generation for this schedule is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written. */
+                /** @description CONFLICT: the schedule is archived, or a generation for it is already running. One run per schedule at a time — a second would solve against the same rows and stack on the first. Also when the previous run was cancelled and is still stopping, or when the schedule changed status while it was being generated; nothing is written. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7145,7 +7164,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift. */
+                /** @description Already decided, the schedule is archived, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7718,6 +7737,8 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    startDate?: string;
+                    endDate?: string;
                 };
                 header?: never;
                 path?: never;
@@ -7764,6 +7785,13 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description The target assignment belongs to the caller, one of the assignments is completed or cancelled, or no approver could be resolved. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8085,7 +8113,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, an assignment has changed hands, or one of the two people cannot take the other shift. */
+                /** @description The swap is not pending, a schedule is archived, one of the assignments has changed hands, is completed or cancelled, or one of the two people cannot take the other shift. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8272,6 +8300,14 @@ export interface paths {
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The schedule is archived. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };
@@ -8619,7 +8655,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`. */
+                /** @description The schedule is archived, or PLACEMENT_REFUSED: moving the shift leaves someone assigned to it worse placed than before, with every reason in `error.details`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8652,7 +8688,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Swap requests or attendance refer to it. Cancel the assignments instead. */
+                /** @description Swap requests or attendance refer to it, so cancel the assignments instead; or the schedule is archived. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9509,6 +9545,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -12159,6 +12196,7 @@ export interface paths {
                 query?: {
                     userId?: number;
                     status?: string;
+                    open?: boolean | ("true" | "false");
                     startDate?: string;
                     endDate?: string;
                     format?: "csv" | "xlsx";
@@ -13672,6 +13710,7 @@ export interface components {
             departmentId: number;
             departmentName?: string;
             templateId?: number;
+            templateName?: string;
             /** Format: date-time */
             date: string;
             startTime: string;
@@ -13885,6 +13924,7 @@ export interface components {
                 departmentId: number;
                 departmentName?: string;
                 templateId?: number;
+                templateName?: string;
                 date: string;
                 startTime: string;
                 endTime: string;

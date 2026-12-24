@@ -38,20 +38,21 @@
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection, withTransaction } from '../utils/transaction';
 import type { AvailableEmployee } from '@staff-scheduler/shared';
-import { limitOffsetClause } from '../utils/sql';
+import { assertNotCut, limitOffsetClause, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest } from '../types';
-import { AssignmentRuleViolationError, ConflictError, NotFoundError, ValidationError } from '../errors';
+import { AssignmentRuleViolationError, ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { recordComplianceViolations, type ComplianceViolation } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
+import { lockOpenShifts } from './archivedSchedules';
 import { withShiftNotices } from './shiftNotices';
 import { AuditLogService } from './AuditLogService';
 import { reopenCancelled } from './reopenCancelled';
 import { WebhookService } from './WebhookService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
-import { findUnplaceable, lockPersons, lockShifts, type Refusal } from './placement';
+import { findUnplaceable, lockPersons, type Refusal } from './placement';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
@@ -67,13 +68,6 @@ export interface AssignmentFilters {
   startDate?: string;
   endDate?: string;
 }
-
-/**
- * Rows an unpaginated listing may return before it refuses. Chosen to be large
- * enough for any plausible single-department, single-period view and far below
- * the point where the four-way join becomes a memory problem.
- */
-const MAX_UNPAGINATED_ROWS = 5000;
 
 /**
  * Builds the shared WHERE clause for the list and count queries.
@@ -140,7 +134,7 @@ export class AssignmentService {
         // order and why they come before any read: placement.ts. Every read uses
         // this connection: a second one may never come when the waiting bookings
         // hold them all.
-        await lockShifts(connection, [assignmentData.shiftId]);
+        await lockOpenShifts(connection, [assignmentData.shiftId]);
         await lockPersons(connection, [assignmentData.userId]);
         const [refusal] = await findUnplaceable(connection, [
           { userId: assignmentData.userId, shiftId: assignmentData.shiftId },
@@ -270,7 +264,7 @@ export class AssignmentService {
    * in the system — it gains a row per person per shift, forever — and this
    * query joins it four ways. An unbounded `SELECT` here loads the entire
    * operational history into memory on a single request. Callers that need
-   * more than `MAX_UNPAGINATED_ROWS` must either narrow the filters or use
+   * more than the unpaginated limit must either narrow the filters or use
    * `?page`/`?pageSize`.
    *
    * WHY IT REFUSES INSTEAD OF TRUNCATING: silently returning the first N rows
@@ -305,19 +299,12 @@ export class AssignmentService {
       if (pagination) {
         query += ` ${limitOffsetClause(pagination)}`;
       } else {
-        // Fetch one row beyond the cap so an overflow is detectable rather
-        // than indistinguishable from an exactly-full page.
-        query += ` LIMIT ${MAX_UNPAGINATED_ROWS + 1}`;
+        query += ` ${UNPAGINATED_LIMIT}`;
       }
 
       const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
 
-      if (!pagination && rows.length > MAX_UNPAGINATED_ROWS) {
-        throw new ValidationError(
-          `Too many assignments match this query (more than ${MAX_UNPAGINATED_ROWS}). ` +
-            'Narrow the filters or request a page with ?page and ?pageSize.'
-        );
-      }
+      if (!pagination) assertNotCut(rows, 'assignments');
 
       return rows.map((row: any) => ({
         id: row.id,
@@ -363,7 +350,7 @@ export class AssignmentService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
-        if (snapshot) await lockShifts(connection, [snapshot.shiftId]);
+        if (snapshot) await lockOpenShifts(connection, [snapshot.shiftId]);
         await assertNoRecords(connection, 'sa.id', id);
         const [result] = await withShiftNotices(this.pool, connection, snapshot ? [snapshot.shiftId] : [], actorId, () =>
           connection.execute<ResultSetHeader>('DELETE FROM shift_assignments WHERE id = ?', [id])
@@ -396,7 +383,11 @@ export class AssignmentService {
 
       if (updateData.notes === undefined) return existing;
 
-      await this.pool.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [updateData.notes, id]);
+      const { notes } = updateData;
+      await withTransaction(this.pool, async (conn) => {
+        await lockOpenShifts(conn, [existing.shiftId]);
+        await conn.execute('UPDATE shift_assignments SET notes = ? WHERE id = ?', [notes, id]);
+      });
 
       const updated = await this.getAssignmentById(id);
       if (!updated) throw new Error('Failed to retrieve updated assignment');
@@ -418,8 +409,8 @@ export class AssignmentService {
     }
   }
 
-  async getAssignmentsByUser(userId: number, status?: string, draftUnitIds?: number[]): Promise<ShiftAssignment[]> {
-    return this.getAllAssignments({ userId, status, draftUnitIds });
+  async getAssignmentsByUser(userId: number, filters?: AssignmentFilters): Promise<ShiftAssignment[]> {
+    return this.getAllAssignments({ ...filters, userId });
   }
 
   async getAssignmentsByShift(shiftId: number, status?: string): Promise<ShiftAssignment[]> {

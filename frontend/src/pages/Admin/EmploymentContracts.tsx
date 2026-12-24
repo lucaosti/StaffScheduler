@@ -29,6 +29,7 @@ import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useContractsQuery, useUserContractsQuery, useContractMutations } from '../../hooks/useEmploymentContracts';
 import { usePeopleQuery } from '../../hooks/useEmployees';
+import ErrorAlert from '../../components/ErrorAlert';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import type { EmploymentContract } from '../../services/employmentContractService';
 import { todayIso } from '../../utils/format';
@@ -219,6 +220,7 @@ const EmploymentContracts: React.FC = () => {
       {canManage && (
         <>
           <h2 className="h6">{t('admin.employmentContracts.assignment.title')}</h2>
+          {employees.isError && <ErrorAlert error={employees.error} onRetry={employees.refetch} />}
           <form className="row g-2 align-items-end mb-3" onSubmit={submitAssignment}>
             <div className="col-md-3">
               <label className="form-label" htmlFor="contract-person">{t('admin.employmentContracts.assignment.person')}</label>

@@ -142,6 +142,7 @@ describe('ScheduleService.updateSchedule', () => {
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft', department_id: 3 }], null])
       .mockResolvedValueOnce([[], null]) // no overlap
+      .mockResolvedValueOnce([[{ outside: 0 }], null])
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
     const svc = new ScheduleService(pool);
@@ -151,8 +152,33 @@ describe('ScheduleService.updateSchedule', () => {
       endDate: '2026-05-30',
       notes: 'n',
     });
-    expect(conn.execute.mock.calls[2][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
+    expect(conn.execute.mock.calls[3][1]).toEqual(['New', '2026-05-02', '2026-05-30', 'n', 1]);
     expect(out.name).toBe('New');
+  });
+
+  it('does not check the period again when the dates are the stored ones', async () => {
+    const { pool, conn, execute } = makePool();
+    const stored = { start_date: driverDate('2026-05-01'), end_date: driverDate('2026-05-31') };
+    conn.execute
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, ...stored }], null])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
+    execute.mockResolvedValueOnce([[buildScheduleRow({ name: 'New' })], null] as Tuple);
+    await new ScheduleService(pool).updateSchedule(1, { name: 'New', startDate: '2026-05-01', endDate: '2026-05-31' });
+    expect(conn.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a period that leaves shifts outside', async () => {
+    const { pool, conn } = makePool();
+    conn.execute
+      .mockResolvedValueOnce([[{ status: 'draft', department_id: 3, start_date: driverDate('2026-05-01') }], null])
+      .mockResolvedValueOnce([[], null]) // no overlap
+      .mockResolvedValueOnce([[{ outside: 2 }], null]);
+    await expect(new ScheduleService(pool).updateSchedule(1, { endDate: '2026-05-10' })).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('2 shift(s)'),
+    });
+    expect(conn.execute.mock.calls[2][1]).toEqual([1, '2026-05-01', '2026-05-10']);
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('throws when schedule disappears after update', async () => {
@@ -181,8 +207,8 @@ describe('ScheduleService.deleteSchedule', () => {
     const { pool, conn, execute } = makePool();
     execute.mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null]);
     conn.execute
-      .mockResolvedValueOnce([[{ id: 10, schedule_id: 1 }, { id: 11, schedule_id: 1 }], null])
-      .mockResolvedValueOnce([[{ id: 1 }], null])
+      .mockResolvedValueOnce([[{ schedule_id: 1 }, { schedule_id: 1 }], null])
+      .mockResolvedValueOnce([[{ status: 'draft' }], null])
       .mockResolvedValueOnce([[{ status: 'draft' }], null])
       .mockResolvedValueOnce([[], null]) // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // DELETE assignments
@@ -192,8 +218,8 @@ describe('ScheduleService.deleteSchedule', () => {
     const svc = new ScheduleService(pool);
     expect(await svc.deleteSchedule(1)).toBe(true);
     expect(conn.execute.mock.calls.slice(0, 2).map(([sql]) => sql)).toEqual([
-      'SELECT id, schedule_id FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
-      'SELECT id FROM schedules WHERE id IN (1) ORDER BY id FOR UPDATE',
+      'SELECT schedule_id FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
+      'SELECT status FROM schedules WHERE id IN (1) ORDER BY id FOR UPDATE',
     ]);
   });
 });
@@ -453,7 +479,8 @@ describe('ScheduleService.archiveSchedule error path', () => {
     const { pool, conn, execute } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ status: 'published' }], null])
-      .mockResolvedValueOnce([[{ pending_count: 0 }], null])
+      .mockResolvedValueOnce([[], null]) // open assignments
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // undecided plans
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]);
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new ScheduleService(pool);

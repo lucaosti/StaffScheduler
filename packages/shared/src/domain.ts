@@ -119,6 +119,7 @@ export const shiftSchema = z.object({
   departmentId: z.number().int(),
   departmentName: z.string().optional(),
   templateId: z.number().int().optional(),
+  templateName: z.string().optional(),
   /** Calendar date, `YYYY-MM-DD`. */
   date: timestamp,
   /** `HH:MM` (24h). */

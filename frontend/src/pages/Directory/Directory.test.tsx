@@ -40,7 +40,7 @@ jest.mock('../../services/directoryService', () => ({
   removeProfileField: (...a: unknown[]) => removeProfileField(...a),
   previewVcardImport: (...a: unknown[]) => previewVcardImport(...a),
   importVcard: (...a: unknown[]) => importVcard(...a),
-  vcardUrl: (id: number) => `/api/directory/users/${id}/vcard`,
+  vcardUrl: (id: number) => `/api/v1/directory/users/${id}/vcard`,
 }));
 
 const getEmployees = jest.fn();
@@ -93,7 +93,7 @@ describe('own profile', () => {
     const link = await screen.findByRole('link', { name: /download vcard/i });
     // A blob round-trip through the typed client would achieve nothing an
     // anchor does not, and would lose the filename the server sets.
-    expect(link).toHaveAttribute('href', '/api/directory/users/5/vcard');
+    expect(link).toHaveAttribute('href', '/api/v1/directory/users/5/vcard');
   });
 
   it('does not offer other people without user.read', async () => {
@@ -133,7 +133,7 @@ describe('custom fields', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
   });
 
-  it('adds a field with user.manage', async () => {
+  it('adds a field, private unless marked visible', async () => {
     permissions = ['user.read', 'user.manage'];
     render(<Directory />);
     await screen.findByText('Ada Lovelace');
@@ -141,9 +141,16 @@ describe('custom fields', () => {
     await userEvent.type(screen.getByLabelText('Field'), 'Desk');
     await userEvent.type(screen.getByLabelText('Value'), '4B');
     await userEvent.click(screen.getByRole('button', { name: 'Save field' }));
-
     await waitFor(() =>
-      expect(saveProfileFields).toHaveBeenCalledWith(5, [{ key: 'Desk', value: '4B' }])
+      expect(saveProfileFields).toHaveBeenLastCalledWith(5, [{ key: 'Desk', value: '4B', isPublic: false }])
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Field')).toHaveValue(''));
+    await userEvent.type(screen.getByLabelText('Field'), 'Desk');
+    await userEvent.click(screen.getByLabelText('Visible to colleagues'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save field' }));
+    await waitFor(() =>
+      expect(saveProfileFields).toHaveBeenLastCalledWith(5, [{ key: 'Desk', value: '', isPublic: true }])
     );
   });
 
@@ -161,6 +168,13 @@ describe('other people', () => {
     render(<Directory />);
     await screen.findByText('Ada Lovelace');
     expect(getProfile).not.toHaveBeenCalled();
+  });
+
+  it('says so when the list of people is refused', async () => {
+    permissions = ['user.read'];
+    getEmployees.mockRejectedValue(new Error('Too many users match this query'));
+    render(<Directory />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many users');
   });
 
   it('shows the chosen person instead of oneself', async () => {

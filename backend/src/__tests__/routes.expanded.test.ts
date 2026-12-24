@@ -2062,7 +2062,7 @@ describe('directory router (extended)', () => {
       .mockResolvedValue({ id: 2 });
     const ok = await request(app())
       .put('/api/directory/users/2/fields')
-      .send({ fields: [{ key: 'k', value: 'v' }] });
+      .send({ fields: [{ key: 'k', value: 'v', isPublic: false }] });
     expect(ok.status).toBe(200);
 
     (UserDirectoryService.prototype.setFields as jest.Mock) = jest

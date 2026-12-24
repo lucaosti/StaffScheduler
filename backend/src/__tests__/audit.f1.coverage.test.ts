@@ -22,6 +22,9 @@ beforeEach(() => {
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
 });
 
+// The refusal of an archived schedule is archivedSchedules.test.ts's subject.
+jest.mock('../services/archivedSchedules', () => ({ lockOpenShifts: async () => undefined }));
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
@@ -374,9 +377,8 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute, conn } = makeConnPool();
     // getAssignmentById (snapshot)
     execute.mockResolvedValueOnce([[assignmentRow()], null] as Tuple);
-    // The shift's lock, records check, then DELETE inside transaction
+    // Records check, then DELETE inside transaction
     conn.execute
-      .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
@@ -396,7 +398,6 @@ describe('AssignmentService — audit log', () => {
     const { pool, execute } = makeConnPool();
     execute
       .mockResolvedValueOnce([[assignmentRow()], null] as Tuple)           // getAssignmentById initial
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)         // UPDATE
       .mockResolvedValueOnce([[assignmentRow({ notes: 'Bring keys' })], null] as Tuple); // getAssignmentById refresh
 
     const service = new AssignmentService(pool);
@@ -414,8 +415,6 @@ describe('AssignmentService — audit log', () => {
   it('createAssignment writes assignment.create audit with justification', async () => {
     const { pool, execute, conn } = makeConnPool();
     conn.execute
-      .mockResolvedValueOnce([[{ id: 10, schedule_id: 1 }], null] as Tuple) // shift FOR UPDATE
-      .mockResolvedValueOnce([[{ id: 1 }], null] as Tuple) // schedule FOR SHARE
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // user FOR UPDATE
       .mockResolvedValueOnce([{ insertId: 55 }, null] as Tuple);
     // getAssignmentById after commit (pool.execute)
