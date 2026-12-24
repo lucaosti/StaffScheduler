@@ -620,7 +620,9 @@ const insertPreferences = async (
 const insertOrgTreeAndPolicies = async (
   conn: mysql.Connection,
   deptIds: Map<string, number>,
-  userIds: Map<string, number>
+  userIds: Map<string, number>,
+  templateIds: Map<string, number>,
+  skillIds: Map<string, number>
 ): Promise<void> => {
   const adminId = userIds.get('admin@demo.staffscheduler.local')!;
   const managerId =
@@ -686,14 +688,21 @@ const insertOrgTreeAndPolicies = async (
      VALUES ('global', NULL, 'min_rest_hours', ?, '[DEMO] Minimum rest hours between shifts', ?, 1)`,
     [JSON.stringify({ hours: 11 }), adminId]
   );
-  const [maxHoursRes] = await conn.execute<mysql.ResultSetHeader>(
+  await conn.execute(
     `INSERT INTO policies
        (scope_type, scope_id, policy_key, policy_value, description,
         imposed_by_user_id, is_active)
      VALUES ('global', NULL, 'max_hours_week', ?, '[DEMO] Cap weekly hours', ?, 1)`,
     [JSON.stringify({ hours: 48 }), adminId]
   );
-  const maxHoursPolicyId = maxHoursRes.insertId;
+  const nightTemplateId = templateIds.get('Emergency Night')!;
+  const [triageRes] = await conn.execute<mysql.ResultSetHeader>(
+    `INSERT INTO policies
+       (scope_type, scope_id, policy_key, policy_value, description,
+        imposed_by_user_id, is_active)
+     VALUES ('shift_template', ?, 'skill_required', ?, '[DEMO] Emergency nights need triage', ?, 1)`,
+    [nightTemplateId, JSON.stringify({ skillIds: [skillIds.get('Triage')] }), adminId]
+  );
 
   const opsBorrowed = userIds.get('ops002@demo.staffscheduler.local');
   if (opsBorrowed) {
@@ -717,19 +726,36 @@ const insertOrgTreeAndPolicies = async (
     );
   }
 
-  await conn.execute(
+  // Two coming nights the policy keeps from a nurse without the skill.
+  const nurseId = userIds.get('emp04@demo.staffscheduler.local')!;
+  const [nights] = await conn.execute<mysql.RowDataPacket[]>(
+    `SELECT s.id FROM shifts s JOIN schedules sc ON sc.id = s.schedule_id
+      WHERE s.template_id = ? AND sc.status = 'published' AND s.date > CURDATE()
+        AND s.id NOT IN (SELECT shift_id FROM shift_assignments WHERE user_id = ?)
+      ORDER BY s.date LIMIT 2`,
+    [nightTemplateId, nurseId]
+  );
+  const [pendingRes] = await conn.execute<mysql.ResultSetHeader>(
     `INSERT INTO policy_exception_requests
        (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
-     VALUES (?, 'shift_assignment', 1, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
-    [maxHoursPolicyId, managerId, managerId]
+     VALUES (?, 'shift_assignment', ?, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
+    [triageRes.insertId, nights[0].id, nurseId, managerId]
+  );
+  await conn.execute(
+    `INSERT INTO pending_approvals
+       (policy_exception_id, workflow_id, step_id, step_order, assigned_to_user_id, status)
+     SELECT ?, s.workflow_id, s.id, s.step_order, ?, 'pending'
+       FROM approval_steps s JOIN approval_workflows w ON w.id = s.workflow_id
+      WHERE w.change_type = 'Policy.Exception' AND s.step_order = 1`,
+    [pendingRes.insertId, adminId]
   );
   await conn.execute(
     `INSERT INTO policy_exception_requests
        (policy_id, target_type, target_id, user_id, reason, status,
         requested_by_user_id, reviewer_user_id, reviewed_at, review_notes)
-     VALUES (?, 'shift_assignment', 2, ?, '[DEMO] Pre-approved by admin', 'approved',
+     VALUES (?, 'shift_assignment', ?, ?, '[DEMO] Pre-approved by admin', 'approved',
              ?, ?, NOW(), '[DEMO] auto-approved (actor is policy owner)')`,
-    [maxHoursPolicyId, adminId, adminId, adminId]
+    [triageRes.insertId, nights[1].id, nurseId, adminId, adminId]
   );
 
   logger.info('Demo seed: org tree, memberships, policies, loans, exceptions inserted.');
@@ -1035,7 +1061,7 @@ export async function seedDemo(): Promise<void> {
     await insertAllSchedules(conn, fixture, deptIds, templateIds, userIds, 'admin@demo.staffscheduler.local');
     await insertUnavailability(conn, fixture, userIds);
     await insertPreferences(conn, fixture, userIds);
-    await insertOrgTreeAndPolicies(conn, deptIds, userIds);
+    await insertOrgTreeAndPolicies(conn, deptIds, userIds, templateIds, skillIds);
     await insertCustomFields(conn, fixture, userIds);
     await insertDelegations(conn, fixture, userIds);
     await insertNotifications(conn, userIds);

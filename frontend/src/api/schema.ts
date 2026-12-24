@@ -5521,8 +5521,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         policyId: number;
-                        targetType: string;
-                        targetId: number;
+                        shiftId: number;
                         userId: number;
                         reason?: string | null;
                     };
@@ -5539,7 +5538,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description No approver can be found. */
+                /** @description The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them. */
                 409: {
                     headers: {
                         [name: string]: unknown;

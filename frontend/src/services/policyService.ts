@@ -65,13 +65,18 @@ export interface Policy {
 export interface PolicyExceptionRequest {
   id: number;
   policyId: number;
+  policyKey: string;
   targetType: string;
   targetId: number;
+  /** Null once the shift is deleted. */
+  shift: { date: string; startTime: string; endTime: string; departmentName: string } | null;
   /** Null on requests older than this field; those waive nothing. */
   userId: number | null;
+  userName: string | null;
   reason: string | null;
   status: ExceptionStatus;
   requestedByUserId: number;
+  requestedByName: string;
   reviewerUserId: number | null;
   reviewedAt: string | null;
   reviewNotes: string | null;

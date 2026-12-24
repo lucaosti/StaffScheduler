@@ -7935,12 +7935,7 @@
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
                   },
-                  "targetType": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "targetId": {
+                  "shiftId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 2147483647
@@ -7964,8 +7959,7 @@
                 },
                 "required": [
                   "policyId",
-                  "targetType",
-                  "targetId",
+                  "shiftId",
                   "userId"
                 ]
               }
@@ -7986,7 +7980,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "No approver can be found."
+            "description": "The policy cannot have exceptions, does not stop this person on this shift, has no approver, or already has a pending request for them."
           }
         }
       }

@@ -318,6 +318,7 @@ const policyExceptionInternalsOf = (service: PolicyExceptionService) =>
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
       decidePendingApproval: (...a: unknown[]) => unknown;
     };
+    validator: { validateAssignment: (i: unknown) => unknown };
   };
 
 const policyExceptionWorkflow = {
@@ -330,27 +331,57 @@ const policyExceptionWorkflow = {
 const spyPolicyExceptionCreation = (service: PolicyExceptionService) => {
   const internals = policyExceptionInternalsOf(service);
   jest
+    .spyOn(internals.validator, 'validateAssignment')
+    .mockResolvedValue({ violations: [{ policyId: 1, hasApprovedException: false }] } as never);
+  jest
     .spyOn(internals.resolution, 'resolveFirstStep')
     .mockResolvedValue({ workflow: policyExceptionWorkflow, approverUserId: 8 } as never);
   jest.spyOn(internals.resolution, 'canCreatePendingApprovalForStep').mockResolvedValue(true as never);
   return internals;
 };
 
+/** A policy that can have an exception. */
+const lockRow = (overrides: Record<string, unknown> = {}) => policyRow({ policy_key: 'manual_assignment_locked', ...overrides });
+
 describe('PolicyExceptionService extended', () => {
+  it.each(['min_rest_hours', 'max_hours_week', 'max_consecutive_days'])('create refuses a %s policy', async (policy_key) => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[policyRow({ policy_key })], null] as Tuple);
+    await expect(
+      new PolicyExceptionService(pool).create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 1 })
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining('working-time limits apply to everyone') });
+  });
+
+  it.each([
+    ['another policy', { policyId: 2, hasApprovedException: false }],
+    ['an exception already approved', { policyId: 1, hasApprovedException: true }],
+  ])('create refuses a request when the shift is only stopped by %s', async (_name, violation) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[lockRow()], null] as Tuple)
+      .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple); // person
+    const svc = new PolicyExceptionService(pool);
+    const internals = spyPolicyExceptionCreation(svc);
+    (internals.validator.validateAssignment as jest.Mock).mockResolvedValue({ violations: [violation] });
+    await expect(
+      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 1 })
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining('does not stop this person') });
+  });
+
   it('create rejects when policy missing', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple);
     const svc = new PolicyExceptionService(pool);
     await expect(
-      svc.create({ policyId: 1, targetType: 't', targetId: 1, userId: 7, requestedByUserId: 1 })
+      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 1 })
     ).rejects.toThrow(/Policy not found/);
   });
 
   it('create rejects when the person does not exist', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[policyRow()], null] as Tuple).mockResolvedValueOnce([[], null] as Tuple);
+    execute.mockResolvedValueOnce([[lockRow()], null] as Tuple).mockResolvedValueOnce([[], null] as Tuple);
     await expect(
-      new PolicyExceptionService(pool).create({ policyId: 1, targetType: 't', targetId: 1, userId: 99, requestedByUserId: 1 })
+      new PolicyExceptionService(pool).create({ policyId: 1, shiftId: 100, userId: 99, requestedByUserId: 1 })
     ).rejects.toThrow(/User not found/);
   });
 
@@ -381,35 +412,35 @@ describe('PolicyExceptionService extended', () => {
   it('throws Failed to create exception request when getById returns null after insert', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 1 })], null] as Tuple) // policies.getById
+      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 1 })], null] as Tuple) // policies.getById
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // person
       .mockResolvedValueOnce([{ insertId: 9 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[], null] as Tuple); // getById → null
     const svc = new PolicyExceptionService(pool);
     spyPolicyExceptionCreation(svc);
     await expect(
-      svc.create({ policyId: 1, targetType: 't', targetId: 1, userId: 7, requestedByUserId: 1 })
+      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 1 })
     ).rejects.toThrow('Failed to create exception request');
   });
 
   it('refuses upfront when the first step cannot resolve an approver', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
+      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple); // person
     const svc = new PolicyExceptionService(pool);
     const internals = spyPolicyExceptionCreation(svc);
     (internals.resolution.canCreatePendingApprovalForStep as jest.Mock).mockResolvedValue(false);
 
     await expect(
-      svc.create({ policyId: 1, targetType: 'shift_assignment', targetId: 100, userId: 7, requestedByUserId: 7 })
+      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 7 })
     ).rejects.toThrow(/policy has no owner who can decide it/);
   });
 
   it('create with non-actor approver yields pending and attaches the first step', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
+      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // person
       .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple) // SELECT created
@@ -422,8 +453,7 @@ describe('PolicyExceptionService extended', () => {
 
     const created = await svc.create({
       policyId: 1,
-      targetType: 'shift_assignment',
-      targetId: 100,
+      shiftId: 100,
       userId: 7,
       requestedByUserId: 7,
     });
@@ -439,7 +469,7 @@ describe('PolicyExceptionService extended', () => {
   it('approves at once a request made by the policy owner', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
+      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple) // policy
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // person
       .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple) // INSERT
       .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple) // SELECT created
@@ -449,7 +479,7 @@ describe('PolicyExceptionService extended', () => {
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue({ id: 501, autoApprove: true } as never);
     const approve = jest.spyOn(svc, 'approve').mockResolvedValue({ id: 5, status: 'approved' } as never);
 
-    const created = await svc.create({ policyId: 1, targetType: 'shift_assignment', targetId: 100, userId: 7, requestedByUserId: 8 });
+    const created = await svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 8 });
 
     expect(created.status).toBe('approved');
     expect(approve).toHaveBeenCalledWith(5, 8, expect.stringContaining('auto-approved'));
@@ -458,7 +488,7 @@ describe('PolicyExceptionService extended', () => {
   it('deletes the stranded request when approver resolution changes mid-flight', async () => {
     const { pool, execute } = makePool();
     execute
-      .mockResolvedValueOnce([[policyRow({ imposed_by_user_id: 8 })], null] as Tuple)
+      .mockResolvedValueOnce([[lockRow({ imposed_by_user_id: 8 })], null] as Tuple)
       .mockResolvedValueOnce([[{ id: 7 }], null] as Tuple) // person
       .mockResolvedValueOnce([{ insertId: 5 }, null] as Tuple)
       .mockResolvedValueOnce([[exceptionRow({ id: 5, status: 'pending' })], null] as Tuple)
@@ -468,7 +498,7 @@ describe('PolicyExceptionService extended', () => {
     jest.spyOn(internals.decisions, 'createPendingApprovalForStep').mockResolvedValue(null as never);
 
     await expect(
-      svc.create({ policyId: 1, targetType: 'shift_assignment', targetId: 100, userId: 7, requestedByUserId: 7 })
+      svc.create({ policyId: 1, shiftId: 100, userId: 7, requestedByUserId: 7 })
     ).rejects.toThrow(/approver resolution changed during creation/);
 
     const deleteCall = execute.mock.calls.find((c) => String(c[0]).includes('DELETE FROM policy_exception_requests'));
@@ -723,13 +753,6 @@ describe('PolicyExceptionService extended', () => {
     const svc = new PolicyExceptionService(pool);
     await expect(svc.cancel(1, 7)).rejects.toThrow(/Cannot cancel/);
   });
-
-  it('hasApproved returns false on count=0', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ c: 0 }], null] as Tuple);
-    const svc = new PolicyExceptionService(pool);
-    expect(await svc.hasApproved(1, 't', 1, 7)).toBe(false);
-  });
 });
 
 /* ---------------- PolicyValidator ---------------- */
@@ -770,7 +793,7 @@ describe('PolicyValidator', () => {
         ],
         null,
       ] as Tuple) // listApplicable
-      .mockResolvedValueOnce([[{ c: 0 }], null] as Tuple); // hasApproved
+      .mockResolvedValueOnce([[], null] as Tuple); // no approved exception
     const v = new PolicyValidator(pool);
     const r = await v.validateAssignment({ userId: 1, shiftId: 9 });
     expect(r.ok).toBe(false);
@@ -786,7 +809,7 @@ describe('PolicyValidator', () => {
         [policyRow({ scope_type: 'org_unit', scope_id: 2, policy_key: 'manual_assignment_locked' })],
         null,
       ] as Tuple) // listApplicable
-      .mockResolvedValueOnce([[{ c: 0 }], null] as Tuple); // hasApproved
+      .mockResolvedValueOnce([[], null] as Tuple); // no approved exception
     const r = await new PolicyValidator(pool).validateAssignment({ userId: 1, shiftId: 9 });
     expect(r.ok).toBe(false);
     expect(r.violations[0].scopeId).toBe(2);
@@ -839,11 +862,12 @@ describe('PolicyValidator', () => {
         [policyRow({ policy_key: 'manual_assignment_locked' })],
         null,
       ] as Tuple)
-      .mockResolvedValueOnce([[{ c: 1 }], null] as Tuple);
+      .mockResolvedValueOnce([[{ 1: 1 }], null] as Tuple); // approved exception
     const v = new PolicyValidator(pool);
     const r = await v.validateAssignment({ userId: 1, shiftId: 9 });
     expect(r.ok).toBe(true);
     expect(r.violations[0].hasApprovedException).toBe(true);
+    expect(execute).toHaveBeenLastCalledWith(expect.stringContaining('user_id = ?'), [1, 9, 1]);
   });
 
   it('skill_required blocks when the candidate is missing a required skill', async () => {
@@ -869,7 +893,7 @@ describe('PolicyValidator', () => {
         null,
       ] as Tuple) // listApplicable
       .mockResolvedValueOnce([[{ skill_id: 10 }], null] as Tuple) // user_skills — only 10, missing 11
-      .mockResolvedValueOnce([[{ c: 0 }], null] as Tuple); // hasApproved
+      .mockResolvedValueOnce([[], null] as Tuple); // no approved exception
     const v = new PolicyValidator(pool);
     const r = await v.validateAssignment({ userId: 1, shiftId: 9 });
     expect(r.ok).toBe(false);
