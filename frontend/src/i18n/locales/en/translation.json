@@ -1142,6 +1142,7 @@
   "schedule.draftOutcome": "Schedule generated as a DRAFT, not as an optimal schedule{{reason}}. Review it before publishing.",
   "schedule.greedyOutcome": "Schedule generated with the greedy draft engine.",
   "schedule.optimalOutcome": "Schedule generation completed with the optimal engine.",
+  "schedule.timeLimitedOutcome": "Schedule generated: the best one found within the time limit, not proven optimal (gap {{gap}}%).",
   "schedule.publishSuccess": "Schedule published.",
   "schedule.publishFailed": "Failed to publish schedule.",
   "schedule.archiveSuccess": "Schedule archived.",

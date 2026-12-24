@@ -149,6 +149,22 @@ describe('useScheduleActions', () => {
       expect(loadData).toHaveBeenCalled();
     });
 
+    // #980: a run the time limit stopped was announced as the optimum.
+    it('sync path, time-limited: says the schedule is the best one found, with its gap', async () => {
+      mockGenerateSchedule.mockResolvedValue({
+        success: true,
+        data: { engine: 'or-tools', degraded: false, solverStatus: 'FEASIBLE', optimalityGap: 0.256 },
+      });
+      const { result } = renderActions();
+      act(() => result.current.openGenerateModal(5));
+
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+
+      expect(result.current.info).toBe(
+        'Schedule generated: the best one found within the time limit, not proven optimal (gap 26%).'
+      );
+    });
+
     it('sync path, greedy engine: shows the greedy-outcome info banner (still not an error)', async () => {
       mockGenerateSchedule.mockResolvedValue({ success: true, data: { engine: 'greedy', degraded: false } });
       const { result } = renderActions();
@@ -258,20 +274,38 @@ describe('useScheduleActions', () => {
         expect(result.current.generateError).toBe("Cancelled at the planner's request");
       });
 
-      it('a job that never leaves the queue times out with a translated message', async () => {
+      it('a job past its deadline times out with a translated message', async () => {
         mockGenerateSchedule.mockResolvedValue({ success: true, data: { jobId: 'job-3' } });
+        mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'active', overdue: true } });
+
+        const { result } = renderActions();
+        act(() => result.current.openGenerateModal(5));
+
+        const submit = act(() => result.current.handleGenerateSchedule(formEvent()));
+        await jest.advanceTimersByTimeAsync(2000);
+        await submit;
+
+        expect(result.current.generateError).toBe('Optimization timed out.');
+      });
+
+      // #980: polling stopped after five minutes, while the job still finished and saved.
+      it('waits as long as the job is not past its deadline', async () => {
+        mockGenerateSchedule.mockResolvedValue({ success: true, data: { jobId: 'job-4' } });
         mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'waiting' } });
 
         const { result } = renderActions();
         act(() => result.current.openGenerateModal(5));
 
         const submit = act(() => result.current.handleGenerateSchedule(formEvent()));
-        // 150 attempts * 2s — advance past every poll so the loop exhausts.
-        await jest.advanceTimersByTimeAsync(150 * 2000);
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        mockGetOptimizationStatus.mockResolvedValue({
+          data: { state: 'completed', result: { engine: 'or-tools', degraded: false } },
+        });
+        await jest.advanceTimersByTimeAsync(2000);
         await submit;
 
-        expect(result.current.generateError).toBe('Optimization timed out.');
-        expect(mockGetOptimizationStatus).toHaveBeenCalledTimes(150);
+        expect(result.current.generateError).toBeNull();
+        expect(result.current.info).toBe('Schedule generation completed with the optimal engine.');
       });
     });
   });

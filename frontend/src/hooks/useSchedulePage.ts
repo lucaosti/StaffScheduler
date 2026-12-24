@@ -144,10 +144,11 @@ export interface OptimizationOutcome {
   engine?: 'or-tools' | 'greedy';
   degraded?: boolean;
   degradedReason?: string;
+  solverStatus?: 'OPTIMAL' | 'FEASIBLE';
+  optimalityGap?: number;
 }
 
 const POLL_MS = 2000;
-const MAX_POLLS = 150; // ~5 minutes, matching the solver time limit
 
 const abortError = () => new DOMException('Optimization polling aborted', 'AbortError');
 
@@ -167,17 +168,17 @@ const wait = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Polls the optimization job until it finishes. Bounded so a stuck job never
- * hangs the UI; stops at once when `signal` aborts. Throws ApiError on a
- * failed or timed-out job (its reason is safe to show); on 'completed'
- * returns the job result so the caller can say which engine ran.
+ * Polls the optimization job until it finishes or the server reports it
+ * overdue, so a stuck job never hangs the UI; stops at once when `signal`
+ * aborts. Throws ApiError on a failed or timed-out job (its reason is safe to
+ * show); on 'completed' returns the job result so the caller can say which engine ran.
  */
 const waitForOptimization = async (
   scheduleId: number,
   messages: { failed: string; timedOut: string },
   signal?: AbortSignal
 ): Promise<OptimizationOutcome | undefined> => {
-  for (let attempt = 0; attempt < MAX_POLLS; attempt++) {
+  for (;;) {
     await wait(POLL_MS, signal);
     const status = await scheduleService.getOptimizationStatus(scheduleId);
     if (signal?.aborted) throw abortError();
@@ -188,8 +189,8 @@ const waitForOptimization = async (
       throw new ApiError(status.data?.failedReason || messages.failed);
     }
     // 'waiting' / 'active' / 'unknown' → keep polling.
+    if (status.data?.overdue) throw new ApiError(messages.timedOut);
   }
-  throw new ApiError(messages.timedOut);
 };
 
 export interface GenerateVariables {

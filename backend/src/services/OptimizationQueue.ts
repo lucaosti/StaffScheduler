@@ -40,6 +40,7 @@ import { logger } from '../config/logger';
 import { eventBus } from './EventBus';
 import { setOptimizationQueueDepth } from '../observability/metrics';
 import type { Pool } from 'mysql2/promise';
+import type { GenerationResult } from '@staff-scheduler/shared';
 
 const QUEUE_NAME = 'schedule-optimization';
 /** Keep a finished job for an hour so status/result stays queryable. */
@@ -50,26 +51,14 @@ export interface OptimizationJobData {
   createdBy: number;
 }
 
-export interface OptimizationResult {
-  scheduleId: number;
-  assignmentsCreated: number;
-  totalShifts: number;
-  coveragePercentage: number;
-  status: string;
-  /** Engine that produced the schedule: 'or-tools' (optimal) or 'greedy' (draft/fallback). */
-  engine: 'or-tools' | 'greedy';
-  /** True when the optimum was requested but the run degraded to greedy. */
-  degraded: boolean;
-  /** Human-readable reason for a degraded run, when applicable. */
-  degradedReason?: string;
-}
-
 export interface OptimizationJobStatus {
   jobId: string;
   state: 'waiting' | 'active' | 'completed' | 'failed' | 'cancelled' | 'unknown';
   progress: number;
-  result?: OptimizationResult;
+  result?: GenerationResult;
   failedReason?: string;
+  /** True once a running job has had time for a full solve and for the greedy fallback after it. */
+  overdue: boolean;
 }
 
 /** What `cancelOptimization` did: removed a job that had not started, or asked a running one to stop. */
@@ -161,17 +150,17 @@ export const parseRedisUrl = (url: string): { host: string; port: number; passwo
   }
 };
 
-let queue: Queue<OptimizationJobData, OptimizationResult> | null = null;
-let worker: Worker<OptimizationJobData, OptimizationResult> | null = null;
+let queue: Queue<OptimizationJobData, GenerationResult> | null = null;
+let worker: Worker<OptimizationJobData, GenerationResult> | null = null;
 
 /** True when the async job model is available (i.e. Redis is configured). */
 export const isOptimizationQueueEnabled = (): boolean => isRedisConfigured();
 
 /** Lazily creates and returns the queue, or null when Redis is off. */
-export const getOptimizationQueue = (): Queue<OptimizationJobData, OptimizationResult> | null => {
+export const getOptimizationQueue = (): Queue<OptimizationJobData, GenerationResult> | null => {
   if (!isOptimizationQueueEnabled()) return null;
   if (!queue) {
-    queue = new Queue<OptimizationJobData, OptimizationResult>(QUEUE_NAME, {
+    queue = new Queue<OptimizationJobData, GenerationResult>(QUEUE_NAME, {
       connection: connection(),
       defaultJobOptions: {
         removeOnComplete: { age: COMPLETED_TTL_SECONDS },
@@ -229,6 +218,7 @@ export const getOptimizationStatus = async (
     progress,
     result: job.returnvalue ?? undefined,
     failedReason: job.failedReason ?? undefined,
+    overdue: state === 'active' && Date.now() > job.processedOn! + 2 * config.optimization.timeout,
   };
 };
 
@@ -316,7 +306,7 @@ const runCancellable = async <T>(job: Job, work: () => Promise<T>): Promise<T> =
  */
 export const initOptimizationWorker = (pool: Pool): void => {
   if (!isOptimizationQueueEnabled() || worker) return;
-  worker = new Worker<OptimizationJobData, OptimizationResult>(
+  worker = new Worker<OptimizationJobData, GenerationResult>(
     QUEUE_NAME,
     async (job: Job<OptimizationJobData>) => {
       const { scheduleId, createdBy } = job.data;
