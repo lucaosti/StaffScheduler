@@ -225,29 +225,44 @@ describe('ScheduleService.getScheduleStatistics', () => {
 });
 
 describe('ScheduleService.getScheduleShifts', () => {
-  it('returns mapped shifts and bubbles errors', async () => {
+  it('groups the assignment rows under their shift and bubbles errors', async () => {
     const { pool, execute } = makePool();
+    const shift = {
+      schedule_id: 1,
+      date: driverDate('2026-08-06'),
+      start_time: '09:00:00',
+      end_time: '17:00:00',
+      min_staff: 1,
+      max_staff: 2,
+      status: 'open',
+      department_id: 3,
+      department_name: 'X',
+    };
+    const ada = { assignment_id: 50, user_id: 7, assignment_status: 'pending', first_name: 'Ada', last_name: 'Lovelace' };
+    const grace = { assignment_id: 51, user_id: 8, assignment_status: 'confirmed', first_name: 'Grace', last_name: 'Hopper' };
     execute
       .mockResolvedValueOnce([
         [
-          {
-            id: 1,
-            date: 'd',
-            start_time: 's',
-            end_time: 'e',
-            min_staff: 1,
-            max_staff: 2,
-            status: 'open',
-            department_id: 3,
-            department_name: 'X',
-            assigned_staff: 1,
-          },
+          { id: 1, ...shift, ...grace },
+          { id: 1, ...shift, ...ada },
+          { id: 2, ...shift, assignment_id: null },
         ],
         null,
       ] as Tuple)
       .mockRejectedValueOnce(new Error('boom'));
     const svc = new ScheduleService(pool);
-    expect((await svc.getScheduleShifts(1)).length).toBe(1);
+    expect(await svc.getScheduleShifts(1)).toEqual([
+      expect.objectContaining({
+        id: 1,
+        date: '2026-08-06',
+        assignedStaff: 2,
+        assignments: [
+          { id: 51, shiftId: 1, userId: 8, userName: 'Grace Hopper', shiftDate: '2026-08-06', status: 'confirmed' },
+          { id: 50, shiftId: 1, userId: 7, userName: 'Ada Lovelace', shiftDate: '2026-08-06', status: 'pending' },
+        ],
+      }),
+      expect.objectContaining({ id: 2, assignedStaff: 0, assignments: [] }),
+    ]);
     await expect(svc.getScheduleShifts(1)).rejects.toThrow(/boom/);
   });
 });
@@ -408,7 +423,7 @@ describe('ScheduleService convenience helpers', () => {
       .mockResolvedValueOnce([[buildScheduleRow()], null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
     const out = await svc.getScheduleWithShifts(1);
-    expect(out.shifts).toEqual([]);
+    expect(out?.shifts).toEqual([]);
 
     execute.mockRejectedValueOnce(new Error('boom'));
     await expect(svc.getScheduleWithShifts(1)).rejects.toThrow(/boom/);

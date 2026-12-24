@@ -117,7 +117,6 @@ export interface ApprovalStep {
 export interface ApprovalWorkflow {
   id: number;
   changeType: string;
-  requireAll: boolean;
   description: string | null;
   steps: ApprovalStep[];
   createdAt: Date;
@@ -126,7 +125,6 @@ export interface ApprovalWorkflow {
 
 export interface CreateApprovalWorkflowRequest {
   changeType: string;
-  requireAll?: boolean;
   description?: string;
   steps: Array<{
     stepOrder: number;
@@ -228,8 +226,6 @@ export interface Skill {
 export interface Schedule extends SharedSchedule {
   /** Server-only: the owning department's org unit, used for approval routing. */
   departmentOrgUnitId?: number | null;
-  /** Populated by the with-shifts endpoint. */
-  shifts?: Shift[];
 }
 
 export interface CreateScheduleRequest {
@@ -389,58 +385,13 @@ export interface UpdateResponsibilityRuleRequest {
   isActive?: boolean;
 }
 
-// ============================================================================
-// CHANGE REQUEST TYPES
-// ============================================================================
-
-export type ChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'applied' | 'cancelled';
-
-export interface ChangeRequest {
-  id: number;
-  changeType: string;
-  proposerUserId: number;
-  targetEntityType: string;
-  targetEntityId: number | null;
-  proposedPayload: Record<string, unknown>;
-  justification: string | null;
-  status: ChangeRequestStatus;
-  approverUserId: number | null;
-  approvedAt: string | null;
-  rejectedAt: string | null;
-  rejectionReason: string | null;
-  appliedAt: string | null;
-  /** When applied, the action is attributed to this user (the authority holder). */
-  onBehalfOfUserId: number | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CreateChangeRequestInput {
-  changeType: string;
-  targetEntityType: string;
-  targetEntityId?: number | null;
-  proposedPayload: Record<string, unknown>;
-  justification?: string | null;
-}
-
-export interface ChangeRequestFilters {
-  proposerUserId?: number;
-  approverUserId?: number;
-  status?: ChangeRequestStatus;
-  changeType?: string;
-  targetEntityType?: string;
-  limit?: number;
-  offset?: number;
-}
-
 export type PendingApprovalStatus = 'pending' | 'approved' | 'rejected' | 'escalated' | 'skipped';
 
 /** Which entity table a `pending_approvals` row is deciding on. Exactly one of the four *Id fields is set. */
-export type PendingApprovalEntityType = 'change_request' | 'time_off_request' | 'employee_loan' | 'shift_swap_request' | 'policy_exception';
+export type PendingApprovalEntityType = 'time_off_request' | 'employee_loan' | 'shift_swap_request' | 'policy_exception';
 
 export interface PendingApproval {
   id: number;
-  changeRequestId: number | null;
   timeOffRequestId: number | null;
   employeeLoanId: number | null;
   shiftSwapRequestId: number | null;
@@ -515,7 +466,7 @@ export interface SystemSetting {
  * WHY THIS EXISTS: these arrays were typed `any[]`, so `undefined` flowed into
  * a query without complaint. mysql2 rejects that at execution time with
  * ER_WRONG_ARGUMENTS — a 500 rather than a compile error — which is the same
- * failure the audit-log, change-request and notification listings returned in
+ * failure the audit-log and notification listings returned in
  * every deployment until the real-MySQL sweep found them. Naming the accepted
  * types moves that class of mistake to the compiler.
  *

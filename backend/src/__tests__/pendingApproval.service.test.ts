@@ -8,9 +8,8 @@
  * entity types and synthesize changeType / proposedPayload / proposer /
  * justification from the type-specific joined columns.
  *
- * Every mapRow branch is exercised: all four entity types, JSON payloads
- * arriving as string vs. object vs. malformed string, changeType fallbacks,
- * and the null-coalescing chains for proposer and justification.
+ * Every mapRow branch is exercised: all four entity types and the
+ * null-coalescing chains for proposer and justification.
  */
 
 import { PendingApprovalService } from '../services/PendingApprovalService';
@@ -24,7 +23,6 @@ const makePool = () => {
 // columns are added per test.
 const baseRow = {
   id: 11,
-  change_request_id: null,
   time_off_request_id: null,
   employee_loan_id: null,
   shift_swap_request_id: null,
@@ -65,69 +63,6 @@ describe('PendingApprovalService.listForUser', () => {
     const [sql, params] = execute.mock.calls[0];
     expect(params).toEqual([7, 7, 'pending']);
     expect(sql).toContain('pa.status = ?');
-  });
-
-  it('maps a change-request row, parsing a JSON-string payload', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{
-      ...baseRow,
-      change_request_id: 5,
-      cr_change_type: 'Policy.Update',
-      cr_proposed_payload: '{"a":1}',
-      cr_justification: 'because',
-      cr_proposer_user_id: 3,
-    }]]);
-
-    const [item] = await new PendingApprovalService(pool).listForUser(7);
-
-    expect(item.targetEntityType).toBe('change_request');
-    expect(item.targetEntityId).toBe(5);
-    expect(item.changeType).toBe('Policy.Update');
-    expect(item.proposedPayload).toEqual({ a: 1 });
-    expect(item.justification).toBe('because');
-    expect(item.proposerUserId).toBe(3);
-  });
-
-  it('keeps an already-parsed change-request payload object as-is', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{
-      ...baseRow,
-      change_request_id: 5,
-      cr_change_type: 'Policy.Update',
-      cr_proposed_payload: { b: 2 },
-      cr_proposer_user_id: 3,
-    }]]);
-
-    const [item] = await new PendingApprovalService(pool).listForUser(7);
-    expect(item.proposedPayload).toEqual({ b: 2 });
-  });
-
-  it('falls back to an empty payload when the JSON string is malformed', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{
-      ...baseRow,
-      change_request_id: 5,
-      cr_change_type: 'Policy.Update',
-      cr_proposed_payload: '{not json',
-      cr_proposer_user_id: 3,
-    }]]);
-
-    const [item] = await new PendingApprovalService(pool).listForUser(7);
-    expect(item.proposedPayload).toEqual({});
-  });
-
-  it('falls back to an empty payload when the payload column is null', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{
-      ...baseRow,
-      change_request_id: 5,
-      cr_change_type: 'Policy.Update',
-      cr_proposed_payload: null,
-      cr_proposer_user_id: 3,
-    }]]);
-
-    const [item] = await new PendingApprovalService(pool).listForUser(7);
-    expect(item.proposedPayload).toEqual({});
   });
 
   it('maps a time-off row with the synthetic TimeOff.Request change type', async () => {
@@ -206,7 +141,7 @@ describe('PendingApprovalService.listForUser', () => {
   it('degrades safely on a row with no entity id at all (defensive fall-through)', async () => {
     // Exactly one *_id column is set per row by construction, but the mapper
     // must not crash if a corrupt row slips through: it falls through to the
-    // last branch (policy exception, the fifth and final entity kind) with a
+    // last branch (policy exception, the last entity kind) with a
     // null target id and null assignee.
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[{ ...baseRow, assigned_to_user_id: null }]]);

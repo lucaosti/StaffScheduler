@@ -44,7 +44,7 @@ import { spawn } from 'child_process';
 import { join } from 'path';
 import { config } from '../config';
 import logger from '../config/logger';
-import { coverageShortfalls, findOverCommitments, minRestHoursFor } from './constraintValidator';
+import { coverageShortfalls, dailyBudgetHours, findOverCommitments, minRestHoursFor } from './constraintValidator';
 // The overnight-aware time arithmetic these engines share. It used to be four
 // private helpers here and equivalent copies in constraintValidator, kept in
 // step by a comment — see ./shiftTime for why that was not good enough.
@@ -732,16 +732,12 @@ export class ScheduleOptimizer {
       if (required !== undefined && held !== undefined && held < required) return false;
     }
 
-    // 5. Daily hours cap — guard against assigning more hours than a single
-    //    workday budget (max_hours_per_week / 5, floored at 8h).
-    // Contract cap when present; otherwise the historical derived formula.
-    // Kept in lock-step with constraintValidator, which is the authority.
-    const dailyBudget = emp.max_hours_per_day ?? Math.max(8, emp.max_hours_per_week / 5);
+    // 5. Daily hours cap, from the contract in force on the shift's date.
     // Exact minutes: three 2h40 shifts are 8h, which per-shift rounded hours
     // read as 8.1h and refused (#834).
     const dailyKey = `${emp.id}|${shift.date}`;
     const minutesAlreadyToday = dailyMinutesMap.get(dailyKey) ?? 0;
-    if (exceedsHours(minutesAlreadyToday + shiftMinutes(shift), dailyBudget)) {
+    if (exceedsHours(minutesAlreadyToday + shiftMinutes(shift), dailyBudgetHours(emp, shift.date))) {
       return false;
     }
 

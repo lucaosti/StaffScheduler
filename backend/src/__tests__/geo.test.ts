@@ -4,7 +4,7 @@
 
 export {};
 
-import { isPointInPolygon, isPointInAnyPolygon, GeoPoint } from '../utils/geo';
+import { isPointInPolygon, GeoPoint } from '../utils/geo';
 
 // A 1-degree square, roughly centered on the equator/prime-meridian corner —
 // values chosen for readable test data, not real-world coordinates.
@@ -49,26 +49,5 @@ describe('isPointInPolygon', () => {
     expect(isPointInPolygon({ lat: 1.5, lng: 1.5 }, lShape)).toBe(false);
     // Inside the leg of the L.
     expect(isPointInPolygon({ lat: 0.5, lng: 1.5 }, lShape)).toBe(true);
-  });
-});
-
-describe('isPointInAnyPolygon', () => {
-  const other: GeoPoint[] = [
-    { lat: 10, lng: 10 },
-    { lat: 10, lng: 11 },
-    { lat: 11, lng: 11 },
-    { lat: 11, lng: 10 },
-  ];
-
-  it('is true when the point is inside at least one polygon', () => {
-    expect(isPointInAnyPolygon({ lat: 10.5, lng: 10.5 }, [square, other])).toBe(true);
-  });
-
-  it('is false when the point is inside none of the polygons', () => {
-    expect(isPointInAnyPolygon({ lat: 50, lng: 50 }, [square, other])).toBe(false);
-  });
-
-  it('is false for an empty polygon list', () => {
-    expect(isPointInAnyPolygon({ lat: 0.5, lng: 0.5 }, [])).toBe(false);
   });
 });

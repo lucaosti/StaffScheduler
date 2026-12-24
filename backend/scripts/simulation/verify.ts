@@ -153,12 +153,6 @@ export async function verifyLedger(world: World, ledger: Ledger): Promise<void> 
     check(world, ok, `policy exception #${id}`, `status ${r?.status}`, `expected ${expected}, stored ${r?.status ?? 'nothing'}`);
   }
 
-  for (const [id, expected] of ledger.changeRequests) {
-    const [r] = await rows(pool, 'SELECT status, applied_at FROM change_requests WHERE id = ?', [id]);
-    const ok = !!r && (expected === 'pending' || r.status === expected) && (expected !== 'applied' || r.applied_at !== null);
-    check(world, ok, `change request #${id}`, `status ${r?.status}`, `expected ${expected}, stored ${JSON.stringify(r ?? null)}`);
-  }
-
   for (const [id, active] of ledger.delegations) {
     const [r] = await rows(pool, 'SELECT is_active FROM delegations WHERE id = ?', [id]);
     const ok = !!r && Boolean(r.is_active) === active;
