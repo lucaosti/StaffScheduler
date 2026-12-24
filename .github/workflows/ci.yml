@@ -381,6 +381,10 @@ jobs:
           # Lets a spec sign in under its own address, see apiLogin in
           # frontend/e2e/helpers.ts.
           TRUST_PROXY_HOPS: 1
+          # Every spec shares a few accounts and the sessions saved at the start,
+          # so one person sends far more requests, and for longer, than in use.
+          RATE_LIMIT_MAX_REQUESTS: 5000
+          JWT_EXPIRES_IN: 2h
           # An identity provider sends the browser back to this origin, and its
           # client secret is stored encrypted with this key (sso.spec.ts).
           CORS_ORIGIN: http://127.0.0.1:3000
@@ -461,6 +465,7 @@ jobs:
           # one runner sends the requests of every person in them.
           TRUST_PROXY_HOPS: 2
           RATE_LIMIT_MAX_REQUESTS: 5000
+          JWT_EXPIRES_IN: 2h # the specs share the sessions saved at the start
           SSO_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: ./scripts/demo.sh up
 
