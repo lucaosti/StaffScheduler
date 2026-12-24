@@ -50,6 +50,16 @@ describe('validateParams', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('returns 400 VALIDATION_ERROR for an id no INT column can hold', async () => {
+    expect((await request(makeApp()).get('/2147483647')).status).toBe(200);
+    expect((await request(makeApp()).get('/2147483648')).status).toBe(400);
+  });
+
+  it('returns 400 VALIDATION_ERROR for an id that is not written in digits', async () => {
+    expect((await request(makeApp()).get('/1e3')).status).toBe(400);
+    expect((await request(makeApp()).get('/%207')).status).toBe(400);
+  });
+
   it('returns 400 VALIDATION_ERROR for zero', async () => {
     const res = await request(makeApp()).get('/0');
     expect(res.status).toBe(400);
@@ -80,6 +90,15 @@ describe('validateBody', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.data.email).toBe('test@example.com');
+  });
+
+  it('takes either a password or an invitation, never both or neither', async () => {
+    const person = { email: 'test@example.com', firstName: 'Alice', lastName: 'Smith' };
+    const status = async (extra: object) => (await request(makeApp()).post('/').send({ ...person, ...extra })).status;
+    expect(await status({ sendInvitation: true })).toBe(200);
+    expect(await status({ password: 'secret123', sendInvitation: false })).toBe(200);
+    expect(await status({ password: 'secret123', sendInvitation: true })).toBe(400);
+    expect(await status({})).toBe(400);
   });
 
   it('returns 400 VALIDATION_ERROR with field details when email is missing', async () => {

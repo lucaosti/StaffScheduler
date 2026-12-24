@@ -28,7 +28,7 @@ const makePool = () => {
 
 const wfRow = {
   id: 10,
-  change_type: 'Leave.Request',
+  change_type: 'TimeOff.Request',
   description: null,
   created_at: new Date(),
   updated_at: new Date(),
@@ -62,7 +62,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[{ user_id: 7 }, { user_id: 8 }, { user_id: 9 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Leave.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
     expect(result.approverUserId).toBe(7);
   });
 
@@ -74,7 +74,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Leave.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
     expect(result.approverUserId).toBeNull();
   });
 
@@ -85,7 +85,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     // resolveResponsibleUsers should NOT be called
 
     const svc = new ApproverResolutionService(pool);
-    const result = await svc.resolveFirstStep('Leave.Request', { actorUserId: 3 });
+    const result = await svc.resolveFirstStep('TimeOff.Request', { actorUserId: 3 });
 
     // step has no permission_code → approverUserId null → step returned with null approver
     expect(result.approverUserId).toBeNull();
@@ -100,7 +100,7 @@ describe('ApproverResolutionService.resolveFirstStep — responsibility_rule sco
     execute.mockResolvedValueOnce([[{ user_id: 7 }], null]);
 
     const svc = new ApproverResolutionService(pool);
-    await svc.resolveFirstStep('Leave.Request', {
+    await svc.resolveFirstStep('TimeOff.Request', {
       actorUserId: 3,
       orgUnitId: 5,
       subjectDepartmentIds: [10, 11],
@@ -238,7 +238,7 @@ describe('ApproverResolutionService.resolveFirstStep — unusable workflow', () 
     execute.mockResolvedValueOnce([[], null]);
 
     const svc = new ApproverResolutionService(pool);
-    await expect(svc.resolveFirstStep('UnknownType', { actorUserId: 1 })).rejects.toThrow(
+    await expect(svc.resolveFirstStep('TimeOff.Request', { actorUserId: 1 })).rejects.toThrow(
       /No approval workflow configured/
     );
   });

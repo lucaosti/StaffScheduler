@@ -87,7 +87,7 @@ describe('GeofenceService.update', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ name: 'Renamed' })], null] as Tuple);
 
-    const updated = await new GeofenceService(pool).update(1, { name: 'Renamed' });
+    const updated = await new GeofenceService(pool).update(10, 1, { name: 'Renamed' });
 
     expect(updated.name).toBe('Renamed');
     expect(execute.mock.calls[0][0]).toContain('name = ?');
@@ -101,7 +101,7 @@ describe('GeofenceService.update', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ polygon: JSON.stringify(polygon) })], null] as Tuple);
 
-    const updated = await new GeofenceService(pool).update(1, { polygon });
+    const updated = await new GeofenceService(pool).update(10, 1, { polygon });
 
     expect(updated.polygon).toEqual(polygon);
     expect(execute.mock.calls[0][0]).toContain('polygon = ?');
@@ -114,11 +114,11 @@ describe('GeofenceService.update', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ is_active: 0 })], null] as Tuple);
 
-    const updated = await new GeofenceService(pool).update(1, { isActive: false });
+    const updated = await new GeofenceService(pool).update(10, 1, { isActive: false });
 
     expect(updated.isActive).toBe(false);
     expect(execute.mock.calls[0][0]).toContain('is_active = ?');
-    expect(execute.mock.calls[0][1]).toEqual([0, 1]);
+    expect(execute.mock.calls[0][1]).toEqual([0, 1, 10]);
   });
 
   it('sets isActive to true when given', async () => {
@@ -127,15 +127,15 @@ describe('GeofenceService.update', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[buildRow({ is_active: 1 })], null] as Tuple);
 
-    await new GeofenceService(pool).update(1, { isActive: true });
-    expect(execute.mock.calls[0][1]).toEqual([1, 1]);
+    await new GeofenceService(pool).update(10, 1, { isActive: true });
+    expect(execute.mock.calls[0][1]).toEqual([1, 1, 10]);
   });
 
   it('throws NotFoundError when no row matches the id', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
 
-    await expect(new GeofenceService(pool).update(999, { name: 'X' })).rejects.toThrow(/not found/i);
+    await expect(new GeofenceService(pool).update(10, 999, { name: 'X' })).rejects.toThrow(/not found/i);
   });
 
   it('throws NotFoundError when the row disappears between the update and the re-read', async () => {
@@ -144,14 +144,14 @@ describe('GeofenceService.update', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple)
       .mockResolvedValueOnce([[], null] as Tuple);
 
-    await expect(new GeofenceService(pool).update(1, { name: 'X' })).rejects.toThrow(/not found/i);
+    await expect(new GeofenceService(pool).update(10, 1, { name: 'X' })).rejects.toThrow(/not found/i);
   });
 
   it('is a no-op re-read when no fields are given', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[buildRow()], null] as Tuple);
 
-    const updated = await new GeofenceService(pool).update(1, {});
+    const updated = await new GeofenceService(pool).update(10, 1, {});
     expect(updated.id).toBe(1);
     expect(execute).toHaveBeenCalledTimes(1); // only the re-read, no UPDATE issued
   });
@@ -162,14 +162,14 @@ describe('GeofenceService.delete', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple);
 
-    await expect(new GeofenceService(pool).delete(1)).resolves.toBe(true);
+    await expect(new GeofenceService(pool).delete(10, 1)).resolves.toBe(true);
   });
 
   it('throws NotFoundError when nothing was deleted', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([{ affectedRows: 0 }, null] as Tuple);
 
-    await expect(new GeofenceService(pool).delete(999)).rejects.toThrow(/not found/i);
+    await expect(new GeofenceService(pool).delete(10, 999)).rejects.toThrow(/not found/i);
   });
 });
 

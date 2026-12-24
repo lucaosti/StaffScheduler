@@ -13,6 +13,7 @@ interface Props {
   employees: Employee[];
   searchTerm: string;
   selectedDepartment: string;
+  canManage: boolean;
   onEdit: (employee: Employee) => void;
   onEditSkills: (employee: Employee) => void;
   onDelete: (id: number | string) => void;
@@ -23,6 +24,7 @@ const EmployeeTable: React.FC<Props> = ({
   employees,
   searchTerm,
   selectedDepartment,
+  canManage,
   onEdit,
   onEditSkills,
   onDelete,
@@ -76,14 +78,16 @@ const EmployeeTable: React.FC<Props> = ({
                 </td>
                 <td>
                   <div className="btn-group btn-group-sm">
-                    <button
-                      className="btn btn-outline-primary"
-                      onClick={() => onEdit(employee)}
-                      title={t('employees.editEmployeeTitle')}
-                      aria-label={t('employees.editEmployeeAriaLabel')}
-                    >
-                      <i className="bi bi-pencil" aria-hidden="true"></i>
-                    </button>
+                    {canManage && (
+                      <button
+                        className="btn btn-outline-primary"
+                        onClick={() => onEdit(employee)}
+                        title={t('employees.editEmployeeTitle')}
+                        aria-label={t('employees.editEmployeeAriaLabel')}
+                      >
+                        <i className="bi bi-pencil" aria-hidden="true"></i>
+                      </button>
+                    )}
                     <button
                       className="btn btn-outline-primary"
                       onClick={() => onEditSkills(employee)}
@@ -92,14 +96,16 @@ const EmployeeTable: React.FC<Props> = ({
                     >
                       <i className="bi bi-award" aria-hidden="true"></i>
                     </button>
-                    <button
-                      className="btn btn-outline-danger"
-                      onClick={() => employee.id !== undefined && onDelete(employee.id)}
-                      title={t('employees.deleteEmployeeTitle')}
-                      aria-label={t('employees.deleteEmployeeAriaLabel')}
-                    >
-                      <i className="bi bi-trash" aria-hidden="true"></i>
-                    </button>
+                    {canManage && (
+                      <button
+                        className="btn btn-outline-danger"
+                        onClick={() => employee.id !== undefined && onDelete(employee.id)}
+                        title={t('employees.deleteEmployeeTitle')}
+                        aria-label={t('employees.deleteEmployeeAriaLabel')}
+                      >
+                        <i className="bi bi-trash" aria-hidden="true"></i>
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -115,10 +121,10 @@ const EmployeeTable: React.FC<Props> = ({
           <p className="text-muted">
             {searchTerm || selectedDepartment
               ? t('employees.tryAdjustingFilters')
-              : t('employees.getStarted')
+              : canManage && t('employees.getStarted')
             }
           </p>
-          {!searchTerm && !selectedDepartment && (
+          {canManage && !searchTerm && !selectedDepartment && (
             <button className="btn btn-primary" onClick={onAddFirst}>
               <i className="bi bi-plus-lg me-2"></i>
               {t('employees.addFirstEmployee')}

@@ -17,7 +17,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { ...currentUser, isActive: true, permissions: require("./helpers/permissions").permissionsForRole(currentUser.role) };
+    req.user = { ...currentUser, isActive: true, ...require('./helpers/permissions').grantsForRole(currentUser.role) };
     next();
   },
   // Enforces the code like the real guard: some routes now carry their gate as
@@ -1085,38 +1085,28 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(200);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
     res = await request(app()).get('/api/departments');
     expect(res.status).toBe(200);
 
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).get('/api/departments');
     expect(res.status).toBe(500);
   });
 
-  it('GET /:id 200/404/403/500', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
+  it('GET /:id 200/404/500', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 1 });
+      .mockResolvedValue([{ id: 1 }]);
     let res = await request(app()).get('/api/departments/1');
     expect(res.status).toBe(200);
 
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     res = await request(app()).get('/api/departments/1');
     expect(res.status).toBe(404);
 
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
-    res = await request(app()).get('/api/departments/1');
-    expect(res.status).toBe(403);
-
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).get('/api/departments/1');
@@ -1166,15 +1156,15 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(200);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).put('/api/departments/1').send({});
     expect(res.status).toBe(403);
 
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 1, managerId: 5 }]);
+      .mockResolvedValue({ id: 1, managerId: 5 });
     (DepartmentService.prototype.updateDepartment as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ id: 1 });
@@ -1228,22 +1218,22 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(500);
   });
 
-  it('POST /:id/users 403/200/400/404/500', async () => {
+  it('POST /:id/users 403/200/404/500', async () => {
     currentUser = { id: 5, role: 'employee', email: 'e@x' };
     let res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
     expect(res.status).toBe(403);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
     expect(res.status).toBe(403);
 
     currentUser = { id: 1, role: 'admin', email: 'a@x' };
     (UserService.prototype.getUserById as jest.Mock) = jest.fn().mockResolvedValue(null);
     res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
 
     (UserService.prototype.getUserById as jest.Mock) = jest.fn().mockResolvedValue({ id: 9 });
     (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);
@@ -1272,9 +1262,9 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(403);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).delete('/api/departments/1/users/2');
     expect(res.status).toBe(403);
 
@@ -1292,21 +1282,19 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(500);
   });
 
-  it('GET /:id/stats 200/403/500', async () => {
+  it('GET /:id/stats 200/404/500', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1 }]);
     (DepartmentService.prototype.getDepartmentStatsByDepartment as jest.Mock) = jest
       .fn()
       .mockResolvedValue({});
     let res = await request(app()).get('/api/departments/1/stats');
     expect(res.status).toBe(200);
 
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     res = await request(app()).get('/api/departments/1/stats');
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
 
-    currentUser = { id: 1, role: 'admin', email: 'a@x' };
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1 }]);
     (DepartmentService.prototype.getDepartmentStatsByDepartment as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
@@ -1932,7 +1920,7 @@ describe('bulk-import router (extended)', () => {
       .mockResolvedValue({ inserted: 2, errors: [] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
@@ -1940,27 +1928,30 @@ describe('bulk-import router (extended)', () => {
   it('POST /employees 400 with a body that fails schema validation', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x' });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4 });
     expect(res.status).toBe(400);
   });
 
   it('POST /employees 400 when the import itself reports row errors', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app())
       .post('/api/import/employees')
-      .send({ csv: 'x', defaultPassword: 'Pass123!' });
+      .send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(400);
-    expect(res.body.success).toBe(false);
+    expect(res.body).toEqual({
+      success: false,
+      error: { code: 'IMPORT_INVALID', message: 'Some rows cannot be imported', details: [{ row: 1, message: 'bad' }] },
+    });
   });
 
   it('POST /employees 500 on throw', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(500);
   });
 
@@ -1968,7 +1959,7 @@ describe('bulk-import router (extended)', () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new ForbiddenError('You cannot assign a role with permissions you do not hold'));
-    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', defaultPassword: 'Pass123!' });
+    const res = await request(app()).post('/api/import/employees').send({ csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
@@ -1990,9 +1981,10 @@ describe('bulk-import router (extended)', () => {
   it('POST /shifts 400 with errors', async () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
     expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: 'IMPORT_INVALID', details: [{ row: 1, message: 'bad' }] });
   });
 
   it('POST /shifts 500 on throw', async () => {
@@ -2004,15 +1996,18 @@ describe('bulk-import router (extended)', () => {
   });
 
   // #895: IMPORT_FAILED used to carry the raw message of whatever was thrown.
-  it.each(['employees', 'shifts'] as const)(
+  it.each([
+    ['employees', { csv: 'x', orgUnitId: 4, defaultPassword: 'Pass123!' }],
+    ['shifts', { csv: 'x' }],
+  ])(
     'POST /%s renders an unexpected fault as the generic 500, without the driver text',
-    async (kind) => {
+    async (kind, body) => {
       const fault = Object.assign(new Error("Unknown column 'x' in 'field list'"), { code: 'ER_BAD_FIELD_ERROR' });
       (BulkImportService.prototype.importEmployees as jest.Mock) = jest.fn().mockRejectedValue(fault);
       (BulkImportService.prototype.importShifts as jest.Mock) = jest.fn().mockRejectedValue(fault);
       const res = await request(app())
         .post(`/api/import/${kind}`)
-        .send({ csv: 'x', defaultPassword: 'Pass123!' });
+        .send(body);
       expect(res.status).toBe(500);
       expect(res.body.error).toEqual({ code: 'INTERNAL_ERROR', message: 'An internal error occurred' });
     }
@@ -2118,7 +2113,7 @@ describe('directory router (extended)', () => {
     const weakPassword = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'pw' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'pw' });
     expect(weakPassword.status).toBe(400);
 
     (UserDirectoryService.prototype.importVcf as jest.Mock) = jest
@@ -2127,7 +2122,7 @@ describe('directory router (extended)', () => {
     const ok = await request(app())
       .post('/api/directory/import-vcard')
       .set('Content-Type', 'application/json')
-      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', defaultPassword: 'initial-password-1' });
+      .send({ vcf: 'BEGIN:VCARD\nEND:VCARD', orgUnitId: 4, defaultPassword: 'initial-password-1' });
     expect(ok.status).toBe(200);
   });
 

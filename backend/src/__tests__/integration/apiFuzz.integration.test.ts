@@ -200,6 +200,7 @@ const COLLECTION_TABLES: Record<string, string> = {
   '/approval-workflows': 'approval_workflows',
   '/assignments': 'shift_assignments',
   '/attendance': 'attendance_records',
+  '/attendance/periods': 'attendance_periods',
   '/audit-logs': 'audit_logs',
   '/auth/sso': 'sso_providers',
   '/calendar/department': 'departments',
@@ -363,9 +364,9 @@ const pathValue = (o: Operation, p: Param, fx: Fixtures, rng: Rng, chosen: Recor
   }
   if (o.path.startsWith('/settings/category')) return (fromStrings('setting') ?? 'general/x').split('/')[0];
   if (o.path.startsWith('/policies/presets')) return fromStrings('preset') ?? 'eu-wtd';
-  if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'scheduling';
+  if (o.path.startsWith('/modules') && p.name === 'code') return fromStrings('module') ?? 'on_call';
   if (p.name === 'org') return fromStrings('organization') ?? 'Demo Org';
-  if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'shift_swap';
+  if (p.name === 'type' || p.name === 'changeType') return fromStrings('changeType') ?? 'ShiftSwap.Request';
   if (o.path.startsWith('/directory') && p.name === 'key') return fromStrings('fieldKey') ?? 'badge';
   const s = deref(p.schema);
   if (Array.isArray(s.enum)) return String(rng.pick(s.enum));
@@ -431,7 +432,7 @@ const buildCase = (o: Operation, actor: Actor, cls: CaseClass, iteration: number
   let verdict: Case['verdict'] = 'valid';
   for (const p of pathParams.filter(isIntegerParam)) {
     const v = pathValues[p.name];
-    if (!/^[1-9]\d*$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) {
+    if (!/^[1-9]\d*$/.test(v) || Number(v) > 2_147_483_647) {
       verdict = 'invalid';
       reasons.push(`path ${p.name}`);
     }
@@ -843,12 +844,6 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
  * read only once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
-  // #900: expiry strings reach a DATETIME column unconverted (500 on an ISO timestamp).
-  // POST /delegations no longer reaches the insert at the default seed: the
-  // delegation-scope checks (#814) refuse the generated request first. The
-  // defect is still there for a request that passes them, so #900 stays open.
-  'POST /roles/bulk-assign | 5xx | 500': 900,
-  'POST /roles/users/{userId} | 5xx | 500': 900,
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
   'DELETE /assignments/{id} | undocumented-status | 400': 903,
   'DELETE /calendar/tokens/{id} | undocumented-status | 400': 903,
@@ -869,7 +864,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /policies/{id} | undocumented-status | 404': 903,
   'DELETE /responsibility-rules/{id} | undocumented-status | 400': 903,
   'DELETE /roles/users/{userId}/{roleId} | undocumented-status | 400': 903,
-  'DELETE /schedules/{id} | undocumented-status | 409': 903,
+  'DELETE /schedules/{id} | undocumented-status | 400': 903,
   'DELETE /shifts/{id} | undocumented-status | 400': 903,
   'DELETE /shifts/templates/{id} | undocumented-status | 400': 903,
   'DELETE /skills/{id} | undocumented-status | 400': 903,
@@ -900,11 +895,9 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /cost-plans/{id} | undocumented-status | 400': 903,
   'GET /departments | undocumented-status | 400': 903,
   'GET /departments/{id} | undocumented-status | 400': 903,
-  'GET /departments/{id} | undocumented-status | 403': 903,
   'GET /departments/{id}/geofences | undocumented-status | 400': 903,
   'GET /departments/{id}/kiosks | undocumented-status | 400': 903,
   'GET /departments/{id}/stats | undocumented-status | 400': 903,
-  'GET /departments/{id}/stats | undocumented-status | 403': 903,
   'GET /directory/users/{id}/vcard | undocumented-status | 403': 903,
   'GET /directory/vcard.vcf | undocumented-status | 400': 903,
   'GET /employee-pairings | undocumented-status | 400': 903,
@@ -966,7 +959,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'GET /shifts/department/{departmentId} | undocumented-status | 400': 903,
   'GET /shifts/schedule/{scheduleId} | undocumented-status | 400': 903,
   'GET /shifts/templates/{id} | undocumented-status | 400': 903,
-  'GET /skill-gap | undocumented-status | 403': 903,
   'GET /skills/{id} | undocumented-status | 400': 903,
   'GET /sso/providers/{id} | undocumented-status | 400': 903,
   'GET /time-off | undocumented-status | 400': 903,
@@ -982,8 +974,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PATCH /assignments/{id}/decline | undocumented-status | 400': 903,
   'PATCH /assignments/{id}/decline | undocumented-status | 403': 903,
   'PATCH /schedules/{id}/archive | undocumented-status | 400': 903,
-  'PATCH /schedules/{id}/archive | undocumented-status | 409': 903,
-  'PATCH /schedules/{id}/publish | undocumented-status | 409': 903,
   'POST /approval-workflows | undocumented-status | 400': 903,
   'POST /approval-workflows | undocumented-status | 409': 903,
   'POST /assignments | undocumented-status | 404': 903,
@@ -1006,8 +996,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /departments/{id}/users | undocumented-status | 400': 903,
   'POST /directory/import-vcard/preview | undocumented-status | 400': 903,
   'POST /employees/{id}/skills | undocumented-status | 400': 903,
-  'POST /import/employees | undocumented-status | 400': 903,
-  'POST /import/shifts | undocumented-status | 400': 903,
   'POST /integrations/payroll/export | undocumented-status | 400': 903,
   'POST /integrations/payroll/export | undocumented-status | 403': 903,
   'POST /on-call/periods | undocumented-status | 400': 903,
@@ -1020,11 +1008,9 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /org/loans/{id}/cancel | undocumented-status | 403': 903,
   'POST /org/loans/{id}/reject | undocumented-status | 409': 903,
   'POST /org/units | undocumented-status | 400': 903,
-  'POST /org/units | undocumented-status | 404': 903,
   'POST /org/units/{id}/members | undocumented-status | 201': 903,
   'POST /policies | undocumented-status | 400': 903,
   'POST /policies/exceptions | undocumented-status | 400': 903,
-  'POST /policies/exceptions | undocumented-status | 404': 903,
   'POST /policies/exceptions/{id}/approve | undocumented-status | 409': 903,
   'POST /policies/exceptions/{id}/cancel | undocumented-status | 403': 903,
   'POST /policies/exceptions/{id}/cancel | undocumented-status | 409': 903,
@@ -1042,10 +1028,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'POST /shift-swap/{id}/decline | undocumented-status | 409': 903,
   'POST /shift-swap/open/{id}/cancel | undocumented-status | 400': 903,
   'POST /shifts/templates | undocumented-status | 400': 903,
-  'POST /time-off/{id}/approve | undocumented-status | 400': 903,
   'POST /time-off/{id}/cancel | undocumented-status | 403': 903,
-  'POST /time-off/{id}/reject | undocumented-status | 400': 903,
-  'POST /time-off/{id}/reject | undocumented-status | 409': 903,
   'POST /users | undocumented-status | 403': 903,
   'PUT /departments/{id} | undocumented-status | 400': 903,
   'PUT /departments/{id}/geofences/{geofenceId} | undocumented-status | 400': 903,
@@ -1055,7 +1038,6 @@ const KNOWN_FAILURES: Record<string, number> = {
   'PUT /org/units/{id} | undocumented-status | 400': 903,
   'PUT /policies/{id} | undocumented-status | 400': 903,
   'PUT /preferences/me | undocumented-status | 400': 903,
-  'PUT /schedules/{id} | undocumented-status | 409': 903,
   'PUT /settings/currency | undocumented-status | 400': 903,
   'PUT /users/{id} | undocumented-status | 400': 903,
   // #903, 2xx without `data`: success responses that carry no `data` field.
@@ -1087,32 +1069,12 @@ const KNOWN_FAILURES: Record<string, number> = {
   // #903, response-schema mismatches: the documented response schema does not describe the response.
   'GET /audit-logs | response-schema | 200': 903,
   'GET /auth/verify | response-schema | 200': 903,
-  'GET /departments | response-schema | 200': 903,
   'GET /org/units/{id} | response-schema | 200': 903,
   'GET /responsibility-rules/matrix | response-schema | 200': 903,
   'GET /users | response-schema | 200': 903,
   'POST /assignments | response-schema | 201': 903,
-  // #935: integer/decimal overflow reaches the database and returns 500.
-  'POST /departments/{id}/kiosks | 5xx | 500': 935,
-  'POST /org/units/{id}/members | 5xx | 500': 935,
-  'PUT /preferences/{userId} | 5xx | 500': 935,
-  // #936: impossible calendar dates (2031-02-29, 0000-00-00) reach the database and return 500.
-  'POST /integrations/payroll/export | 5xx | 500': 936,
-  'POST /time-off | 5xx | 500': 936,
-  // #939: unvalidated id path parameters, schemas looser than their handlers, wrong status for a missing referenced row.
-  'GET /assignments/shift/{shiftId} | malformed-accepted | 200': 939,
-  'GET /directory/vcard.vcf | valid-rejected | 400': 939,
-  'GET /employees/department/{departmentId} | malformed-accepted | 200': 939,
-  'GET /on-call/periods/{id}/assignments | malformed-accepted | 200': 939,
-  'GET /org/manager-chain/{userId} | malformed-accepted | 200': 939,
-  'GET /reports/hours-worked | valid-rejected | 400': 939,
-  'POST /import/employees | valid-rejected | 400': 939,
-  'POST /import/shifts | valid-rejected | 400': 939,
-  'PUT /directory/users/{id}/fields | valid-rejected | 400': 939,
   // #940: errors outside the JSON envelope (calendar 401 as text/plain, import errors without error.code).
   'GET /calendar/aggregate.ics | error-not-json | 401': 940,
   'GET /calendar/department/{id}.ics | error-not-json | 401': 940,
   'GET /calendar/feed.ics | error-not-json | 401': 940,
-  'POST /import/employees | error-envelope | 400': 940,
-  'POST /import/shifts | error-envelope | 400': 940,
 };

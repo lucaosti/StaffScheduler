@@ -20,6 +20,7 @@ import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import bcrypt from 'bcrypt';
 import { config } from '../config';
+import { InvitationLink, PasswordTokenService, unusablePassword } from './PasswordTokenService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
 import { User } from '../types';
@@ -29,9 +30,11 @@ interface ImportRowError {
   message: string;
 }
 
-interface ImportResult {
+export interface ImportResult {
   inserted: number;
   errors: ImportRowError[];
+  /** Links to hand over; empty unless invitations were asked for without email. */
+  invitationLinks?: InvitationLink[];
 }
 
 interface EmployeeRow {
@@ -208,7 +211,11 @@ export const mapShiftRows = (rows: string[][]): { rows: ShiftRow[]; errors: Impo
 export class BulkImportService {
   constructor(private pool: Pool) {}
 
-  async importEmployees(csv: string, defaultPassword: string, actor: User): Promise<ImportResult> {
+  /**
+   * Everyone imported belongs to `orgUnitId`. Without a `defaultPassword` they
+   * are invited to choose their own.
+   */
+  async importEmployees(csv: string, orgUnitId: number, defaultPassword: string | undefined, actor: User): Promise<ImportResult> {
     const parsed = parseCsv(csv);
     const { rows, errors } = mapEmployeeRows(parsed);
     if (errors.length > 0) return { inserted: 0, errors };
@@ -220,7 +227,9 @@ export class BulkImportService {
     return usingConnection(this.pool, async (conn) => {
       try {
         await conn.beginTransaction();
-        const passwordHash = await bcrypt.hash(defaultPassword, config.security.bcryptRounds);
+        const passwordHash = await bcrypt.hash(defaultPassword ?? unusablePassword(), config.security.bcryptRounds);
+        const invitations = new PasswordTokenService(this.pool);
+        const invitationLinks: InvitationLink[] = [];
         let inserted = 0;
         for (let i = 0; i < rows.length; i++) {
           const r = rows[i];
@@ -265,10 +274,18 @@ export class BulkImportService {
             `INSERT IGNORE INTO user_roles (user_id, role_id, scope_org_unit_id) VALUES (?, ?, NULL)`,
             [userRes.insertId, roleId]
           );
+          await conn.execute(
+            'INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)',
+            [userRes.insertId, orgUnitId]
+          );
+          if (defaultPassword === undefined) {
+            const link = await invitations.invite(userRes.insertId, conn);
+            if (link) invitationLinks.push({ email: r.email, link });
+          }
           inserted++;
         }
         await conn.commit();
-        return { inserted, errors: [] };
+        return { inserted, errors: [], invitationLinks };
       } catch (err) {
         await conn.rollback();
         throw err;

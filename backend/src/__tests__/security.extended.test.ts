@@ -28,16 +28,19 @@ let currentUser: {
   id: number;
   role: Role;
   email: string;
-  allowedOrgUnitIds?: number[] | null;
-} = { id: 1, role: 'admin', email: 'admin@example', allowedOrgUnitIds: null };
+  orgUnitIds: number[] | null;
+} = { id: 1, role: 'admin', email: 'admin@example', orgUnitIds: null };
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    const { permissionsForRole } = require('./helpers/permissions');
+    const { permissionsForRole, scopesOf } = require('./helpers/permissions');
+    const { orgUnitIds, ...user } = currentUser;
+    const permissions = permissionsForRole(user.role);
     req.user = {
-      ...currentUser,
+      ...user,
       isActive: true,
-      permissions: permissionsForRole(currentUser.role),
+      permissions,
+      permissionScopes: scopesOf(permissions, orgUnitIds),
     };
     next();
   },
@@ -101,7 +104,7 @@ const directoryApp = (): express.Express => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const resetUser = (overrides: Partial<typeof currentUser> = {}): void => {
-  currentUser = { id: 1, role: 'admin', email: 'admin@example', allowedOrgUnitIds: null, ...overrides };
+  currentUser = { id: 1, role: 'admin', email: 'admin@example', orgUnitIds: null, ...overrides };
 };
 
 beforeEach(() => {
@@ -276,7 +279,7 @@ describe('IDOR: assignments GET /user/:userId', () => {
 
 describe('IDOR: schedule GET /:id org-unit scope', () => {
   it('scoped user accessing schedule within scope returns 200', async () => {
-    resetUser({ id: 3, role: 'manager', allowedOrgUnitIds: [10, 11] });
+    resetUser({ id: 3, role: 'manager', orgUnitIds: [10, 11] });
     policy.row(null, [10]);
     (ScheduleService.prototype.getScheduleById as jest.Mock).mockResolvedValue({
       id: 1,
@@ -287,7 +290,7 @@ describe('IDOR: schedule GET /:id org-unit scope', () => {
   });
 
   it('scoped user accessing schedule outside scope returns 404, as a missing one would', async () => {
-    resetUser({ id: 3, role: 'manager', allowedOrgUnitIds: [10, 11] });
+    resetUser({ id: 3, role: 'manager', orgUnitIds: [10, 11] });
     policy.row(null, [99]);
     (ScheduleService.prototype.getScheduleById as jest.Mock).mockResolvedValue({
       id: 1,
@@ -298,8 +301,8 @@ describe('IDOR: schedule GET /:id org-unit scope', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('unscoped user with null allowedOrgUnitIds can access any schedule returns 200', async () => {
-    resetUser({ id: 1, role: 'admin', allowedOrgUnitIds: null });
+  it('unscoped user can access any schedule returns 200', async () => {
+    resetUser({ id: 1, role: 'admin', orgUnitIds: null });
     (ScheduleService.prototype.getScheduleById as jest.Mock).mockResolvedValue({
       id: 1,
       departmentOrgUnitId: 99,
@@ -315,7 +318,7 @@ describe('IDOR: schedule GET /:id org-unit scope', () => {
 
 describe('IDOR: schedule GET /:id/shifts org-unit scope', () => {
   it('scoped user accessing shifts of schedule outside scope returns 404', async () => {
-    resetUser({ id: 3, role: 'manager', allowedOrgUnitIds: [10] });
+    resetUser({ id: 3, role: 'manager', orgUnitIds: [10] });
     policy.row(null, [55]);
     (ScheduleService.prototype.getScheduleWithShifts as jest.Mock).mockResolvedValue({
       id: 1,
@@ -328,7 +331,7 @@ describe('IDOR: schedule GET /:id/shifts org-unit scope', () => {
   });
 
   it('scoped user accessing shifts of schedule within scope returns 200', async () => {
-    resetUser({ id: 3, role: 'manager', allowedOrgUnitIds: [10] });
+    resetUser({ id: 3, role: 'manager', orgUnitIds: [10] });
     policy.row(null, [10]);
     (ScheduleService.prototype.getScheduleWithShifts as jest.Mock).mockResolvedValue({
       id: 1,

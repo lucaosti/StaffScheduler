@@ -26,6 +26,7 @@ import React, { useState } from 'react';
 import { useLocation, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { can } from '../../utils/permissions';
 import { formatCurrency, formatPercentage as fmtPct, formatTime } from '../../utils/format';
 import { useDashboardData, useAttentionItems, useRecentActivity } from '../../hooks/useDashboard';
 import QueryState from '../../components/QueryState';
@@ -56,12 +57,11 @@ const Dashboard: React.FC = () => {
   // Gating follows the permissions the server checks for the action itself,
   // not the matching read permission (#894): a reader offered "Add Employee"
   // or "Generate Schedule" is offered a button the server then refuses.
-  const can = (code: string) => user?.permissions?.includes(code) ?? false;
-  const canCreateShift = can('shift.manage');
-  const canAddEmployee = can('employee.manage');
-  const canGenerateSchedule = can('schedule.optimize');
-  const canViewReports = can('report.read');
-  const canReadAudit = can('audit.read');
+  const canCreateShift = can(user, 'shift.manage');
+  const canAddEmployee = can(user, 'employee.manage');
+  const canGenerateSchedule = can(user, 'schedule.optimize');
+  const canViewReports = can(user, 'report.read');
+  const canReadAudit = can(user, 'audit.read');
   const activityQuery = useRecentActivity(canReadAudit);
   const recentActivity = activityQuery.data ?? [];
   // A 404 from the audit endpoint means the audit module is disabled for this
@@ -187,11 +187,9 @@ const Dashboard: React.FC = () => {
                   </div>
                   <div className="flex-grow-1 ms-3">
                     <h6 className="card-title text-muted mb-1">{t('dashboard.stats.pendingApprovals')}</h6>
-                    {/* The caller's own queue (#894). `stats.pendingApprovals`
-                        is organisation-wide: it read 248 to a manager whose
-                        queue was empty. The attention items carry the count of
-                        what this caller can decide; until they load, a dash
-                        rather than a number that may be wrong. */}
+                    {/* The caller's own queue (#894), from the attention items:
+                        until they load, a dash rather than a number that may
+                        be wrong. */}
                     <h3 className="mb-0">
                       {attention
                         ? attention.pendingApprovalsAging.count

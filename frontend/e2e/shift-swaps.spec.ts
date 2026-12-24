@@ -7,7 +7,8 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { PEDIATRICS, adminPage, dayFromNow, inboxRow, sessionPage } from './helpers';
+import { todayIso } from '../src/utils/format';
+import { PEDIATRICS, adminPage, inboxRow, rowsOf, sessionPage } from './helpers';
 
 const openSwaps = (page: Page) => page.goto('/shift-swaps');
 
@@ -51,7 +52,7 @@ test.describe.serial('shift swaps', () => {
     // after the seeded draft and within the 60 days candidates come from.
     const { project, retry } = test.info();
     const firstDay = 22 + (project.name === 'webkit' ? 8 : 0) + retry * 4;
-    days = [0, 1, 2, 3].map((i) => dayFromNow(firstDay + i));
+    days = [0, 1, 2, 3].map((i) => todayIso(firstDay + i));
 
     const admin = await adminPage(browser);
     const post = async (path: string, data: object): Promise<number> => {
@@ -62,10 +63,7 @@ test.describe.serial('shift swaps', () => {
     const userId = async (page: Page): Promise<number> =>
       (await (await page.request.get('/api/v1/auth/verify')).json()).data.id;
 
-    const departments = (await (await admin.request.get('/api/v1/departments')).json()).data as Array<{
-      id: number;
-      name: string;
-    }>;
+    const departments = await rowsOf<{ id: number; name: string }>(admin, 'departments');
     const departmentId = departments.find((d) => d.name === 'Pediatrics')!.id;
     const scheduleId = await post('/schedules', {
       name: `E2E swaps ${days[0]}`,

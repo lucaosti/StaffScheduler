@@ -273,6 +273,20 @@ describe('ModuleService.listWithOrgOverrides', () => {
   });
 });
 
+describe('ModuleService.listEnabled', () => {
+  it.each([
+    ['acme', []],
+    [null, ['delegation']],
+  ])('for organization %p returns %p', async (org, expected) => {
+    const { pool, execute } = makePool();
+    execute
+      .mockResolvedValueOnce([[enabledRow], null])
+      .mockResolvedValueOnce([org ? [{ module_code: 'delegation', is_enabled: 0 }] : [], null]);
+
+    expect(await new ModuleService(pool).listEnabled(org)).toEqual(expected);
+  });
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // setOrgOverride
 // ──────────────────────────────────────────────────────────────────────────────

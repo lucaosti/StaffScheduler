@@ -21,7 +21,7 @@ const templateRow = {
 };
 
 const makePool = () => {
-  const execute = jest.fn();
+  const execute = jest.fn().mockResolvedValue([[], null]);
   const conn = {
     execute: jest.fn(),
     beginTransaction: jest.fn().mockResolvedValue(undefined),
@@ -77,6 +77,7 @@ describe('ShiftTemplateService templates', () => {
     execute
       .mockResolvedValueOnce([[], null] as Tuple)
       .mockResolvedValueOnce([[templateRow], null] as Tuple)
+      .mockResolvedValueOnce([[], null] as Tuple) // its skills
       .mockRejectedValueOnce(new Error('boom'));
     const svc = new ShiftTemplateService(pool);
     expect(await svc.getShiftTemplateById(99)).toBeNull();
@@ -98,6 +99,24 @@ describe('ShiftTemplateService templates', () => {
       maxStaff: 4,
     });
     expect(r.id).toBe(5);
+  });
+
+  it('writes the skills with their levels, and leaves them alone when an update does not name them', async () => {
+    const { pool, conn, execute } = makePool();
+    conn.execute.mockResolvedValue([{ insertId: 5 }, null]);
+    execute.mockResolvedValue([[{ ...templateRow, id: 5 }], null]);
+    const svc = new ShiftTemplateService(pool);
+    const fields = { name: 'X', departmentId: 3, startTime: '08:00', endTime: '16:00', minStaff: 1, maxStaff: 4 };
+    const skillWrites = () => conn.execute.mock.calls.filter(([sql]) => sql.includes('shift_template_skills'));
+
+    await svc.createShiftTemplate({ ...fields, requiredSkills: [{ skillId: 9, minProficiency: 3 }] });
+    expect(skillWrites().map(([, params]) => params)).toEqual([[5, 9, 3, null, null]]);
+
+    await svc.updateShiftTemplate(5, { name: 'Y' });
+    expect(skillWrites()).toHaveLength(1);
+
+    await svc.updateShiftTemplate(5, { requiredSkills: [] });
+    expect(skillWrites().map(([sql]) => sql.split(' ')[0])).toEqual(['INSERT', 'DELETE']);
   });
 
   it('createShiftTemplate rolls back on error', async () => {

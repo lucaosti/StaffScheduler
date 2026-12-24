@@ -34,6 +34,11 @@ jest.mock('../api/client', () => ({
   apiClient: { post: jest.fn(), delete: jest.fn() },
 }));
 
+let mockModules: string[] = [];
+jest.mock('./moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
+}));
+
 const navigateBrowserMock = jest.fn();
 jest.mock('../utils/navigateBrowser', () => ({
   navigateBrowser: (...a: unknown[]) => navigateBrowserMock(...a),
@@ -60,6 +65,7 @@ const originalNativePush = process.env.REACT_APP_NATIVE_PUSH;
 beforeEach(() => {
   jest.clearAllMocks();
   resetNativePushListeners();
+  mockModules = ['integrations'];
   delete process.env.REACT_APP_NATIVE_PUSH;
 });
 
@@ -116,6 +122,13 @@ describe('registerForNativePush — native platform', () => {
     await registerForNativePush();
     expect(requestPermissionsMock).toHaveBeenCalledTimes(1);
     expect(registerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing while the integrations module is off', async () => {
+    mockModules = [];
+    await registerForNativePush();
+    expect(requestPermissionsMock).not.toHaveBeenCalled();
+    expect(addListenerMock).not.toHaveBeenCalled();
   });
 
   it('does not register with the plugin when permission is denied', async () => {

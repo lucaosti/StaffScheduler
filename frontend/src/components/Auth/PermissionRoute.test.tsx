@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen } from '../../test-utils/renderWithClient';
 import { MemoryRouter, Routes, Route } from 'react-router';
 
 import PermissionRoute from './PermissionRoute';
@@ -14,6 +14,11 @@ const mockUseAuth = jest.fn();
 
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
+}));
+
+let mockModules: string[] = [];
+jest.mock('../../services/moduleService', () => ({
+  listEnabledModules: () => Promise.resolve({ success: true, data: mockModules }),
 }));
 
 const wrap = (ui: React.ReactElement, initialPath = '/protected') => (
@@ -36,7 +41,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission="schedule.manage">
+        <PermissionRoute anyOf={['schedule.manage']}>
           <p>protected content</p>
         </PermissionRoute>
       )
@@ -57,7 +62,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission={['delegation.manage', 'delegation.self']}>
+        <PermissionRoute anyOf={['delegation.manage', 'delegation.self']}>
           <p>protected content</p>
         </PermissionRoute>
       )
@@ -75,7 +80,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission={['delegation.manage', 'delegation.self']}>
+        <PermissionRoute anyOf={['delegation.manage', 'delegation.self']}>
           <p>protected content</p>
         </PermissionRoute>
       )
@@ -93,7 +98,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission="schedule.manage">
+        <PermissionRoute anyOf={['schedule.manage']}>
           <p>protected content</p>
         </PermissionRoute>
       )
@@ -103,40 +108,45 @@ describe('<PermissionRoute />', () => {
     expect(screen.queryByText('protected content')).not.toBeInTheDocument();
   });
 
-  it('allows access when permissions array is empty (fail-open)', () => {
+  it.each([undefined, []])('redirects to /dashboard when permissions are %p', (permissions) => {
     mockUseAuth.mockReturnValue({
-      user: { id: 1, permissions: [] },
+      user: { id: 1, permissions },
       isAuthenticated: true,
       isLoading: false,
     });
 
     render(
       wrap(
-        <PermissionRoute permission="schedule.manage">
-          <p>open content</p>
+        <PermissionRoute anyOf={['schedule.manage']}>
+          <p>protected content</p>
         </PermissionRoute>
       )
     );
+
+    expect(screen.getByText('dashboard')).toBeInTheDocument();
+    expect(screen.queryByText('protected content')).not.toBeInTheDocument();
+  });
+
+  it('admits every signed-in user when the route names no code', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1 }, isAuthenticated: true, isLoading: false });
+
+    render(wrap(<PermissionRoute><p>open content</p></PermissionRoute>));
 
     expect(screen.getByText('open content')).toBeInTheDocument();
   });
 
-  it('allows access when user.permissions is undefined (fail-open)', () => {
-    mockUseAuth.mockReturnValue({
-      user: { id: 1 },
-      isAuthenticated: true,
-      isLoading: false,
-    });
+  it.each([
+    [['on_call'], 'on-call content'],
+    [[], 'dashboard'],
+  ])('with modules %p on, the page of a module shows %p', async (modules, text) => {
+    mockModules = modules;
+    mockUseAuth.mockReturnValue({ user: { id: 1 }, isAuthenticated: true, isLoading: false });
 
-    render(
-      wrap(
-        <PermissionRoute permission="schedule.manage">
-          <p>fallback open</p>
-        </PermissionRoute>
-      )
-    );
+    render(wrap(<PermissionRoute module="on_call"><p>on-call content</p></PermissionRoute>));
 
-    expect(screen.getByText('fallback open')).toBeInTheDocument();
+    // Neither the page nor the redirect before the modules are known.
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('redirects to /login when user is not authenticated', () => {
@@ -148,7 +158,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission="schedule.manage">
+        <PermissionRoute anyOf={['schedule.manage']}>
           <p>protected content</p>
         </PermissionRoute>
       )
@@ -167,7 +177,7 @@ describe('<PermissionRoute />', () => {
 
     render(
       wrap(
-        <PermissionRoute permission="schedule.manage">
+        <PermissionRoute anyOf={['schedule.manage']}>
           <p>protected content</p>
         </PermissionRoute>
       )

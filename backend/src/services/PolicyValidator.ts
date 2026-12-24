@@ -15,11 +15,11 @@
  *   - `skill_required`        -> { skillIds: number[] }
  *   - `manual_assignment_locked` -> {}
  *
- * Unknown keys are ignored (forward-compatible).
+ * `PolicyService.create`/`update` refuse any other key, and the first three
+ * outside the global scope.
  *
- * `staffing_min` is deliberately NOT here, and not accepted as a policy key
- * at all (`PolicyService.create`/`update` reject it) — see that file's
- * comment. Minimum staffing has no per-assignment meaning: adding one person
+ * `staffing_min` is deliberately NOT here.
+ * Minimum staffing has no per-assignment meaning: adding one person
  * to a shift can only move it toward a minimum, never away from it, so there
  * is nothing for THIS validator (which gates one candidate assignment) to
  * block. The real minimum-staffing check is `coverageShortfalls` in
@@ -49,7 +49,7 @@ interface PolicyViolation {
   scopeType: Policy['scopeType'];
   scopeId: number | null;
   message: string;
-  /** True when an approved exception covers this (target_type, target_id). */
+  /** True when an approved exception covers this person on this shift. */
   hasApprovedException: boolean;
   imposedByUserId: number;
 }
@@ -101,7 +101,8 @@ export class PolicyValidator {
       const hasApprovedException = await this.exceptions.hasApproved(
         p.id,
         'shift_assignment',
-        input.shiftId
+        input.shiftId,
+        input.userId
       );
       violations.push({
         policyId: p.id,

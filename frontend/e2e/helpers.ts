@@ -4,9 +4,10 @@
  * @author Luca Ostinelli
  */
 
+import { randomInt } from 'crypto';
 import os from 'os';
 import path from 'path';
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 export const ADMIN = {
@@ -19,11 +20,17 @@ export const MANAGER = {
   password: process.env.E2E_MANAGER_PASSWORD || 'demo1234',
 };
 
+export const EMPLOYEE = {
+  email: process.env.E2E_EMPLOYEE_EMAIL || 'emp01@demo.staffscheduler.local',
+  password: process.env.E2E_EMPLOYEE_PASSWORD || 'demo1234',
+};
+
 /** Where `global-setup.ts` saves a session (outside the repository). */
 const stateFile = (name: string) => path.join(os.tmpdir(), `staff-scheduler-e2e-${name}.json`);
 
 export const ADMIN_STATE_FILE = stateFile('admin');
 export const MANAGER_STATE_FILE = stateFile('manager');
+export const EMPLOYEE_STATE_FILE = stateFile('employee');
 
 const demoAccount = (name: string) => ({
   email: `${name}@demo.staffscheduler.local`,
@@ -66,11 +73,9 @@ export async function managerPage(browser: Browser, options: PageOptions = {}): 
   return sessionPage(browser, MANAGER_STATE_FILE, options);
 }
 
-/** The calendar day `offset` days from today, as "YYYY-MM-DD". */
-export function dayFromNow(offset: number): string {
-  const day = new Date();
-  day.setDate(day.getDate() + offset);
-  return day.toISOString().slice(0, 10);
+/** A page already signed in as EMPLOYEE, from the same once-per-run login. */
+export async function employeePage(browser: Browser, options: PageOptions = {}): Promise<Page> {
+  return sessionPage(browser, EMPLOYEE_STATE_FILE, options);
 }
 
 /** Opens the approvals inbox and returns the row of one request, which may be absent. */
@@ -79,6 +84,58 @@ export async function inboxRow(page: Page, entity: string, id: number): Promise<
   // Loaded, so that an absent row means "not yours" and not "not yet".
   await expect(page.getByRole('table').or(page.getByText('No pending approvals for you.'))).toBeVisible();
   return page.getByRole('row').filter({ hasText: new RegExp(`${entity} #${id}\\b`) });
+}
+
+type Account = { email: string; password: string };
+
+/**
+ * Signs in without the form. The backend allows ten logins per address in 15
+ * minutes; it trusts one proxy here, so a random forwarded address keeps these
+ * logins out of the limit the browser's logins share.
+ */
+export async function apiLogin(request: APIRequestContext, data: Account & { code?: string }): Promise<APIResponse> {
+  const address = `10.0.${randomInt(256)}.${randomInt(256)}`;
+  return request.post('/api/v1/auth/login', { data, headers: { 'X-Forwarded-For': address } });
+}
+
+/** The rows of an API list, as the signed-in page may see them. */
+export async function rowsOf<T>(page: Page, path: string): Promise<T[]> {
+  const response = await page.request.get(`/api/v1/${path}`);
+  expect(response.status(), path).toBe(200);
+  return (await response.json()).data;
+}
+
+/**
+ * A new account holding `role`, for one org unit when named, and a page signed
+ * in as them: for specs that change the account or need a scope no demo account has.
+ */
+export async function newAccountPage(
+  browser: Browser,
+  role: 'Manager' | 'Employee',
+  unitName?: string
+): Promise<{ page: Page; account: Account }> {
+  const admin = await adminPage(browser);
+  const idOf = async (path: string, name: string) =>
+    (await rowsOf<{ id: number; name: string }>(admin, path)).find((row) => row.name === name)!.id;
+  const account = { email: `e2e-${Date.now()}@example.invalid`, password: 'e2e-password-1' };
+  const orgUnitId = await idOf('org/units', unitName ?? 'Surgery');
+  const created = await admin.request.post('/api/v1/users', {
+    data: { ...account, firstName: 'New', lastName: role, orgUnitId },
+  });
+  expect(created.status()).toBe(201);
+  const granted = await admin.request.post(`/api/v1/roles/users/${(await created.json()).data.id}`, {
+    data: {
+      roleId: await idOf('roles', role),
+      scopeOrgUnitId: unitName ? orgUnitId : null,
+    },
+  });
+  expect(granted.status()).toBe(201);
+  await admin.context().close();
+
+  const page = await (await browser.newContext()).newPage();
+  expect((await apiLogin(page.request, account)).status()).toBe(200);
+  await page.goto('/dashboard');
+  return { page, account };
 }
 
 /**

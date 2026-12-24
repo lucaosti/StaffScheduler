@@ -7,9 +7,16 @@
  * - GET    /api/attendance/:id                 read one (own or approver)
  * - POST   /api/attendance/:id/approve         requires attendance.approve
  * - POST   /api/attendance/:id/reject          requires attendance.approve
- * - GET    /api/attendance/cost-estimate       planned vs. actual cost (payroll module)
+ * - POST   /api/attendance/:id/correct         requires attendance.approve
+ * - GET    /api/attendance/cost-estimate       planned vs. actual cost (budgets module)
+ * - GET    /api/attendance/timesheet           hours per person of a unit, requires attendance.read
+ * - GET    /api/attendance/periods             closed periods, requires attendance.read
+ * - POST   /api/attendance/periods             close a period, requires attendance.approve
+ * - DELETE /api/attendance/periods/:id         reopen a period, requires attendance.approve
+ * - GET    /api/attendance/periods/:id/export  its hours as a file, requires attendance.read
  *
- * Gated by the `attendance` module: routes 404 for orgs where it's disabled.
+ * Attendance is core; the kiosk punch and the cost estimate belong to the optional
+ * modules `kiosk` and `budgets` and answer 404 while those are off.
  *
  * @author Luca Ostinelli
  */
@@ -19,13 +26,14 @@ import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, requireModule, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { authenticateKiosk } from '../middleware/kioskAuth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { clockInBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, kioskPunchBody } from '../schemas';
+import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, timesheetQuery, closeAttendancePeriodBody, exportQuery, kioskPunchBody } from '../schemas';
 import { AttendanceService } from '../services/AttendanceService';
+import { TimesheetService } from '../services/TimesheetService';
 import { KioskService } from '../services/KioskService';
 import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
-import { attendanceColumns } from '../services/exportColumns';
+import { attendanceColumns, timesheetColumns } from '../services/exportColumns';
 import { accessScope } from '../middleware/accessScope';
 import { scopeFilter } from '../services/access/AccessPolicy';
 
@@ -40,6 +48,7 @@ const respondError = (res: Response, status: number, code: string, message: stri
 export const createAttendanceRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new AttendanceService(pool);
+  const timesheets = new TimesheetService(pool);
   const kioskService = new KioskService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
   const scope = accessScope(pool);
@@ -54,7 +63,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
    */
   router.post(
     '/kiosk/punch',
-    requireModule('attendance'),
+    requireModule('kiosk'),
     authenticateKiosk,
     validateBody(kioskPunchBody),
     async (req: Request, res: Response) => {
@@ -87,7 +96,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     };
   };
 
-  router.use(authenticate, requireModuleForUser('attendance'));
+  router.use(authenticate);
 
   router.post('/clock-in', validateBody(clockInBody), async (req: Request, res: Response) => {
     const { notes, latitude, longitude } = res.locals.body;
@@ -102,7 +111,7 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     res.json({ success: true, data: updated });
   });
 
-  router.get('/cost-estimate', requireModuleForUser('payroll'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
+  router.get('/cost-estimate', requireModuleForUser('budgets'), requirePermission('attendance.read'), validateQuery(costEstimateQuery), scope.reach('attendance.read', 'department', 'query.departmentId'), async (req: Request, res: Response) => {
     const { startDate, endDate, departmentId } = res.locals.query;
     const estimate = await service.getCostEstimate({
       startDate,
@@ -133,6 +142,35 @@ export const createAttendanceRouter = (pool: Pool): Router => {
     });
   });
 
+  router.get('/timesheet', requirePermission('attendance.read'), validateQuery(timesheetQuery), scope.reach('attendance.read', 'orgUnit', 'query.orgUnitId'), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await timesheets.getTimesheet(res.locals.query) });
+  });
+
+  router.get('/periods', requirePermission('attendance.read'), async (req: Request, res: Response) => {
+    res.json({ success: true, data: await timesheets.listPeriods(scopeFilter(req.user!, 'attendance.read')) });
+  });
+
+  router.post('/periods', requirePermission('attendance.approve'), validateBody(closeAttendancePeriodBody), scope.reach('attendance.approve', 'orgUnit', 'body.orgUnitId'), async (req: Request, res: Response) => {
+    res.status(201).json({ success: true, data: await timesheets.close(res.locals.body, req.user!.id) });
+  });
+
+  router.delete('/periods/:id', requirePermission('attendance.approve'), validateParams(idParam), scope.reach('attendance.approve', 'attendancePeriod', 'params.id'), async (req: Request, res: Response) => {
+    await timesheets.reopen(res.locals.params.id, req.user!.id);
+    res.json({ success: true, message: 'Attendance period reopened' });
+  });
+
+  router.get('/periods/:id/export', requirePermission('attendance.read'), validateParams(idParam), validateQuery(exportQuery), scope.reach('attendance.read', 'attendancePeriod', 'params.id'), async (req: Request, res: Response) => {
+    const { id, orgUnitName, startDate, endDate } = await timesheets.getPeriod(res.locals.params.id);
+    await exporter.send(res, {
+      actorId: req.user!.id,
+      dataset: 'timesheet',
+      rows: (await timesheets.getLines(id)).map((line) => ({ ...line, startDate, endDate })),
+      columns: timesheetColumns,
+      filters: { periodId: id, orgUnitName, startDate, endDate },
+      format: res.locals.query.format,
+    });
+  });
+
   router.get('/:id', validateParams(idParam), scope.ownerOr(APPROVER_CODES, 'attendance', 'params.id'), async (_req: Request, res: Response) => {
     const item = await service.getById(res.locals.params.id);
     if (!item) return respondError(res, 404, 'NOT_FOUND', 'Attendance record not found');
@@ -148,6 +186,11 @@ export const createAttendanceRouter = (pool: Pool): Router => {
   router.post('/:id/reject', requirePermission('attendance.approve'), validateParams(idParam), validateBody(optionalNotesBody), scope.reach('attendance.approve', 'attendance', 'params.id'), async (req: Request, res: Response) => {
     const { id } = res.locals.params;
     const updated = await service.reject(id, req.user!.id, (res.locals.body.notes as string | null | undefined) ?? null);
+    res.json({ success: true, data: updated });
+  });
+
+  router.post('/:id/correct', requirePermission('attendance.approve'), validateParams(idParam), validateBody(correctAttendanceBody), scope.reach('attendance.approve', 'attendance', 'params.id'), async (req: Request, res: Response) => {
+    const updated = await service.correct(res.locals.params.id, req.user!.id, res.locals.body);
     res.json({ success: true, data: updated });
   });
 

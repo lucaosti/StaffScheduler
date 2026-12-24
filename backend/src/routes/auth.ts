@@ -23,11 +23,12 @@ import { Pool } from 'mysql2/promise';
 import { UserService } from '../services/UserService';
 import { RbacService } from '../services/RbacService';
 import { TwoFactorService } from '../services/TwoFactorService';
+import { PasswordTokenService } from '../services/PasswordTokenService';
 import { RefreshTokenService } from '../services/RefreshTokenService';
 import { authenticate, revokePresentedAccessToken } from '../middleware/auth';
-import { createLoginLimiter } from '../middleware/rateLimit';
+import { createLoginLimiter, createPasswordLinkLimiter, createResetAddressLimiter } from '../middleware/rateLimit';
 import { validateBody } from '../middleware/validation';
-import { loginBody, refreshBody, twoFactorLoginChallengeBody } from '../schemas';
+import { loginBody, passwordResetConfirmBody, passwordResetRequestBody, refreshBody, twoFactorLoginChallengeBody } from '../schemas';
 import { TwoFactorMethodType } from '../services/TwoFactorMethodProvider';
 import { logger } from '../config/logger';
 import {
@@ -46,11 +47,14 @@ export const createAuthRouter = (pool: Pool) => {
   const rbacService = new RbacService(pool);
   const twoFactorService = new TwoFactorService(pool);
   const refreshTokens = new RefreshTokenService(pool);
+  const passwordTokens = new PasswordTokenService(pool);
   const { setAccessCookie, setRefreshCookie } = createSessionCookies(pool);
 
   // Brute-force protection: IP-keyed, counted in the shared store so the
   // threshold is the same however many replicas are running.
   const loginLimiter = createLoginLimiter();
+  const passwordLinkLimiter = createPasswordLinkLimiter();
+  const resetAddressLimiter = createResetAddressLimiter();
 
 /**
  * User login endpoint.
@@ -152,9 +156,9 @@ router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request
 
     // Issue the short-lived access token (JTI-tagged so it can be revoked) and
     // a rotating refresh token that carries the session's real longevity.
-    // Only the user id is embedded in the access token; permissions are
-    // resolved from the database on every request by the auth middleware.
-    const accessToken = setAccessCookie(res, user.id);
+    // The access token carries no permissions: the auth middleware resolves
+    // them from the database on every request.
+    const accessToken = setAccessCookie(res, user);
     const refreshToken = await setRefreshCookie(req, res, user.id);
     res.json({
       success: true,
@@ -234,6 +238,37 @@ router.post('/login/challenge', loginLimiter, validateBody(twoFactorLoginChallen
   // same reasoning as routes/twoFactor.ts's /setup and /challenge.
   const data = await twoFactorService.requestChallenge(user.id, methodType);
   res.json({ success: true, data: data ?? null });
+});
+
+/**
+ * Asks for a password-reset email. Answers before looking the address up, so
+ * neither the body, the timing nor a failure tells whether an account exists.
+ *
+ * @route POST /api/auth/password-reset/request
+ * @body  {string} email
+ */
+router.post('/password-reset/request', passwordLinkLimiter, validateBody(passwordResetRequestBody), resetAddressLimiter, async (_req: Request, res: Response) => {
+  const { email } = res.locals.body as { email: string };
+  res.json({ success: true, data: null, message: 'If an active account uses this address, a reset link is on its way' });
+  try {
+    await passwordTokens.requestReset(email);
+  } catch (error) {
+    logger.error('Password reset request failed:', error);
+  }
+});
+
+/**
+ * Sets the password behind a one-time link, from a reset or an invitation. It
+ * does not sign the person in: a second factor, if enabled, still applies.
+ *
+ * @route POST /api/auth/password-reset/confirm
+ * @body  {string} token     The token in the link
+ * @body  {string} password  The new password
+ */
+router.post('/password-reset/confirm', passwordLinkLimiter, validateBody(passwordResetConfirmBody), async (_req: Request, res: Response) => {
+  const { token, password } = res.locals.body as { token: string; password: string };
+  await passwordTokens.setPassword(token, password);
+  res.json({ success: true, data: null, message: 'Password set' });
 });
 
 /**
@@ -329,7 +364,7 @@ router.post('/refresh', validateBody(refreshBody), async (req: Request, res: Res
     rbacService.getUserRoles(user.id),
   ]);
 
-  const accessToken = setAccessCookie(res, user.id);
+  const accessToken = setAccessCookie(res, user);
   res.cookie(REFRESH_COOKIE_NAME, rotated.issued.token, refreshCookieOptions(req));
   res.json({
     success: true,

@@ -126,7 +126,7 @@ describe('<DepartmentsTab />', () => {
     await renderTab();
     await userEvent.click(screen.getByRole('button', { name: 'New department' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Department name is required')).toBeInTheDocument();
+    expect(await screen.findByText('Name is required')).toBeInTheDocument();
     expect(departmentService.createDepartment).not.toHaveBeenCalled();
   });
 

@@ -19,6 +19,7 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { ValidationUtils } from '../utils';
 import { NotFoundError } from '../errors';
 import { isPointInPolygon, GeoPoint } from '../utils/geo';
+import { moduleEnabledSql } from './ModuleService';
 
 export interface Geofence {
   id: number;
@@ -58,20 +59,21 @@ export class GeofenceService {
       'INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, ?, ?, ?)',
       [departmentId, data.name, JSON.stringify(data.polygon), data.isActive ?? true]
     );
-    const created = await this.getById(result.insertId);
+    const created = await this.getById(departmentId, result.insertId);
     if (!created) throw new Error('Failed to retrieve created geofence');
     return created;
   }
 
-  async getById(id: number): Promise<Geofence | null> {
+  private async getById(departmentId: number, id: number): Promise<Geofence | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      'SELECT * FROM department_geofences WHERE id = ? LIMIT 1',
-      [id]
+      'SELECT * FROM department_geofences WHERE id = ? AND department_id = ?',
+      [id, departmentId]
     );
     return rows.length > 0 ? rowToGeofence(rows[0]) : null;
   }
 
   async update(
+    departmentId: number,
     id: number,
     data: { name?: string; polygon?: GeoPoint[]; isActive?: boolean }
   ): Promise<Geofence> {
@@ -92,23 +94,23 @@ export class GeofenceService {
     }
 
     if (updates.length > 0) {
-      values.push(id);
+      values.push(id, departmentId);
       const [result] = await this.pool.execute<ResultSetHeader>(
-        `UPDATE department_geofences SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        `UPDATE department_geofences SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND department_id = ?`,
         values
       );
       if (result.affectedRows === 0) throw new NotFoundError('Geofence not found');
     }
 
-    const updated = await this.getById(id);
+    const updated = await this.getById(departmentId, id);
     if (!updated) throw new NotFoundError('Geofence not found');
     return updated;
   }
 
-  async delete(id: number): Promise<boolean> {
+  async delete(departmentId: number, id: number): Promise<boolean> {
     const [result] = await this.pool.execute<ResultSetHeader>(
-      'DELETE FROM department_geofences WHERE id = ?',
-      [id]
+      'DELETE FROM department_geofences WHERE id = ? AND department_id = ?',
+      [id, departmentId]
     );
     if (result.affectedRows === 0) throw new NotFoundError('Geofence not found');
     return true;
@@ -120,7 +122,8 @@ export class GeofenceService {
    * "Requirement" is per-caller, not global: it resolves the departments the
    * user belongs to, gathers their active fences, and returns:
    *  - `{ required: false, allowed: true }` when none of the user's
-   *    departments have an active fence — geofencing is simply off for them;
+   *    departments have an active fence, or the `kiosk` module is off for
+   *    their organization — geofencing is simply off for them;
    *  - `{ required: true, allowed: <point inside any fence> }` otherwise.
    * `geofenceId` is the fence that contains the point, if any.
    *
@@ -137,7 +140,9 @@ export class GeofenceService {
       `SELECT g.id, g.polygon
          FROM department_geofences g
          JOIN user_departments ud ON ud.department_id = g.department_id
-        WHERE ud.user_id = ? AND g.is_active = 1`,
+         JOIN users u ON u.id = ud.user_id
+        WHERE ud.user_id = ? AND g.is_active = 1
+          AND ${moduleEnabledSql('kiosk', 'u.organization_name')}`,
       [userId]
     );
 

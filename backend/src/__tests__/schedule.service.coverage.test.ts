@@ -139,6 +139,7 @@ describe('ScheduleService.deleteSchedule affectedRows 0', () => {
     const { pool, conn } = makePool();
     conn.execute
       .mockResolvedValueOnce([[{ status: 'draft' }], null])  // SELECT status
+      .mockResolvedValueOnce([[], null])                      // no records
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])    // DELETE shift_assignments
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])    // DELETE shift_skills
       .mockResolvedValueOnce([{ affectedRows: 1 }, null])    // DELETE shifts

@@ -35,6 +35,7 @@
     "!src/setupTests.ts",
     "!src/index.tsx",
     "!src/App.tsx",
+    "!src/routes.ts",
     "!src/types/**/*",
     "!src/mocks/**/*"
   ],

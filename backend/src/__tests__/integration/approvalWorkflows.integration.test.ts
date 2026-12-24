@@ -24,8 +24,11 @@ interface Services {
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
+  offers: import('../../services/ShiftSwapOfferService').ShiftSwapOfferService;
+  candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
+  validator: import('../../services/PolicyValidator').PolicyValidator;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 }
 let services: Services;
@@ -96,7 +99,7 @@ beforeAll(async () => {
      VALUES ('global', NULL, 'itest', '1', ?, 1)`,
     [manager]
   );
-  department = await insert(`INSERT INTO departments (name, is_active) VALUES ('Dept', 1)`);
+  department = await insert(`INSERT INTO departments (name, org_unit_id, is_active) VALUES ('Dept', ?, 1)`, [unit]);
   schedule = await insert(
     `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
      VALUES ('Schedule', '2031-01-01', '2035-12-31', ?, 'published', ?)`,
@@ -109,16 +112,22 @@ beforeAll(async () => {
   const { EmployeeLoanService } = require('../../services/EmployeeLoanService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
+  const { ShiftSwapOfferService } = require('../../services/ShiftSwapOfferService');
+  const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
+  const { PolicyValidator } = require('../../services/PolicyValidator');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const servicesOn = (pool: mysql.Pool): Services => ({
     timeOff: new TimeOffService(pool),
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
+    offers: new ShiftSwapOfferService(pool, new ShiftSwapService(pool)),
+    candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
+    validator: new PolicyValidator(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   });
   const single = mysql.createPool({ ...connection, database: ITEST_DB, connectionLimit: 1 });
@@ -172,6 +181,7 @@ const requestTypes: Array<[string, () => Promise<{ id: number; status: string }>
         policyId: policy,
         targetType: 'user',
         targetId: colleague,
+        userId: colleague,
         requestedByUserId: manager,
       }),
   ],
@@ -212,6 +222,48 @@ const stepsOf = async (requestId: number) => {
 
 const openToUnit = () =>
   admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
+
+describe('an approved policy exception', () => {
+  let locked: number;
+  let shiftId: number;
+  const allowed = async (userId: number) => (await services.validator.validateAssignment({ userId, shiftId })).ok;
+
+  beforeEach(async () => {
+    await setAutoApprove('Policy.Exception', true);
+    locked = await insert(
+      `INSERT INTO policies (scope_type, policy_key, policy_value, imposed_by_user_id) VALUES ('global', 'manual_assignment_locked', '{}', ?)`,
+      [manager]
+    );
+    const assignment = await makeAssignment(colleague);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT shift_id FROM shift_assignments WHERE id = ?', [assignment]);
+    shiftId = rows[0].shift_id;
+  });
+
+  // Global: left in place it would lock every later assignment.
+  afterEach(() => admin.query('DELETE FROM policies WHERE id = ?', [locked]));
+
+  it('waives the rule for the person it names, not for a colleague on the same shift', async () => {
+    const exception = await services.exceptions.create({
+      policyId: locked,
+      targetType: 'shift_assignment',
+      targetId: shiftId,
+      userId: colleague,
+      requestedByUserId: manager,
+    });
+    expect(exception).toMatchObject({ status: 'approved', userId: colleague });
+    expect(await allowed(colleague)).toBe(true);
+    expect(await allowed(manager)).toBe(false);
+  });
+
+  it('waives nothing when it is older than the person column', async () => {
+    await insert(
+      `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, status, requested_by_user_id)
+       VALUES (?, 'shift_assignment', ?, 'approved', ?)`,
+      [locked, shiftId, manager]
+    );
+    expect(await allowed(manager)).toBe(false);
+  });
+});
 
 describe('auto_approve_for_owner', () => {
   it.each(requestTypes)('%s: on, the owner\'s own request is approved at once', async (changeType, file) => {
@@ -288,6 +340,37 @@ describe('a decision', () => {
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: winner })]);
   });
 
+  describe('on each request type', () => {
+    /** Files a request that waits for the manager, and returns a decision on its step. */
+    const decisionOn = async (changeType: string, file: () => Promise<{ id: number }>) => {
+      await setApprovers(manager);
+      await setAutoApprove(changeType, false);
+      await file();
+      const [[step]] = await admin.query<mysql.RowDataPacket[]>('SELECT MAX(id) AS id FROM pending_approvals');
+      return (decision: 'approved' | 'rejected') =>
+        services.decide(step.id, manager, decision) as Promise<{ status: string }>;
+    };
+
+    it.each(requestTypes)('%s: a rejection closes the request', async (changeType, file) => {
+      const decide = await decisionOn(changeType, file);
+      const closed = changeType === 'ShiftSwap.Request' ? 'declined' : 'rejected';
+      expect((await decide('rejected')).status).toBe(closed);
+    });
+
+    it.each(
+      requestTypes.flatMap(([changeType, file]) =>
+        (['approved', 'rejected'] as const).map((other) => [changeType, other, file] as const)
+      )
+    )('%s: approved and %s at the same time, one of the two counts', async (changeType, other, file) => {
+      const decide = await decisionOn(changeType, file);
+
+      const outcomes = await Promise.allSettled([decide('approved'), decide(other)]);
+
+      expect(outcomes).toContainEqual({ status: 'fulfilled', value: expect.anything() });
+      expect(outcomes).toContainEqual({ status: 'rejected', reason: expect.objectContaining({ status: 409 }) });
+    });
+  });
+
   it('on a step already decided does not decide the next one', async () => {
     await setApprovers(colleague, colleague);
     const request = await fileTimeOff();
@@ -295,6 +378,127 @@ describe('a decision', () => {
     await services.decide(first.id, colleague, 'approved');
     await expect(services.decide(first.id, colleague, 'approved')).rejects.toThrow(/already approved/);
     expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
+  });
+});
+
+describe('a shift swap', () => {
+  const holderOf = async (assignmentId: number) => {
+    const [[row]] = await admin.query<mysql.RowDataPacket[]>('SELECT user_id FROM shift_assignments WHERE id = ?', [
+      assignmentId,
+    ]);
+    return row.user_id;
+  };
+
+  beforeEach(() => setAutoApprove('ShiftSwap.Request', false));
+
+  it('exchanges the two shifts once approved', async () => {
+    const swap = await fileSwap();
+    await services.swaps.approve(swap.id, manager);
+    expect(await holderOf(swap.requesterAssignmentId)).toBe(colleague);
+    expect(await holderOf(swap.targetAssignmentId)).toBe(manager);
+  });
+
+  it('leaves the shifts alone once declined', async () => {
+    const swap = await fileSwap();
+    await services.swaps.decline(swap.id, manager);
+    expect(await holderOf(swap.requesterAssignmentId)).toBe(manager);
+    expect(await holderOf(swap.targetAssignmentId)).toBe(colleague);
+  });
+
+  it('comes once from an offer two people claim at the same time', async () => {
+    const offered = await makeAssignment(employee);
+    const offer = await services.offers.createOpenOffer(employee, offered);
+    const [first, second] = [await makeAssignment(colleague), await makeAssignment(standIn)];
+
+    const claims = await Promise.allSettled([
+      services.offers.claimOpenOffer(offer.id, colleague, first, [unit]),
+      services.offers.claimOpenOffer(offer.id, standIn, second, [unit]),
+    ]);
+
+    expect(claims.map((claim) => claim.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const swaps = await services.swaps.list({ userId: employee });
+    expect(swaps).toEqual([expect.objectContaining({ requesterAssignmentId: offered, status: 'pending' })]);
+    expect(await services.offers.getOpenOfferById(offer.id)).toMatchObject({
+      status: 'claimed',
+      claimedBySwapRequestId: swaps[0].id,
+    });
+  });
+
+  describe('that gives a person a shift they cannot work', () => {
+    const requireSkill = async (assignmentId: number, level: number | null): Promise<number> => {
+      const skill = await insert('INSERT INTO skills (name) VALUES (?)', [`Skill of ${assignmentId}`]);
+      await insert(
+        `INSERT INTO shift_skills (shift_id, skill_id, min_proficiency)
+         SELECT shift_id, ?, ? FROM shift_assignments WHERE id = ?`,
+        [skill, level, assignmentId]
+      );
+      return skill;
+    };
+
+    /** Each keeps a person from working the shift of an assignment. */
+    const obstacles: Array<[string, (userId: number, assignmentId: number) => Promise<unknown>]> = [
+      ['a missing skill', (_userId, assignmentId) => requireSkill(assignmentId, null)],
+      [
+        'a level that is too low',
+        async (userId, assignmentId) =>
+          insert('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 2)', [
+            userId,
+            await requireSkill(assignmentId, 3),
+          ]),
+      ],
+      [
+        'an absence',
+        (userId, assignmentId) =>
+          insert(
+            `INSERT INTO user_unavailability (user_id, start_date, end_date)
+             SELECT ?, s.date, s.date FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE sa.id = ?`,
+            [userId, assignmentId]
+          ),
+      ],
+    ];
+
+    const refusal = { status: 409, message: expect.stringContaining('cannot take the other shift') };
+
+    it.each(obstacles)('is refused on approval, for either person: %s', async (_name, block) => {
+      for (const blocked of ['requester', 'target']) {
+        const swap = await fileSwap();
+        await (blocked === 'requester'
+          ? block(manager, swap.targetAssignmentId)
+          : block(colleague, swap.requesterAssignmentId));
+
+        await expect(services.swaps.approve(swap.id, manager)).rejects.toMatchObject(refusal);
+
+        expect(await holderOf(swap.requesterAssignmentId)).toBe(manager);
+        expect(await holderOf(swap.targetAssignmentId)).toBe(colleague);
+        expect((await services.swaps.getById(swap.id))?.status).toBe('pending');
+      }
+    });
+
+    it.each(obstacles)('is refused when an offer is claimed, for either person: %s', async (_name, block) => {
+      for (const blocked of ['claimer', 'owner']) {
+        const [offered, given] = [await makeAssignment(employee), await makeAssignment(colleague)];
+        const offer = await services.offers.createOpenOffer(employee, offered);
+        await (blocked === 'claimer' ? block(colleague, offered) : block(employee, given));
+
+        await expect(services.offers.claimOpenOffer(offer.id, colleague, given, [unit])).rejects.toMatchObject(refusal);
+
+        expect((await services.offers.getOpenOfferById(offer.id))?.status).toBe('open');
+        expect(await holderOf(offered)).toBe(employee);
+        expect(await holderOf(given)).toBe(colleague);
+      }
+    });
+
+    it.each(obstacles)('is not among the candidates: %s', async (_name, block) => {
+      const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const own = await makeAssignment(manager, inDays(10));
+      const other = await makeAssignment(colleague, inDays(20));
+      const offered = async () =>
+        (await services.candidates.forAssignment(own, manager, null)).candidates.map((c) => c.assignmentId);
+
+      expect(await offered()).toContain(other);
+      await block(manager, other);
+      expect(await offered()).not.toContain(other);
+    });
   });
 });
 
@@ -330,10 +534,10 @@ it('a swap approval that waited for a change to an assignment sees that change',
 
 describe('escalation', () => {
   /** Files a request whose only step has been waiting on `approver` for two days. */
-  const fileOverdue = async (approver: number) => {
+  const fileOverdue = async (approver: number, requester = employee) => {
     await setApprovers(approver);
     await admin.query('UPDATE approval_steps SET escalate_after_hours = 1, auto_approve_for_owner = 0');
-    const request = await fileTimeOff();
+    const request = await fileTimeOff(nextDate(), requester);
     await admin.query('UPDATE pending_approvals SET created_at = NOW() - INTERVAL 2 DAY');
     return request;
   };
@@ -352,6 +556,28 @@ describe('escalation', () => {
     const request = await fileOverdue(manager);
     await expect(services.decisions.processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
     expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
+  });
+
+  it('passes over the requester and a deactivated manager, to the next one above or to nobody', async () => {
+    const request = await fileOverdue(colleague, manager);
+    await services.decisions.processEscalations();
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
+
+    const director = await makeUser('director');
+    const former = await makeUser('former');
+    await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [former]);
+    const top = await insert(`INSERT INTO org_units (name, manager_user_id, is_active) VALUES ('Top', ?, 1)`, [director]);
+    const parent = await insert(
+      `INSERT INTO org_units (name, manager_user_id, parent_id, is_active) VALUES ('Parent', ?, ?, 1)`,
+      [former, top]
+    );
+    await admin.query('UPDATE org_units SET parent_id = ? WHERE id = ?', [parent, unit]);
+    await services.decisions.processEscalations();
+    await admin.query('UPDATE org_units SET parent_id = NULL WHERE id = ?', [unit]);
+    expect(await stepsOf(request.id)).toEqual([
+      expect.objectContaining({ status: 'escalated', assignee: colleague }),
+      expect.objectContaining({ status: 'pending', assignee: director }),
+    ]);
   });
 });
 
@@ -410,6 +636,15 @@ describe('deciding in someone\'s place', () => {
     await openToUnit();
     await expectMayDecide(employee, request.id, false);
     await expectMayDecide(colleague, request.id, true);
+  });
+
+  it('never covers a policy exception for oneself, filed by someone else', async () => {
+    await setAutoApprove('Policy.Exception', false);
+    const file = Object.fromEntries(requestTypes)['Policy.Exception'];
+    await file(); // for the colleague
+    await openToUnit();
+    expect(await services.inbox.countForUser(colleague)).toBe(0);
+    expect(await services.inbox.countForUser(employee)).toBe(1);
   });
 
   it('works on a pool of one connection', async () => {

@@ -29,10 +29,9 @@
  * WHY IT IS BUILT WITH A PERMISSION. Each surface is admitted by a different
  * code — `user.manage` for `/users` and the directory, `employee.manage` for
  * `/employees` and the imports — and the org-unit scope that bounds the actor
- * is the scope of THAT code (`AccessPolicy.scopeFor`). A delegatee holding
- * `user.manage` for one unit through a delegation, with unscoped roles, has
- * `allowedOrgUnitIds === null`; reading that field alone let them manage any
- * account in the organization (#814).
+ * is the scope of THAT code (`AccessPolicy.scopeFor`): someone holding
+ * `user.manage` for one unit and other roles everywhere manages the accounts
+ * of that unit only (#814).
  *
  * WHY ORG-UNIT SCOPE APPLIES TO TARGETS AND GRANTS. A scoped actor reaching an
  * account outside their subtree is the cross-unit access scoping exists to

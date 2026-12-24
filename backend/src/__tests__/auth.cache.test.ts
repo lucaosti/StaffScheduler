@@ -51,8 +51,7 @@ beforeEach(() => {
     .fn()
     .mockResolvedValue(['schedule.read']);
   (RbacService.prototype.getUserRoles as jest.Mock) = jest.fn().mockResolvedValue([]);
-  (RbacService.prototype.computeAllowedOrgUnitIds as jest.Mock) = jest.fn().mockResolvedValue(null);
-  (RbacService.prototype.getEffectiveDelegationScopes as jest.Mock) = jest.fn().mockResolvedValue([]);
+  (RbacService.prototype.getPermissionScopes as jest.Mock) = jest.fn().mockResolvedValue({});
 });
 
 describe('authenticate — auth-context cache', () => {
@@ -79,6 +78,21 @@ describe('authenticate — auth-context cache', () => {
     await request(app).get('/protected').set('Authorization', `Bearer ${token}`);
 
     expect(UserService.prototype.getUserById).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('authenticate — token version (#911)', () => {
+  it.each([{ tokenVersion: 0 }, {}])('rejects a token issued before the last credential change: %j', async (claims) => {
+    (UserService.prototype.getUserById as jest.Mock).mockResolvedValue({ ...fakeUser, tokenVersion: 1 });
+    const call = (payload: object) =>
+      request(mountApp()).get('/protected').set('Authorization', `Bearer ${signToken({ userId: 42, ...payload })}`);
+
+    // The current token fills the cache, which must not admit the old one.
+    expect((await call({ tokenVersion: 1 })).status).toBe(200);
+    const res = await call(claims);
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('TOKEN_REVOKED');
   });
 });
 

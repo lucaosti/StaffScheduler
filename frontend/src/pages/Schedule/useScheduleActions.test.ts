@@ -20,6 +20,8 @@ const mockGenerateSchedule = jest.fn();
 const mockGetOptimizationStatus = jest.fn();
 const mockPublishSchedule = jest.fn();
 const mockArchiveSchedule = jest.fn();
+const mockApplyReplanProposal = jest.fn();
+const mockRejectReplanProposal = jest.fn();
 
 jest.mock('../../services/scheduleService', () => ({
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
@@ -27,6 +29,8 @@ jest.mock('../../services/scheduleService', () => ({
   getOptimizationStatus: (...args: unknown[]) => mockGetOptimizationStatus(...args),
   publishSchedule: (...args: unknown[]) => mockPublishSchedule(...args),
   archiveSchedule: (...args: unknown[]) => mockArchiveSchedule(...args),
+  applyReplanProposal: (...args: unknown[]) => mockApplyReplanProposal(...args),
+  rejectReplanProposal: (...args: unknown[]) => mockRejectReplanProposal(...args),
 }));
 
 const CREATE_VALUES = {
@@ -82,25 +86,25 @@ describe('useScheduleActions', () => {
     });
   });
 
-  describe('handleCreateSchedule', () => {
+  describe('handleSaveSchedule', () => {
     it('closes the modal, sets the info banner, and reloads on success', async () => {
       mockCreateSchedule.mockResolvedValue({ success: true, data: { id: 1 } });
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(mockCreateSchedule).toHaveBeenCalledWith(CREATE_VALUES);
       expect(result.current.showCreateModal).toBe(false);
       expect(result.current.info).toContain('Week 12');
       expect(loadData).toHaveBeenCalled();
-      expect(result.current.isCreating).toBe(false);
+      expect(result.current.isSaving).toBe(false);
     });
 
     it('surfaces an API-level failure without closing the modal', async () => {
       mockCreateSchedule.mockResolvedValue({ success: false, error: { message: 'Name already taken' } });
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Name already taken');
       expect(result.current.showCreateModal).toBe(false); // never opened in this test — stays as initialized
@@ -111,7 +115,7 @@ describe('useScheduleActions', () => {
       mockCreateSchedule.mockRejectedValue(new ApiError('Conflict', 409, 'CONFLICT'));
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Conflict');
     });
@@ -120,7 +124,7 @@ describe('useScheduleActions', () => {
       mockCreateSchedule.mockRejectedValue(new Error('network down'));
       const { result } = renderActions();
 
-      await act(() => result.current.handleCreateSchedule(CREATE_VALUES));
+      await act(() => result.current.handleSaveSchedule(CREATE_VALUES));
 
       expect(result.current.createError).toBe('Failed to create schedule.');
     });
@@ -149,6 +153,22 @@ describe('useScheduleActions', () => {
       expect(loadData).toHaveBeenCalled();
     });
 
+    // #980: a run the time limit stopped was announced as the optimum.
+    it('sync path, time-limited: says the schedule is the best one found, with its gap', async () => {
+      mockGenerateSchedule.mockResolvedValue({
+        success: true,
+        data: { engine: 'or-tools', degraded: false, solverStatus: 'FEASIBLE', optimalityGap: 0.256 },
+      });
+      const { result } = renderActions();
+      act(() => result.current.openGenerateModal(5));
+
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+
+      expect(result.current.info).toBe(
+        'Schedule generated: the best one found within the time limit, not proven optimal (gap 26%).'
+      );
+    });
+
     it('sync path, greedy engine: shows the greedy-outcome info banner (still not an error)', async () => {
       mockGenerateSchedule.mockResolvedValue({ success: true, data: { engine: 'greedy', degraded: false } });
       const { result } = renderActions();
@@ -172,6 +192,18 @@ describe('useScheduleActions', () => {
 
       expect(result.current.error).toContain('DRAFT');
       expect(result.current.info).toBeNull();
+    });
+
+    it('published schedule: says a proposal was created and opens it, instead of reporting success', async () => {
+      mockGenerateSchedule.mockResolvedValue({ success: true, data: { status: 'PROPOSED', engine: 'or-tools' } });
+      const { result } = renderActions();
+      act(() => result.current.openGenerateModal(5));
+
+      await act(() => result.current.handleGenerateSchedule(formEvent()));
+
+      expect(result.current.info).toMatch(/nothing has changed yet/i);
+      expect(result.current.showGenerateModal).toBe(false);
+      expect(result.current.reviewedScheduleId).toBe(5);
     });
 
     it('API-level failure keeps the modal open and reports the message', async () => {
@@ -239,21 +271,68 @@ describe('useScheduleActions', () => {
         expect(result.current.showGenerateModal).toBe(true);
       });
 
-      it('a job that never leaves the queue times out with a translated message', async () => {
+      it('a job past its deadline times out with a translated message', async () => {
         mockGenerateSchedule.mockResolvedValue({ success: true, data: { jobId: 'job-3' } });
+        mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'active', overdue: true } });
+
+        const { result } = renderActions();
+        act(() => result.current.openGenerateModal(5));
+
+        const submit = act(() => result.current.handleGenerateSchedule(formEvent()));
+        await jest.advanceTimersByTimeAsync(2000);
+        await submit;
+
+        expect(result.current.generateError).toBe('Optimization timed out.');
+      });
+
+      // #980: polling stopped after five minutes, while the job still finished and saved.
+      it('waits as long as the job is not past its deadline', async () => {
+        mockGenerateSchedule.mockResolvedValue({ success: true, data: { jobId: 'job-4' } });
         mockGetOptimizationStatus.mockResolvedValue({ data: { state: 'waiting' } });
 
         const { result } = renderActions();
         act(() => result.current.openGenerateModal(5));
 
         const submit = act(() => result.current.handleGenerateSchedule(formEvent()));
-        // 150 attempts * 2s — advance past every poll so the loop exhausts.
-        await jest.advanceTimersByTimeAsync(150 * 2000);
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        mockGetOptimizationStatus.mockResolvedValue({
+          data: { state: 'completed', result: { engine: 'or-tools', degraded: false } },
+        });
+        await jest.advanceTimersByTimeAsync(2000);
         await submit;
 
-        expect(result.current.generateError).toBe('Optimization timed out.');
-        expect(mockGetOptimizationStatus).toHaveBeenCalledTimes(150);
+        expect(result.current.generateError).toBeNull();
+        expect(result.current.info).toBe('Schedule generation completed with the optimal engine.');
       });
+    });
+  });
+
+  describe('handleDecideReplan', () => {
+    it.each([
+      ['apply', mockApplyReplanProposal, 'Re-plan applied. The schedule now follows it.'],
+      ['reject', mockRejectReplanProposal, 'Re-plan rejected. The schedule is unchanged.'],
+    ] as const)('%s: calls its endpoint, closes the review and reloads', async (decision, endpoint, message) => {
+      endpoint.mockResolvedValue({ success: true });
+      const { result } = renderActions();
+      act(() => result.current.openReplanReview(5));
+
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision }));
+
+      expect(endpoint).toHaveBeenCalledWith(5, 8);
+      expect(result.current.reviewedScheduleId).toBeNull();
+      expect(result.current.info).toBe(message);
+      expect(loadData).toHaveBeenCalled();
+    });
+
+    it('keeps the review open with the reason when the plan can no longer be applied', async () => {
+      mockApplyReplanProposal.mockRejectedValue(new ApiError('Shift 3 has changed', 409, 'CONFLICT'));
+      const { result } = renderActions();
+      act(() => result.current.openReplanReview(5));
+
+      await act(() => result.current.handleDecideReplan({ scheduleId: 5, proposalId: 8, decision: 'apply' }));
+
+      expect(result.current.replanError).toBe('Shift 3 has changed');
+      expect(result.current.reviewedScheduleId).toBe(5);
     });
   });
 

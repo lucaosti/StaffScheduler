@@ -13,7 +13,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ConflictError } from '../errors';
-import { ApprovalWorkflow, ApprovalStep, ApproverScope } from '../types';
+import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope } from '../types';
 import { ResponsibilityRuleService } from './ResponsibilityRuleService';
 import { ApprovalWorkflowService } from './ApprovalWorkflowService';
 
@@ -27,7 +27,7 @@ export interface ResolveContext {
   subjectRoleIds?: number[];
 }
 
-const MAX_ORG_DEPTH = 20;
+export const MAX_ORG_DEPTH = 20;
 
 export class ApproverResolutionService {
   private responsibilitySvc: ResponsibilityRuleService;
@@ -62,7 +62,7 @@ export class ApproverResolutionService {
    * own row.
    */
   async resolveFirstStep(
-    changeType: string,
+    changeType: ApprovalChangeType,
     ctx: ResolveContext
   ): Promise<{ workflow: ApprovalWorkflow; approverUserId: number | null }> {
     const workflow = await this.workflows.getWorkflowByChangeType(changeType);

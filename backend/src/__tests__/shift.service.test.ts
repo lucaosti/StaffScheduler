@@ -4,6 +4,11 @@
 
 import { ShiftService } from '../services/ShiftService';
 
+// Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
+jest.mock('../services/shiftNotices', () => ({
+  withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),
+}));
+
 const buildShiftRow = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
   schedule_id: 1,
@@ -97,8 +102,8 @@ describe('ShiftService.createShift', () => {
       endTime: '16:00',
       minStaff: 1,
       maxStaff: 5,
-      requiredSkillIds: [9],
-    } as never);
+      requiredSkills: [{ skillId: 9 }],
+    });
     expect(shift.id).toBe(11);
     expect(conn.commit).toHaveBeenCalled();
   });
@@ -138,10 +143,10 @@ describe('ShiftService.deleteShift', () => {
   it('throws when no row matched', async () => {
     const { pool, conn } = makePool();
     conn.execute
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]) // delete shift_skills
-      .mockResolvedValueOnce([{ affectedRows: 0 }, null]); // delete shift
+      .mockResolvedValueOnce([[], null]) // no records
+      .mockResolvedValue([{ affectedRows: 0 }, null]); // every delete
     const service = new ShiftService(pool);
-    await expect(service.deleteShift(99)).rejects.toThrow();
+    await expect(service.deleteShift(99)).rejects.toThrow('Shift not found');
   });
 });
 

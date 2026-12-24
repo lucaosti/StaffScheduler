@@ -40,6 +40,17 @@ export interface ModuleWithOrgOverride extends Module {
   orgOverride: boolean | null;
 }
 
+/**
+ * SQL condition: the module is on for the organization named by a column, or
+ * globally without an override. For queries that must skip the data of a module
+ * that is off, on a request that no module guard stops.
+ */
+export const moduleEnabledSql = (code: string, organizationColumn: string): string =>
+  `EXISTS (SELECT 1 FROM modules m
+             LEFT JOIN organization_module_overrides o
+               ON o.module_code = m.code AND o.organization_name = ${organizationColumn}
+            WHERE m.code = '${code}' AND COALESCE(o.is_enabled, m.is_enabled) = TRUE)`;
+
 export class ModuleService {
   // The flag caches live in ./moduleCache at module scope, not on the instance:
   // several ModuleService instances exist per process (one per router factory),
@@ -124,6 +135,12 @@ export class ModuleService {
         orgOverride: override,
       };
     });
+  }
+
+  /** The codes of the modules that are on for an organization, or globally without one. */
+  async listEnabled(org: string | null): Promise<string[]> {
+    const modules = await this.listWithOrgOverrides(org ?? '');
+    return modules.filter((m) => m.effectiveEnabled).map((m) => m.code);
   }
 
   /**

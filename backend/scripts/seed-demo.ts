@@ -155,6 +155,9 @@ const wipeAll = async (conn: mysql.Connection): Promise<void> => {
     'on_call_assignments',
     'on_call_periods',
     'calendar_tokens',
+    'attendance_period_lines',
+    'attendance_periods',
+    'attendance_records',
     'shift_assignments',
     'shift_skills',
     'shifts',
@@ -687,8 +690,8 @@ const insertOrgTreeAndPolicies = async (
     `INSERT INTO policies
        (scope_type, scope_id, policy_key, policy_value, description,
         imposed_by_user_id, is_active)
-     VALUES ('org_unit', ?, 'max_hours_week', ?, '[DEMO] Cap weekly hours in Emergency', ?, 1)`,
-    [emergencyUnitId, JSON.stringify({ hours: 48 }), adminId]
+     VALUES ('global', NULL, 'max_hours_week', ?, '[DEMO] Cap weekly hours', ?, 1)`,
+    [JSON.stringify({ hours: 48 }), adminId]
   );
   const maxHoursPolicyId = maxHoursRes.insertId;
 
@@ -716,17 +719,17 @@ const insertOrgTreeAndPolicies = async (
 
   await conn.execute(
     `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, reason, status, requested_by_user_id)
-     VALUES (?, 'shift_assignment', 1, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
-    [maxHoursPolicyId, managerId]
+       (policy_id, target_type, target_id, user_id, reason, status, requested_by_user_id)
+     VALUES (?, 'shift_assignment', 1, ?, '[DEMO] Cover one-off urgent shift', 'pending', ?)`,
+    [maxHoursPolicyId, managerId, managerId]
   );
   await conn.execute(
     `INSERT INTO policy_exception_requests
-       (policy_id, target_type, target_id, reason, status,
+       (policy_id, target_type, target_id, user_id, reason, status,
         requested_by_user_id, reviewer_user_id, reviewed_at, review_notes)
-     VALUES (?, 'shift_assignment', 2, '[DEMO] Pre-approved by admin', 'approved',
+     VALUES (?, 'shift_assignment', 2, ?, '[DEMO] Pre-approved by admin', 'approved',
              ?, ?, NOW(), '[DEMO] auto-approved (actor is policy owner)')`,
-    [maxHoursPolicyId, adminId, adminId]
+    [maxHoursPolicyId, adminId, adminId, adminId]
   );
 
   logger.info('Demo seed: org tree, memberships, policies, loans, exceptions inserted.');
@@ -1020,6 +1023,8 @@ export async function seedDemo(): Promise<void> {
     await conn.beginTransaction();
 
     await wipeAll(conn);
+    // The dataset includes on-call periods, loans and exceptions, so the demo shows every module.
+    await conn.query('UPDATE modules SET is_enabled = TRUE');
 
     const roleIds     = await loadRoleIds(conn);
     const deptIds     = await insertDepartments(conn, fixture);

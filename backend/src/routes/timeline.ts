@@ -7,7 +7,7 @@
  * caller's own units are derived from their memberships and their role scope,
  * and the query is restricted before it runs rather than filtered after.
  *
- * WHY TWO PERMISSIONS. `allowedOrgUnitIds` is NULL for anyone whose roles
+ * WHY TWO PERMISSIONS. The scope of a code is NULL for anyone whose roles
  * carry no org-unit scope, and NULL means unrestricted — so a single code
  * granted to the Employee role would publish the whole organization's
  * movements to everyone in it. `timeline.read` therefore means "your own units
