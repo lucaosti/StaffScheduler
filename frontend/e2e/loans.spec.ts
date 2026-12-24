@@ -50,7 +50,7 @@ test('a borrowed person works for the unit on the day of the loan only', async (
   const nobodyOffered = async (department: string) => {
     const panel = await openShift(planner, department, 'Staff');
     await panel.getByRole('button', { name: 'Assign someone' }).click();
-    await expect(panel.getByText('Nobody is available for this shift')).toBeVisible();
+    await expect(panel.getByText('Nobody else to choose from')).toBeVisible();
   };
   await nobodyOffered(borrowing);
 
