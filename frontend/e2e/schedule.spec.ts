@@ -76,3 +76,10 @@ test('admin can create a schedule via the UI', async ({ page }) => {
     timeout: 15_000,
   });
 });
+
+// The demo seed staffs the published schedules around today (#998). In the
+// week grid only a person's name is a green badge.
+test('the week grid names the people on a shift', async ({ page }) => {
+  await page.goto('/schedule');
+  await expect(page.getByRole('table').locator('.badge.bg-success').first()).toHaveText(/\S+ \S+/);
+});

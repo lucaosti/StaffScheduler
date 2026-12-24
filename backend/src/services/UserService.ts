@@ -21,7 +21,7 @@
  * @author Luca Ostinelli
  */
 
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
 import { limitOffsetClause } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
@@ -405,6 +405,7 @@ export class UserService {
         // credential and the sessions it vouched for never disagree.
         const endsSessions = userData.password !== undefined || userData.isActive === false;
         if (endsSessions) await this.refreshTokens.revokeAllForUser(id, connection);
+        if (userData.isActive === false) await this.revokeFeedsAndDelegations(id, connection);
         await connection.commit();
         // After the commit: invalidating first would let a concurrent request
         // re-cache the still-active account before the change landed.
@@ -441,6 +442,7 @@ export class UserService {
         await connection.execute('UPDATE users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
         // Same as a deactivation through updateUser (#818).
         await this.refreshTokens.revokeAllForUser(id, connection);
+        await this.revokeFeedsAndDelegations(id, connection);
         await connection.commit();
         await invalidateAuthContext(id);
         logger.info('User deleted: ' + id);
@@ -458,6 +460,18 @@ export class UserService {
         throw error;
       }
     });
+  }
+
+  /** Ends for good what acts for a deactivated account without a session, so reactivating does not bring it back. */
+  private async revokeFeedsAndDelegations(id: number, connection: PoolConnection): Promise<void> {
+    await connection.execute(
+      'UPDATE calendar_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL',
+      [id]
+    );
+    await connection.execute(
+      'UPDATE delegations SET is_active = FALSE WHERE (delegator_id = ? OR delegatee_id = ?) AND is_active = TRUE',
+      [id, id]
+    );
   }
 
   async updateUserSkills(userId: number, skillIds: number[]): Promise<boolean> {

@@ -35,7 +35,14 @@ describe('usePeopleQuery', () => {
     (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.data).toEqual([{ id: 1 }]));
-    expect(employeeService.getEmployees).toHaveBeenCalledWith();
+    expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: undefined });
+  });
+
+  it('asks for the members of one department', async () => {
+    (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
+    const { result } = renderHook(() => usePeopleQuery(3), { wrapper: makeWrapper(makeClient()) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: '3' });
   });
 });
 
