@@ -35,7 +35,7 @@ import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { Express } from 'express';
 import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
-import { migrationUpSql } from '../helpers/schema';
+import { migrationFiles, migrationUpSql } from '../helpers/schema';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
 
@@ -1383,6 +1383,27 @@ describe('self-service preferences run against the real schema', () => {
 describe('skills catalogue runs against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
 
+  it("saves a person's skill once, at the last level given", async () => {
+    const cookie = await authCookie();
+    const name = `Airway ${tag()}`;
+    const skill = await request(app).post('/api/v1/skills').set('Cookie', cookie).send({ name });
+    const skillId = skill.body.data.id;
+    const skillsOfUser = `/api/v1/employees/${userId}/skills`;
+    for (const proficiencyLevel of [2, 4]) {
+      const saved = await request(app).post(skillsOfUser).set('Cookie', cookie).send({ skillId, proficiencyLevel });
+      expect(saved.status).toBe(201);
+    }
+
+    const held = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(held.body.data.filter((s: { id: number }) => s.id === skillId)).toEqual([
+      { id: skillId, name, description: null, proficiencyLevel: 4 },
+    ]);
+
+    await request(app).delete(`${skillsOfUser}/${skillId}`).set('Cookie', cookie).expect(200);
+    const after = await request(app).get(skillsOfUser).set('Cookie', cookie);
+    expect(after.body.data.map((s: { id: number }) => s.id)).not.toContain(skillId);
+  });
+
   it('creates, reads back with usage counts, and deletes when unused', async () => {
     const cookie = await authCookie();
     const created = await request(app)
@@ -2277,6 +2298,78 @@ describe('TOTP two-factor authentication against the real schema (#899)', () => 
     );
     expect(raced[0].enabled).toBe(1);
     expect(raced[0].secret_data).toEqual(before[0].secret_data);
+  });
+
+  it('adds another method only with a code from an enabled one (#912)', async () => {
+    const email = `itest-second-factor-${Date.now()}@example.com`;
+    await admin.query(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Second', 'Factor', 1)`,
+      [email, await bcrypt.hash(PASSWORD, 4)]
+    );
+    const cookie = await loginCookie(email, PASSWORD);
+    const post = (path: string, body: object) => request(app).post(`/api/v1/auth/2fa/${path}`).set('Cookie', cookie).send(body);
+    const pending = async (): Promise<number> => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT COUNT(*) AS n FROM two_factor_methods tf JOIN users u ON u.id = tf.user_id WHERE u.email = ? AND tf.enabled = 0`,
+        [email]
+      );
+      return Number(rows[0].n);
+    };
+
+    // A passkey setup started before there is any factor needs no proof, and
+    // must not survive the first one being enabled.
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(200);
+    const secret = (await post('setup', { methodType: 'totp' })).body.data.secret as string;
+    const now = await freshStep();
+    const enable = await post('enable', { methodType: 'totp', code: totp(secret, { nowSeconds: now - 30 }) });
+    expect(enable.status).toBe(200);
+    expect(await pending()).toBe(0);
+
+    expect((await post('setup', { methodType: 'webauthn' })).status).toBe(403);
+    expect((await post('setup', { methodType: 'webauthn', currentCode: '000000' })).status).toBe(403);
+    expect(await pending()).toBe(0);
+
+    const current = totp(secret, { nowSeconds: now });
+    expect((await post('setup', { methodType: 'webauthn', currentCode: current })).status).toBe(200);
+    const [recoveryCode] = enable.body.data.recoveryCodes as string[];
+    expect((await post('setup', { methodType: 'webauthn', currentCode: recoveryCode })).status).toBe(200);
+    expect(await pending()).toBe(1);
+  });
+});
+
+describe('database constraint violations are typed errors (#938)', () => {
+  const setShift = async (body: object) =>
+    request(app).put(`/api/v1/shifts/${shiftId}`).set('Cookie', await authCookie()).send(body);
+
+  it('answers 422 when a referenced record does not exist', async () => {
+    const res = await request(app)
+      .post(`/api/v1/employment-contracts/users/${userId}`)
+      .set('Cookie', await authCookie())
+      .send({ contractId: 999999, effectiveFrom: '2035-01-01', effectiveTo: '2035-01-31' });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('REFERENCE_NOT_FOUND');
+  });
+
+  it('answers 400 when a partial update contradicts the stored row', async () => {
+    const res = await setShift({ minStaff: 23 });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('CONSTRAINT_VIOLATION');
+  });
+
+  it('counts a skill named twice once', async () => {
+    const [skill] = await admin.query<mysql.ResultSetHeader>("INSERT INTO skills (name) VALUES ('Named twice')");
+    const res = await setShift({ requiredSkillIds: [skill.insertId, skill.insertId] });
+    expect(res.status).toBe(200);
+    await setShift({ requiredSkillIds: [] });
+  });
+
+  it('rejects an assignment status the column does not know', async () => {
+    const res = await request(app)
+      .put('/api/v1/assignments/1')
+      .set('Cookie', await authCookie())
+      .send({ status: 'no-such-status' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
 
@@ -3795,5 +3888,75 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(responses.find((r) => r.status === 409)!.body.error.code).toBe('CONFLICT');
     expect(await complianceViolations(id)).toEqual([]);
+  });
+});
+
+describe('a role is granted once per person and scope (#821)', () => {
+  const grants = async (personId: number) => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT ur.scope_org_unit_id AS scope, DATE_FORMAT(ur.expires_at, '%Y-%m-%d') AS expires
+         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = ? AND r.name = 'Employee' ORDER BY ur.id`,
+      [personId]
+    );
+    return rows.map(({ scope, expires }) => ({ scope, expires }));
+  };
+
+  const addPerson = async (email: string): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name) VALUES (?, 'x', 'Role', 'Grant')`,
+      [email]
+    );
+    return person.insertId;
+  };
+
+  it('granting a permanent role again with an expiry replaces it, apart from the scoped grant', async () => {
+    const personId = await addPerson(`grant-${Date.now()}@example.com`);
+    const cookie = await authCookie();
+    const [[role]] = await admin.query<mysql.RowDataPacket[]>(`SELECT id FROM roles WHERE name = 'Employee'`);
+    const grant = (body: object) =>
+      request(app).post(`/api/v1/roles/users/${personId}`).set('Cookie', cookie).send({ roleId: role.id, ...body });
+
+    expect((await grant({})).status).toBe(201);
+    expect((await grant({ scopeOrgUnitId: orgUnitId })).status).toBe(201);
+    expect((await grant({ expiresAt: '2030-06-15T12:00:00+00:00' })).status).toBe(201);
+
+    expect(await grants(personId)).toEqual([
+      { scope: null, expires: '2030-06-15' },
+      { scope: orgUnitId, expires: null },
+    ]);
+  });
+
+  it('the upgrade keeps the latest of the duplicates already stored', async () => {
+    const files = migrationFiles();
+    const fix = files.indexOf('20261223150000_prevent_duplicate_role_grants.sql');
+    const upgradeDb = `${ITEST_DB}_upgrade`;
+    await admin.query(
+      `DROP DATABASE IF EXISTS \`${upgradeDb}\`;
+       CREATE DATABASE \`${upgradeDb}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+       USE \`${upgradeDb}\``
+    );
+    try {
+      await admin.query(migrationUpSql(files.slice(0, fix)));
+      const personId = await addPerson('duplicate@example.com');
+      await admin.query(
+        `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id, expires_at)
+         SELECT ?, r.id, g.scope, g.expires FROM roles r
+           JOIN (SELECT 1 AS n, NULL AS scope, NULL AS expires
+                 UNION ALL SELECT 2, 7, NULL
+                 UNION ALL SELECT 3, NULL, '2030-06-15 12:00:00') g
+          WHERE r.name = 'Employee' ORDER BY g.n`,
+        [personId]
+      );
+
+      await admin.query(migrationUpSql(files.slice(fix)));
+
+      expect(await grants(personId)).toEqual([
+        { scope: 7, expires: null },
+        { scope: null, expires: '2030-06-15' },
+      ]);
+    } finally {
+      await admin.query(`DROP DATABASE \`${upgradeDb}\`; USE \`${ITEST_DB}\``);
+    }
   });
 });

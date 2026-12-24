@@ -23,47 +23,36 @@
 
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as employeeService from '../services/employeeService';
-import type { CreateEmployeeData, UpdateEmployeeData } from '../services/employeeService';
+import type { CreateEmployeeData, EmployeeFilters, UpdateEmployeeData } from '../services/employeeService';
 import { getDepartments } from '../services/departmentService';
 
 /**
  * Query-key factory. Centralising the keys means a mutation can invalidate
- * `employeeKeys.all` and hit every list variant (all search/department filters)
+ * `employeeKeys.all` and hit every list variant (all filters and pages)
  * without any page needing to know which filters are currently cached.
  */
 const employeeKeys = {
   all: ['employees'] as const,
-  list: (search: string, department: string) =>
-    ['employees', 'list', { search, department }] as const,
+  list: (filters: EmployeeFilters) => ['employees', 'list', filters] as const,
 };
 
 const departmentKeys = {
   all: ['departments'] as const,
 };
 
-/** Employees filtered server-side by search/department. */
-/**
- * @param enabled false when the caller has no use for the list yet — an
- * employee picker that is not on screen is a request for an answer nobody
- * reads. Defaults to true so existing callers are unaffected.
- */
-export function useEmployeesQuery(search: string, department: string, enabled = true) {
+const fetchEmployees = async (filters: EmployeeFilters) => {
+  const res = await employeeService.getEmployees(filters);
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Failed to load employees.');
+  }
+  return { employees: res.data, total: res.meta?.total ?? res.data.length };
+};
+
+/** One page of employees, filtered by the server, with the total that match. */
+export function useEmployeesPage(filters: EmployeeFilters) {
   return useQuery({
-    enabled,
-    queryKey: employeeKeys.list(search, department),
-    queryFn: async () => {
-      const res = await employeeService.getEmployees({
-        search: search || undefined,
-        department: department || undefined,
-        // `pageSize`, not `limit`: the endpoint never parsed `limit`, so this
-        // cap silently did nothing and the list fetched every employee.
-        pageSize: 50,
-      });
-      if (!res.success || !res.data) {
-        throw new Error(res.error?.message ?? 'Failed to load employees.');
-      }
-      return res.data;
-    },
+    queryKey: employeeKeys.list(filters),
+    queryFn: () => fetchEmployees(filters),
     // Keep the previous page of results visible while a new filter fetches, so
     // typing in the search box updates smoothly instead of flashing a spinner —
     // this preserves the old "don't show the full-page loader on filter change"
@@ -77,12 +66,16 @@ export function useEmployeesQuery(search: string, department: string, enabled = 
  * and member lists, which the paged list above would cut off. shortcut: the
  * server stops at 1000 people, make the pickers search on the server when an
  * organization outgrows that.
+ *
+ * @param enabled false when the caller has no use for the list yet — an
+ * employee picker that is not on screen is a request for an answer nobody
+ * reads.
  */
-export function usePeopleQuery(departmentId?: number) {
+export function usePeopleQuery({ departmentId, enabled = true }: { departmentId?: number; enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: [...employeeKeys.all, 'people', departmentId ?? null],
-    queryFn: async () =>
-      (await employeeService.getEmployees({ department: departmentId?.toString() })).data ?? [],
+    queryFn: async () => (await fetchEmployees({ department: departmentId?.toString() })).employees,
   });
 }
 
