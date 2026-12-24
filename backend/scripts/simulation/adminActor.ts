@@ -9,7 +9,8 @@
  *               and webhook integrations, kiosks and geofences, accounts
  *               imported by CSV and vCard. Each entity it creates is read back
  *               and edited through the API.
- *   review    — once per round: cost plans, payroll export, audit log, escalation.
+ *   review    — once per round: cost plans, payroll export, audit log,
+ *               escalation.
  *   kiosk     — the shared tablet: a device credential, not a user session,
  *               punching employees in and out by employee code.
  *   twoFactor — one employee enrols TOTP, logs in with a code, and turns it
