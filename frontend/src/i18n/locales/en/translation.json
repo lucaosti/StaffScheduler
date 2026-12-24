@@ -21,7 +21,7 @@
   "auth.subtitle": "Sign in to your account",
   "auth.twoFactorMethod": "Two-factor method",
   "auth.twoFactorCode": "Two-factor code",
-  "auth.twoFactorCodeHelp": "Enter the code from your authenticator app, or a recovery code.",
+  "auth.twoFactorCodeHelp": "Enter the code from your authenticator app.",
   "auth.sendEmailCode": "Send code to my email",
   "auth.emailCode": "Code from your email",
   "auth.recoveryCode": "Recovery code",

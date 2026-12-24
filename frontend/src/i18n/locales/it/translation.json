@@ -21,7 +21,7 @@
   "auth.subtitle": "Accedi al tuo account",
   "auth.twoFactorMethod": "Metodo a due fattori",
   "auth.twoFactorCode": "Codice a due fattori",
-  "auth.twoFactorCodeHelp": "Inserisci il codice dalla tua app di autenticazione, oppure un codice di recupero.",
+  "auth.twoFactorCodeHelp": "Inserisci il codice dalla tua app di autenticazione.",
   "auth.sendEmailCode": "Invia il codice alla mia email",
   "auth.emailCode": "Codice ricevuto via email",
   "auth.recoveryCode": "Codice di recupero",

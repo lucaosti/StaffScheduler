@@ -255,7 +255,7 @@ const Login: React.FC = () => {
               required
               autoFocus
             />
-            {selectedMethod === 'totp' && (
+            {selectedMethod === 'totp' && !usesRecoveryCode && (
               <div className="form-text">
                 {t('auth.twoFactorCodeHelp')}
               </div>
@@ -276,7 +276,7 @@ const Login: React.FC = () => {
           </div>
         )}
 
-        {selectedMethod && NEEDS_CHALLENGE[selectedMethod] && !usesRecoveryCode && (
+        {selectedMethod && !usesRecoveryCode && (
           <button type="button" className="btn btn-link w-100 mb-3" onClick={handleUseRecoveryCode}>
             {t('auth.useRecoveryCode')}
           </button>

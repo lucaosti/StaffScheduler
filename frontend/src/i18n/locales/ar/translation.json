@@ -21,7 +21,7 @@
   "auth.subtitle": "سجّل الدخول إلى حسابك",
   "auth.twoFactorMethod": "طريقة التحقق بخطوتين",
   "auth.twoFactorCode": "رمز التحقق بخطوتين",
-  "auth.twoFactorCodeHelp": "أدخل الرمز من تطبيق المصادقة الخاص بك، أو رمز استرداد.",
+  "auth.twoFactorCodeHelp": "أدخل الرمز من تطبيق المصادقة الخاص بك.",
   "auth.sendEmailCode": "أرسل الرمز إلى بريدي الإلكتروني",
   "auth.emailCode": "الرمز الوارد عبر البريد الإلكتروني",
   "auth.recoveryCode": "رمز الاسترداد",

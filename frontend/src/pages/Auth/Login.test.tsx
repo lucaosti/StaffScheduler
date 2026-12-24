@@ -156,7 +156,7 @@ describe('<Login />', () => {
     );
   });
 
-  it.each(['webauthn', 'email'])('takes a recovery code when %s is the only method and cannot be used', async (method) => {
+  it.each(['totp', 'webauthn', 'email'])('takes a recovery code when %s is the only method and cannot be used', async (method) => {
     mockLogin.mockRejectedValueOnce(
       new ApiError('Two-factor authentication code required', 401, 'TWO_FACTOR_REQUIRED', { methods: [method] })
     );
@@ -167,6 +167,8 @@ describe('<Login />', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Use a recovery code instead' }));
 
     mockLogin.mockResolvedValueOnce(undefined);
+    // Its letters cannot be typed on the numeric keypad the other codes get.
+    expect(screen.getByLabelText('Recovery code')).toHaveAttribute('inputmode', 'text');
     await userEvent.type(screen.getByLabelText('Recovery code'), 'ABCDE-FGHIJ');
     await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
