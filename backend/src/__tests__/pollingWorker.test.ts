@@ -1,9 +1,9 @@
 /**
- * PollingWorker unit tests — the shared machinery extracted from the five
- * outbox-style workers (email, web push, native push, webhooks, payroll
- * export). Each worker's own test suite already exercises this through its
- * specific claim/deliver/outcome config; these pin the shared behavior
- * directly, independent of any one worker's row shape.
+ * PollingWorker unit tests — the shared machinery extracted from the
+ * outbox-style workers (email, web push, native push, webhooks). Each worker's
+ * own test suite already exercises this through its specific
+ * claim/deliver/outcome config; these pin the shared behavior directly,
+ * independent of any one worker's row shape.
  */
 
 import type { RowDataPacket } from 'mysql2/promise';

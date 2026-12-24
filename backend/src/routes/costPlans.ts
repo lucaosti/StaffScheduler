@@ -9,10 +9,9 @@
  *
  * WHY `report.manage` AND NOT `report.read` FOR WRITES. Viewing the
  * comparison and deciding what the organization is being measured against
- * are different acts — the same read/write separation `payroll.manage`
- * already draws against its own read-side gates. `report.read` stays the
- * read-only gate for both the comparison on `/dashboard/stats` and listing
- * plans here; `report.manage` is required to create, update or delete one.
+ * are different acts. `report.read` stays the read-only gate for both the
+ * comparison on `/dashboard/stats` and listing plans here; `report.manage` is
+ * required to create, update or delete one.
  *
  * A plan belongs to its department, so every route is held to the caller's
  * org-unit scope through it (#813) — including the department named when

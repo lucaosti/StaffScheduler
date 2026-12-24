@@ -4343,11 +4343,6 @@ describe('attendance punches against the real schema (#851, #978)', () => {
       expect(file.text).toContain('Ordinary Hours,Overtime Hours,Total Hours,Of Which Night,Of Which Sunday');
       expect(file.text).toContain(`${personId},Punch Clock,2025-06-03,2025-06-08,12,4,16,8,6`);
 
-      const { PayrollExportService } = require('../../services/PayrollExportService');
-      const { database } = require('../../config/database');
-      const batch = await new PayrollExportService(database.getPool()).buildBatch('2025-06-01', '2025-06-30');
-      expect(hoursOf(batch.lines.find((line: { userId: number }) => line.userId === personId))).toEqual([16, 4, 8, 6]);
-
       await request(app).delete(`/api/v1/attendance/periods/${periodId}`).set('Cookie', cookie).expect(200);
       await post(`${night}/correct`, times).expect(200);
     });

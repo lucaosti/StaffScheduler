@@ -9,8 +9,7 @@
  *               and webhook integrations, kiosks and geofences, accounts
  *               imported by CSV and vCard. Each entity it creates is read back
  *               and edited through the API.
- *   review    — once per round: cost plans, payroll export, audit log,
- *               escalation.
+ *   review    — once per round: cost plans, audit log, escalation.
  *   kiosk     — the shared tablet: a device credential, not a user session,
  *               punching employees in and out by employee code.
  *   twoFactor — one employee enrols TOTP, logs in with a code, and turns it
@@ -347,12 +346,6 @@ export async function review(world: World, ctx: RoundContext, thorough: boolean)
 
   world.expectOk(admin, await c.post('/approval-workflows/escalate'), 'admin.escalate');
   if (thorough) {
-    const exp = await c.post<{ id: number }>('/integrations/payroll/export', { startDate: ctx.periodStart, endDate: ctx.periodEnd });
-    // Refused while no attendance period of these days is closed.
-    if (world.outcome(admin, exp, 'admin.payroll.create') && exp.body.data) {
-      world.expectOk(admin, await c.get(`/integrations/payroll/export/${exp.body.data.id}`), 'admin.payroll.get');
-    }
-    world.expectOk(admin, await c.get('/integrations/payroll/export'), 'admin.payroll.list');
     const audit = await c.get<Array<{ id: number }>>('/audit-logs', { pageSize: 5 });
     if (world.expectOk(admin, audit, 'admin.audit.list')) {
       const first = listOf<{ id: number }>(audit.body.data)[0];

@@ -139,7 +139,7 @@ answer 404.
 | Budgets | cost plans, planned against actual labor cost, staffing averages | |
 | Governance | responsibility rules, authority view, role history | |
 | Single sign-on | sign-in through OIDC providers | API only, with open security defects ([#815](https://github.com/lucaosti/StaffScheduler/issues/815), [#874](https://github.com/lucaosti/StaffScheduler/issues/874)) |
-| Integrations | signed webhooks, payroll export to Gusto, native push | webhooks and payroll are API only; payroll has an open defect ([#827](https://github.com/lucaosti/StaffScheduler/issues/827)); native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
+| Integrations | signed webhooks, native push | webhooks are API only; native push does not deliver ([#831](https://github.com/lucaosti/StaffScheduler/issues/831)) |
 
 ### Platform
 
@@ -428,9 +428,9 @@ Defaults worth knowing:
 | `REDIS_ENABLED` | `true` | shared caches, SSE fan-out and the job queue; in-process fallback when Redis is unreachable |
 | `CORS_ORIGIN` | `http://localhost:3000` | comma-separated allowed origins, the SPA first (append `capacitor://localhost,https://localhost` for the mobile app) |
 
-Email, push, payroll, tracing, metrics authentication and the read
-replica are off until their variables are set; each is described where it is
-documented in [`DOCUMENTATION.md`](./DOCUMENTATION.md).
+Email, push, tracing, metrics authentication and the read replica are off
+until their variables are set; each is described where it is documented in
+[`DOCUMENTATION.md`](./DOCUMENTATION.md).
 
 The SPA reads its API base from `REACT_APP_API_URL` at **build time** (default
 `/api/v1`, served through the dev proxy or nginx). Set it in the build
