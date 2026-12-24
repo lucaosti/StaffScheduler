@@ -987,6 +987,9 @@ export const twoFactorMethodType = z.enum(['totp', 'webauthn', 'email']);
 
 export const twoFactorSetupBody = z.object({
   methodType: twoFactorMethodType.optional(),
+  /** Proof from a method already enabled, or a recovery code; required once there is one. */
+  currentCode: z.string().min(1).optional(),
+  currentMethodType: twoFactorMethodType.optional(),
 });
 
 export const twoFactorCodeBody = z.object({
