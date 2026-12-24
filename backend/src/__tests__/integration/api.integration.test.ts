@@ -4780,9 +4780,12 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       const assign = (shiftId: number, person: number) =>
         request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId, userId: person });
 
-      const overLimit = await assign(fifth, a);
-      expect(overLimit.status).toBe(409);
-      expect(overLimit.body.error.message).toMatch(/week/i);
+      await assign(fifth, a);
+      const [refused] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT code FROM compliance_violations WHERE user_id = ?',
+        [a]
+      );
+      expect(refused.map((r) => r.code)).toEqual(['MAX_WEEKLY_HOURS']);
       expect((await generate(id)).assignmentsCreated).toBe(0);
 
       const seatTaken = await assign(worked[0], await person(dept.id));

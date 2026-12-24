@@ -492,8 +492,9 @@ export class AttendanceService {
   }
 
   /**
-   * Planned cost (from the schedule, pending assignments
-   * included) versus actual cost (from approved attendance punches), both priced at `users.hourly_rate`.
+   * Planned cost (from the schedule, pending assignments included) versus
+   * actual cost (from approved attendance punches), both priced at
+   * `users.hourly_rate`.
    */
   async getCostEstimate(input: CostEstimateInput): Promise<CostEstimate> {
     const units = unitCondition('org_unit_id', input.orgUnitIds);
