@@ -1944,6 +1944,40 @@ override:
   migration round-trip, integration suite and backup-restore job on it. The 9.x
   innovation line was rejected: each release is supported only until the next.
 
+### HTTPS
+
+The stack listens on plain HTTP and does not redirect. TLS ends at a proxy you
+run in front of the frontend, which holds the certificate and redirects HTTP to
+HTTPS. HTTPS is required for anyone but the host itself: the session cookies are
+`Secure` in production, and browsers make an exception only for `localhost`.
+
+With [Caddy](https://caddyserver.com/) on the same host, which obtains the
+certificate and does the redirect on its own:
+
+```text
+app.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+and in `.env`:
+
+```env
+FRONTEND_PORT=127.0.0.1:3000          # reachable only through the TLS proxy
+CORS_ORIGIN=https://app.example.com
+TRUST_PROXY_HOPS=2                    # the TLS proxy and the frontend's nginx
+```
+
+Another proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`. The frontend's
+nginx and `backend-lb` pass the first on to the backend, which needs it to build
+an `https` callback address for single sign-on.
+
+The backend used to redirect any request marked `X-Forwarded-Proto: http`. Both
+nginx configurations overwrote that header with their own `http`, so in
+production every API call was redirected, with or without TLS in front (#924).
+The backend cannot tell whether a deployment has TLS at all, so the redirect
+belongs to the proxy that does.
+
 ### Hardware-aware defaults
 
 `DB_POOL_LIMIT`, `DB_QUEUE_LIMIT`, `DB_REPLICA_POOL_LIMIT`, and the simulation
