@@ -3342,6 +3342,35 @@ describe('attendance punches against the real schema (#851, #978)', () => {
     });
   });
 
+  it('stores the matched fence of a self clock-in and never its coordinates (#1051)', async () => {
+    const departmentId = await fencedDepartment();
+    const [fences] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM department_geofences WHERE department_id = ?`,
+      [departmentId]
+    );
+    const insider = await newPerson(departmentId);
+    const outsider = await newPerson(departmentId);
+    const { ValidationError } = require('../../errors');
+
+    await attendanceService().clockIn(insider, null, { lat: 0.4321987, lng: 0.4321987 });
+    await expect(
+      attendanceService().clockIn(outsider, null, { lat: 5.4321987, lng: 5.4321987 })
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const [records] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT * FROM attendance_records WHERE user_id IN (?, ?)`,
+      [insider, outsider]
+    );
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT * FROM audit_logs WHERE user_id IN (?, ?)`,
+      [insider, outsider]
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0].geofence_id).toBe(fences[0].id);
+    expect(audit).toHaveLength(2);
+    expect(JSON.stringify([records, audit])).not.toMatch(/4321987|latitude|longitude/);
+  });
+
   it('ignores the second tap of a kiosk double tap at both ends of a shift', async () => {
     const departmentId = await fencedDepartment();
     const deviceId = await kioskDevice(departmentId);

@@ -49,8 +49,3 @@ export function isPointInPolygon(point: GeoPoint, polygon: GeoPoint[]): boolean 
   }
   return inside;
 }
-
-/** Whether `point` falls inside at least one of the given polygons. */
-export function isPointInAnyPolygon(point: GeoPoint, polygons: GeoPoint[][]): boolean {
-  return polygons.some((polygon) => isPointInPolygon(point, polygon));
-}
