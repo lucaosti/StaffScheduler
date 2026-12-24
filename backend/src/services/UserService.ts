@@ -1,5 +1,5 @@
 /**
- * User CRUD, credential verification, and manager-scoped listings.
+ * User CRUD, credential verification, and listings.
  *
  * `getUserById` fetches departments and skills as two parallel queries
  * rather than a single JOIN: either relation is many-to-many, so a join
@@ -15,12 +15,8 @@
  * accounts, so create/update/delete here always change something worth being
  * able to answer "who did this and when" about later.
  *
- * `getUsersForManager`/`countUsersForManager` are a second, narrower listing
- * next to `getAllUsers`: a caller without `settings.manage` sees only users
- * in departments they manage, resolved in SQL (a `JOIN` on `departments.manager_id`)
- * rather than fetched-then-filtered, so the result stays bounded regardless
- * of headcount. Full hierarchical org-subtree scoping is a known follow-up;
- * this only covers direct department management.
+ * The `managerId` filter limits a listing to people in departments that person
+ * manages; org-unit scope is the separate `orgUnitIds` filter.
  *
  * @author Luca Ostinelli
  */
@@ -37,6 +33,10 @@ import { AuditLogService } from './AuditLogService';
 import { memberCondition } from './access/AccessPolicy';
 import { RefreshTokenService } from './RefreshTokenService';
 import { invalidateAuthContext } from './cacheStore';
+
+// A subquery, not a join: a person in two departments of one manager is one row.
+const MANAGED_BY = `u.id IN (SELECT mud.user_id FROM user_departments mud
+  JOIN departments md ON md.id = mud.department_id WHERE md.manager_id = ?)`;
 
 export class UserService {
   private audit: AuditLogService;
@@ -175,13 +175,18 @@ export class UserService {
     /** When set, restricts results to users whose primary org-unit membership
      *  falls within the provided set. Pass `null` or omit for full access. */
     orgUnitIds?: number[];
+    /** Only people in a department this user manages. */
+    managerId?: number;
   }, pagination?: { limit: number; offset: number }): Promise<User[]> {
     try {
       let query = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name, u.employee_id, u.phone,
         u.position, u.hourly_rate, u.is_active, u.last_login, u.created_at, u.updated_at,
         (SELECT d.name FROM departments d
          JOIN user_departments ud2 ON d.id = ud2.department_id
-         WHERE ud2.user_id = u.id ORDER BY d.name ASC LIMIT 1) AS department_name
+         WHERE ud2.user_id = u.id ORDER BY d.name ASC, d.id ASC LIMIT 1) AS department_name,
+        (SELECT GROUP_CONCAT(d.id ORDER BY d.name ASC, d.id ASC) FROM departments d
+         JOIN user_departments ud3 ON d.id = ud3.department_id
+         WHERE ud3.user_id = u.id) AS department_ids
         FROM users u`;
       const conditions: string[] = [];
       const params: SqlParam[] = [];
@@ -207,6 +212,10 @@ export class UserService {
       // listed once; and an empty scope matches nobody (see AccessPolicy).
       const scope = memberCondition('u.id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.managerId !== undefined) {
+        conditions.push(MANAGED_BY);
+        params.push(filters.managerId);
+      }
       if (filters?.isActive !== undefined) {
         conditions.push('u.is_active = ?');
         params.push(filters.isActive ? 1 : 0);
@@ -238,6 +247,7 @@ export class UserService {
         isActive: Boolean(row.is_active),
         lastLogin: row.last_login,
         department: row.department_name ?? undefined,
+        departmentIds: row.department_ids?.split(',').map(Number) ?? [],
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }));
@@ -254,6 +264,7 @@ export class UserService {
     isActive?: boolean;
     search?: string;
     orgUnitIds?: number[];
+    managerId?: number;
   }): Promise<number> {
     try {
       let query = 'SELECT COUNT(DISTINCT u.id) AS total FROM users u';
@@ -279,6 +290,10 @@ export class UserService {
       // listed once; and an empty scope matches nobody (see AccessPolicy).
       const scope = memberCondition('u.id', filters?.orgUnitIds);
       if (scope) { conditions.push(scope.sql); params.push(...scope.params); }
+      if (filters?.managerId !== undefined) {
+        conditions.push(MANAGED_BY);
+        params.push(filters.managerId);
+      }
       if (filters?.isActive !== undefined) {
         conditions.push('u.is_active = ?');
         params.push(filters.isActive ? 1 : 0);
@@ -367,6 +382,21 @@ export class UserService {
             );
           }
         }
+        if (userData.departmentIds !== undefined) {
+          await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [id]);
+          const departmentIds = [...new Set(userData.departmentIds)];
+          if (departmentIds.length > 0) {
+            // Selected from both tables so that a missing user or department
+            // is a 404, not a foreign-key fault.
+            const [inserted] = await connection.execute<ResultSetHeader>(
+              `INSERT INTO user_departments (user_id, department_id)
+               SELECT u.id, d.id FROM users u JOIN departments d ON d.id IN (${departmentIds.map(() => '?').join(', ')})
+                WHERE u.id = ?`,
+              [...departmentIds, id]
+            );
+            if (inserted.affectedRows !== departmentIds.length) throw new NotFoundError('User or department not found');
+          }
+        }
         // A new password or a deactivation must end every existing session
         // (#818): a reset is how an administrator locks out whoever holds a
         // compromised account, and leaving its refresh tokens alive kept them
@@ -424,29 +454,6 @@ export class UserService {
       } catch (error) {
         await connection.rollback();
         logger.error('Failed to delete user:', error);
-        throw error;
-      }
-    });
-  }
-
-  async updateUserDepartments(userId: number, departmentIds: number[]): Promise<boolean> {
-    return usingConnection(this.pool, async (connection) => {
-      try {
-        await connection.beginTransaction();
-        await connection.execute('DELETE FROM user_departments WHERE user_id = ?', [userId]);
-        if (departmentIds.length > 0) {
-          const ph = departmentIds.map(() => '(?, ?)').join(', ');
-          await connection.execute(
-            `INSERT INTO user_departments (user_id, department_id) VALUES ${ph}`,
-            departmentIds.flatMap(d => [userId, d])
-          );
-        }
-        await connection.commit();
-        logger.info('User departments updated: ' + userId);
-        return true;
-      } catch (error) {
-        await connection.rollback();
-        logger.error('Failed to update user departments:', error);
         throw error;
       }
     });
@@ -538,110 +545,6 @@ export class UserService {
       };
     } catch (error) {
       logger.error('Failed to get user statistics:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Returns the users the given actor may list.
-   *
-   * Users whose management is unrestricted (they hold the `settings.manage`
-   * administrator permission) see everyone; otherwise the listing is scoped to
-   * the departments the actor manages. Fine-grained org-subtree scoping across
-   * all resources is tracked as a follow-up (hierarchical access scoping).
-   *
-   * Implemented as a single query (no per-user round-trip) so the listing
-   * stays O(1) in DB calls regardless of the team size. Optional search and
-   * departmentId filters are pushed into SQL to avoid in-memory filtering on
-   * the full result set.
-   */
-  async getUsersForManager(
-    actor: User,
-    filters: { search?: string; departmentId?: number } = {},
-    pagination?: { limit: number; offset: number }
-  ): Promise<User[]> {
-    try {
-      if (actor.permissions?.includes('settings.manage')) return this.getAllUsers(filters, pagination);
-
-      const params: (string | number)[] = [actor.id];
-      let sql = `SELECT DISTINCT u.id, u.email, u.first_name, u.last_name,
-                u.employee_id, u.phone, u.position, u.hourly_rate, u.is_active, u.last_login,
-                u.created_at, u.updated_at,
-                d.name AS department_name
-         FROM users u
-         JOIN user_departments ud ON u.id = ud.user_id
-         JOIN departments d ON ud.department_id = d.id
-         WHERE d.manager_id = ?`;
-
-      if (filters.search) {
-        sql += ` AND (u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)`;
-        const term = `%${filters.search}%`;
-        params.push(term, term, term, term);
-      }
-
-      if (filters.departmentId) {
-        sql += ` AND ud.department_id = ?`;
-        params.push(filters.departmentId);
-      }
-
-      sql += ` ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC`;
-      if (pagination) {
-        sql += ` ${limitOffsetClause(pagination)}`;
-      } else {
-        sql += ` LIMIT 1000`;
-      }
-
-      const [userRows] = await this.pool.execute<RowDataPacket[]>(sql, params);
-
-      return userRows.map((row: any) => ({
-        id: row.id,
-        email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        employeeId: row.employee_id,
-        phone: row.phone,
-        position: row.position ?? undefined,
-        hourlyRate: row.hourly_rate != null ? Number(row.hourly_rate) : undefined,
-        isActive: Boolean(row.is_active),
-        lastLogin: row.last_login,
-        department: row.department_name ?? undefined,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
-    } catch (error) {
-      logger.error('Failed to get users for manager:', error);
-      throw error;
-    }
-  }
-
-  async countUsersForManager(
-    actor: User,
-    filters: { search?: string; departmentId?: number } = {}
-  ): Promise<number> {
-    if (actor.permissions?.includes('settings.manage')) return this.countUsers(filters);
-    try {
-      const params: (string | number)[] = [actor.id];
-      let sql = `SELECT COUNT(DISTINCT u.id) AS total
-         FROM users u
-         JOIN user_departments ud ON u.id = ud.user_id
-         JOIN departments d ON ud.department_id = d.id
-         WHERE d.manager_id = ?`;
-
-      if (filters.search) {
-        sql += ` AND (u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)`;
-        const term = `%${filters.search}%`;
-        params.push(term, term, term, term);
-      }
-
-      if (filters.departmentId) {
-        sql += ` AND ud.department_id = ?`;
-        params.push(filters.departmentId);
-      }
-
-      const [rows] = await this.pool.execute<RowDataPacket[]>(sql, params);
-      return Number(rows[0]?.total ?? 0);
-    } catch (error) {
-      logger.error('Failed to count users for manager:', error);
       throw error;
     }
   }

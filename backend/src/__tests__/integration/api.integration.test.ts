@@ -716,7 +716,12 @@ describe('path-parameter mutations run against the real schema', () => {
     async attendanceRecord(): Promise<number> {
       // An open (not clocked-out) record for the admin, so clock-out and the
       // approve/reject actions have a real row to act on. shift_assignment_id
-      // is nullable, so no shift fixture is needed.
+      // is nullable, so no shift fixture is needed. A user holds at most one
+      // open record (#851), so close whatever an earlier case left open.
+      await admin.query(
+        `UPDATE attendance_records SET clock_out = clock_in WHERE user_id = ? AND clock_out IS NULL`,
+        [userId]
+      );
       const [r] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO attendance_records (user_id, clock_in, status)
          VALUES (?, NOW(), 'pending')`,
@@ -2357,6 +2362,22 @@ describe('user-management authority (#809, #810)', () => {
     return { id: res.insertId, email };
   };
 
+  const makeDepartment = async (unitId: number | null = null): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      'INSERT INTO departments (name, is_active, org_unit_id) VALUES (?, 1, ?)',
+      [`Authority department ${tag()}`, unitId]
+    );
+    return res.insertId;
+  };
+
+  const departmentsOf = async (id: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT department_id FROM user_departments WHERE user_id = ? ORDER BY department_id',
+      [id]
+    );
+    return rows.map((r) => r.department_id as number);
+  };
+
   const roleNamesOf = async (id: number): Promise<string[]> => {
     const [rows] = await admin.query<mysql.RowDataPacket[]>(
       `SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? ORDER BY r.name`,
@@ -2518,6 +2539,29 @@ describe('user-management authority (#809, #810)', () => {
       await loginCookie(outside.email, PASSWORD);
     });
 
+    it("moves a person between its own departments only, leaving other units' memberships alone", async () => {
+      const mine = await makeUnit();
+      const other = await makeUnit();
+      const cookie = await loginCookie((await scopedManager(mine)).email, PASSWORD);
+      const shared = await member(mine);
+      const [from, to] = [await makeDepartment(mine), await makeDepartment(mine)];
+      const [foreign, foreignToo] = [await makeDepartment(other), await makeDepartment(other)];
+      await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?), (?, ?)', [shared.id, from, shared.id, foreign]);
+
+      for (const router of ['employees', 'users']) {
+        const put = (departmentIds: number[]) =>
+          request(app).put(`/api/v1/${router}/${shared.id}`).set('Cookie', cookie).send({ departmentIds });
+        // Joining and leaving another unit's department are both refused.
+        expect((await put([from, foreign, foreignToo])).status).toBe(404);
+        expect((await put([from])).status).toBe(404);
+        expect(await departmentsOf(shared.id)).toEqual([from, foreign]);
+
+        expect((await put([to, foreign])).status).toBe(200);
+        expect(await departmentsOf(shared.id)).toEqual([to, foreign]);
+        expect((await put([from, foreign])).status).toBe(200);
+      }
+    });
+
     it('cannot mint an organization-wide account by granting an unscoped role', async () => {
       const manager = await scopedManager(await makeUnit());
       const cookie = await loginCookie(manager.email, PASSWORD);
@@ -2537,6 +2581,37 @@ describe('user-management authority (#809, #810)', () => {
       expect(csv.status).toBe(403);
       expect(await userByEmail(csvEmail)).toBeNull();
     });
+  });
+
+  it('saves what the employee form sends: a new department and cleared optional fields', async () => {
+    const manager = await makeUser('Manager');
+    const employee = await makeUser('Employee');
+    const cookie = await loginCookie(manager.email, PASSWORD);
+    const [from, to] = [await makeDepartment(), await makeDepartment()];
+    await admin.query("UPDATE users SET phone = '555', position = 'Nurse', hourly_rate = 20 WHERE id = ?", [employee.id]);
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [employee.id, from]);
+    const put = (body: object) => request(app).put(`/api/v1/employees/${employee.id}`).set('Cookie', cookie).send(body);
+
+    const saved = await put({
+      employeeId: `E${tag()}`,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: employee.email,
+      phone: null,
+      position: null,
+      hourlyRate: null,
+      departmentIds: [to],
+    });
+    expect(saved.status).toBe(200);
+    expect(await departmentsOf(employee.id)).toEqual([to]);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT phone, position, hourly_rate FROM users WHERE id = ?', [employee.id]);
+    expect(rows).toEqual([{ phone: null, position: null, hourly_rate: null }]);
+
+    const listed = await request(app).get('/api/v1/employees').query({ search: employee.email }).set('Cookie', cookie);
+    expect(listed.body.data[0].departmentIds).toEqual([to]);
+
+    expect((await put({ departmentIds: [2147483647] })).status).toBe(404);
+    expect(await departmentsOf(employee.id)).toEqual([to]);
   });
 
   it('still lets a manager manage employees and grant roles within their own permissions', async () => {
@@ -2667,6 +2742,30 @@ describe('paginated listings run against the real schema (#824)', () => {
       expect(walked.filter((id) => ids.includes(id))).toEqual(sortedIds(ids, idOrder));
     }
   );
+
+  it('GET /api/v1/users lists a person in two departments of the same manager once (#1007)', async () => {
+    const email = 'itest-two-departments@example.com';
+    const [manager] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, ?, 'Two', 'Departments', 1)`,
+      [email, await bcrypt.hash(DELEGATEE_PASSWORD, 4)]
+    );
+    await admin.query(`INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'`, [manager.insertId]);
+    const person = seeded.users.ids[0];
+    for (const name of ['Itest Managed A', 'Itest Managed B']) {
+      const [dept] = await admin.query<mysql.ResultSetHeader>(
+        'INSERT INTO departments (name, manager_id, is_active) VALUES (?, ?, 1)',
+        [name, manager.insertId]
+      );
+      await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person, dept.insertId]);
+    }
+
+    const cookie = await loginCookie(email, DELEGATEE_PASSWORD);
+    const res = await request(app).get('/api/v1/users?page=1&pageSize=10').set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((row: { id: number }) => row.id)).toEqual([person]);
+    expect(res.body.meta.total).toBe(1);
+  });
 
   it('GET /api/v1/audit-logs pages through same-second entries newest id first', async () => {
     const cookie = await authCookie();
@@ -3184,6 +3283,133 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     await withPolicy('max_consecutive_days', { days: 2 }, async () => {
       expect((await generate(scheduleId)).assignmentsCreated).toBe(2);
     });
+  });
+});
+
+describe('attendance punches against the real schema (#851, #978)', () => {
+  const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
+  const SQUARE = JSON.stringify([{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }, { lat: 1, lng: 0 }]);
+
+  const attendanceService = () => {
+    const { AttendanceService } = require('../../services/AttendanceService');
+    const { database } = require('../../config/database');
+    return new AttendanceService(database.getPool());
+  };
+
+  const newPerson = async (inDepartmentId: number | null = null): Promise<number> => {
+    const [person] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, is_active)
+       VALUES (?, 'x', 'Punch', 'Clock', 1)`,
+      [`punch-${tag()}@example.com`]
+    );
+    if (inDepartmentId !== null) {
+      await admin.query(`INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)`, [
+        person.insertId,
+        inDepartmentId,
+      ]);
+    }
+    return person.insertId;
+  };
+
+  /** A department with one active geofence around (0..1, 0..1). */
+  const fencedDepartment = async (): Promise<number> => {
+    const [dept] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO departments (name, description, is_active) VALUES (?, 'fenced', 1)`,
+      [`fenced-${tag()}`]
+    );
+    await admin.query(
+      `INSERT INTO department_geofences (department_id, name, polygon, is_active) VALUES (?, 'Site', ?, 1)`,
+      [dept.insertId, SQUARE]
+    );
+    return dept.insertId;
+  };
+
+  const kioskDevice = async (inDepartmentId: number): Promise<number> => {
+    const [device] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO kiosk_devices (name, department_id, token_hash, is_active) VALUES ('Lobby tablet', ?, ?, 1)`,
+      [inDepartmentId, tag().padEnd(64, '0').slice(0, 64)]
+    );
+    return device.insertId;
+  };
+
+  it('leaves exactly one open record when eight clock-ins race for one user', async () => {
+    // The open-record check and the INSERT are separate statements, so every
+    // request can pass the check before any of them inserts. Only a unique
+    // key makes "one open record per user" hold under concurrency.
+    const personId = await newPerson();
+    const service = attendanceService();
+    const { ConflictError } = require('../../errors');
+
+    const outcomes = await Promise.allSettled(Array.from({ length: 8 }, () => service.clockIn(personId)));
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') expect(outcome.reason).toBeInstanceOf(ConflictError);
+    }
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS open_count FROM attendance_records WHERE user_id = ? AND clock_out IS NULL`,
+      [personId]
+    );
+    expect(Number(rows[0].open_count)).toBe(1);
+  });
+
+  it('accepts a kiosk punch in a geofenced department and stores its source and device', async () => {
+    const departmentInFence = await fencedDepartment();
+    const deviceId = await kioskDevice(departmentInFence);
+    const personId = await newPerson(departmentInFence);
+
+    const result = await attendanceService().punch(personId, deviceId);
+
+    expect(result.action).toBe('clocked_in');
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT source, kiosk_device_id FROM attendance_records WHERE id = ?`,
+      [result.record.id]
+    );
+    expect(rows[0]).toMatchObject({ source: 'kiosk', kiosk_device_id: deviceId });
+    const [audit] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT after_snapshot FROM audit_logs
+        WHERE action = 'attendance.clock_in' AND entity_type = 'attendance_record' AND entity_id = ?`,
+      [result.record.id]
+    );
+    const snapshot = audit[0].after_snapshot;
+    expect(typeof snapshot === 'string' ? JSON.parse(snapshot) : snapshot).toMatchObject({
+      source: 'kiosk',
+      kioskDeviceId: deviceId,
+    });
+  });
+
+  it('ignores the second tap of a kiosk double tap at both ends of a shift', async () => {
+    const departmentId = await fencedDepartment();
+    const deviceId = await kioskDevice(departmentId);
+    const personId = await newPerson(departmentId);
+    const service = attendanceService();
+
+    const start = await service.punch(personId, deviceId);
+    const startAgain = await service.punch(personId, deviceId);
+    await admin.query(`UPDATE attendance_records SET clock_in = clock_in - INTERVAL 8 HOUR WHERE id = ?`, [
+      start.record.id,
+    ]);
+    const end = await service.punch(personId, deviceId);
+    const endAgain = await service.punch(personId, deviceId);
+
+    expect([start, startAgain, end, endAgain].map((punch) => punch.action)).toEqual([
+      'clocked_in',
+      'clocked_in',
+      'clocked_out',
+      'clocked_out',
+    ]);
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM attendance_records WHERE user_id = ?`,
+      [personId]
+    );
+    expect(rows.map((row) => row.id)).toEqual([start.record.id]);
+  });
+
+  it('still rejects a self clock-in without a location in a geofenced department', async () => {
+    const personId = await newPerson(await fencedDepartment());
+    const { ValidationError } = require('../../errors');
+
+    await expect(attendanceService().clockIn(personId)).rejects.toBeInstanceOf(ValidationError);
   });
 });
 

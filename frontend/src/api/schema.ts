@@ -1027,7 +1027,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        methodType: "totp" | "webauthn" | "email" | "sms";
+                        methodType: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1080,7 +1080,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1127,7 +1127,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1228,7 +1228,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1281,7 +1281,7 @@ export interface paths {
                     "application/json": {
                         code: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1330,7 +1330,7 @@ export interface paths {
                         password: string;
                         code?: string;
                         /** @enum {string} */
-                        methodType?: "totp" | "webauthn" | "email" | "sms";
+                        methodType?: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -1400,7 +1400,7 @@ export interface paths {
                         email: string;
                         password: string;
                         /** @enum {string} */
-                        methodType: "totp" | "webauthn" | "email" | "sms";
+                        methodType: "totp" | "webauthn" | "email";
                     };
                 };
             };
@@ -3496,9 +3496,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -10054,9 +10055,10 @@ export interface paths {
                         lastName?: string;
                         roleIds?: number[];
                         employeeId?: string;
-                        phone?: string;
-                        position?: string;
-                        hourlyRate?: number;
+                        phone?: string | null;
+                        position?: string | null;
+                        hourlyRate?: number | null;
+                        departmentIds?: number[];
                         isActive?: boolean;
                         organizationName?: string | null;
                     };
@@ -12529,7 +12531,7 @@ export interface paths {
         put?: never;
         /**
          * Punch a clock-in or clock-out from a shared kiosk device
-         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out.
+         * @description Authenticated by an `X-Kiosk-Token` device header, not a user session — there is no signed-in user at a shared kiosk. Toggles: clocks the resolved employee in if they have no open record, otherwise clocks them out. A punch less than 10 seconds after the previous one, in either direction, is a double tap: nothing is recorded and the earlier punch is returned. Kiosk punches are exempt from department geofences and record `source: kiosk` and the device id.
          */
         post: {
             parameters: {
@@ -12562,6 +12564,13 @@ export interface paths {
                 };
                 /** @description No active employee with that id in this device's department. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A simultaneous punch for this employee was recorded first. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
