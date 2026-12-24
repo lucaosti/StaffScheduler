@@ -79,14 +79,17 @@ export function useScheduleActions() {
 
   // Values arrive already validated against the shared createScheduleBody schema
   // (the modal uses it via zodResolver), so this handler only performs the call.
-  const handleSaveSchedule = async ({ name, startDate, endDate, departmentId, notes }: CreateScheduleValues) => {
+  const handleSaveSchedule = async (values: CreateScheduleValues) => {
+    const { name, startDate, endDate, departmentId, notes, previousScheduleId } = values;
     setCreateError(null);
     const editing = source?.mode === 'edit';
     try {
       if (!source) {
         await mutations.create.mutateAsync({ name, startDate, endDate, departmentId, notes });
       } else if (editing) {
-        await mutations.update.mutateAsync({ id: source.schedule.id, name, startDate, endDate, notes });
+        await mutations.update.mutateAsync({
+          id: source.schedule.id, name, startDate, endDate, notes, previousScheduleId,
+        });
       } else {
         await mutations.duplicate.mutateAsync({ id: source.schedule.id, name, startDate, endDate });
       }

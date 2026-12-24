@@ -16,6 +16,8 @@ interface Props {
   canManage: boolean;
   onEdit: (employee: Employee) => void;
   onEditSkills: (employee: Employee) => void;
+  /** Absent when the caller may not set limits. */
+  onEditLimits?: (employee: Employee) => void;
   onDelete: (id: number | string) => void;
   onAddFirst: () => void;
 }
@@ -27,6 +29,7 @@ const EmployeeTable: React.FC<Props> = ({
   canManage,
   onEdit,
   onEditSkills,
+  onEditLimits,
   onDelete,
   onAddFirst,
 }) => {
@@ -96,6 +99,16 @@ const EmployeeTable: React.FC<Props> = ({
                     >
                       <i className="bi bi-award" aria-hidden="true"></i>
                     </button>
+                    {onEditLimits && (
+                      <button
+                        className="btn btn-outline-primary"
+                        onClick={() => onEditLimits(employee)}
+                        title={t('employees.limits.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                        aria-label={t('employees.limits.button', { name: `${employee.firstName} ${employee.lastName}` })}
+                      >
+                        <i className="bi bi-hourglass-split" aria-hidden="true"></i>
+                      </button>
+                    )}
                     {canManage && (
                       <button
                         className="btn btn-outline-danger"

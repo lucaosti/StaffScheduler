@@ -5905,7 +5905,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a user's preferences */
+        /**
+         * Get a user's preferences
+         * @description `preferences` is what is stored for the person, or null. `limits` is what applies to them today: `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, each with its `value` and its `source` (`policy`, `contract`, `person` or `default`). Requires `preferences.manage`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -5917,7 +5920,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK. */
+                /** @description The stored preferences and the limits that apply today. */
                 200: {
                     headers: {
                         [name: string]: unknown;
