@@ -2598,7 +2598,9 @@ CI job: `Frontend e2e (Playwright) [required]` in `.github/workflows/ci.yml`. Bo
 | Spec | Flow |
 |---|---|
 | `auth.spec.ts` | Admin signs in and reaches the dashboard; invalid credentials show an error |
+| `contract-rule.spec.ts` | Admin raises the days off in a row a contract asks for, and the schedule lists the rule it now breaks, and for whom |
 | `dashboard.spec.ts` | A manager of a new org unit sees the counters, the hours, the cost and the understaffed list follow one shift from open to staffed, confirmed and published |
+| `declined-shift.spec.ts` | A person declines a published shift: the planner is told, the schedule lists the shift as short of people, and someone else gets it |
 | `finished-schedule.spec.ts` | Admin archives a schedule that is over: the work on it counts as done, and neither the pages nor one opened before can change it |
 | `modal-dialogs.spec.ts` | Each hand-rolled modal (approval workflow create and delete, pending-approval decision, delegation create and revoke, org-chart details) is filled and submitted with real clicks, so a layer over the dialog fails the run |
 | `navigation.spec.ts` | A manager and an employee open every entry of their menu, and no page sends a request the server refuses |
