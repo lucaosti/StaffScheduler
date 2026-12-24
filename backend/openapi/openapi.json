@@ -3565,10 +3565,10 @@
         "tags": [
           "Auth"
         ],
-        "summary": "List the caller's enabled 2FA methods",
+        "summary": "List the caller's enabled 2FA methods, and those that can be set up",
         "responses": {
           "200": {
-            "description": "Enabled method types, e.g. `{ methods: [\"totp\", \"email\"] }`."
+            "description": "Method types, e.g. `{ methods: [\"totp\"], available: [\"totp\", \"webauthn\"] }`: `methods` are enabled for the caller, `available` can be set up. `email` is available only when the server can send email."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

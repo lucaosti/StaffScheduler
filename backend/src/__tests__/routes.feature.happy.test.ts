@@ -438,15 +438,16 @@ describe('two-factor router', () => {
     expect(res.body.data.valid).toBe(true);
   });
 
-  it('GET /methods lists the caller\'s enabled methods', async () => {
+  it('GET /methods lists the enabled methods of the caller, and those that can be set up', async () => {
     (TwoFactorService.prototype.listEnabledMethods as jest.Mock) = jest
       .fn()
       .mockResolvedValue(['totp', 'email']);
+    (TwoFactorService.prototype.listAvailableMethods as jest.Mock) = jest.fn().mockReturnValue(['totp', 'webauthn']);
     const res = await request(mountApp('/api/auth/2fa', createTwoFactorRouter(fakePool))).get(
       '/api/auth/2fa/methods'
     );
     expect(res.status).toBe(200);
-    expect(res.body.data.methods).toEqual(['totp', 'email']);
+    expect(res.body.data).toEqual({ methods: ['totp', 'email'], available: ['totp', 'webauthn'] });
   });
 
   it('POST /challenge returns the provider\'s challenge payload', async () => {
