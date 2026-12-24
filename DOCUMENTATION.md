@@ -2646,8 +2646,10 @@ reproducing request and its seed, and only then asserts.
 
 Defects found but not yet fixed are listed in `KNOWN_FAILURES` in the test,
 each signature against its open issue. An unlisted signature fails the run;
-in the default configuration a listed one that no longer fires fails it as
-well, so the entry is deleted in the PR that fixes it.
+in the default configuration a listed one fails it as well when the operation
+answered with that status and the failure did not appear, so the entry is
+deleted in the PR that fixes it. If the status never came back, the run says
+nothing about the entry and it stays.
 
 The default run (seed 908, one request per class, operation and actor) is
 sized for CI. A larger campaign, inside `./scripts/verify-in-docker.sh shell`:

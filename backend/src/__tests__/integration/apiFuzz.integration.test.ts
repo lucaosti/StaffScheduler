@@ -26,9 +26,9 @@
  * still open (the epic's rule: a suite that exposes a known defect narrows its
  * assertion with a reference to the open issue, and is never skipped). Each
  * known signature is listed below against its issue. Anything not listed fails
- * the run; in the default configuration a listed signature that no longer
- * fires fails it too, so an entry is removed in the same PR as its fix and the
- * list can only shrink.
+ * the run; in the default configuration a listed signature fails it too when
+ * the operation answered with that status and the failure did not appear, so an
+ * entry is removed in the same PR as its fix.
  *
  * RUNNING A CAMPAIGN. The default (one request per class, operation and
  * actor, seed 908) is what the `integration` gate runs. Larger runs:
@@ -529,6 +529,8 @@ const cookies = new Map<string, string>();
 const loggedErrors: string[] = [];
 const failures: Failure[] = [];
 const signatures = new Map<string, Failure & { count: number }>();
+/** `METHOD /path | status` of every response of the run. */
+const answered = new Set<string>();
 const stats = { requests: 0, relogins: 0, byVerdict: { valid: 0, invalid: 0, unknown: 0 } as Record<string, number>, operations: 0, skippedMalformed: 0 };
 let operations: Operation[] = [];
 
@@ -808,6 +810,7 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
               record(o, c, undefined, [{ oracle: 'no-response', status: 0, detail: (err as Error).message }]);
               continue;
             }
+            answered.add(`${o.key} | ${res.status}`);
             harvest(o, res);
             record(o, c, res, judgeResponse(o, c, res));
           }
@@ -817,7 +820,12 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
 
     const all = [...signatures.values()].sort((a, b) => a.signature.localeCompare(b.signature));
     const unexpected = all.filter((f) => !KNOWN_FAILURES[f.signature]);
-    const stale = DEFAULT_RUN ? Object.keys(KNOWN_FAILURES).filter((s) => !signatures.has(s)) : [];
+    const stale = DEFAULT_RUN
+      ? Object.keys(KNOWN_FAILURES).filter((s) => {
+          const [operation, , status] = s.split(' | ');
+          return !signatures.has(s) && answered.has(`${operation} | ${status}`);
+        })
+      : [];
 
     const lines = [
       `\nAPI fuzz campaign: seed ${SEED}, ${ITERATIONS} iteration(s), ${stats.operations} operations, ${stats.requests} requests`,
@@ -841,10 +849,12 @@ describe(`API contract fuzzing (seed ${SEED}, ${ITERATIONS} per class)`, () => {
 /*
  * Known failure signatures (`METHOD /path | oracle | status`), each against the
  * open issue that tracks it. An entry is deleted in the PR that fixes it: the
- * default run fails on an entry that no longer fires, so the list only shrinks.
- * Only signatures the default run reaches belong here; what larger campaigns
- * find is tracked by the same issues. Declared last because it is long; it is
- * read only once the tests run.
+ * default run fails when the operation answers with the status of an entry and
+ * the failure does not appear. An entry whose status never came back stays:
+ * which rows the requests hit changes with every route or seed change, so its
+ * absence says nothing about the defect. What only larger campaigns find is
+ * tracked by the same issues. Declared last because it is long; it is read only
+ * once the tests run.
  */
 const KNOWN_FAILURES: Record<string, number> = {
   // #903, undocumented statuses: 4xx the operation does not document (and 201 where 200 is documented).
@@ -1047,6 +1057,7 @@ const KNOWN_FAILURES: Record<string, number> = {
   'DELETE /responsibility-rules/{id} | success-envelope | 200': 903,
   'DELETE /roles/{id} | success-envelope | 200': 903,
   'DELETE /roles/users/{userId}/{roleId} | success-envelope | 200': 903,
+  'DELETE /schedules/{id} | success-envelope | 200': 903,
   'DELETE /schedules/{id}/optimization | success-envelope | 200': 903,
   'DELETE /shifts/{id} | success-envelope | 200': 903,
   'DELETE /shifts/templates/{id} | success-envelope | 200': 903,
