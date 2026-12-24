@@ -90,12 +90,7 @@ export const createDirectoryRouter = (pool: Pool): Router => {
   });
 
   router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (_req: Request, res: Response) => {
-    const ids = (res.locals.query.ids as string)
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => Number.isFinite(n) && n > 0);
-    if (ids.length === 0) return error(res, 400, 'VALIDATION_ERROR', 'ids query param is required');
-    const vcf = await service.exportVcf(ids);
+    const vcf = await service.exportVcf(res.locals.query.ids);
     res
       .status(200)
       .type('text/vcard; charset=utf-8')

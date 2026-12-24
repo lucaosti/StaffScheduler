@@ -49,7 +49,7 @@ import { createShiftSwapRouter } from '../routes/shiftSwap';
 import { createSkillGapRouter } from '../routes/skillGap';
 import { createDirectoryRouter } from '../routes/directory';
 import { createDepartmentsRouter } from '../routes/departments';
-import { NotFoundError, ValidationError } from '../errors';
+import { NotFoundError } from '../errors';
 import { errorHandler } from '../middleware/errorHandler';
 
 const fakePool = {} as never;
@@ -117,11 +117,8 @@ describe('directory route — GET /users/:id null profile', () => {
   });
 });
 
-describe('directory route — PUT /users/:id/fields catch', () => {
-  it('returns 400 VALIDATION_ERROR when setFields throws', async () => {
-    (UserDirectoryService.prototype.setFields as jest.Mock).mockRejectedValueOnce(
-      new ValidationError("Invalid field key 'bad key!'")
-    );
+describe('directory route — PUT /users/:id/fields', () => {
+  it('returns 400 VALIDATION_ERROR for a key with other characters', async () => {
     const app = mount('/api/directory', createDirectoryRouter(fakePool));
     const res = await request(app)
       .put('/api/directory/users/1/fields')

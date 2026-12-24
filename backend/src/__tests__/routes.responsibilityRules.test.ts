@@ -320,11 +320,11 @@ describe('responsibility rules GET /resolve', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('splits departmentIds/roleIds CSV lists into numbers, dropping junk', async () => {
+  it('splits departmentIds/roleIds CSV lists into numbers', async () => {
     (ResponsibilityRuleService.prototype.resolveResponsibleUsers as jest.Mock).mockResolvedValue([4, 5]);
 
     const res = await request(mountApp()).get(
-      '/api/responsibility-rules/resolve?permissionCode=timeoff.approve&orgUnitId=3&departmentIds=1,2,x&roleIds=9'
+      '/api/responsibility-rules/resolve?permissionCode=timeoff.approve&orgUnitId=3&departmentIds=1,2&roleIds=9'
     );
 
     expect(res.status).toBe(200);

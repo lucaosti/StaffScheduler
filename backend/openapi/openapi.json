@@ -2161,6 +2161,9 @@
           "200": {
             "description": "OK."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           }
@@ -4741,6 +4744,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -4932,10 +4938,13 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9_-]+$"
                         },
-                        "value": {}
+                        "value": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
                       },
                       "required": [
                         "key",
@@ -5044,8 +5053,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           }
         ],
@@ -5690,6 +5698,9 @@
           "200": {
             "description": "Import result."
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -5728,6 +5739,9 @@
         "responses": {
           "200": {
             "description": "Import result."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8201,6 +8215,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8210,24 +8225,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8313,6 +8311,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8322,24 +8321,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8388,6 +8370,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8397,24 +8380,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8454,6 +8420,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8463,24 +8430,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -8709,7 +8659,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           },
           {
@@ -8717,7 +8667,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 2000
+              "pattern": "^\\d+(,\\d+)*$"
             }
           }
         ],
@@ -14882,6 +14832,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -14891,24 +14842,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -14970,6 +14904,7 @@
           {
             "name": "startDate",
             "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",
@@ -14979,24 +14914,7 @@
           {
             "name": "endDate",
             "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "start",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "end",
-            "in": "query",
+            "required": true,
             "schema": {
               "type": "string",
               "format": "date",

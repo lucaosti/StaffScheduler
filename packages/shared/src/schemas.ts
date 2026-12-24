@@ -24,13 +24,6 @@
  * string has no booleans. `booleanFlag` takes either a real boolean (for
  * programmatic callers) or the two string spellings, and transforms.
  *
- * WHY SOME SCHEMAS CARRY LEGACY ALIASES. `reportRangeQuery` accepts both
- * `startDate`/`endDate` and `start`/`end` because the spec once documented the
- * first pair while the handlers read the second, so a caller following the
- * documentation got a 400. The documented names won; the old ones stay
- * accepted so existing callers keep working. An alias is a deliberate, dated
- * decision recorded here — not an invitation to add more.
- *
  * ADDING A QUERY CONTRACT IS NOT OPTIONAL. The OpenAPI generator fails the
  * build in both directions: a documented parameter with no `validateQuery`
  * behind it, and a handler reading `req.query` with no schema. So a new filter
@@ -53,11 +46,14 @@ const INT_MAX = 2_147_483_647;
 const id = z.number().int().positive().max(INT_MAX);
 
 /**
- * An id in a path or a query string, where every value is text. Not for
+ * An id or a page number in a query string, where every value is text. Not for
  * bodies: a coercing schema has the input type `unknown`, so a form built on
  * it with `zodResolver` would lose the types of its fields.
  */
 const positiveInt = z.coerce.number().int().positive().max(INT_MAX);
+
+/** An id in a path. Digits only: coercion alone also reads `1e3` as 1000. */
+const pathId = z.string().regex(/^[1-9]\d*$/, 'Must be a positive whole number').pipe(positiveInt);
 
 /** Ids named in a body. Naming one twice means the same as naming it once. */
 const idList = z.array(id).overwrite((ids) => [...new Set(ids)]);
@@ -85,19 +81,21 @@ const permissionCode = z.string().min(1).max(80);
 // ── Param schemas ─────────────────────────────────────────────────────────────
 
 
-export const idParam = z.object({ id: positiveInt });
-export const userIdParam = z.object({ userId: positiveInt });
-export const shiftIdParam = z.object({ shiftId: positiveInt });
-export const scheduleIdParam = z.object({ scheduleId: positiveInt });
-export const departmentIdParam = z.object({ departmentId: positiveInt });
-export const idAndSkillIdParam = z.object({ id: positiveInt, skillId: positiveInt });
-export const idAndProposalIdParam = z.object({ id: positiveInt, proposalId: positiveInt });
-export const idAndUserIdParam = z.object({ id: positiveInt, userId: positiveInt });
-export const userIdAndRoleIdParam = z.object({ userId: positiveInt, roleId: positiveInt });
+export const idParam = z.object({ id: pathId });
+export const userIdParam = z.object({ userId: pathId });
+/** For routes that answer about the caller when the path names nobody. */
+export const optionalUserIdParam = z.object({ userId: pathId.optional() });
+export const shiftIdParam = z.object({ shiftId: pathId });
+export const scheduleIdParam = z.object({ scheduleId: pathId });
+export const departmentIdParam = z.object({ departmentId: pathId });
+export const idAndSkillIdParam = z.object({ id: pathId, skillId: pathId });
+export const idAndProposalIdParam = z.object({ id: pathId, proposalId: pathId });
+export const idAndUserIdParam = z.object({ id: pathId, userId: pathId });
+export const userIdAndRoleIdParam = z.object({ userId: pathId, roleId: pathId });
 
 const shortString = z.string().min(1).max(64);
 
-export const idAndKeyParam = z.object({ id: positiveInt, key: z.string().min(1).max(128) });
+export const idAndKeyParam = z.object({ id: pathId, key: z.string().min(1).max(128) });
 export const codeParam = z.object({ code: shortString });
 export const typeParam = z.object({ type: shortString });
 export const changeTypeParam = z.object({ changeType: shortString });
@@ -123,8 +121,7 @@ const idListString = z
   .string()
   .regex(/^\d+(,\d+)*$/, 'Must be a comma-separated list of positive integers')
   .transform((raw) => raw.split(',').map(Number))
-  .refine((ids) => ids.every((id) => Number.isInteger(id) && id > 0), 'Ids must be positive')
-  .refine((ids) => ids.length <= 100, 'At most 100 ids');
+  .pipe(z.array(id).max(100));
 
 const assignmentStatus = z.enum(['pending', 'confirmed', 'completed', 'cancelled']);
 
@@ -302,13 +299,13 @@ export const updateGeofenceBody = z.object({
   isActive: z.boolean().optional(),
 });
 
-export const idAndGeofenceIdParam = z.object({ id: positiveInt, geofenceId: positiveInt });
+export const idAndGeofenceIdParam = z.object({ id: pathId, geofenceId: pathId });
 
 export const createKioskDeviceBody = z.object({
   name,
 });
 
-export const idAndKioskIdParam = z.object({ id: positiveInt, kioskId: positiveInt });
+export const idAndKioskIdParam = z.object({ id: pathId, kioskId: pathId });
 
 export const kioskPunchBody = z.object({
   employeeId: z.string().min(1).max(50),
@@ -442,21 +439,12 @@ export const staffingSuggestionQuery = z.object({
   endTime: timeString,
 }).refine(timeOrder, TIME_ORDER_MESSAGE);
 
-/**
- * Reporting date range.
- *
- * The spec published `startDate`/`endDate` while the handlers read `start`/`end`,
- * so a client following the documentation got a 400. The documented names win;
- * the old ones stay accepted as aliases so no existing caller breaks.
- */
 export const reportRangeQuery = z.object({
-  startDate: dateString.optional(),
-  endDate: dateString.optional(),
-  start: dateString.optional(),
-  end: dateString.optional(),
+  startDate: dateString,
+  endDate: dateString,
   departmentId: positiveInt.optional(),
   ...exportFormatQuery,
-});
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 /**
  * The fairness export's own query contract: just the format, since the
@@ -580,7 +568,7 @@ export const changeRequestListQuery = z.object({
 
 /** Comma-separated list of user ids to render as vCards. */
 export const vcardQuery = z.object({
-  ids: z.string().min(1).max(2000),
+  ids: idListString,
 });
 
 export const onCallMineQuery = z.object({
@@ -605,9 +593,8 @@ export const responsibilityRuleListQuery = z.object({
 export const responsibilityRuleResolveQuery = z.object({
   permissionCode,
   orgUnitId: positiveInt.optional(),
-  /** Comma-separated numeric ids. */
-  departmentIds: z.string().max(2000).optional(),
-  roleIds: z.string().max(2000).optional(),
+  departmentIds: idListString.optional(),
+  roleIds: idListString.optional(),
 });
 
 export const skillGapQuery = z.object({
@@ -1082,8 +1069,8 @@ export const moduleEnabledBody = z.object({
 
 export const directoryFieldsBody = z.object({
   fields: z.array(z.object({
-    key: z.string().min(1).max(64),
-    value: z.unknown(),
+    key: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/, 'Use letters, digits, "_" and "-" only'),
+    value: note,
   })),
 });
 
@@ -1463,7 +1450,7 @@ export const costPlanUpdateBody = z.object({
   targetAmount: money,
 });
 
-export const costPlanIdParam = z.object({ id: positiveInt });
+export const costPlanIdParam = z.object({ id: pathId });
 
 export const costPlanListQuery = z.object({
   departmentId: positiveInt.optional(),

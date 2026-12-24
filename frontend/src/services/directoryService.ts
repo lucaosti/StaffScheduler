@@ -71,7 +71,7 @@ export const getProfile = (id: number): Promise<ApiResponse<DirectoryProfile>> =
 
 export const saveProfileFields = (
   id: number,
-  fields: Array<{ key: string; value: unknown }>
+  fields: Array<{ key: string; value: string }>
 ): Promise<ApiResponse<DirectoryProfile>> =>
   apiClient.put<DirectoryProfile, '/directory/users/{id}/fields'>(
     '/directory/users/{id}/fields',

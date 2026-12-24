@@ -464,6 +464,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -2934,6 +2935,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -3175,7 +3177,7 @@ export interface paths {
                     "application/json": {
                         fields: {
                             key: string;
-                            value: unknown;
+                            value: string;
                         }[];
                     };
                 };
@@ -3823,6 +3825,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -3868,6 +3871,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -6143,11 +6147,9 @@ export interface paths {
         /** Labour cost by department */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -6228,11 +6230,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -6273,11 +6273,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -6315,11 +6313,9 @@ export interface paths {
         /** Hours worked report */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -11545,11 +11541,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };
@@ -11594,11 +11588,9 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    startDate?: string;
-                    endDate?: string;
-                    start?: string;
-                    end?: string;
+                query: {
+                    startDate: string;
+                    endDate: string;
                     departmentId?: number;
                     format?: "csv" | "xlsx";
                 };

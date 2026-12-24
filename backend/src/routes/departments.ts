@@ -219,9 +219,9 @@ export const createDepartmentsRouter = (pool: Pool) => {
 
     const targetUser = await userService.getUserById(userId);
     if (!targetUser) {
-      return res.status(400).json({
+      return res.status(404).json({
         success: false,
-        error: { code: 'INVALID_INPUT', message: 'User not found' }
+        error: { code: 'NOT_FOUND', message: 'User not found' }
       });
     }
 

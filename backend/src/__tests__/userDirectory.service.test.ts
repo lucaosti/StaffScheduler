@@ -64,15 +64,6 @@ describe('UserDirectoryService.getProfile', () => {
 });
 
 describe('UserDirectoryService.setFields', () => {
-  it('rejects keys with invalid characters', async () => {
-    const { pool, conn } = makePool();
-    const service = new UserDirectoryService(pool);
-    await expect(
-      service.setFields(7, [{ key: 'has space', value: 'x' }])
-    ).rejects.toThrow(/Invalid field key/);
-    expect(conn.rollback).toHaveBeenCalled();
-  });
-
   it('upserts every field in a single transaction', async () => {
     const { pool, conn } = makePool();
     conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);

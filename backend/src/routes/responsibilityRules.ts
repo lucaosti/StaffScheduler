@@ -43,15 +43,12 @@ export const createResponsibilityRulesRouter = (pool: Pool): Router => {
 
   // Resolve responsible users for a given subject + permission
   router.get('/resolve', requirePermission('responsibility.read'), validateQuery(responsibilityRuleResolveQuery), async (_req: Request, res: Response) => {
-    const { permissionCode, orgUnitId, departmentIds: rawDepartmentIds, roleIds: rawRoleIds } = res.locals.query;
-    const idList = (raw?: string) =>
-      raw ? String(raw).split(',').map(Number).filter(Boolean) : [];
-
+    const { permissionCode, orgUnitId, departmentIds, roleIds } = res.locals.query;
     const userIds = await svc.resolveResponsibleUsers({
       permissionCode,
       orgUnitId: orgUnitId ?? null,
-      departmentIds: idList(rawDepartmentIds),
-      roleIds: idList(rawRoleIds),
+      departmentIds: departmentIds ?? [],
+      roleIds: roleIds ?? [],
     });
 
     res.json({ success: true, data: { userIds } });

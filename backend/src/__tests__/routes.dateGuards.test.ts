@@ -76,19 +76,19 @@ describe('reports — date guards', () => {
   const app = () => mountRouter('/api/reports', createReportsRouter(fakePool));
 
   it('rejects malformed dates on /hours-worked', async () => {
-    const res = await request(app()).get('/api/reports/hours-worked?start=bad&end=2026-07-31');
+    const res = await request(app()).get('/api/reports/hours-worked?startDate=bad&endDate=2026-07-31');
     expect(res.status).toBe(400);
   });
 
   it('rejects malformed dates on /cost-by-department', async () => {
-    const res = await request(app()).get('/api/reports/cost-by-department?start=2026-07-01&end=31/07');
+    const res = await request(app()).get('/api/reports/cost-by-department?startDate=2026-07-01&endDate=31/07');
     expect(res.status).toBe(400);
   });
 
   it('accepts well-formed dates on /cost-by-department', async () => {
     (ReportsService.prototype.costByDepartment as jest.Mock).mockResolvedValue([]);
     const res = await request(app()).get(
-      '/api/reports/cost-by-department?start=2026-07-01&end=2026-07-31'
+      '/api/reports/cost-by-department?startDate=2026-07-01&endDate=2026-07-31'
     );
     expect(res.status).toBe(200);
     expect(ReportsService.prototype.costByDepartment).toHaveBeenCalledWith('2026-07-01', '2026-07-31', undefined);

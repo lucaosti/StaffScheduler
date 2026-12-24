@@ -278,6 +278,7 @@ properties in the normal Jest run. Together they make the query contract
 complete: nothing documented is unparsed, and nothing parsed is undocumented.
 Reading `req.query` or `req.body` directly in a route is therefore a failing
 build, not a stale-documentation problem.
+Generation also fails on a route that takes a path parameter without `validateParams`.
 
 Both directions resolve `$ref` parameters before classifying them, because a
 `$ref` entry carries only `$ref` and no `in`: testing `parameter.in === 'query'`

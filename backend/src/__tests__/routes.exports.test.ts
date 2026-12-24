@@ -150,13 +150,6 @@ describe('report exports', () => {
     expect(res.text).toContain('Rossi');
   });
 
-  it('honours the legacy start/end aliases, as the JSON endpoint does', async () => {
-    // An export that only understood the documented pair would hand a caller
-    // still using the old names a different window — worse than refusing them.
-    await request(app()).get('/api/reports/hours-worked/export?start=2026-07-01&end=2026-07-31');
-    expect(reports.hoursWorkedByUser).toHaveBeenCalledWith('2026-07-01', '2026-07-31', undefined, undefined);
-  });
-
   it('refuses without a range rather than exporting everything', async () => {
     const res = await request(app()).get('/api/reports/hours-worked/export');
     expect(res.status).toBe(400);
