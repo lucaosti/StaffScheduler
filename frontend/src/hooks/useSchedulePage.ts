@@ -138,11 +138,12 @@ export function useScheduleShifts(
   });
 }
 
-/** The soft rules a schedule breaks as it stands; refetched with the rest of the page after any change. */
-export function useSoftRuleBreaches(scheduleId: ScheduleType['id']) {
+/** The soft rules a schedule breaks as it stands, read only while the planner looks at them. */
+export function useSoftRuleBreaches(scheduleId: ScheduleType['id'], enabled: boolean) {
   return useQuery({
     queryKey: [...schedulePageKey, 'soft-rules', scheduleId] as const,
     queryFn: async () => (await scheduleService.getSoftRuleBreaches(scheduleId)).data ?? [],
+    enabled,
   });
 }
 

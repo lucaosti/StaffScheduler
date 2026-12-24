@@ -457,8 +457,10 @@ describe('<Schedule />', () => {
     );
     render(<Schedule />);
 
-    expect(await screen.findByText('Rules this schedule breaks: 2')).toBeInTheDocument();
-    expect(screen.getByText('Grace Hopper: 2 days off in this schedule, the contract asks for 4')).toBeInTheDocument();
+    const list = await screen.findByText('Soft rules this schedule breaks');
+    expect(mockGetSoftRuleBreaches).not.toHaveBeenCalled();
+    await userEvent.click(list);
+    expect(await screen.findByText('Grace Hopper: 2 days off in this schedule, the contract asks for 4')).toBeInTheDocument();
     expect(
       screen.getByText('Grace Hopper: 8 h of rest between a night shift and the shift of 2026-08-05, at least 11 h are advised')
     ).toBeInTheDocument();
@@ -471,9 +473,15 @@ describe('<Schedule />', () => {
     expect(mockGetSoftRuleBreaches).toHaveBeenCalledTimes(1);
   });
 
-  it('says so when the broken rules could not be loaded', async () => {
+  it('says so when no soft rule is broken, or when that could not be read', async () => {
+    render(<Schedule />);
+    await userEvent.click(await screen.findByText('Soft rules this schedule breaks'));
+    expect(await screen.findByText('No soft rule is broken.')).toBeInTheDocument();
+    cleanup();
+
     mockGetSoftRuleBreaches.mockRejectedValue(new Error('unreachable'));
     render(<Schedule />);
+    await userEvent.click(await screen.findByText('Soft rules this schedule breaks'));
     expect(await screen.findByText('The rules this schedule breaks could not be loaded.')).toBeInTheDocument();
   });
 

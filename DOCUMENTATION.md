@@ -754,9 +754,10 @@ still possible. Every result lists `understaffedShifts`,
 after the compliance check below (#980). The Schedule page does not show that
 list: each schedule card names the coming shifts below their minimum staff from
 the live shifts, so the list survives a reload and follows later assignments.
-Below them it lists the soft rules the schedule breaks and for whom, for a user
-who may optimize it: `GET /schedules/:id/soft-rule-breaches` judges the live
-assignments, whatever engine or person made them.
+Below them, for a user who may optimize the schedule, a list says which soft
+rules it breaks and for whom. It is read when it is opened: `GET
+/schedules/:id/soft-rule-breaches` judges the live assignments, whatever engine
+or person made them, and costs as much as loading a generation.
 
 **Every run is re-checked by ComplianceEngine before anything is persisted or
 proposed** (#963). Both engines are held to the validator, which proves only that
