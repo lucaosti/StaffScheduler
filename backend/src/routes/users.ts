@@ -26,6 +26,7 @@
 import { Router } from 'express';
 import { Pool } from 'mysql2/promise';
 import { UserService } from '../services/UserService';
+import { scopeFilter } from '../services/access/AccessPolicy';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { authenticate, requirePermission, userHasPermission, invalidateAuthContext } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
@@ -50,13 +51,15 @@ export const createUsersRouter = (pool: Pool) => {
     // The unscoped directory requires the dedicated user.read_all grant (or full
     // administration). Everyone else, including managers with user.read, sees
     // the people in the departments they manage.
-    const seesEveryone = userHasPermission(user, 'user.read_all') || userHasPermission(user, 'settings.manage');
+    const directoryCodes = ['user.read_all', 'settings.manage'].filter((code) => userHasPermission(user, code));
+    const seesEveryone = directoryCodes.length > 0;
     const filters = {
       search,
       departmentId: department ? parseInt(department, 10) : undefined,
       roleId,
       isActive,
       managerId: seesEveryone ? undefined : user.id,
+      orgUnitIds: scopeFilter(user, seesEveryone ? directoryCodes : 'user.read'),
     };
     const pagination = parsePagination(req);
 

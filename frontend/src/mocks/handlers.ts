@@ -38,7 +38,6 @@ export const defaultDashboardStats = {
   totalEmployees: 12,
   activeSchedules: 3,
   todayShifts: 7,
-  pendingApprovals: 2,
   monthlyHours: 1280,
   monthlyCost: 24600,
   monthlyCostPlan: 25000,

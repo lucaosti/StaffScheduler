@@ -38,21 +38,13 @@ export interface User extends SharedUser {
    * Server-only authorisation context, derived per request — never part of the
    * wire contract the UI consumes.
    *
-   * Org-unit IDs the user may access (union of all scoped-role subtrees).
-   * `null` means no scoping — full access across all org units. An empty array
-   * means the user has scoped roles but none resolve to a valid org unit, so
-   * they can access nothing.
+   * The org units each held permission reaches (`null` = the whole
+   * organization, an empty list = nothing). Read it only through
+   * `AccessPolicy.scopeFor`, never directly.
    */
-  allowedOrgUnitIds?: number[] | null;
+  permissionScopes?: Record<string, number[] | null>;
   /** Access tokens carrying another number are revoked (see RefreshTokenService.revokeAllForUser). */
   tokenVersion?: number;
-  /**
-   * The org-unit scope of each code held through an active delegation (merged
-   * with the role scope when a role grants the same code; `null` =
-   * unrestricted). It overrides `allowedOrgUnitIds` for that code; read it only
-   * through `AccessPolicy.scopeFor`, never directly.
-   */
-  delegationScopes?: Array<{ permissionCode: string; allowedOrgUnitIds: number[] | null }>;
   departments?: UserDepartment[];
   /** Convenience field: name of the user's primary department (list queries). */
   department?: string;

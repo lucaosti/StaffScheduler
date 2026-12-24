@@ -22,7 +22,7 @@ jest.mock('../middleware/auth', () => ({
     req.user = {
       ...currentUser,
       isActive: true,
-      permissions: require('./helpers/permissions').permissionsForRole(currentUser.role),
+      ...require('./helpers/permissions').grantsForRole(currentUser.role),
     };
     next();
   },
@@ -80,17 +80,17 @@ describe('departments router GET /', () => {
     expect(res.body.data).toHaveLength(1);
   });
 
-  it('non-admin retrieves only own departments', async () => {
-    currentUser = { id: 5, role: 'employee', email: 'e@x.com' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([{ id: 2, name: 'HR' }]);
+  it('bounds the list to the caller\'s own departments without a permission over a unit', async () => {
+    const getAll = jest.fn().mockResolvedValue([{ id: 2, name: 'HR' }]);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = getAll;
 
-    const res = await request(mountApp()).get('/api/departments');
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data).toHaveLength(1);
+    // An organization-wide department.manage covers what its holder heads.
+    for (const role of ['employee', 'manager'] as const) {
+      currentUser = { id: 5, role, email: 'e@x.com' };
+      const res = await request(mountApp()).get('/api/departments?isActive=true');
+      expect(res.status).toBe(200);
+      expect(getAll).toHaveBeenLastCalledWith({ isActive: true, visibleTo: { userId: 5, orgUnitIds: [] } });
+    }
   });
 
   it('returns 500 when service throws', async () => {
@@ -114,9 +114,9 @@ describe('departments router GET /:id', () => {
   });
 
   it('returns 200 when admin requests an existing department', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 5, name: 'Finance' });
+      .mockResolvedValue([{ id: 5, name: 'Finance' }]);
 
     const res = await request(mountApp()).get('/api/departments/5');
 
@@ -125,31 +125,18 @@ describe('departments router GET /:id', () => {
     expect(res.body.data.id).toBe(5);
   });
 
-  it('returns 404 when department does not exist', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
+  it('returns 404 when the department does not exist or is not visible to the caller', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
-      .mockResolvedValue(null);
-    // Admin bypasses the access check so getDepartmentsForUser won't be called
+      .mockResolvedValue([]);
     const res = await request(mountApp()).get('/api/departments/99');
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('returns 403 when non-admin requests a department they do not belong to', async () => {
-    currentUser = { id: 5, role: 'employee', email: 'e@x.com' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([{ id: 2, name: 'HR' }]);
-
-    const res = await request(mountApp()).get('/api/departments/9');
-
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('FORBIDDEN');
-  });
-
   it('returns 500 on unexpected error', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('boom'));
 
@@ -448,6 +435,10 @@ describe('departments router DELETE /:id/users/:userId', () => {
 // ── GET /:id/stats ────────────────────────────────────────────────────────────
 
 describe('departments router GET /:id/stats', () => {
+  beforeEach(() => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([{ id: 3 }]);
+  });
+
   it('returns 200 for admin', async () => {
     (DepartmentService.prototype.getDepartmentStatsByDepartment as jest.Mock) = jest
       .fn()
@@ -459,16 +450,13 @@ describe('departments router GET /:id/stats', () => {
     expect(res.body.success).toBe(true);
   });
 
-  it('returns 403 when non-admin requests stats for department they do not belong to', async () => {
-    currentUser = { id: 5, role: 'employee', email: 'e@x.com' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([{ id: 2 }]);
+  it('returns 404 for a department the caller cannot see', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
 
     const res = await request(mountApp()).get('/api/departments/9/stats');
 
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('FORBIDDEN');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
   it('returns 500 on error', async () => {
@@ -535,9 +523,9 @@ describe('departments router geofence endpoints', () => {
 
   it('POST /:id/geofences returns 403 for a manager of a different department', async () => {
     currentUser = { id: 5, role: 'manager', email: 'm@x.com' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 2, managerId: 5 }]);
+      .mockResolvedValue({ id: 3, managerId: 2 });
 
     const res = await request(mountApp())
       .post('/api/departments/3/geofences')
@@ -618,9 +606,9 @@ describe('departments router kiosk endpoints', () => {
 
   it('POST /:id/kiosks returns 403 for a manager of a different department', async () => {
     currentUser = { id: 5, role: 'manager', email: 'm@x.com' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 2, managerId: 5 }]);
+      .mockResolvedValue({ id: 3, managerId: 2 });
 
     const res = await request(mountApp())
       .post('/api/departments/3/kiosks')
@@ -636,7 +624,7 @@ describe('departments router kiosk endpoints', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(KioskService.prototype.revoke).toHaveBeenCalledWith(1);
+    expect(KioskService.prototype.revoke).toHaveBeenCalledWith(3, 1);
   });
 
   it('DELETE /:id/kiosks/:kioskId returns 403 for an employee', async () => {

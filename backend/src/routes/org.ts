@@ -43,6 +43,8 @@ import { EmployeeLoanService } from '../services/EmployeeLoanService';
 import { AuditLogService } from '../services/AuditLogService';
 import { UserAuthorityService } from '../services/access/UserAuthorityService';
 import { scopeFilter } from '../services/access/AccessPolicy';
+import { ForbiddenError } from '../errors';
+import { User } from '../types';
 import { accessScope } from '../middleware/accessScope';
 
 const respondError = (res: Response, status: number, code: string, message: string): void => {
@@ -123,13 +125,20 @@ export const createOrgRouter = (pool: Pool): Router => {
     res.json({ success: true, data: await units.listMembersDetailed(res.locals.params.id) });
   });
 
+  /** One's own record needs no permission; anyone else's needs `org_unit.read` over a unit they belong to. */
+  const assertMayReadPerson = async (user: User, targetId: number): Promise<void> => {
+    if (targetId === user.id) return;
+    if (!userHasPermission(user, 'org_unit.read')) throw new ForbiddenError('Forbidden');
+    await scope.policy.assertReach(user, 'org_unit.read', 'user', targetId);
+  };
+
   // Chain of superiors for a user, from their own unit's manager up to the top
-  // of the tree. Defaults to the caller; open to any authenticated user, same
-  // visibility as the rest of the org tree (org_unit.read).
+  // of the tree. Defaults to the caller.
   // `{/:userId}` — path-to-regexp v8's syntax for an optional segment
   // (Express 5 dropped the old bare `:name?` suffix modifier).
   router.get('/manager-chain{/:userId}', validateParams(optionalUserIdParam), async (req: Request, res: Response) => {
     const targetId = res.locals.params.userId ?? req.user!.id;
+    await assertMayReadPerson(req.user!, targetId);
     res.json({ success: true, data: await units.getManagerChain(targetId) });
   });
 
@@ -148,9 +157,7 @@ export const createOrgRouter = (pool: Pool): Router => {
   // `{/:userId}` — same optional-segment syntax as `/manager-chain` above.
   router.get('/authority{/:userId}', validateParams(optionalUserIdParam), async (req: Request, res: Response) => {
     const targetId = res.locals.params.userId ?? req.user!.id;
-    if (targetId !== req.user!.id && !userHasPermission(req.user, 'org_unit.read')) {
-      return respondError(res, 403, 'FORBIDDEN', 'Forbidden');
-    }
+    await assertMayReadPerson(req.user!, targetId);
     const profile = await authority.getAuthorityProfile(targetId);
     if (!profile) return respondError(res, 404, 'NOT_FOUND', 'User not found');
     res.json({ success: true, data: profile });
@@ -167,9 +174,7 @@ export const createOrgRouter = (pool: Pool): Router => {
    */
   router.get('/history{/:userId}', validateParams(optionalUserIdParam), validateQuery(personHistoryQuery), async (req: Request, res: Response) => {
     const targetId = res.locals.params.userId ?? req.user!.id;
-    if (targetId !== req.user!.id && !userHasPermission(req.user, 'org_unit.read')) {
-      return respondError(res, 403, 'FORBIDDEN', 'Forbidden');
-    }
+    await assertMayReadPerson(req.user!, targetId);
     // Whole-day granularity: "as of a date" reads as "through the end of
     // that day", not its first instant — the only reading someone picking a
     // day from a calendar picker actually means.

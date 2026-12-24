@@ -17,7 +17,7 @@ let currentUser: { id: number; role: 'admin' | 'manager' | 'employee'; email: st
 
 jest.mock('../middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { ...currentUser, isActive: true, permissions: require("./helpers/permissions").permissionsForRole(currentUser.role) };
+    req.user = { ...currentUser, isActive: true, ...require('./helpers/permissions').grantsForRole(currentUser.role) };
     next();
   },
   // Enforces the code like the real guard: some routes now carry their gate as
@@ -1085,38 +1085,28 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(200);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
     res = await request(app()).get('/api/departments');
     expect(res.status).toBe(200);
 
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).get('/api/departments');
     expect(res.status).toBe(500);
   });
 
-  it('GET /:id 200/404/403/500', async () => {
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
+  it('GET /:id 200/404/500', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ id: 1 });
+      .mockResolvedValue([{ id: 1 }]);
     let res = await request(app()).get('/api/departments/1');
     expect(res.status).toBe(200);
 
-    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest.fn().mockResolvedValue(null);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     res = await request(app()).get('/api/departments/1');
     expect(res.status).toBe(404);
 
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
-    res = await request(app()).get('/api/departments/1');
-    expect(res.status).toBe(403);
-
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));
     res = await request(app()).get('/api/departments/1');
@@ -1166,15 +1156,15 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(200);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).put('/api/departments/1').send({});
     expect(res.status).toBe(403);
 
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([{ id: 1, managerId: 5 }]);
+      .mockResolvedValue({ id: 1, managerId: 5 });
     (DepartmentService.prototype.updateDepartment as jest.Mock) = jest
       .fn()
       .mockResolvedValue({ id: 1 });
@@ -1234,9 +1224,9 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(403);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).post('/api/departments/1/users').send({ userId: 9 });
     expect(res.status).toBe(403);
 
@@ -1272,9 +1262,9 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(403);
 
     currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
+    (DepartmentService.prototype.getDepartmentById as jest.Mock) = jest
       .fn()
-      .mockResolvedValue([]);
+      .mockResolvedValue({ id: 1, managerId: 9 });
     res = await request(app()).delete('/api/departments/1/users/2');
     expect(res.status).toBe(403);
 
@@ -1292,21 +1282,19 @@ describe('departments router (extended)', () => {
     expect(res.status).toBe(500);
   });
 
-  it('GET /:id/stats 200/403/500', async () => {
+  it('GET /:id/stats 200/404/500', async () => {
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1 }]);
     (DepartmentService.prototype.getDepartmentStatsByDepartment as jest.Mock) = jest
       .fn()
       .mockResolvedValue({});
     let res = await request(app()).get('/api/departments/1/stats');
     expect(res.status).toBe(200);
 
-    currentUser = { id: 5, role: 'manager', email: 'm@x' };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue([]);
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([]);
     res = await request(app()).get('/api/departments/1/stats');
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
 
-    currentUser = { id: 1, role: 'admin', email: 'a@x' };
+    (DepartmentService.prototype.getAllDepartments as jest.Mock) = jest.fn().mockResolvedValue([{ id: 1 }]);
     (DepartmentService.prototype.getDepartmentStatsByDepartment as jest.Mock) = jest
       .fn()
       .mockRejectedValue(new Error('x'));

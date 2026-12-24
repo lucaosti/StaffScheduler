@@ -89,8 +89,10 @@ export const createDirectoryRouter = (pool: Pool): Router => {
       .send(vcf);
   });
 
-  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (_req: Request, res: Response) => {
-    const vcf = await service.exportVcf(res.locals.query.ids);
+  router.get('/vcard.vcf', requirePermission('user.read'), validateQuery(vcardQuery), async (req: Request, res: Response) => {
+    const { ids } = res.locals.query;
+    await scope.policy.assertReach(req.user!, 'user.read', 'user', ids);
+    const vcf = await service.exportVcf(ids);
     res
       .status(200)
       .type('text/vcard; charset=utf-8')

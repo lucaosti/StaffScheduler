@@ -246,7 +246,7 @@ export async function loginEveryone(world: World, concurrency: number): Promise<
       await refresh(world, actor);
       return actor;
     });
-    const scope = dept.head.allowedOrgUnitIds;
+    const scope = dept.head.permissionScopes['schedule.manage'];
     world.log.info(
       `${dept.name}: head #${dept.head.userId} reach=${scope === null ? 'company-wide' : JSON.stringify(scope)}, ` +
         `${dept.employees.length} employee session(s).`

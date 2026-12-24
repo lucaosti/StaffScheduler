@@ -18,7 +18,7 @@ let hasPermission = true;
 jest.mock('../middleware/auth', () => ({
   requireModuleForUser: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   authenticate: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
-    (req as unknown as { user: unknown }).user = { id: 9, email: 'a@b.c' };
+    (req as unknown as { user: unknown }).user = { id: 9, email: 'a@b.c', ...require('./helpers/permissions').orgWide(['org_unit.read']) };
     next();
   },
   requirePermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -27,9 +27,11 @@ jest.mock('../middleware/auth', () => ({
 
 const mount = () => {
   const { createOrgRouter } = require('../routes/org');
+  const { errorHandler } = require('../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/org', createOrgRouter({} as never));
+  app.use(errorHandler);
   return app;
 };
 

@@ -3448,19 +3448,19 @@ describe('session lifecycle (#816, #818, #820)', () => {
       );
       const { agent: delegateAgent } = await browserLogin(delegate.email);
       const delegated = async () => {
-        const { permissions, delegationScopes } = (await delegateAgent.get('/api/v1/auth/verify')).body.data;
-        return { held: permissions.includes('schedule.manage'), scopes: delegationScopes.length };
+        const { permissions, permissionScopes } = (await delegateAgent.get('/api/v1/auth/verify')).body.data;
+        return { held: permissions.includes('schedule.manage'), scope: permissionScopes['schedule.manage'] };
       };
       expect(await readFeed()).toBe(200);
-      expect(await delegated()).toEqual({ held: true, scopes: 1 });
+      expect(await delegated()).toEqual({ held: true, scope: null });
 
       expect((await deactivate(gone.id).set('Cookie', await authCookie())).status).toBe(200);
 
       expect(await readFeed()).toBe(401);
-      expect(await delegated()).toEqual({ held: false, scopes: 0 });
+      expect(await delegated()).toEqual({ held: false, scope: undefined });
       await admin.query('UPDATE users SET is_active = 1 WHERE id = ?', [gone.id]);
       expect(await readFeed()).toBe(401);
-      expect(await delegated()).toEqual({ held: false, scopes: 0 });
+      expect(await delegated()).toEqual({ held: false, scope: undefined });
     });
 
     it('an inactive owner or delegator counts for nothing even when nothing was revoked (#819)', async () => {
@@ -3485,7 +3485,7 @@ describe('session lifecycle (#816, #818, #820)', () => {
 
       expect(await calendar.resolveToken(token)).toBeNull();
       expect(await rbac.getEffectivePermissions(delegate.id)).not.toContain('schedule.manage');
-      expect(await rbac.getEffectiveDelegationScopes(delegate.id, null)).toEqual([]);
+      expect(await rbac.getPermissionScopes(delegate.id)).not.toHaveProperty('schedule.manage');
     });
 
     it('leaves sessions alone on an edit that changes neither', async () => {

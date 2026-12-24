@@ -21,8 +21,7 @@ jest.mock('../middleware/auth', () => ({
       id: 1,
       email: 'a@x',
       isActive: true,
-      permissions: require('./helpers/permissions').ALL_PERMISSIONS,
-      allowedOrgUnitIds: null,
+      ...require('./helpers/permissions').grantsForRole('admin'),
     };
     next();
   },
@@ -131,7 +130,7 @@ describe('directory route — PUT /users/:id/fields', () => {
 
 // ─── routes/departments.ts ────────────────────────────────────────────────────
 
-describe('departments route — POST /:id/users department.manage canManage=false', () => {
+describe('departments route — POST /:id/users department.manage, not its head', () => {
   const authMock = require('../middleware/auth');
   const ORIGINAL = authMock.authenticate;
   afterAll(() => { authMock.authenticate = ORIGINAL; });
@@ -142,15 +141,11 @@ describe('departments route — POST /:id/users department.manage canManage=fals
         id: 10,
         email: 'mgr@x',
         isActive: true,
-        permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
+        ...require('./helpers/permissions').orgWide(['department.manage']),
       };
       next();
     };
-    // getDepartmentsForUser returns dept with different managerId → canManage = false
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock).mockResolvedValueOnce([
-      { id: 1, managerId: 99 }, // managerId 99 ≠ user.id 10
-    ]);
+    (DepartmentService.prototype.getDepartmentById as jest.Mock).mockResolvedValueOnce({ id: 1, managerId: 99 });
     const app = mount('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app)
       .post('/api/departments/1/users')
@@ -160,7 +155,7 @@ describe('departments route — POST /:id/users department.manage canManage=fals
   });
 });
 
-describe('departments route — DELETE /:id/users/:userId department.manage canManage=false', () => {
+describe('departments route — DELETE /:id/users/:userId department.manage, not its head', () => {
   const authMock = require('../middleware/auth');
   const ORIGINAL = authMock.authenticate;
   afterAll(() => { authMock.authenticate = ORIGINAL; });
@@ -171,14 +166,11 @@ describe('departments route — DELETE /:id/users/:userId department.manage canM
         id: 10,
         email: 'mgr@x',
         isActive: true,
-        permissions: ['department.manage'],
-        allowedOrgUnitIds: null,
+        ...require('./helpers/permissions').orgWide(['department.manage']),
       };
       next();
     };
-    (DepartmentService.prototype.getDepartmentsForUser as jest.Mock).mockResolvedValueOnce([
-      { id: 1, managerId: 99 },
-    ]);
+    (DepartmentService.prototype.getDepartmentById as jest.Mock).mockResolvedValueOnce({ id: 1, managerId: 99 });
     const app = mount('/api/departments', createDepartmentsRouter(fakePool));
     const res = await request(app).delete('/api/departments/1/users/5');
     expect(res.status).toBe(403);

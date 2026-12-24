@@ -97,4 +97,14 @@ describe('PolicyExceptionService', () => {
     const ok = await service.hasApproved(1, 'shift_assignment', 100);
     expect(ok).toBe(true);
   });
+
+  it('bounds the list by the unit of the shift, or by the units of the requester', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], null] as Tuple);
+    await new PolicyExceptionService(pool).list({ orgUnitIds: [4, 5] });
+    const [sql, params] = execute.mock.calls[0];
+    expect(sql).toContain('d.org_unit_id IN (?, ?)');
+    expect(sql).toContain('requested_by_user_id IN (SELECT user_id FROM user_org_units');
+    expect(params).toEqual([4, 5, 4, 5]);
+  });
 });

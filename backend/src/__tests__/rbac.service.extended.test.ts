@@ -5,7 +5,6 @@
  */
 
 import { RbacService } from '../services/RbacService';
-import { UserRoleAssignment } from '../types';
 
 // ---------------------------------------------------------------------------
 // Pool / connection mock factory
@@ -680,7 +679,7 @@ describe('RbacService.removeRole', () => {
 /**
  * Where a person IS, as opposed to what their roles may reach.
  *
- * `computeAllowedOrgUnitIds` answers the second question and returns null —
+ * `getPermissionScopes` answers the second question and returns null —
  * unrestricted — for anyone whose roles carry no scope. That is right for
  * authority and wrong for visibility: used to bound a view of one's
  * colleagues, it would show the whole organization to every employee.
@@ -756,87 +755,6 @@ describe('RbacService.getDescendantOrgUnitIds', () => {
 });
 
 // ---------------------------------------------------------------------------
-// computeAllowedOrgUnitIds
-// ---------------------------------------------------------------------------
-
-describe('RbacService.computeAllowedOrgUnitIds', () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it('returns null when all roles are global (no scope)', async () => {
-    const { pool } = makePool();
-    const roles: UserRoleAssignment[] = [
-      { roleId: 1, roleName: 'Admin', scopeOrgUnitId: null, expiresAt: null },
-    ];
-
-    const svc = new RbacService(pool);
-    const result = await svc.computeAllowedOrgUnitIds(roles);
-
-    expect(result).toBeNull();
-  });
-
-  it('returns null when roles array is empty', async () => {
-    const { pool } = makePool();
-    const svc = new RbacService(pool);
-    const result = await svc.computeAllowedOrgUnitIds([]);
-
-    expect(result).toBeNull();
-  });
-
-  it('returns de-duplicated subtree ids when at least one scoped role exists', async () => {
-    const { pool, execute } = makePool();
-    // Two scoped roles: org 10 (subtree: 10, 11) and org 20 (subtree: 20)
-    execute
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null])
-      .mockResolvedValueOnce([[{ id: 20 }], null]);
-
-    const roles: UserRoleAssignment[] = [
-      { roleId: 1, roleName: 'Manager', scopeOrgUnitId: 10, expiresAt: null },
-      { roleId: 2, roleName: 'Viewer', scopeOrgUnitId: 20, expiresAt: null },
-    ];
-
-    const svc = new RbacService(pool);
-    const result = await svc.computeAllowedOrgUnitIds(roles);
-
-    expect(result).not.toBeNull();
-    expect(result).toEqual(expect.arrayContaining([10, 11, 20]));
-    expect(result).toHaveLength(3);
-  });
-
-  it('de-duplicates overlapping subtrees', async () => {
-    const { pool, execute } = makePool();
-    // Two scoped roles both rooted at the same org unit
-    execute
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null])
-      .mockResolvedValueOnce([[{ id: 10 }, { id: 11 }], null]);
-
-    const roles: UserRoleAssignment[] = [
-      { roleId: 1, roleName: 'A', scopeOrgUnitId: 10, expiresAt: null },
-      { roleId: 2, roleName: 'B', scopeOrgUnitId: 10, expiresAt: null },
-    ];
-
-    const svc = new RbacService(pool);
-    const result = await svc.computeAllowedOrgUnitIds(roles);
-
-    expect(result).toEqual([10, 11]); // no duplicates
-  });
-
-  it('skips roles with undefined scopeOrgUnitId, counting only non-null/non-undefined scopes', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[{ id: 5 }], null]);
-
-    const roles: UserRoleAssignment[] = [
-      { roleId: 1, roleName: 'Global', scopeOrgUnitId: undefined, expiresAt: null },
-      { roleId: 2, roleName: 'Scoped', scopeOrgUnitId: 5, expiresAt: null },
-    ];
-
-    const svc = new RbacService(pool);
-    const result = await svc.computeAllowedOrgUnitIds(roles);
-
-    expect(result).toEqual([5]);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // getRoleIdByName
 // ---------------------------------------------------------------------------
 
@@ -877,27 +795,22 @@ describe('RbacService.getRoleIdByName', () => {
 });
 
 // ---------------------------------------------------------------------------
-// getEffectiveDelegationScopes
+// getPermissionScopes
 // ---------------------------------------------------------------------------
 
-describe('RbacService.getEffectiveDelegationScopes', () => {
-  /**
-   * Answers each query by its shape: delegations, role permissions per user,
-   * role grants per user (for the delegator's scope) and org-unit subtrees.
-   */
+describe('RbacService.getPermissionScopes', () => {
+  type Grant = [userId: number, code: string, scope: number | null];
+  /** Answers each query by its shape: delegations, role grants and org-unit subtrees. */
   const makeScopedPool = (cfg: {
-    delegations: Array<{ delegator_id: number; permission_codes: string; scope_org_unit_id: number | null }>;
-    rolePerms?: Record<number, string[]>;
-    roleScopes?: Record<number, Array<number | null>>;
+    grants: Grant[];
+    delegations?: Array<{ delegator_id: number; permission_codes: string; scope_org_unit_id: number | null }>;
     subtrees?: Record<number, number[]>;
   }) => {
     const execute = jest.fn(async (sql: string, params: number[]) => {
-      if (sql.includes('FROM delegations d')) return [cfg.delegations, null];
+      if (sql.includes('FROM delegations d')) return [cfg.delegations ?? [], null];
       if (sql.includes('JOIN role_permissions')) {
-        return [params.flatMap((id) => (cfg.rolePerms?.[id] ?? []).map((code) => ({ user_id: id, code }))), null];
-      }
-      if (sql.includes('SELECT ur.user_id, ur.scope_org_unit_id')) {
-        return [params.flatMap((id) => (cfg.roleScopes?.[id] ?? [null]).map((scope) => ({ user_id: id, scope_org_unit_id: scope }))), null];
+        const rows = cfg.grants.filter(([userId]) => params.includes(userId));
+        return [rows.map(([user_id, code, scope_org_unit_id]) => ({ user_id, code, scope_org_unit_id })), null];
       }
       if (sql.includes('WITH RECURSIVE')) return [(cfg.subtrees?.[params[0]] ?? [params[0]]).map((id) => ({ id })), null];
       throw new Error(`unexpected query: ${sql}`);
@@ -909,67 +822,66 @@ describe('RbacService.getEffectiveDelegationScopes', () => {
     permission_codes: JSON.stringify(codes),
     scope_org_unit_id: scope,
   });
+  const resolve = (cfg: Parameters<typeof makeScopedPool>[0]) => new RbacService(makeScopedPool(cfg).pool).getPermissionScopes(10);
 
-  it('returns no overrides, after one query, when the user has no active delegations', async () => {
-    const { pool, execute } = makeScopedPool({ delegations: [] });
-    expect(await new RbacService(pool).getEffectiveDelegationScopes(10, null)).toEqual([]);
-    expect(execute).toHaveBeenCalledTimes(1);
+  it('scopes each code by the grants that carry it (#926)', async () => {
+    expect(
+      await resolve({
+        grants: [[10, 'schedule.manage', 5], [10, 'schedule.read', 20], [10, 'timeline.read', null]],
+        subtrees: { 5: [5, 6] },
+      })
+    ).toEqual({ 'schedule.manage': [5, 6], 'schedule.read': [20], 'timeline.read': null });
+  });
+
+  it('unites several grants of one code; an unscoped one wins', async () => {
+    expect(
+      await resolve({ grants: [[10, 'a', 5], [10, 'a', 20], [10, 'b', 5], [10, 'b', null]], subtrees: { 5: [5, 20] } })
+    ).toEqual({ a: [5, 20], b: null });
+  });
+
+  it('is empty for a user without grants', async () => {
+    expect(await resolve({ grants: [] })).toEqual({});
   });
 
   it('scopes a delegated code to the delegation\'s subtree', async () => {
-    const { pool } = makeScopedPool({
-      delegations: [row(['schedule.manage'], 5)],
-      rolePerms: { 1: ['schedule.manage'] },
-      subtrees: { 5: [5, 10, 11] },
-    });
-    expect(await new RbacService(pool).getEffectiveDelegationScopes(10, null)).toEqual([
-      { permissionCode: 'schedule.manage', allowedOrgUnitIds: [5, 10, 11] },
-    ]);
+    expect(
+      await resolve({ grants: [[1, 'schedule.manage', null]], delegations: [row(['schedule.manage'], 5)], subtrees: { 5: [5, 10, 11] } })
+    ).toEqual({ 'schedule.manage': [5, 10, 11] });
   });
 
   it('drops codes the delegator no longer holds through their roles', async () => {
-    const { pool } = makeScopedPool({ delegations: [row(['schedule.manage', 'settings.manage'], 5)], rolePerms: { 1: ['schedule.manage'] } });
-    const scopes = await new RbacService(pool).getEffectiveDelegationScopes(10, null);
-    expect(scopes.map((s) => s.permissionCode)).toEqual(['schedule.manage']);
+    const scopes = await resolve({ grants: [[1, 'schedule.manage', null]], delegations: [row(['schedule.manage', 'settings.manage'], 5)] });
+    expect(Object.keys(scopes)).toEqual(['schedule.manage']);
   });
 
-  it('caps the reach at the delegator\'s current scope', async () => {
-    const { pool } = makeScopedPool({
-      delegations: [row(['schedule.manage'], 20), row(['timeoff.approve'], null)],
-      rolePerms: { 1: ['schedule.manage', 'timeoff.approve'] },
-      roleScopes: { 1: [5] },
-      subtrees: { 5: [5, 6], 20: [20] },
-    });
-    expect(await new RbacService(pool).getEffectiveDelegationScopes(10, null)).toEqual([
-      { permissionCode: 'schedule.manage', allowedOrgUnitIds: [] },
-      { permissionCode: 'timeoff.approve', allowedOrgUnitIds: [5, 6] },
-    ]);
+  it('caps the reach at the delegator\'s current scope for that code', async () => {
+    expect(
+      await resolve({
+        grants: [[1, 'schedule.manage', 5], [1, 'timeoff.approve', 5], [1, 'loan.approve', null]],
+        delegations: [row(['schedule.manage'], 20), row(['timeoff.approve', 'loan.approve'], null)],
+        subtrees: { 5: [5, 6] },
+      })
+    ).toEqual({ 'schedule.manage': [], 'timeoff.approve': [5, 6], 'loan.approve': null });
   });
 
-  it('merges delegations of one code; an unrestricted one wins, at a cost that does not grow per delegation', async () => {
+  it('merges delegations of one code at a cost that does not grow per delegation', async () => {
     const { pool, execute } = makeScopedPool({
+      grants: [[1, 'a', null], [1, 'b', null]],
       delegations: [row(['a'], 5), row(['a'], 20), row(['b'], 5), row(['b'], null), row(['b'], 20)],
-      rolePerms: { 1: ['a', 'b'] },
     });
-    const scopes = await new RbacService(pool).getEffectiveDelegationScopes(10, null);
-    expect(scopes.find((s) => s.permissionCode === 'a')!.allowedOrgUnitIds).toEqual([5, 20]);
-    expect(scopes.find((s) => s.permissionCode === 'b')!.allowedOrgUnitIds).toBeNull();
-    // Five delegations: the delegations, the delegators' codes and grants, two
-    // distinct subtrees and the delegatee's own codes — not five of each.
-    expect(execute).toHaveBeenCalledTimes(6);
+    expect(await new RbacService(pool).getPermissionScopes(10)).toEqual({ a: [5, 20], b: null });
+    // Five delegations: the own grants, the delegations, the delegators' grants and two distinct subtrees.
+    expect(execute).toHaveBeenCalledTimes(5);
   });
 
   it('adds the role scope for a code the user also holds through a role', async () => {
-    const { pool } = makeScopedPool({
-      delegations: [row(['schedule.manage', 'timeoff.approve'], 5)],
-      rolePerms: { 1: ['schedule.manage', 'timeoff.approve'], 10: ['schedule.manage'] },
+    const delegations = [row(['schedule.manage', 'timeoff.approve'], 5)];
+    const delegator: Grant[] = [[1, 'schedule.manage', null], [1, 'timeoff.approve', null]];
+    expect(await resolve({ grants: [...delegator, [10, 'schedule.manage', 3]], delegations })).toEqual({
+      'schedule.manage': [3, 5],
+      'timeoff.approve': [5],
     });
-    const svc = new RbacService(pool);
-    expect(await svc.getEffectiveDelegationScopes(10, [3])).toEqual([
-      { permissionCode: 'schedule.manage', allowedOrgUnitIds: [3, 5] },
-      { permissionCode: 'timeoff.approve', allowedOrgUnitIds: [5] },
-    ]);
-    expect((await svc.getEffectiveDelegationScopes(10, null))[0]).toEqual({ permissionCode: 'schedule.manage', allowedOrgUnitIds: null });
+    expect((await resolve({ grants: [...delegator, [10, 'schedule.manage', null]], delegations }))['schedule.manage']).toBeNull();
   });
 });
 
