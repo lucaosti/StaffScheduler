@@ -150,7 +150,7 @@ const ExceptionList: React.FC<Props> = ({
                 <td>
                   {e.targetType}#{e.targetId}
                 </td>
-                <td>{e.userId ?? '—'}</td>
+                <td>{e.userId}</td>
                 <td>{e.requestedByUserId}</td>
                 <td>
                   <span
