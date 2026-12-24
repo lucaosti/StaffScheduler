@@ -36,6 +36,7 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { scheduleWithShiftsSchema } from '@staff-scheduler/shared';
 import { migrationFiles, migrationUpSql } from '../helpers/schema';
+import { icsMoment } from '../helpers/icsMoment';
 import { expectErrorEnvelope, expectSuccessEnvelope } from '../helpers/openapiEnvelope';
 import { totp } from '../../utils/totp';
 
@@ -2848,6 +2849,55 @@ describe('dates and moments of the calendar (#936, #900)', () => {
     expect(body.status).toBe(400);
     const query = await request(app).get('/api/v1/shifts').query({ startDate: day }).set('Cookie', cookie);
     expect(query.status).toBe(400);
+  });
+});
+
+describe('calendar feeds against the real schema (#1194, #1005)', () => {
+  const today = new Date();
+  /** The hour of a day after today, on the clock of the installation. */
+  const at = (days: number, hour: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour);
+  let schedule: number;
+  let token: string;
+  const feed = (name: string) =>
+    request(app).get(`/api/v1/calendar/${name}.ics`).query(name === 'aggregate' ? { token, futureDays: 365 } : { token });
+
+  beforeAll(async () => {
+    const [firstDay, lastDay] = [at(200, 0), at(201, 0)];
+    const [created] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Feeds', ?, ?, ?, 'published', ?)`,
+      [firstDay, lastDay, departmentId, userId]
+    );
+    schedule = created.insertId;
+    await admin.query(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, ?, '09:00', '17:00', 1, 1, 'open'), (?, ?, ?, '22:00', '06:00', 1, 1, 'open')`,
+      [schedule, departmentId, firstDay, schedule, departmentId, lastDay]
+    );
+    await admin.query(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) SELECT id, ?, 'confirmed' FROM shifts WHERE schedule_id = ?`,
+      [userId, schedule]
+    );
+    const issued = await request(app).post('/api/v1/calendar/tokens').set('Cookie', await authCookie()).send({ label: 'Phone' });
+    token = issued.body.data.token;
+  });
+  afterAll(() => admin.query('DELETE FROM schedules WHERE id = ?', [schedule]));
+
+  it.each(['feed', 'aggregate'])('%s.ics gives the hours of a day and a night shift', async (name) => {
+    const { status, text } = await feed(name);
+    expect(status).toBe(200);
+    expect(text).toContain(`DTSTART:${icsMoment(at(200, 9))}\r\nDTEND:${icsMoment(at(200, 17))}`);
+    expect(text).toContain(`DTSTART:${icsMoment(at(201, 22))}\r\nDTEND:${icsMoment(at(202, 6))}`);
+  });
+
+  it('sends the feed again when a shift passes to another person', async () => {
+    const { etag } = (await feed('aggregate')).headers;
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(304);
+    await admin.query(
+      'UPDATE shift_assignments SET user_id = ? WHERE shift_id IN (SELECT id FROM shifts WHERE schedule_id = ?)',
+      [delegateeId, schedule]
+    );
+    expect((await feed('aggregate').set('If-None-Match', etag)).status).toBe(200);
   });
 });
 

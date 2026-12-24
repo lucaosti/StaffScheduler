@@ -1663,8 +1663,14 @@ GET    /calendar/aggregate.ics?token=…  shifts filtered by departments, roles,
   manager of that department; the aggregate feed re-resolves the owner's
   permissions and org-unit scope on every fetch, so a subscription never
   outlives the authority it was created with.
-- Personal and department feeds send `ETag` and
-  `Cache-Control: private, max-age=300` and honour `If-None-Match`.
+- The times of a feed are moments in UTC, which the calendar application shows
+  in its own zone. They come from the clock times of the shifts read in the
+  time zone of the installation (`TZ`, §10a).
+- The page builds the address from `REACT_APP_API_URL`. When that is only a
+  path, the address takes the host the page was opened from, so create a feed
+  from the address the calendar application can reach.
+- The three feeds send `ETag` and `Cache-Control: private, max-age=300` and
+  honour `If-None-Match`. The `ETag` changes when any event of the feed does.
 
 iCal is poll-based; how often a feed refreshes is decided by the client:
 
