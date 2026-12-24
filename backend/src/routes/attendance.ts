@@ -9,6 +9,11 @@
  * - POST   /api/attendance/:id/reject          requires attendance.approve
  * - POST   /api/attendance/:id/correct         requires attendance.approve
  * - GET    /api/attendance/cost-estimate       planned vs. actual cost (payroll module)
+ * - GET    /api/attendance/timesheet           hours per person of a unit, requires attendance.read
+ * - GET    /api/attendance/periods             closed periods, requires attendance.read
+ * - POST   /api/attendance/periods             close a period, requires attendance.approve
+ * - DELETE /api/attendance/periods/:id         reopen a period, requires attendance.approve
+ * - GET    /api/attendance/periods/:id/export  its hours as a file, requires attendance.read
  *
  * Gated by the `attendance` module: routes 404 for orgs where it's disabled.
  *
@@ -20,13 +25,14 @@ import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission, requireModule, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { authenticateKiosk } from '../middleware/kioskAuth';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation';
-import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, kioskPunchBody } from '../schemas';
+import { clockInBody, correctAttendanceBody, optionalNotesBody, idParam, costEstimateQuery, attendanceListQuery, timesheetQuery, closeAttendancePeriodBody, exportQuery, kioskPunchBody } from '../schemas';
 import { AttendanceService } from '../services/AttendanceService';
+import { TimesheetService } from '../services/TimesheetService';
 import { KioskService } from '../services/KioskService';
 import { z } from 'zod';
 import { AuditLogService } from '../services/AuditLogService';
 import { ExportService } from '../services/ExportService';
-import { attendanceColumns } from '../services/exportColumns';
+import { attendanceColumns, timesheetColumns } from '../services/exportColumns';
 import { accessScope } from '../middleware/accessScope';
 import { scopeFilter } from '../services/access/AccessPolicy';
 
@@ -41,6 +47,7 @@ const respondError = (res: Response, status: number, code: string, message: stri
 export const createAttendanceRouter = (pool: Pool): Router => {
   const router = Router();
   const service = new AttendanceService(pool);
+  const timesheets = new TimesheetService(pool);
   const kioskService = new KioskService(pool);
   const exporter = new ExportService(new AuditLogService(pool));
   const scope = accessScope(pool);
@@ -130,6 +137,35 @@ export const createAttendanceRouter = (pool: Pool): Router => {
       rows,
       columns: attendanceColumns,
       filters,
+      format: res.locals.query.format,
+    });
+  });
+
+  router.get('/timesheet', requirePermission('attendance.read'), validateQuery(timesheetQuery), scope.reach('attendance.read', 'orgUnit', 'query.orgUnitId'), async (_req: Request, res: Response) => {
+    res.json({ success: true, data: await timesheets.getTimesheet(res.locals.query) });
+  });
+
+  router.get('/periods', requirePermission('attendance.read'), async (req: Request, res: Response) => {
+    res.json({ success: true, data: await timesheets.listPeriods(scopeFilter(req.user!, 'attendance.read')) });
+  });
+
+  router.post('/periods', requirePermission('attendance.approve'), validateBody(closeAttendancePeriodBody), scope.reach('attendance.approve', 'orgUnit', 'body.orgUnitId'), async (req: Request, res: Response) => {
+    res.status(201).json({ success: true, data: await timesheets.close(res.locals.body, req.user!.id) });
+  });
+
+  router.delete('/periods/:id', requirePermission('attendance.approve'), validateParams(idParam), scope.reach('attendance.approve', 'attendancePeriod', 'params.id'), async (req: Request, res: Response) => {
+    await timesheets.reopen(res.locals.params.id, req.user!.id);
+    res.json({ success: true, message: 'Attendance period reopened' });
+  });
+
+  router.get('/periods/:id/export', requirePermission('attendance.read'), validateParams(idParam), validateQuery(exportQuery), scope.reach('attendance.read', 'attendancePeriod', 'params.id'), async (req: Request, res: Response) => {
+    const { id, orgUnitName, startDate, endDate } = await timesheets.getPeriod(res.locals.params.id);
+    await exporter.send(res, {
+      actorId: req.user!.id,
+      dataset: 'timesheet',
+      rows: (await timesheets.getLines(id)).map((line) => ({ ...line, startDate, endDate })),
+      columns: timesheetColumns,
+      filters: { periodId: id, orgUnitName, startDate, endDate },
       format: res.locals.query.format,
     });
   });

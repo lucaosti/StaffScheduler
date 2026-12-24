@@ -111,6 +111,11 @@ export const AUTHORIZATION_MATRIX: Record<string, AuthzRule> = {
   'POST /attendance/{id}/clock-out': self('the caller\'s own open punch'),
   'POST /attendance/clock-in': self('the caller\'s own punch'),
   'GET /attendance/cost-estimate': unit('attendance.read'),
+  'GET /attendance/timesheet': unit('attendance.read'),
+  'GET /attendance/periods': filtered('attendance.read'),
+  'POST /attendance/periods': unit('attendance.approve'),
+  'DELETE /attendance/periods/{id}': unit('attendance.approve'),
+  'GET /attendance/periods/{id}/export': unit('attendance.read'),
   'POST /attendance/kiosk/punch': pub('kiosk device credential, bound to one department'),
 
   'GET /audit-logs': org(AUDIT, 'audit.read'),

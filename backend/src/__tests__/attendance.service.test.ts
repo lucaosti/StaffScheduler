@@ -793,6 +793,11 @@ describe('AttendanceService.detectAnomalies', () => {
 });
 
 describe('AttendanceService.correct', () => {
+  let closedPeriods: unknown[];
+  beforeEach(() => {
+    closedPeriods = [];
+  });
+
   const clockIn = new Date('2026-07-10T08:00:00Z');
   const clockOut = new Date('2026-07-10T16:00:00Z');
   const correction = { clockIn, clockOut, reason: 'Forgot to clock out' };
@@ -802,7 +807,7 @@ describe('AttendanceService.correct', () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValue([rows.slice(0, 1), null] as Tuple); // getById
     const conn = {
-      execute: jest.fn().mockResolvedValue([rows, null]),
+      execute: jest.fn(async (sql: string, _params?: unknown[]) => [sql.includes('attendance_periods') ? closedPeriods : rows, null]),
       beginTransaction: jest.fn(),
       commit: jest.fn(),
       rollback: jest.fn(),
@@ -817,7 +822,7 @@ describe('AttendanceService.correct', () => {
 
     await service.correct(1, 99, correction);
 
-    const [, update, audit] = conn.execute.mock.calls;
+    const [, , update, audit] = conn.execute.mock.calls;
     expect(update[0]).toMatch(/status = 'pending'/);
     expect(update[1]).toEqual([clockIn, clockOut, 1]);
     expect(audit[1]).toEqual(expect.arrayContaining([
@@ -831,10 +836,10 @@ describe('AttendanceService.correct', () => {
 
   it('rolls the correction back when its audit entry cannot be written', async () => {
     const { service, conn } = poolWith(buildRow());
-    conn.execute
-      .mockResolvedValueOnce([[buildRow()], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockRejectedValueOnce(new Error('audit down'));
+    conn.execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('INSERT INTO audit_logs')) throw new Error('audit down');
+      return [sql.includes('attendance_periods') ? [] : [buildRow()], null];
+    });
 
     await expect(service.correct(1, 99, correction)).rejects.toThrow('audit down');
     expect(conn.rollback).toHaveBeenCalled();
@@ -847,6 +852,13 @@ describe('AttendanceService.correct', () => {
   ])('refuses times that overlap %s of the same person', async (_name, other) => {
     const { service } = poolWith(buildRow(), buildRow({ id: 2, ...other }));
     await expect(service.correct(1, 99, correction)).rejects.toThrow(ConflictError);
+  });
+
+  it('refuses to touch a day of a closed period', async () => {
+    closedPeriods = [{ id: 1 }];
+    const { service, conn } = poolWith(buildRow());
+    await expect(service.correct(1, 99, correction)).rejects.toThrow(/closed attendance period/);
+    expect(conn.rollback).toHaveBeenCalled();
   });
 
   it('accepts times next to another record or over a rejected one', async () => {

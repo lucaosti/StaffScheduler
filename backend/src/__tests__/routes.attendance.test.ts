@@ -47,6 +47,7 @@ jest.mock('../middleware/auth', () => ({
 }));
 
 jest.mock('../services/AttendanceService');
+jest.mock('../services/TimesheetService');
 jest.mock('../services/KioskService');
 
 let currentKiosk: { id: number; name: string; departmentId: number } | null = {
@@ -67,6 +68,7 @@ jest.mock('../middleware/kioskAuth', () => ({
 
 import { AttendanceService } from '../services/AttendanceService';
 import { KioskService } from '../services/KioskService';
+import { TimesheetService } from '../services/TimesheetService';
 import { createAttendanceRouter } from '../routes/attendance';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { mountRouter } from './helpers/mountRouter';
@@ -402,5 +404,41 @@ describe('POST /api/attendance/:id/correct', () => {
     currentUser = { id: 2, role: 'employee', email: 'e@example.com' };
     const res = await request(app()).post('/api/attendance/5/correct').send(body);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('timesheets and periods', () => {
+  const period = { orgUnitId: 3, startDate: '2026-07-01', endDate: '2026-07-31' };
+
+  it('closes a period as the caller', async () => {
+    (TimesheetService.prototype.close as jest.Mock).mockResolvedValue({ id: 5, ...period });
+    const res = await request(app()).post('/api/attendance/periods').send(period);
+    expect(res.status).toBe(201);
+    expect(TimesheetService.prototype.close).toHaveBeenCalledWith(period, 1);
+  });
+
+  it('reads the hours of a unit in a range', async () => {
+    (TimesheetService.prototype.getTimesheet as jest.Mock).mockResolvedValue({ closedPeriodId: null, pendingRecords: 0, lines: [] });
+    const res = await request(app()).get('/api/attendance/timesheet').query(period);
+    expect(res.status).toBe(200);
+    expect(TimesheetService.prototype.getTimesheet).toHaveBeenCalledWith(period);
+  });
+
+  it('refuses a range that ends before it starts', async () => {
+    const range = { ...period, endDate: '2026-06-30' };
+    expect((await request(app()).post('/api/attendance/periods').send(range)).status).toBe(400);
+    expect((await request(app()).get('/api/attendance/timesheet').query(range)).status).toBe(400);
+  });
+
+  it('is forbidden without the attendance permissions', async () => {
+    currentUser = { id: 2, role: 'employee', email: 'e@example.com' };
+    const answers = await Promise.all([
+      request(app()).get('/api/attendance/timesheet').query(period),
+      request(app()).get('/api/attendance/periods'),
+      request(app()).post('/api/attendance/periods').send(period),
+      request(app()).delete('/api/attendance/periods/5'),
+      request(app()).get('/api/attendance/periods/5/export'),
+    ]);
+    expect(answers.map((res) => res.status)).toEqual([403, 403, 403, 403, 403]);
   });
 });

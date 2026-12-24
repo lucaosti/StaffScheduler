@@ -200,6 +200,7 @@ const COLLECTION_TABLES: Record<string, string> = {
   '/approval-workflows': 'approval_workflows',
   '/assignments': 'shift_assignments',
   '/attendance': 'attendance_records',
+  '/attendance/periods': 'attendance_periods',
   '/audit-logs': 'audit_logs',
   '/auth/sso': 'sso_providers',
   '/calendar/department': 'departments',

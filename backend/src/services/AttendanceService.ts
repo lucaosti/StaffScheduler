@@ -8,7 +8,8 @@
  *   3. A reviewer (`attendance.approve`) approves or rejects the completed
  *      punch. Only approved records count toward the actual-cost estimate.
  *   4. A reviewer can correct the times of any record but their own; the record
- *      then goes through step 3 again.
+ *      then goes through step 3 again. A record of a closed period is refused
+ *      (see `TimesheetService`).
  *
  * Punches are free-standing: they are not required to reference a planned
  * shift. `shift_assignment_id` is set on a best-effort basis at clock-in time
@@ -26,6 +27,7 @@ import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
+import { DateUtils } from '../utils';
 import { SHIFT_ABS_END_SQL } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition } from './access/AccessPolicy';
@@ -443,14 +445,23 @@ export class AttendanceService {
     if (target.userId === reviewerId) throw new ForbiddenError('Forbidden: cannot correct your own attendance record');
 
     await withTransaction(this.pool, async (conn) => {
-      // All of the person's records are locked, so that two corrections at the
-      // same time cannot both pass the overlap check.
+      // All of the person's records are locked, so that neither another
+      // correction nor the closing of a period can pass its checks meanwhile.
       const [rows] = await conn.execute<RowDataPacket[]>(
         `SELECT * FROM attendance_records WHERE user_id = ? FOR UPDATE`,
         [target.userId]
       );
       const records = rows.map(mapRow);
       const original = records.find((r) => r.id === id)!;
+      const days = [new Date(original.clockIn), clockIn].map((moment) => DateUtils.toDateString(moment));
+      const [closed] = await conn.execute<RowDataPacket[]>(
+        `SELECT p.id FROM attendance_periods p
+           JOIN attendance_period_lines l ON l.period_id = p.id
+          WHERE l.user_id = ? AND (? BETWEEN p.start_date AND p.end_date OR ? BETWEEN p.start_date AND p.end_date)
+          LIMIT 1`,
+        [target.userId, ...days]
+      );
+      if (closed.length > 0) throw new ConflictError('These days are in a closed attendance period');
       const overlaps = records.some(
         (r) =>
           r.id !== id &&

@@ -421,12 +421,8 @@ export const reportRangeQuery = z.object({
   ...exportFormatQuery,
 });
 
-/**
- * The fairness export's own query contract: just the format, since the
- * schedule id already arrives as a path parameter (`scheduleIdParam`) and the
- * report itself takes no filters.
- */
-export const fairnessExportQuery = z.object({
+/** The query of an export whose only filter is the id in its path. */
+export const exportQuery = z.object({
   ...exportFormatQuery,
 });
 
@@ -745,6 +741,12 @@ export const costEstimateQuery = z.object({
   departmentId: positiveInt.optional(),
 }).refine(dateOrder, DATE_ORDER_MESSAGE);
 
+export const timesheetQuery = z.object({
+  orgUnitId: positiveInt,
+  startDate: dateString,
+  endDate: dateString,
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
+
 /**
  * Query filters accepted by `GET /assignments`.
  *
@@ -843,6 +845,12 @@ export const correctAttendanceBody = z.object({
   message: 'clockOut must be after clockIn',
   path: ['clockOut'],
 });
+
+export const closeAttendancePeriodBody = z.object({
+  orgUnitId: z.number().int().positive(),
+  startDate: dateString,
+  endDate: dateString,
+}).refine(dateOrder, DATE_ORDER_MESSAGE);
 
 export const createShiftSwapBody = z.object({
   requesterAssignmentId: z.number().int().positive(),

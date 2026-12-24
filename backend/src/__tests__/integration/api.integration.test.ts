@@ -3492,6 +3492,118 @@ describe('attendance punches against the real schema (#851, #978)', () => {
 
     expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
   });
+
+  describe('closing a period (#1030)', () => {
+    const timesheets = () => {
+      const { TimesheetService } = require('../../services/TimesheetService');
+      const { database } = require('../../config/database');
+      return new TimesheetService(database.getPool());
+    };
+
+    const newUnit = async (...people: number[]): Promise<number> => {
+      const [unit] = await admin.query<mysql.ResultSetHeader>(`INSERT INTO org_units (name) VALUES (?)`, [`unit-${tag()}`]);
+      for (const personId of people) {
+        await admin.query(`INSERT INTO user_org_units (user_id, org_unit_id) VALUES (?, ?)`, [personId, unit.insertId]);
+      }
+      return unit.insertId;
+    };
+
+    const workedOn = async (personId: number, day: string, from: string, hours: number, status = 'approved'): Promise<number> => {
+      const [record] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO attendance_records (user_id, clock_in, clock_out, status)
+         VALUES (?, TIMESTAMP(?, ?), TIMESTAMP(?, ?) + INTERVAL ? HOUR, ?)`,
+        [personId, day, from, day, from, hours, status]
+      );
+      return record.insertId;
+    };
+
+    const hoursOf = (line: Record<string, unknown>) => [line.totalHours, line.overtimeHours, line.nightHours, line.sundayHours];
+
+    // 2025-06-02 is a Monday.
+    it('stores the hours by category, refuses corrections, exports them and can be reopened', async () => {
+      const cookie = await authCookie();
+      const personId = await newPerson();
+      const orgUnitId = await newUnit(personId, await newPerson());
+      const [contract] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO employment_contracts (name, max_hours_per_week) VALUES (?, 20)`,
+        [`part-time-${tag()}`]
+      );
+      await admin.query(
+        `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2025-01-01')`,
+        [personId, contract.insertId]
+      );
+      // The Monday is before the period and only fills the week: 8 of 20 hours.
+      await workedOn(personId, '2025-06-02', '08:00:00', 8);
+      await workedOn(personId, '2025-06-04', '08:00:00', 8);
+      const night = await workedOn(personId, '2025-06-07', '22:00:00', 8, 'pending');
+      const period = { orgUnitId, startDate: '2025-06-03', endDate: '2025-06-08' };
+      const post = (path: string, body: object) =>
+        request(app).post(`/api/v1/attendance/${path}`).set('Cookie', cookie).send(body);
+      const get = (path: string) => request(app).get(`/api/v1/attendance/${path}`).set('Cookie', cookie);
+
+      const refused = await post('periods', period);
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toMatch(/1 pending/);
+
+      await post(`${night}/approve`, {}).expect(200);
+      const closed = await post('periods', period).expect(201);
+      expect(closed.body.data).toMatchObject(period);
+      const periodId = closed.body.data.id as number;
+
+      const sheet = await get(`timesheet?orgUnitId=${orgUnitId}&startDate=${period.startDate}&endDate=${period.endDate}`);
+      expect(sheet.body.data).toMatchObject({ closedPeriodId: periodId, pendingRecords: 0 });
+      const lines = sheet.body.data.lines as Array<Record<string, unknown>>;
+      expect(hoursOf(lines.find((line) => line.userId === personId)!)).toEqual([16, 4, 8, 6]);
+      expect(lines).toHaveLength(2);
+
+      const times = { clockIn: '2025-06-05T08:00:00Z', clockOut: '2025-06-05T10:00:00Z', reason: 'Late change' };
+      await post(`${night}/correct`, times).expect(409);
+      await post('periods', { ...period, startDate: '2025-06-08', endDate: '2025-06-09' }).expect(409);
+
+      const file = await get(`periods/${periodId}/export`).expect(200);
+      expect(file.text).toContain('Ordinary Hours,Overtime Hours,Total Hours,Of Which Night,Of Which Sunday');
+      expect(file.text).toContain(`${personId},Punch Clock,2025-06-03,2025-06-08,12,4,16,8,6`);
+
+      const { PayrollExportService } = require('../../services/PayrollExportService');
+      const { database } = require('../../config/database');
+      const batch = await new PayrollExportService(database.getPool()).buildBatch('2025-06-01', '2025-06-30');
+      expect(hoursOf(batch.lines.find((line: { userId: number }) => line.userId === personId))).toEqual([16, 4, 8, 6]);
+
+      await request(app).delete(`/api/v1/attendance/periods/${periodId}`).set('Cookie', cookie).expect(200);
+      await post(`${night}/correct`, times).expect(200);
+    });
+
+    it('counts a person of two units in the one that closes first', async () => {
+      const personId = await newPerson();
+      const [first, second] = [await newUnit(personId), await newUnit(personId)];
+      await workedOn(personId, '2025-06-10', '08:00:00', 8);
+      const days = { startDate: '2025-06-09', endDate: '2025-06-15' };
+
+      await timesheets().close({ orgUnitId: first, ...days }, userId);
+
+      const other = await timesheets().getTimesheet({ orgUnitId: second, ...days });
+      expect(other.lines.map(hoursOf)).toEqual([[0, 0, 0, 0]]);
+    });
+
+    it('never closes over a correction made at the same time', async () => {
+      for (let day = 1; day <= 5; day++) {
+        const date = `2025-07-0${day}`;
+        const personId = await newPerson();
+        const orgUnitId = await newUnit(personId);
+        const recordId = await workedOn(personId, date, '08:00:00', 8);
+        const times = { clockIn: new Date(`${date}T08:00:00Z`), clockOut: new Date(`${date}T09:00:00Z`), reason: 'x' };
+
+        const outcomes = await Promise.allSettled([
+          timesheets().close({ orgUnitId, startDate: date, endDate: date }, userId),
+          attendanceService().correct(recordId, userId, times),
+        ]);
+
+        // Either the period closed and the correction was refused, or the
+        // corrected record is pending and the period stayed open.
+        expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
+    });
+  });
 });
 
 /**
