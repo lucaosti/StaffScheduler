@@ -1,6 +1,7 @@
 /**
  * Modal — the one dialog frame. Its title is its name; the browser's own modal
  * `<dialog>` makes the page behind inert and returns the focus on close.
+ * It needs iOS 15.4, the deployment target of the app in mobile/.
  *
  * Children are the `modal-body` and `modal-footer`, in a form or not.
  *
