@@ -621,7 +621,7 @@ describe('<Schedule />', () => {
 
   it('names who is on a coming shift without a skill it requires, to whoever may assign people (#1231)', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z'));
+    jest.setSystemTime(new Date(2026, 7, 5, 12));
     const schedule = scheduleWithAssignment(1, '2026-09-10');
     const [shift] = schedule.shifts;
     const [grace] = shift.assignments;
