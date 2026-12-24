@@ -558,8 +558,9 @@ beforeAll(async () => {
     `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Sched A', ?, ?, ?, 'draft', ?)`,
     [D1, D2, deptA, users.admin]
   );
+  // Published, so that only its unit hides it.
   const schedB = await insert(
-    `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Sched B', ?, ?, ?, 'draft', ?)`,
+    `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Sched B', ?, ?, ?, 'published', ?)`,
     [D1, D2, deptB, users.admin]
   );
   const shift = (sched: number, dept: number, date: string) => insert(
@@ -597,12 +598,7 @@ beforeAll(async () => {
     `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id) VALUES (?, ?, ?, 100, ?)`,
     [deptB, D1, D2, users.admin]
   );
-  // Published, so that only its unit hides it.
-  const liveB = await insert(
-    `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by) VALUES ('Live B', ?, ?, ?, 'published', ?)`,
-    [D1, D2, deptB, users.admin]
-  );
-  for (const [dept, sched] of [[deptA, schedA], [deptB, liveB]]) {
+  for (const [dept, sched] of [[deptA, schedA], [deptB, schedB]]) {
     await insert(
       `INSERT INTO cost_plans (department_id, start_date, end_date, target_amount, set_by_user_id)
        VALUES (?, DATE_FORMAT(CURDATE(), '%Y-%m-01'), LAST_DAY(CURDATE()), 100, ?)`,
