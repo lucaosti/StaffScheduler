@@ -80,7 +80,7 @@ const ResponsibilityMatrix: React.FC<Props> = ({ canManage }) => {
       )}
 
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h5 className="mb-0">{t('governance.matrix.activeRules')}</h5>
+        <h5 className="mb-0">{t('governance.matrix.rules')}</h5>
         {canManage && (
           <button className="btn btn-primary btn-sm" onClick={() => setShowRuleForm(!showRuleForm)}>
             <i className="bi bi-plus-lg me-1" />

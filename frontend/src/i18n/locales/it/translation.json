@@ -766,7 +766,7 @@
   "governance.subjectTypes.department": "Reparto",
   "governance.subjectTypes.role": "Ruolo",
   "governance.subjectTypes.all": "Tutti gli utenti",
-  "governance.matrix.activeRules": "Regole attive",
+  "governance.matrix.rules": "Regole",
   "governance.matrix.addRule": "Aggiungi regola",
   "governance.matrix.newRuleTitle": "Nuova regola di responsabilità",
   "governance.matrix.form.subjectType": "Tipo di soggetto",

@@ -58,11 +58,11 @@ describe('useResponsibilityRulesQuery', () => {
     expect(listResponsibilityRules).not.toHaveBeenCalled();
   });
 
-  it('fetches active rules only when enabled', async () => {
+  it('fetches active and inactive rules when enabled', async () => {
     (listResponsibilityRules as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     const { result } = renderHook(() => useResponsibilityRulesQuery(true), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(listResponsibilityRules).toHaveBeenCalledWith({ isActive: true });
+    expect(listResponsibilityRules).toHaveBeenCalledWith();
     expect(result.current.data).toEqual([{ id: 1 }]);
   });
 
@@ -90,7 +90,9 @@ describe('useResponsibilityRuleMutations', () => {
     );
     await waitFor(() => expect(result.current.matrix.isSuccess).toBe(true));
 
-    await act(() => change(result.current.mutations));
+    await act(async () => {
+      await change(result.current.mutations);
+    });
     expect(getResponsibilityMatrix).toHaveBeenCalledTimes(2);
   });
 });

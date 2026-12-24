@@ -161,7 +161,7 @@ describe('<Governance /> — Responsibility Matrix', () => {
   });
 });
 
-describe('<Governance /> — Active rules count in matrix', () => {
+describe('<Governance /> — rules count in matrix', () => {
   it('renders the correct number of rules', async () => {
     const twoRules = [
       sampleRule,
@@ -291,6 +291,17 @@ describe('<Governance /> — rule mutations', () => {
     await userEvent.click(screen.getByTitle('Deactivate'));
 
     await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, { isActive: false }));
+  });
+
+  it('keeps a deactivated rule in the list and turns it on again', async () => {
+    mockListRules.mockResolvedValue(ok([{ ...sampleRule, isActive: false }]));
+    mockUpdateRule.mockResolvedValue(ok(sampleRule));
+    render(<Governance />);
+    expect(await screen.findByText('Inactive')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTitle('Activate'));
+
+    await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, { isActive: true }));
   });
 
   it('deletes a rule after confirmation', async () => {

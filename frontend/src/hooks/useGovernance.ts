@@ -50,12 +50,12 @@ export function useResponsibilityMatrixQuery() {
   });
 }
 
-/** Active responsibility rules; only fetched when `enabled`. */
+/** The responsibility rules, active or not; only fetched when `enabled`. */
 export function useResponsibilityRulesQuery(enabled: boolean) {
   return useQuery({
     queryKey: governanceKeys.rules,
     queryFn: async (): Promise<ResponsibilityRule[]> => {
-      const res = await listResponsibilityRules({ isActive: true });
+      const res = await listResponsibilityRules();
       return res.success ? (res.data as ResponsibilityRule[]) : [];
     },
     enabled,

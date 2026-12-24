@@ -766,7 +766,7 @@
   "governance.subjectTypes.department": "القسم",
   "governance.subjectTypes.role": "الدور",
   "governance.subjectTypes.all": "جميع المستخدمين",
-  "governance.matrix.activeRules": "القواعد النشطة",
+  "governance.matrix.rules": "القواعد",
   "governance.matrix.addRule": "إضافة قاعدة",
   "governance.matrix.newRuleTitle": "قاعدة مسؤولية جديدة",
   "governance.matrix.form.subjectType": "نوع الموضوع",
