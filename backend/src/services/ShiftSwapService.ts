@@ -93,6 +93,13 @@ export const mapShiftSwapRequestRow = (row: RowDataPacket): ShiftSwapRequest => 
   updatedAt: row.updated_at as string,
 });
 
+/** Refuses work that is over or called off: a swap would rewrite who did it. */
+const assertSwappable = (assignment: RowDataPacket): void => {
+  if (['completed', 'cancelled'].includes(assignment.status as string)) {
+    throw new ConflictError(`Cannot swap an assignment that is ${assignment.status}`);
+  }
+};
+
 export class ShiftSwapService {
   private notifications: NotificationService;
   private audit: AuditLogService;
@@ -117,7 +124,7 @@ export class ShiftSwapService {
    * belongs to a different user, and resolves the target user from the row.
    */
   async create(input: CreateSwapInput): Promise<ShiftSwapRequest> {
-    const publishedAssignment = `SELECT sa.id, sa.user_id
+    const publishedAssignment = `SELECT sa.id, sa.user_id, sa.status
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
         WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`;
@@ -133,6 +140,7 @@ export class ShiftSwapService {
     if (targetUserId === input.requesterUserId) {
       throw new ConflictError('Target assignment must belong to a different user');
     }
+    [reqRows[0], tgtRows[0]].forEach(assertSwappable);
 
     // Resolve the approval gate BEFORE inserting the request: a swap whose
     // configured workflow cannot attach an approver (e.g. the requester has
@@ -363,7 +371,7 @@ export class ShiftSwapService {
    */
   private async checkSwapCompliance(swap: ShiftSwapRequest, conn: PoolConnection): Promise<SwapRefusal | null> {
     const [pairRows] = await conn.execute<RowDataPacket[]>(
-      `SELECT sa.id AS assignment_id, sa.user_id, sa.shift_id, s.date, s.start_time, s.end_time
+      `SELECT sa.id AS assignment_id, sa.user_id, sa.status, sa.shift_id, s.date, s.start_time, s.end_time
          FROM shift_assignments sa
          JOIN shifts s ON sa.shift_id = s.id
         WHERE sa.id IN (?, ?)`,
@@ -374,6 +382,7 @@ export class ShiftSwapService {
     const reqRow = pairRows.find((r) => r.assignment_id === swap.requesterAssignmentId);
     const tgtRow = pairRows.find((r) => r.assignment_id === swap.targetAssignmentId);
     if (!reqRow || !tgtRow) throw new ConflictError('Assignment row mismatch');
+    pairRows.forEach(assertSwappable);
 
     // Re-verify current ownership. A different swap approved between this
     // request's creation and its decision can reassign one of these two

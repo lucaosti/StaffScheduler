@@ -52,6 +52,7 @@ import { logger } from '../config/logger';
 import { config } from '../config';
 import { ConflictError, OptimizationFailedError } from '../errors';
 import { reopenCancelled } from './reopenCancelled';
+import { lockOpenShifts } from './archivedSchedules';
 import { ReplanProposalService } from './ReplanProposalService';
 import { AutoScheduleInputLoader } from './AutoScheduleInputLoader';
 import { buildOptimizationProblem, fixedOnThisSchedule, type ScheduleInputs } from './autoScheduleProblem';
@@ -374,7 +375,10 @@ export class AutoScheduleService {
     assignments: ScheduleAssignment[],
     createdBy: number
   ): Promise<number> {
+    if (assignments.length === 0) return 0;
     return withTransaction(this.pool, async (conn) => {
+      // The schedule may have been archived while the engine ran.
+      await lockOpenShifts(conn, assignments.map((a) => Number(a.shiftId)));
       let inserted = 0;
       for (let i = 0; i < assignments.length; i += INSERT_CHUNK_SIZE) {
         const chunk = assignments

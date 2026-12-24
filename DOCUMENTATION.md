@@ -130,7 +130,7 @@ renders, and a re-render silently undoes them (#840).
 | `org_units` | Hierarchical organizational tree (self-referencing via `parent_id`) |
 | `schedules` | Period-based plan for a department (draft → published → archived) |
 | `shifts` | Single time-slot within a schedule; has min/max staffing |
-| `shift_assignments` | User assigned to a shift (pending / confirmed / cancelled) |
+| `shift_assignments` | User assigned to a shift (pending / confirmed / completed / cancelled) |
 | `roles` | Configurable bundles of permissions (data, not code) |
 | `permissions` | Fixed capability codes that application code checks |
 | `user_roles` | Scoped, time-bound role grants to users |
@@ -350,7 +350,7 @@ or request a page.
 | `/api/users` | User CRUD, role assignment | `user.manage` / `user.read` |
 | `/api/employees` | Staff roster (scoped by org unit) and the skills each person holds, with a level from 1 to 5 | `employee.read` / `employee.manage` |
 | `/api/departments` | Department CRUD and members | `department.manage`; `settings.manage` to delete |
-| `/api/schedules` | Schedule lifecycle (create → publish → archive). Creating, duplicating and changing the dates of a schedule all refuse a period another draft or published schedule of the department covers (`409`) | `schedule.manage` |
+| `/api/schedules` | Schedule lifecycle (create → publish → archive). Creating, duplicating and changing the dates of a schedule all refuse a period another draft or published schedule of the department covers (`409`). The dates cannot move away from a shift either (`409`); a copy to a shorter period leaves out the shifts that do not fit and answers how many in `skippedShifts` | `schedule.manage` |
 | `/api/schedules/:id/shifts/from-template` | One shift per chosen weekday of a range, from a template of the schedule's department. Drafts only, within the schedule's period, at most 366 at once, all or none. A day that already has a shift of that template is skipped and returned in `skippedDates` | `shift.manage` |
 | `/api/shifts` | Shift CRUD, templates. `requiredSkills` on a shift or a template lists the skills it asks for, each with an optional level for everyone and an optional "at least N people at level L"; an update that leaves it out keeps the stored list, and shifts created from a template copy it. `POST /api/shifts` takes an optional `templateId`, an active template of the same department, which the shift then names. A shift is created, edited and imported only on a day and in the department of its schedule (400), and never in an archived one (409) | `shift.manage` |
 | `/api/assignments` | Shift assignment CRUD | `assignment.manage` |
@@ -758,7 +758,7 @@ proposed** (#963). Both engines are held to the validator, which proves only tha
 they obeyed the problem they were given; this check guards against the problem
 itself having left out work ComplianceEngine counts. So it reads nothing the
 problem was built from: `generatedScheduleCompliance.ts` loads, with its own
-query, every pending/confirmed assignment of the people the run assigns within
+query, every active assignment of the people the run assigns within
 14 days of each candidate, resolves their limits through WorkingTimeLimitsService
 on the candidate's own date, and runs ComplianceEngine's own `checkCompliance`
 over every assignment the run would add — exactly what `evaluateAssignmentCompliance`
@@ -766,8 +766,8 @@ does for a manual assignment, with **one documented difference**: rows on a
 same-department schedule that never happened (a draft other than this one and its
 chosen predecessor, or an archived schedule never published) are excluded, since a
 department's drafts are alternative versions of a period and at most one happens.
-On a published schedule its own rows are excluded too, as its proposal replaces
-them. An assignment the check refuses is **withheld**, never written, and the run
+On a published schedule its own open rows are excluded too, as its proposal
+replaces them; its completed rows count, because nothing replaces a worked shift. An assignment the check refuses is **withheld**, never written, and the run
 reports `degraded: true` with a `degradedReason` naming the first five (user,
 shift, rule), logs the first twenty with the total, and counts each on
 `optimization_withheld_assignments_total{rule}`. Withholding was chosen over
@@ -1275,7 +1275,11 @@ In-app notifications (`notifications` table) are the base layer — `Notificatio
 
 `NotificationService.notifyWithin()` is the single seam: inside the SAME transaction as the notification row, it inserts one `email_outbox` row (if email is configured and the recipient has an address), one `push_outbox` row **per active subscription** the recipient has registered (a person with Web Push on two browsers gets it on both), and one `native_push_outbox` row **per active device token** the recipient has registered (a person with the mobile app on two devices gets it on both). Any channel's write failing rolls back the whole notification — a notification that exists is a notification whose delivery intents are durably recorded, never a phantom promise.
 
-**Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400.
+**Status changes.** The status of an assignment changes only through `confirm`, `decline` and `complete`, and `AssignmentStateMachine` holds the legal steps: pending to confirmed or cancelled, confirmed to completed or cancelled. The status of a schedule changes only through `publish` (drafts only) and `archive`. A step the current status does not allow answers 409, and a `status` in either `PUT` answers 400. A manager can confirm an invitation for the person who has not answered it, from the staff window of the shift.
+
+**Archiving.** `ScheduleService.archiveSchedule` closes a schedule for good. Once its last day has passed, the same transaction turns confirmed assignments into completed ones, does the same for an unanswered invitation whose person has attendance on it, cancels the other invitations and drops a re-plan nobody decided. Before that day it answers 409 while an assignment is still pending or confirmed. Nothing on an archived schedule can change afterwards: every write to its shifts and assignments takes a lock from `services/archivedSchedules.ts`, which refuses it with 409, and a solve that ends after the archiving writes nothing. Completed work cannot be swapped either. The schedule can still be duplicated.
+
+**Which assignments count.** Two fragments in `backend/src/utils/sql.ts` hold the answer. `ACTIVE_ASSIGNMENT` (pending, confirmed, completed) is what takes a seat and a person's time: capacity, overlaps, rest, consecutive days, weekly hours, generation, calendars. `WORKED_ASSIGNMENT` (confirmed, completed) is what the hours and cost reports and the dashboard hours add up. A query names statuses itself only where the row can still be changed, as in swaps and re-plans.
 
 **Changes to published shifts.** `withShiftNotices()` (`services/shiftNotices.ts`) is the one place that decides who hears about them. Assigning, cancelling, declining or deleting an assignment, editing or deleting a shift, and applying a replan proposal all run inside it. It compares who is on the published shifts before and after the change and writes one notification per person, in the same transaction, listing the shifts they gained, lost or had moved. Drafts are silent, and so is a person's own action. When someone declines a shift they had confirmed, the department manager is told as well. An on-call assignment sends its own notice. Notification links must be pages of the web app; `shiftNotices.test.ts` checks them against `routes.ts`.
 

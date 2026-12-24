@@ -26,8 +26,9 @@ import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
+import { lockOpenShifts } from './archivedSchedules';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { DateUtils } from '../utils';
 
@@ -75,16 +76,19 @@ export class AssignmentOrchestrator {
 
   /**
    * Applies `action` to the assignment. `around` receives the write and may add
-   * work to its transaction.
+   * work to its transaction; it must lock the shift, as `withShiftNotices` does.
    */
   private async transition(
     id: number,
     action: AssignmentAction,
-    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = (
-      _conn,
-      _before,
+    around: (conn: PoolConnection, before: ShiftAssignment, write: () => Promise<void>) => Promise<void> = async (
+      conn,
+      before,
       write
-    ) => write()
+    ) => {
+      await lockOpenShifts(conn, [before.shiftId]);
+      await write();
+    }
   ): Promise<ShiftAssignment> {
     const before = await this.fetchById(id);
     if (!before) throw new NotFoundError('Assignment not found');
@@ -234,7 +238,7 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM shift_assignments sa
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
           AND NOT EXISTS (

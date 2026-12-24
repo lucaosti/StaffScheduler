@@ -265,7 +265,8 @@ describe('<Schedule />', () => {
       expect(await within(screen.getByRole('dialog')).findByText('Period taken')).toBeInTheDocument();
     });
 
-    it('copies it to a period the planner chooses', async () => {
+    it('copies it to a period the planner chooses, and says which shifts were left out', async () => {
+      mockDuplicateSchedule.mockResolvedValue(ok({ id: 2, skippedShifts: 3 }));
       await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
       expect(screen.getByLabelText('Start Date *')).toHaveValue('');
 
@@ -278,6 +279,7 @@ describe('<Schedule />', () => {
           name: 'May', startDate: '2026-06-01', endDate: '2026-06-30',
         })
       );
+      expect(await screen.findByText(/Shifts not copied because their day is outside the new period: 3\./)).toBeInTheDocument();
     });
 
     it('deletes it only once confirmed', async () => {
