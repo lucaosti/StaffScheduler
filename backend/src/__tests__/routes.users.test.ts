@@ -37,6 +37,7 @@ jest.mock('../services/UserService');
 jest.mock('../services/RbacService');
 
 import { UserService } from '../services/UserService';
+import { PersonalDataService } from '../services/PersonalDataService';
 import { RbacService } from '../services/RbacService';
 import { createUsersRouter } from '../routes/users';
 import { ConflictError, NotFoundError } from '../errors';
@@ -406,5 +407,44 @@ describe('users router POST /:id/invitation', () => {
     (RbacService.prototype.getEffectivePermissions as jest.Mock).mockResolvedValue(['role.manage']);
     expect((await invite()).status).toBe(403);
     expect(inviteUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('users router personal data (#1036)', () => {
+  let exportData: jest.SpyInstance;
+  let erase: jest.SpyInstance;
+  beforeEach(() => {
+    exportData = jest.spyOn(PersonalDataService.prototype, 'export').mockResolvedValue({ account: { id: 7 } } as never);
+    erase = jest.spyOn(PersonalDataService.prototype, 'erase').mockResolvedValue(undefined);
+  });
+
+  it('sends the export as a file', async () => {
+    const res = await request(mountApp()).get('/api/users/7/export');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toBe('attachment; filename="person-7.json"');
+    expect(res.body.data).toEqual({ account: { id: 7 } });
+    expect(exportData).toHaveBeenCalledWith(7, 1);
+  });
+
+  it('erases someone else, passing on the trimmed name', async () => {
+    const res = await request(mountApp()).post('/api/users/7/erase').send({ name: ' Ada Lovelace ' });
+    expect(res.status).toBe(200);
+    expect(erase).toHaveBeenCalledWith(7, 'Ada Lovelace', 1);
+  });
+
+  it.each([
+    ['one\'s own account', '/api/users/1/erase', { name: 'Ada Lovelace' }],
+    ['a missing name', '/api/users/7/erase', { name: ' ' }],
+  ])('refuses %s', async (_what, path, body) => {
+    expect((await request(mountApp()).post(path).send(body)).status).toBe(400);
+    expect(erase).not.toHaveBeenCalled();
+  });
+
+  it('refuses a manager', async () => {
+    currentUser = { id: 2, role: 'manager', email: 'manager@example' };
+    expect((await request(mountApp()).get('/api/users/7/export')).status).toBe(403);
+    expect((await request(mountApp()).post('/api/users/7/erase').send({ name: 'Ada Lovelace' })).status).toBe(403);
+    expect(exportData).not.toHaveBeenCalled();
+    expect(erase).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import CredentialChoice from '../../components/CredentialChoice';
+import ExportCsvLink from '../../components/ExportCsvLink';
 import InvitationNotice from '../../components/InvitationNotice';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
 import { can } from '../../utils/permissions';
@@ -34,6 +35,7 @@ import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import type { UserAccount } from '../../services/userAccountService';
 import type { InitialCredential, Invited } from '../../types';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
+import ErasePersonModal from './ErasePersonModal';
 
 const UserAccounts: React.FC = () => {
   const { t } = useTranslation();
@@ -42,6 +44,7 @@ const UserAccounts: React.FC = () => {
   const canRead = can(user, 'user.read', 'user.read_all');
   const canManage = can(user, 'user.manage');
   const canListRoles = can(user, 'role.manage');
+  const canManagePrivacy = can(user, 'privacy.manage');
 
   const [search, setSearch] = useState('');
   const [email, setEmail] = useState('');
@@ -51,6 +54,7 @@ const UserAccounts: React.FC = () => {
   const [roleId, setRoleId] = useState('');
   const [orgUnitId, setOrgUnitId] = useState<number>();
   const [invited, setInvited] = useState<({ email: string } & Invited) | null>(null);
+  const [erasing, setErasing] = useState<UserAccount | null>(null);
 
   const accounts = useUserAccountsQuery(search ? { search } : {}, canRead);
   const rbac = useRolesAndPermissionsQuery(canListRoles);
@@ -101,6 +105,8 @@ const UserAccounts: React.FC = () => {
       )}
 
       <InvitationNotice account={invited} />
+
+      {erasing && <ErasePersonModal account={erasing} onClose={() => setErasing(null)} />}
 
       {canManage && (
         <form className="row g-2 align-items-end mb-4" onSubmit={submit}>
@@ -192,7 +198,7 @@ const UserAccounts: React.FC = () => {
               <th>{t('admin.userAccounts.table.email')}</th>
               <th>{t('admin.userAccounts.table.roles')}</th>
               <th>{t('admin.userAccounts.table.status')}</th>
-              {canManage && <th />}
+              {(canManage || canManagePrivacy) && <th />}
             </tr>
           </thead>
           <tbody>
@@ -203,12 +209,12 @@ const UserAccounts: React.FC = () => {
                 <td>{(a.roles ?? []).map((r) => r.name).join(', ') || t('common.emptyValue')}</td>
                 <td>
                   <span className={`badge ${a.isActive ? 'bg-success' : 'bg-secondary'}`}>
-                    {a.isActive ? t('admin.userAccounts.status.active') : t('admin.userAccounts.status.deactivated')}
+                    {t(`admin.userAccounts.status.${a.erasedAt ? 'erased' : a.isActive ? 'active' : 'deactivated'}`)}
                   </span>
                 </td>
-                {canManage && (
+                {(canManage || canManagePrivacy) && (
                   <td className="text-end">
-                    {a.isActive && !a.lastLogin && (
+                    {canManage && a.isActive && !a.lastLogin && (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-secondary me-2"
@@ -220,7 +226,7 @@ const UserAccounts: React.FC = () => {
                         {t('invitation.send')}
                       </button>
                     )}
-                    {a.isActive ? (
+                    {canManage && !a.erasedAt && (a.isActive ? (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-danger"
@@ -238,6 +244,24 @@ const UserAccounts: React.FC = () => {
                       >
                         {t('admin.userAccounts.reactivate')}
                       </button>
+                    ))}
+                    {canManagePrivacy && !a.erasedAt && (
+                      <>
+                        <ExportCsvLink
+                          path={`/users/${a.id}/export`}
+                          label={t('admin.userAccounts.exportData')}
+                          className="btn btn-sm btn-outline-secondary ms-2"
+                        />
+                        {a.id !== user?.id && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger ms-2"
+                            onClick={() => setErasing(a)}
+                          >
+                            {t('admin.userAccounts.eraseData')}
+                          </button>
+                        )}
+                      </>
                     )}
                   </td>
                 )}

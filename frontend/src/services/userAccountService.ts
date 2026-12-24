@@ -25,6 +25,7 @@ export interface UserAccount {
   lastName: string;
   isActive: boolean;
   lastLogin?: string | null;
+  erasedAt?: string;
   position?: string | null;
   roles?: Array<{ id: number; name: string }>;
 }
@@ -61,3 +62,7 @@ export const inviteUserAccount = (id: number): Promise<ApiResponse<Invited>> =>
  */
 export const deactivateUserAccount = (id: number): Promise<ApiResponse<void>> =>
   apiClient.delete<void, '/users/{id}'>('/users/{id}', { params: { id } });
+
+/** Erases the person's data for good; `name` is their full name, typed again. */
+export const erasePersonalData = (id: number, name: string): Promise<ApiResponse<void>> =>
+  apiClient.post<void, '/users/{id}/erase'>('/users/{id}/erase', { name }, { params: { id } });

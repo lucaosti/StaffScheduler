@@ -211,6 +211,8 @@ POST /api/v1/auth/refresh/logout (cookie) → revokes the refresh-token family, 
 POST /api/v1/auth/password-reset/request { email } → always the same 200; emails a one-time link to an active account
 POST /api/v1/auth/password-reset/confirm { token, password } → sets the password of a reset or an invitation
 POST /api/v1/users/:id/invitation (user.manage) → { invitationLink }; invites again an account that has never signed in
+GET  /api/v1/users/:id/export (privacy.manage) → the data of a person as a JSON file (§10)
+POST /api/v1/users/:id/erase { name } (privacy.manage) → erases it for good (§10)
 ```
 
 With `X-Client-Type: mobile` (see "Mobile client: token-based variant" below),
@@ -712,6 +714,7 @@ Every mounted operation's permission, ownership and scope rule is declared in `b
 | `role.manage` | Role and permission management |
 | `responsibility.read` / `responsibility.manage` | View / manage responsibility matrix |
 | `payroll.manage` | Trigger and view payroll export jobs to external providers (Administrator only by default) |
+| `privacy.manage` | Export and erase the personal data of anyone (Administrator only by default) |
 
 ### Anti-escalation
 
@@ -1710,7 +1713,7 @@ Rules:
 - The delegation's scope must lie inside the delegator's own scope for every delegated code: a delegator scoped to part of the organization cannot create an organization-wide (`scopeOrgUnitId` null) delegation, nor one scoped to a unit outside their scope (`422 DELEGATION_INVALID`).
 - A delegation scoped to an org unit may carry only codes a unit can bound (`AccessPolicy.UNIT_SCOPED_PERMISSIONS`, derived from the authorization matrix: codes of unit-scoped or filtered operations that admit no `org` or `shared` one, counting codes checked in handlers). A scoped delegation of `role.manage`, `settings.manage`, `audit.read` and the like is refused (`422`): `role.manage` "for ward A" would still assign any role to anyone, so the scope would be decoration over an organization-wide grant.
   - Today that is `assignment.manage`, `attendance.approve`, `attendance.read`, `department.manage`, `loan.approve`, `loan.request`, `oncall.manage`, `policy.approve`, `report.manage`, `report.read`, `schedule.manage`, `schedule.optimize`, `schedule.publish`, `schedule.read`, `shift.manage`, `shiftswap.approve`, `timeline.read`, `timeline.read_all`, `timeoff.approve`, `user.read` and `user.read_all` — served to the Delegations page by `GET /delegations/delegable-for-unit`, which offers only those codes once a unit is set.
-  - Not delegable for one unit, besides the administrative codes (`role.manage`, `settings.manage`, `audit.read`, `approval.manage`, `policy.read`, `policy.manage`, `payroll.manage`, `responsibility.*`, `org_unit.manage`): `employee.read` and `employee.manage` (the organization-wide skills catalog, contract catalog reads and employee imports), `user.manage` (vCard import), `org_unit.read` (the org tree) and `preferences.manage` (the contract catalog). Each admits an operation that is organization-wide, so a scope on the delegation would not bound it. The list is derived from the authorization matrix, not maintained by hand.
+  - Not delegable for one unit, besides the administrative codes (`role.manage`, `settings.manage`, `audit.read`, `approval.manage`, `policy.read`, `policy.manage`, `payroll.manage`, `privacy.manage`, `responsibility.*`, `org_unit.manage`): `employee.read` and `employee.manage` (the organization-wide skills catalog, contract catalog reads and employee imports), `user.manage` (vCard import), `org_unit.read` (the org tree) and `preferences.manage` (the contract catalog). Each admits an operation that is organization-wide, so a scope on the delegation would not bound it. The list is derived from the authorization matrix, not maintained by hand.
 - Only one's own authority passes on: a code the delegator holds only through someone else's delegation cannot be delegated again (`422`), consistent with resolution, which caps each delegation at the delegator's role codes.
 - Delegated codes apply only inside the delegation's scope (`AccessPolicy.scopeFor`, §5): a delegatee holding `schedule.manage` for unit A through a delegation gets `404` on unit B's schedules. A code the delegatee also holds through a role reaches the union of both scopes. At resolution time each delegation is capped by what the delegator still holds — their codes and their scope — so a delegator whose authority narrowed cannot keep handing out the wider one, and a deactivated delegator hands out nothing.
 - A delegated approval permission also covers the requests waiting on the delegator: the delegatee sees them in the approvals inbox and may decide them (§9b).
@@ -1836,7 +1839,7 @@ POST   /api/shift-swap/open/:id/cancel    withdraw the caller's own open offer (
 
 Every sensitive mutation writes an `audit_logs` row via `AuditLogService.write(input)`.
 
-Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
+Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `user.export`, `user.erase`, `retention.delete`, `auth.password_reset_requested` (without the address), `auth.password_reset_completed`, `role.grant`, `role.revoke`, `schedule.publish`, `schedule.archive`, `policy.create`, `policy.update`, `policy.delete`, `org_unit.create`, `org_unit.update`, `org_unit.delete`, `delegation.grant`, `delegation.revoke`.
 
 `before_snapshot` and `after_snapshot` (JSON) are captured for role grants and policy changes.
 
@@ -1847,6 +1850,30 @@ Audited actions: `user.create`, `user.update`, `user.invite`, `user.delete`, `au
 The export is capped at **100,000 entries**. Beyond that it returns `400` and asks you to narrow the range rather than returning a partial file: an audit export is a compliance artefact, so a truncated one that looks complete would be worse than an error. Use `fromDate`/`toDate` to scope the export to a period.
 
 **Person history — `GET /org/history{/:userId}?asOf=YYYY-MM-DD`** (`PersonHistoryService`): an "as of a past date, what was true" projection for one person — roles held, org units belonged to (with which was primary), and org units headed — reconstructed entirely from `audit_logs` rather than a dedicated temporal schema, since every fact involved already produces a row when it changes. Roles and membership replay forward from empty (every grant/join is INSERT-shaped, so every one that has ever existed produced an event); headship anchors on the CURRENT `org_units.manager_user_id` and walks backward through that unit's own `org_unit.update` history, because a headship set at unit *creation* (not audited) would otherwise be invisible to a forward replay. `asOf` is whole-day granularity — treated as through the end of that calendar day. Same visibility rule as `/org/authority/{userId}`: your own history needs only authentication, someone else's requires `org_unit.read`. Org-unit membership events key `entity_id` on the org unit, not the subject — the subject id lives in the JSON payload, so that one query is an unindexed-but-bounded scan (see the service's own header for the sizing call and the documented next step, a generated column, if it stops being fine). A fact written before auditing existed has no audit row and cannot appear in a past snapshot — the same limitation `/roles/users/{userId}/timeline`'s `hasHistory` flag documents for the current-state view.
+
+### Personal data requests
+
+`PersonalDataService` answers a person who asks for their data or for its erasure. Both actions are in **Admin → User accounts**, require `privacy.manage`, follow the anti-escalation rule of §5 and are audited.
+
+**Export** — `GET /api/users/:id/export` downloads one JSON file: the account, custom fields, preferences, departments, org units, roles, skills, contracts, assignments, on-call duties, attendance, the hours of closed periods, time off, swaps, loans, policy exceptions, rule violations, notifications, sign-in providers, devices, calendar feeds, the actions the person took, and today's `PersonHistoryService` snapshot. Password hashes, tokens and second-factor secrets are left out. So are the descriptions and snapshots of the audit trail, which can name other people.
+
+**Erasure** — `POST /api/users/:id/erase` cannot be undone and takes the full name of the person as confirmation. It is refused on one's own account (`400`), on the last active holder of the Administrator role (`409`) and on an account already erased (`409`). In one transaction it:
+
+- replaces the name with `Erased person <id>` and the address with `erased-<id>@erased.invalid`, clears the phone, employee ID, position and password, deactivates the account and sets `users.erased_at`;
+- deletes sessions, sign-in methods, roles, skills, custom fields, preferences, pairings, notifications, queued and sent emails, devices and calendar feeds, and ends the delegations;
+- clears the free text (notes, reasons, review notes) of the person's assignments, attendance, time off, swaps, loans and policy exceptions.
+
+Assignments, attendance times, absences, approvals, contracts, unit memberships and the hourly rate stay, because rosters, closed periods and past costs are built on them. An erased account cannot be changed or reactivated. What stays with the name: the audit trail, which the database refuses to change, what other people wrote in their own records, notifications sent to others (a retention period removes those) and backups until they expire.
+
+**Retention** — `RetentionWorker` checks every hour on every replica and deletes records older than the period set for their type in **Settings → System** (`privacy.*` settings, in months). Every period is `0` by default, which keeps the records, so an upgrade deletes nothing.
+
+| Setting | Deletes |
+|---|---|
+| `privacy.notifications_months` | notifications, and emails, push messages and webhook deliveries that were sent or failed |
+| `privacy.attendance_months` | approved and rejected attendance records, by clock-in; the hours of closed periods stay |
+| `privacy.time_off_months` | decided or cancelled requests, by last day, with their approvals and the absence they created |
+
+The audit trail has no period: its rows are immutable (`trg_audit_logs_no_delete`).
 
 ---
 

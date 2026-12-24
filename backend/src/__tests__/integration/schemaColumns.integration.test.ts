@@ -93,6 +93,7 @@ const FREE_TEXT = new Set(['notes', 'note', 'reason', 'justification']);
 const NOT_STORED = new Set([
   'password', 'defaultPassword', 'code', 'currentCode', 'refreshToken', 'csv', 'vcf',
   'loginBody.email', 'twoFactorLoginChallengeBody.email', 'passwordResetConfirmBody.token',
+  'eraseUserBody.name',
 ]);
 
 type Json = Record<string, any>;

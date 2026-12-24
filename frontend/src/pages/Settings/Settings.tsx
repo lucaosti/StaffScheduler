@@ -13,6 +13,7 @@ import { can } from '../../utils/permissions';
 import { useEnabledModules } from '../../hooks/useModules';
 import PreferencesSection from '../Settings/PreferencesSection';
 import ProfileSection from '../Settings/ProfileSection';
+import RetentionSection from '../Settings/RetentionSection';
 import SystemSection from '../Settings/SystemSection';
 import ModulesSection from '../Settings/ModulesSection';
 import CalendarSection from '../Settings/CalendarSection';
@@ -165,7 +166,12 @@ const Settings: React.FC = () => {
 
       {activeTab === 'security' && <TwoFactorSection />}
 
-      {activeTab === 'system' && isAdmin && <SystemSection />}
+      {activeTab === 'system' && isAdmin && (
+        <>
+          <SystemSection />
+          <RetentionSection />
+        </>
+      )}
 
       {activeTab === 'modules' && isAdmin && <ModulesSection />}
 

@@ -22,6 +22,7 @@ jest.mock('../../contexts/AuthContext', () => ({
 jest.mock('../../services/settingsService', () => ({
   getCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
   updateCurrency: jest.fn().mockResolvedValue({ success: true, data: { currency: 'EUR' } }),
+  getRetention: jest.fn().mockResolvedValue({ success: true, data: [] }),
 }));
 
 const mockGetLimits = jest.fn();
@@ -100,6 +101,7 @@ describe('<Settings />', () => {
     expect(await screen.findByLabelText(/max hours per week/i)).toBeInTheDocument();
 
     await userEvent.click(systemTab);
+    expect(await screen.findByText('Data retention')).toBeInTheDocument();
     await userEvent.click(personalTab);
 
     const themeSelect = screen.getByLabelText(/^theme$/i) as HTMLSelectElement;

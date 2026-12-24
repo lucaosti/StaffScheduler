@@ -5440,3 +5440,153 @@ describe('a role is granted once per person and scope (#821)', () => {
     }
   });
 });
+
+describe('personal data requests (#1036)', () => {
+  const EMAIL = `personal-${Date.now()}@example.com`;
+  const PERSON_PASSWORD = 'personal-password-1';
+  let cookie: string;
+  let person: number;
+  let timeOff: number;
+
+  const count = async (table: string, where = `user_id = ${person}`): Promise<number> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`);
+    return Number(rows[0].n);
+  };
+  const erase = (id: number, name: string, as = cookie) =>
+    request(app).post(`/api/v1/users/${id}/erase`).set('Cookie', as).send({ name });
+  const addPerson = async (email: string, first: string, last: string): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO users (email, password_hash, first_name, last_name, employee_id, phone, is_active)
+       VALUES (?, ?, ?, ?, ?, '555-0100', 1)`,
+      [email, await bcrypt.hash(PERSON_PASSWORD, 4), first, last, email.slice(0, 50)]
+    );
+    return res.insertId;
+  };
+
+  beforeAll(async () => {
+    cookie = await authCookie();
+    person = await addPerson(EMAIL, 'Ada', 'Lovelace');
+    await admin.query('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [person, orgUnitId]);
+    await admin.query("INSERT INTO shift_assignments (shift_id, user_id, status, notes) VALUES (?, ?, 'completed', 'Knee injury')", [shiftId, person]);
+    await admin.query(
+      `INSERT INTO attendance_records (user_id, clock_in, clock_out, status, notes)
+       VALUES (?, '2020-03-02 09:00:00', '2020-03-02 17:00:00', 'approved', 'Left for the doctor')`,
+      [person]
+    );
+    const [absence] = await admin.query<mysql.ResultSetHeader>(
+      "INSERT INTO user_unavailability (user_id, start_date, end_date, reason) VALUES (?, '2020-03-09', '2020-03-10', 'Surgery')",
+      [person]
+    );
+    const [request_] = await admin.query<mysql.ResultSetHeader>(
+      `INSERT INTO time_off_requests (user_id, start_date, end_date, type, reason, status, unavailability_id)
+       VALUES (?, '2020-03-09', '2020-03-10', 'sick', 'Surgery', 'approved', ?)`,
+      [person, absence.insertId]
+    );
+    timeOff = request_.insertId;
+    await admin.query("INSERT INTO user_custom_fields (user_id, field_key, field_value) VALUES (?, 'allergy', 'Nuts')", [person]);
+    await admin.query("INSERT INTO notifications (user_id, type, title, body) VALUES (?, 'info', 'Hello', 'Ada')", [person]);
+    await admin.query("INSERT INTO email_outbox (recipient_email, subject) VALUES (?, 'Hello')", [EMAIL]);
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Employee'", [person]);
+  });
+
+  it('is refused to a manager', async () => {
+    const email = `privacy-manager-${Date.now()}@example.com`;
+    const manager = await addPerson(email, 'Some', 'Manager');
+    await admin.query("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'Manager'", [manager]);
+    const as = await loginCookie(email, PERSON_PASSWORD);
+    expect((await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', as)).status).toBe(403);
+    expect((await erase(person, 'Ada Lovelace', as)).status).toBe(403);
+  });
+
+  it('exports the records of the person, days as days and no secrets', async () => {
+    const res = await request(app).get(`/api/v1/users/${person}/export`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`person-${person}.json`);
+    expect(res.body.data).toMatchObject({
+      account: { email: EMAIL, firstName: 'Ada', phone: '555-0100' },
+      history: { userId: person },
+      customFields: [{ key: 'allergy', value: 'Nuts' }],
+      assignments: [{ status: 'completed', notes: 'Knee injury' }],
+      attendance: [{ notes: 'Left for the doctor' }],
+      timeOff: [{ startDate: '2020-03-09', endDate: '2020-03-10', type: 'sick', reason: 'Surgery' }],
+      roles: [{ name: 'Employee' }],
+    });
+    expect(JSON.stringify(res.body)).not.toContain('$2b$');
+    expect(await count('audit_logs', `action = 'user.export' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+    expect((await request(app).get('/api/v1/users/99999999/export').set('Cookie', cookie)).status).toBe(404);
+  });
+
+  it('refuses the wrong name and one\'s own account', async () => {
+    expect((await erase(person, 'Ada Byron')).status).toBe(400);
+    expect((await erase(userId, 'Itest Admin')).status).toBe(400);
+    expect(await count('users', `id = ${person} AND erased_at IS NULL`)).toBe(1);
+  });
+
+  it('erases who the person was and keeps what they did', async () => {
+    const session = await loginCookie(EMAIL, PERSON_PASSWORD);
+    expect((await erase(person, 'Ada Lovelace')).status).toBe(200);
+
+    const [[account]] = await admin.query<mysql.RowDataPacket[]>('SELECT * FROM users WHERE id = ?', [person]);
+    expect(account).toMatchObject({
+      email: `erased-${person}@erased.invalid`, first_name: 'Erased', last_name: `person ${person}`,
+      employee_id: null, phone: null, is_active: 0,
+    });
+    for (const table of ['user_custom_fields', 'notifications', 'user_roles', 'refresh_tokens']) {
+      expect([table, await count(table)]).toEqual([table, 0]);
+    }
+    expect(await count('email_outbox', `recipient_email = '${EMAIL}'`)).toBe(0);
+    expect(await count('shift_assignments', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('attendance_records', `user_id = ${person} AND notes IS NULL`)).toBe(1);
+    expect(await count('time_off_requests', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('user_unavailability', `user_id = ${person} AND reason IS NULL`)).toBe(1);
+    expect(await count('audit_logs', `action = 'user.erase' AND entity_id = ${person} AND user_id = ${userId}`)).toBe(1);
+
+    expect((await request(app).get('/api/v1/auth/verify').set('Cookie', session)).status).toBe(401);
+    expect((await erase(person, `Erased person ${person}`)).status).toBe(409);
+    const revive = await request(app).put(`/api/v1/users/${person}`).set('Cookie', cookie).send({ isActive: true });
+    expect(revive.status).toBe(404);
+  });
+
+  it('deletes old records only once a period is set for their type', async () => {
+    const { database } = require('../../config/database') as typeof import('../../config/database');
+    const { deleteExpiredOnce } = require('../../services/RetentionWorker') as typeof import('../../services/RetentionWorker');
+    const setPeriod = (key: string, value: string) =>
+      request(app).put(`/api/v1/settings/privacy/${key}`).set('Cookie', cookie).send({ value });
+
+    expect(await deleteExpiredOnce(database.getPool())).toBe(0);
+    expect((await setPeriod('time_off_months', '-1')).status).toBe(400);
+
+    expect((await setPeriod('time_off_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('time_off_requests', `id = ${timeOff}`)).toBe(0);
+    expect(await count('user_unavailability')).toBe(0);
+    expect(await count('attendance_records')).toBe(1);
+
+    expect((await setPeriod('attendance_months', '12')).status).toBe(200);
+    expect((await setPeriod('notifications_months', '12')).status).toBe(200);
+    await deleteExpiredOnce(database.getPool());
+    expect(await count('attendance_records')).toBe(0);
+    expect(await count('audit_logs', "action = 'retention.delete'")).toBeGreaterThanOrEqual(2);
+    for (const key of ['time_off_months', 'attendance_months', 'notifications_months']) await setPeriod(key, '0');
+  });
+
+  // Last: it leaves the suite with a single active administrator.
+  it('never erases the last administrator', async () => {
+    const email = `privacy-officer-${Date.now()}@example.com`;
+    const officer = await addPerson(email, 'Privacy', 'Officer');
+    const [role] = await admin.query<mysql.ResultSetHeader>("INSERT INTO roles (name) VALUES ('Privacy officer')");
+    await admin.query(
+      "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN ('privacy.manage', 'role.manage')",
+      [role.insertId]
+    );
+    await admin.query('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [officer, role.insertId]);
+    await admin.query(
+      `UPDATE users SET is_active = 0
+        WHERE id <> ? AND id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.is_system = 1)`,
+      [userId]
+    );
+    const refused = await erase(userId, 'Itest Admin', await loginCookie(email, PERSON_PASSWORD));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/last administrator/);
+  });
+});
