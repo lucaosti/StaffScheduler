@@ -27,13 +27,24 @@ const MANAGER_NAME = 'Mara Demo';
 const dialog = (page: Page) => page.getByRole('dialog');
 
 test.describe.serial('modal dialogs accept clicks', () => {
+  const workflows = '/api/v1/approval-workflows';
   let admin: Page;
+  let seeded: { steps: object[] };
+
+  const workflow = async () => (await (await admin.request.get(`${workflows}/Policy.Exception`)).json()).data;
 
   test.beforeAll(async ({ browser }) => {
     admin = await adminPage(browser);
+    seeded = await workflow();
   });
 
+  // The specs of the next browser share the database and file exceptions: they need the seeded approver.
   test.afterAll(async () => {
+    const left = await workflow();
+    const restored = left
+      ? await admin.request.put(`${workflows}/${left.id}`, { data: { steps: seeded.steps } })
+      : await admin.request.post(workflows, { data: { changeType: 'Policy.Exception', steps: seeded.steps } });
+    expect(restored.ok()).toBe(true);
     await admin.context().close();
   });
 
