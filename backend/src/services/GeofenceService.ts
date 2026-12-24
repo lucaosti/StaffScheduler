@@ -19,6 +19,7 @@ import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { ValidationUtils } from '../utils';
 import { NotFoundError } from '../errors';
 import { isPointInPolygon, GeoPoint } from '../utils/geo';
+import { moduleEnabledSql } from './ModuleService';
 
 export interface Geofence {
   id: number;
@@ -121,7 +122,8 @@ export class GeofenceService {
    * "Requirement" is per-caller, not global: it resolves the departments the
    * user belongs to, gathers their active fences, and returns:
    *  - `{ required: false, allowed: true }` when none of the user's
-   *    departments have an active fence — geofencing is simply off for them;
+   *    departments have an active fence, or the `kiosk` module is off for
+   *    their organization — geofencing is simply off for them;
    *  - `{ required: true, allowed: <point inside any fence> }` otherwise.
    * `geofenceId` is the fence that contains the point, if any.
    *
@@ -138,7 +140,9 @@ export class GeofenceService {
       `SELECT g.id, g.polygon
          FROM department_geofences g
          JOIN user_departments ud ON ud.department_id = g.department_id
-        WHERE ud.user_id = ? AND g.is_active = 1`,
+         JOIN users u ON u.id = ud.user_id
+        WHERE ud.user_id = ? AND g.is_active = 1
+          AND ${moduleEnabledSql('kiosk', 'u.organization_name')}`,
       [userId]
     );
 

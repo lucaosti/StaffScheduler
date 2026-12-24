@@ -34,7 +34,7 @@ import { DepartmentService } from '../services/DepartmentService';
 import { UserService } from '../services/UserService';
 import { GeofenceService } from '../services/GeofenceService';
 import { KioskService } from '../services/KioskService';
-import { authenticate, requirePermission, userHasPermission } from '../middleware/auth';
+import { authenticate, requirePermission, requireModuleForUser, userHasPermission } from '../middleware/auth';
 import { accessScope } from '../middleware/accessScope';
 import { assertInScope, scopeFilter, scopeFor } from '../services/access/AccessPolicy';
 import { ForbiddenError, NotFoundError } from '../errors';
@@ -209,35 +209,35 @@ export const createDepartmentsRouter = (pool: Pool) => {
     res.json({ success: true, data: stats });
   });
 
-  router.get('/:id/geofences', authenticate, validateParams(idParam), async (req, res) => {
+  router.get('/:id/geofences', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     const geofences = await geofenceService.listForDepartment(departmentId);
     res.json({ success: true, data: geofences });
   });
 
-  router.post('/:id/geofences', authenticate, validateParams(idParam), validateBody(createGeofenceBody), async (req, res) => {
+  router.post('/:id/geofences', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), validateBody(createGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     const geofence = await geofenceService.create(departmentId, res.locals.body);
     res.status(201).json({ success: true, data: geofence });
   });
 
-  router.put('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), validateBody(updateGeofenceBody), async (req, res) => {
+  router.put('/:id/geofences/:geofenceId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndGeofenceIdParam), validateBody(updateGeofenceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     const geofence = await geofenceService.update(departmentId, res.locals.params.geofenceId, res.locals.body);
     res.json({ success: true, data: geofence });
   });
 
-  router.delete('/:id/geofences/:geofenceId', authenticate, validateParams(idAndGeofenceIdParam), async (req, res) => {
+  router.delete('/:id/geofences/:geofenceId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndGeofenceIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     await geofenceService.delete(departmentId, res.locals.params.geofenceId);
     res.json({ success: true, data: { message: 'Geofence deleted successfully' } });
   });
 
-  router.get('/:id/kiosks', authenticate, validateParams(idParam), async (req, res) => {
+  router.get('/:id/kiosks', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     const devices = await kioskService.listForDepartment(departmentId);
@@ -247,14 +247,14 @@ export const createDepartmentsRouter = (pool: Pool) => {
   // Response carries `token` in plaintext — the ONLY time it exists outside
   // the hash in kiosk_devices; the admin UI must show it once and not offer
   // to display it again, since it genuinely cannot be recovered afterward.
-  router.post('/:id/kiosks', authenticate, validateParams(idParam), validateBody(createKioskDeviceBody), async (req, res) => {
+  router.post('/:id/kiosks', authenticate, requireModuleForUser('kiosk'), validateParams(idParam), validateBody(createKioskDeviceBody), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     const { device, token } = await kioskService.create(departmentId, res.locals.body.name, req.user!.id);
     res.status(201).json({ success: true, data: { ...device, token } });
   });
 
-  router.delete('/:id/kiosks/:kioskId', authenticate, validateParams(idAndKioskIdParam), async (req, res) => {
+  router.delete('/:id/kiosks/:kioskId', authenticate, requireModuleForUser('kiosk'), validateParams(idAndKioskIdParam), async (req, res) => {
     const departmentId = res.locals.params.id;
     await assertManages(req.user!, departmentId);
     await kioskService.revoke(departmentId, res.locals.params.kioskId);
