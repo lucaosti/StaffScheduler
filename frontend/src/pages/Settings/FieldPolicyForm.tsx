@@ -58,7 +58,7 @@ const FieldPolicyForm: React.FC<Props> = ({ editing, permissionCodes, saving, on
         >
           <option value="">No further permission</option>
           {/* A stored code that no longer exists must stay visible, or it would read as no restriction. */}
-          {[...new Set([...permissionCodes, editing.editPermission])].filter(Boolean).map((code) => (
+          {Array.from(new Set([...permissionCodes, editing.editPermission])).filter(Boolean).map((code) => (
             <option key={code} value={code}>{code}</option>
           ))}
         </select>
