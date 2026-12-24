@@ -161,7 +161,11 @@ export const generateInstance = (seed: number): OptimizationProblem => {
         ...new Set([...days.filter(() => rng.chance(0.15)), ...dayAfterNight.filter(() => rng.chance(0.3))]),
       ],
     };
-    if (rng.chance(0.6)) employee.max_hours_per_day = rng.pick(DAILY_CAPS);
+    if (rng.chance(0.6)) {
+      // Sometimes the contract ends inside the period, so its cap binds only some days (#934).
+      const until = rng.chance(0.3) ? { to: rng.pick(days) } : {};
+      employee.contract_terms = [{ max_hours_per_day: rng.pick(DAILY_CAPS), ...until }];
+    }
     if (rng.chance(0.4)) employee.max_consecutive_days = rng.int(1, 3);
     // An employee's own rest requirement, as a contract or policy resolves
     // it (#838): often not the problem-wide figure, so two people on the

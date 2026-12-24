@@ -30,6 +30,10 @@
  * The conservative choice is stated here rather than left implicit because it
  * is a real trade-off, and per-shift resolution remains the eventual answer.
  *
+ * It covers the three limits a policy or preference can also state. The others
+ * (minimum weekly hours, daily cap, days off) come from the contract alone, so
+ * they travel with its dates and bind only inside them (#934).
+ *
  * @author Luca Ostinelli
  */
 
@@ -55,6 +59,15 @@ export interface ContractLimits {
    * whatever period a schedule actually spans.
    */
   minDaysOffPerPeriod: number | null;
+}
+
+/** The limits other layers can state too, merged over a whole period. */
+type SharedLimits = Pick<ContractLimits, 'maxHoursPerWeek' | 'maxConsecutiveDays' | 'minHoursBetweenShifts'>;
+
+/** A contract's limits and the days they hold, both ends inclusive. */
+export interface DatedLimits extends ContractLimits {
+  from: string;
+  to: string;
 }
 
 export interface EmploymentContract extends ContractLimits {
@@ -248,8 +261,9 @@ export class EmploymentContractService {
   }
 
   /**
-   * The limits to enforce for each user over a scheduling period, and which
-   * users' contracts cover the WHOLE period.
+   * The limits to enforce for each user over a scheduling period, which users'
+   * contracts cover the WHOLE period, and the contracts themselves with their
+   * dates.
    *
    * `limits` holds the tightest bound in force at any point in
    * `[startDate, endDate]` — see the module note for why conservative rather
@@ -269,15 +283,20 @@ export class EmploymentContractService {
     userIds: number[],
     startDate: string,
     endDate: string
-  ): Promise<{ limits: Map<number, ContractLimits>; fullyCovered: Set<number> }> {
-    const resolved = new Map<number, ContractLimits>();
+  ): Promise<{
+    limits: Map<number, SharedLimits>;
+    fullyCovered: Set<number>;
+    contracts: Map<number, DatedLimits[]>;
+  }> {
+    const resolved = new Map<number, SharedLimits>();
     const fullyCovered = new Set<number>();
-    if (userIds.length === 0) return { limits: resolved, fullyCovered };
+    const contracts = new Map<number, DatedLimits[]>();
+    if (userIds.length === 0) return { limits: resolved, fullyCovered, contracts };
 
     // Inlined only after being coerced to integers — these are ids from the
     // caller's own query, and an IN list cannot be a single bound parameter.
     const ids = userIds.map((id) => Number(id)).filter(Number.isInteger);
-    if (ids.length === 0) return { limits: resolved, fullyCovered };
+    if (ids.length === 0) return { limits: resolved, fullyCovered, contracts };
 
     const params: SqlParam[] = [endDate, startDate];
     const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -300,52 +319,32 @@ export class EmploymentContractService {
         current === undefined
           ? {
               maxHoursPerWeek: contract.maxHoursPerWeek,
-              minHoursPerWeek: contract.minHoursPerWeek,
-              maxHoursPerDay: contract.maxHoursPerDay,
               maxConsecutiveDays: contract.maxConsecutiveDays,
               minHoursBetweenShifts: contract.minHoursBetweenShifts,
-              minConsecutiveDaysOff: contract.minConsecutiveDaysOff,
-              minDaysOffPerPeriod: contract.minDaysOffPerPeriod,
             }
           : {
               maxHoursPerWeek: tighter(current.maxHoursPerWeek, contract.maxHoursPerWeek),
-              // A MINIMUM is tightened by raising it, not lowering it.
-              minHoursPerWeek: tighterLowerBound(current.minHoursPerWeek, contract.minHoursPerWeek),
-              maxHoursPerDay: tighter(current.maxHoursPerDay, contract.maxHoursPerDay),
               maxConsecutiveDays: tighter(current.maxConsecutiveDays, contract.maxConsecutiveDays),
-              // Minimum rest is likewise tightened by raising it.
+              // A MINIMUM is tightened by raising it, not lowering it.
               minHoursBetweenShifts: tighterLowerBound(
                 current.minHoursBetweenShifts,
                 contract.minHoursBetweenShifts
               ),
-              // Also a lower bound: more required rest is the tighter contract.
-              minConsecutiveDaysOff: tighterLowerBound(
-                current.minConsecutiveDaysOff,
-                contract.minConsecutiveDaysOff
-              ),
-              // Also a lower bound: more required days off is the tighter contract.
-              minDaysOffPerPeriod: tighterLowerBound(
-                current.minDaysOffPerPeriod,
-                contract.minDaysOffPerPeriod
-              ),
             }
       );
-    }
 
-    const spans = new Map<number, Array<[string, string]>>();
-    for (const row of rows) {
-      const userId = row.user_id as number;
       // An absent end is "still in force"; an absent start cannot come from
       // the table (NOT NULL) and is read as "from before the period".
       const from = row.assignment_from ? DateUtils.toDateString(row.assignment_from as Date | string) : startDate;
       const to = row.assignment_to ? DateUtils.toDateString(row.assignment_to as Date | string) : '9999-12-31';
-      spans.set(userId, [...(spans.get(userId) ?? []), [from, to]]);
+      contracts.set(userId, [...(contracts.get(userId) ?? []), { ...contract, from, to }]);
     }
-    for (const [userId, list] of spans) {
+
+    for (const [userId, list] of contracts) {
       if (coversPeriod(list, startDate, endDate)) fullyCovered.add(userId);
     }
 
-    return { limits: resolved, fullyCovered };
+    return { limits: resolved, fullyCovered, contracts };
   }
 }
 
@@ -356,10 +355,10 @@ const nextDay = (date: string): string => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Whether the inclusive date spans, together, cover every day of `[start, end]`. */
-const coversPeriod = (spans: Array<[string, string]>, start: string, end: string): boolean => {
+/** Whether the contracts, together, cover every day of `[start, end]`. */
+const coversPeriod = (contracts: DatedLimits[], start: string, end: string): boolean => {
   let uncovered = start; // first day not yet known to be covered
-  for (const [from, to] of [...spans].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const { from, to } of [...contracts].sort((a, b) => a.from.localeCompare(b.from))) {
     if (from > uncovered) return false; // a gap before this span
     // Compared before stepping, so an open end (9999-12-31) never needs a
     // next day computed.
