@@ -759,7 +759,12 @@ the live shifts, so the list survives a reload and follows later assignments.
 Below them, for a user who may optimize the schedule, a list says which soft
 rules it breaks and for whom. It is read when it is opened: `GET
 /schedules/:id/soft-rule-breaches` judges the live assignments, whatever engine
-or person made them, and costs as much as loading a generation.
+or person made them, and costs as much as loading a generation. The minimum
+weekly hours of a contract are judged for everyone who could be assigned, also
+with no shift at all, in each week from Monday to Sunday that lies wholly inside
+the schedule and the contract, with their work on every schedule but the
+competing drafts of the same department. Approved leave does not lower the
+minimum of its week.
 
 **Every run is checked again before anything is persisted or proposed** (#963,
 #987). Both engines are held to the validator, which proves only that they obeyed
@@ -907,7 +912,9 @@ The rule, per limit:
   them with the contract's dates (`contract_terms`) and the validator and both
   engines apply them only inside those dates. `ComplianceEngine` checks the daily
   cap too, on the day of the candidate (#1202). A rest window is judged when the
-  contract covers all seven of its days. Nothing enforces minimum weekly hours yet.
+  contract covers all seven of its days. Neither engine aims at the minimum
+  weekly hours; the list of soft rules a schedule breaks (`GET
+  /schedules/:id/soft-rule-breaches`) says who is below it.
 
 `ComplianceEngine` (manual assignments and swaps) follows the same rule through
 the same resolver, over the candidate's day. The problem states no

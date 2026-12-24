@@ -562,7 +562,7 @@ export type GenerationResult = z.infer<typeof generationResultSchema>;
 
 /** A soft rule that one person's assignments on a schedule break. */
 export const softRuleBreachSchema = z.object({
-  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow']),
+  rule: z.enum(['consecutiveDaysOff', 'daysOff', 'restAfterNight', 'weekendsInARow', 'nightsInARow', 'weeklyHours']),
   userId: z.number().int(),
   userName: z.string(),
   /** The first day of the week, or the day of the shift, the breach is about; null when it is the whole schedule. */

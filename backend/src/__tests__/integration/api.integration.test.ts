@@ -4674,6 +4674,7 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
       min_hours_between_shifts?: number;
       min_consecutive_days_off?: number;
       min_days_off_per_period?: number;
+      min_hours_per_week?: number;
     }
   ): Promise<void> => {
     const columns = Object.keys(limits);
@@ -5114,6 +5115,36 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
 
     await admin.query(`DELETE FROM shift_assignments WHERE shift_id IN (?)`, [week.slice(5)]);
     expect(await breaches()).toEqual([]);
+  });
+
+  it('names who is below the minimum weekly hours of their contract, work elsewhere included (#1233)', async () => {
+    const dept = await department();
+    const elsewhere = await department();
+    const [a, idle] = [await person(dept.id), await person(dept.id)];
+    await contract(a, { min_hours_per_week: 24 });
+    await contract(idle, { min_hours_per_week: 10 });
+    // Thirteen days hold exactly one week from Monday to Sunday, whatever day today is.
+    const id = await draft(dept.id, 400, 412);
+    const other = await draft(elsewhere.id, 400, 412);
+    const [[{ monday, date }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT m.monday, DATE_FORMAT(CURDATE() + INTERVAL m.monday DAY, '%Y-%m-%d') AS date
+         FROM (SELECT 400 + (7 - WEEKDAY(CURDATE() + INTERVAL 400 DAY)) % 7 AS monday) m`
+    );
+    await hold(await shift(id, dept.id, monday, '08:00:00', '16:00:00'), a);
+    await hold(await shift(other, elsewhere.id, monday + 2, '08:00:00', '16:00:00'), a);
+    const open = await shift(id, dept.id, monday + 4, '08:00:00', '16:00:00');
+    const cookie = await authCookie();
+    const breaches = async () => {
+      const res = await request(app).get(`/api/v1/schedules/${id}/soft-rule-breaches`).set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      return res.body.data.sort((x: { userId: number }, y: { userId: number }) => x.userId - y.userId);
+    };
+
+    const line = { rule: 'weeklyHours', userName: 'Compliance Checked', date };
+    const idleLine = { ...line, userId: idle, required: 10, actual: 0 };
+    expect(await breaches()).toEqual([{ ...line, userId: a, required: 24, actual: 16 }, idleLine]);
+    await hold(open, a);
+    expect(await breaches()).toEqual([idleLine]);
   });
 
   describe('completed shifts still count (#1062)', () => {

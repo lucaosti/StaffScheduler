@@ -116,6 +116,48 @@ describe('findSoftRuleBreaches', () => {
     ]);
   });
 
+  describe('minimum weekly hours (#1233)', () => {
+    const MINIMUM = { ...CONTRACT, minHoursPerWeek: 20, minConsecutiveDaysOff: null, minDaysOffPerPeriod: null };
+    const below = (over: Partial<ScheduleInputs>) =>
+      findSoftRuleBreaches(inputs({ contracts: new Map([[1, [MINIMUM]]]), ...over }));
+    const short = (actual: number, date = day(4)) => ({ rule: 'weeklyHours', userId: 1, date, required: 20, actual });
+
+    // Of 1 to 14 May only Monday 4 to Sunday 10 is a whole week.
+    it('counts the calendar week wholly inside the schedule, Sunday included', () => {
+      expect(below({ held: held(1, 1, 2, 3, 4, 10, 11) })).toEqual([short(16)]);
+      expect(below({ held: held(1, 4, 7, 10) })).toEqual([]);
+    });
+
+    it('counts minutes, so a break of half an hour is not lost', () => {
+      const shifts = [shift(1, day(4), '08:00:00', '16:30:00'), shift(2, day(5), '22:00:00', '06:15:00')];
+      expect(below({ shifts, held: held(1, 1, 2) })).toEqual([short(16.75)]);
+    });
+
+    it('adds the work on other schedules in that week', () => {
+      const elsewhere = [3, 6].map((n) => ({ date: day(n), start_time: '08:00:00', end_time: '16:00:00' }));
+      const externalAssignmentsByUser = new Map([[1, elsewhere]]);
+      expect(below({ held: held(1, 4), externalAssignmentsByUser })).toEqual([short(16)]);
+      expect(below({ held: held(1, 4, 8), externalAssignmentsByUser })).toEqual([]);
+    });
+
+    it('names a person who has no shift at all', () => {
+      expect(below({ held: held(2, 4) })).toEqual([short(0)]);
+    });
+
+    it('judges each whole week of a schedule that starts on a Monday', () => {
+      const schedule = { ...inputs({}).schedule, start_date: day(4), end_date: day(17) };
+      expect(below({ schedule, held: held(1, 4, 5, 6) })).toEqual([short(0, day(11))]);
+    });
+
+    it.each([
+      ['starts in the middle of the week', { from: day(5) }],
+      ['ends in the middle of the week', { to: day(9) }],
+      ['states no minimum', { minHoursPerWeek: null }],
+    ])('says nothing under a contract that %s', (_case, terms) => {
+      expect(below({ contracts: new Map([[1, [{ ...MINIMUM, ...terms }]]]) })).toEqual([]);
+    });
+  });
+
   it('says nothing about a person who does not work on the schedule', () => {
     const elsewhere = FORTNIGHT.map(({ date, start_time, end_time }) => ({ date, start_time, end_time }));
     expect(
