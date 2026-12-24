@@ -38,7 +38,7 @@
 import { Pool, RowDataPacket } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import { DateUtils } from '../utils';
-import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
 
 /** Anything that can run a prepared statement — a pool or a transaction connection. */
@@ -124,7 +124,7 @@ export class AssignmentValidator {
     }
   }
 
-  /** Whether a person may take over a shift: present on its day and holding every skill it requires. */
+  /** Whether a person may take over a shift: present on its day and holding every skill it or a policy requires. */
   async canTake(userId: number, shiftId: number, executor: SqlExecutor = this.pool): Promise<boolean> {
     const [rows] = await executor.execute<RowDataPacket[]>(
       `SELECT 1
@@ -134,7 +134,8 @@ export class AssignmentValidator {
           AND NOT EXISTS (
             SELECT 1 FROM user_unavailability un
              WHERE un.user_id = u.id AND s.date BETWEEN un.start_date AND un.end_date)
-          AND NOT ${LACKS_REQUIRED_SKILL_SQL}`,
+          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
+          AND NOT ${LACKS_POLICY_SKILL_SQL}`,
       [shiftId, userId, shiftId]
     );
     return rows.length > 0;

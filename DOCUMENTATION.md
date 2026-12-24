@@ -962,6 +962,7 @@ Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.
 | 2b | Minimum rest between shifts | The employee's own `min_hours_between_shifts` (else the problem-wide one, else 8h), across day boundaries |
 | 3 | Declared unavailability | `user_unavailability` rows, expanded to per-day dates |
 | 4 | Skill requirements | `shift_skills` join; employee must hold every required skill |
+| 4b | Skill policies | `emp.barred_shift_ids`: shifts a `skill_required` policy keeps the person off, unless an exception was approved |
 | 5 | Daily hours cap | The `max_hours_per_day` of the contract in force that day (`emp.contract_terms`), else `max(8, emp.max_hours_per_week / 5)` |
 | 6 | Weekly hours cap | Rolling 7-day window ≤ `emp.max_hours_per_week` |
 | 7 | Max consecutive days | Longest run of worked days ≤ `emp.max_consecutive_days` |
@@ -1253,7 +1254,7 @@ Managing devices and geofences follows the rule for editing the department itsel
 |---|---|
 | `manual_assignment_locked` | **Enforced.** Blocks `POST /api/assignments` outright unless the person has an approved `PolicyExceptionRequest` for that shift. |
 | `min_rest_hours`, `max_hours_week`, `max_consecutive_days` | **Enforced, `global` scope only.** A policy row for one of these keys now participates directly in `ComplianceEngine.evaluateAssignmentCompliance`'s resolution chain — see the rule-set section below. |
-| `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. |
+| `skill_required` | **Enforced.** `policy_value: { skillIds: number[] }`. `PolicyValidator.evaluate()` checks the candidate user's `user_skills` against the list and blocks the assignment (surfacing a `PolicyExceptionRequest` prompt like any other blocking policy) when any are missing. Both scheduling engines and every step of a shift swap apply it too, through `LACKS_POLICY_SKILL_SQL` (`services/requiredSkills.ts`), with the same scopes and approved exceptions. |
 | `staffing_min` | **Rejected at creation**, not silently accepted. It has no per-assignment meaning — adding one person to a shift can only move it toward a minimum, never away — and the actual minimum-staffing check already exists per-shift as `shifts.min_staff` / `shift_templates.min_staff`, enforced by both scheduling engines' `coverageShortfalls`. `PolicyService.create`/`update` reject this key outright (`ConflictError`) rather than storing a policy that would do nothing; the error message points the caller at `minStaff` on the shift/template instead. |
 
 **An exception is for one person.** `POST /api/policies/exceptions` takes the `userId` it is for: the caller, or anyone in a unit where they hold `assignment.manage`. `PolicyExceptionService.hasApproved` matches the policy, the shift and that person, so a colleague on the same shift is still held to the rule. Exceptions approved before the person was stored name nobody and waive nothing.

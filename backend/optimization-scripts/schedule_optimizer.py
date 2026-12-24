@@ -183,9 +183,9 @@ class ScheduleOptimizerORTools:
         """
         Whether this pairing is possible at all, from facts known before search.
 
-        Skills and declared unavailability are STATIC: nothing the solver
-        decides can change whether someone holds a qualification or booked that
-        day off. So a pairing failing either can be excluded from the model
+        Skills, policies and declared unavailability are STATIC: nothing the
+        solver decides can change whether someone holds a qualification or
+        booked that day off. So a pairing failing one can be excluded from the model
         rather than represented and then forbidden.
         """
         required_skills = set(shift.get('required_skills', []))
@@ -205,7 +205,7 @@ class ScheduleOptimizerORTools:
                 return False
         if shift['date'] in set(employee.get('unavailable_dates', [])):
             return False
-        return True
+        return shift['id'] not in (employee.get('barred_shift_ids') or [])
 
     def _var(self, employee_id: str, shift_id: str):
         """The decision variable for a pairing, or None when it was excluded."""

@@ -4788,6 +4788,54 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect((await generate(id)).assignmentsCreated).toBe(0);
   });
 
+  it('holds every way of giving a shift to the skill policy, until an exception is approved (#1204)', async () => {
+    const { AssignmentValidator } =
+      require('../../services/AssignmentValidator') as typeof import('../../services/AssignmentValidator');
+    const { database } = require('../../config/database');
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department(true);
+    const a = await person(dept.id);
+    const qualified = await person(dept.id);
+    const outsider = await person(dept.id);
+    const id = await draft(dept.id, 350, 350);
+    const day = await shift(id, dept.id, 350, '09:00:00', '17:00:00');
+    const skill = await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`policy-${tag()}`]);
+    await insert('INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)', [qualified, skill]);
+    await insert('INSERT INTO user_org_units (user_id, org_unit_id) VALUES (?, ?)', [a, dept.orgUnitId]);
+    const policy = (scope: string, scopeId: number) =>
+      insert(
+        `INSERT INTO policies (scope_type, scope_id, policy_key, policy_value, imposed_by_user_id)
+         VALUES (?, ?, 'skill_required', ?, ?)`,
+        [scope, scopeId, JSON.stringify({ skillIds: [skill] }), userId]
+      );
+    // The exchange of two shifts asks this for each person: when offered, when requested and when approved.
+    const canTake = (who: number) => new AssignmentValidator(database.getPool()).canTake(who, day);
+
+    expect(await canTake(a)).toBe(true);
+    const unitPolicy = await policy('org_unit', dept.orgUnitId!);
+    expect([await canTake(a), await canTake(qualified), await canTake(outsider)]).toEqual([false, true, true]);
+    const schedulePolicy = await policy('schedule', id);
+    expect([await canTake(a), await canTake(qualified), await canTake(outsider)]).toEqual([false, true, false]);
+
+    await admin.query('UPDATE users SET is_active = 0 WHERE id = ?', [qualified]);
+    const cookie = await authCookie();
+    const assign = () =>
+      request(app).post('/api/v1/assignments').set('Cookie', cookie).send({ shiftId: day, userId: a });
+    expect((await assign()).status).toBe(409);
+    expect((await generate(id)).assignmentsCreated).toBe(0);
+
+    for (const waived of [unitPolicy, schedulePolicy]) {
+      await insert(
+        `INSERT INTO policy_exception_requests (policy_id, target_type, target_id, user_id, status, requested_by_user_id)
+         VALUES (?, 'shift_assignment', ?, ?, 'approved', ?)`,
+        [waived, day, a, userId]
+      );
+    }
+    expect([await canTake(a), await canTake(outsider)]).toEqual([true, false]);
+    expect((await generate(id)).assignmentsCreated).toBe(1);
+  });
+
   describe('completed shifts still count (#1062)', () => {
     it('toward the weekly limit of the next one, and for their seat', async () => {
       const dept = await department();
