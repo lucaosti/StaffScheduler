@@ -26,6 +26,7 @@ jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
     checkConflicts: jest.fn().mockResolvedValue([]),
     checkUserAvailability: jest.fn().mockResolvedValue(true),
+    canTake: jest.fn().mockResolvedValue(true),
   })),
 }));
 

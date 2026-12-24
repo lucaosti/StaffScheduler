@@ -440,7 +440,10 @@ describe('ShiftSwapService', () => {
       .mockResolvedValueOnce([[swap], null]) // SELECT swap FOR UPDATE
       .mockResolvedValueOnce([pairRows, null]); // checkSwapCompliance: pair read
     if (includeDupCheck) {
-      conn.execute.mockResolvedValueOnce([[], null]); // checkSwapCompliance: duplicate-assignment check -> none
+      conn.execute
+        .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+        .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+        .mockResolvedValueOnce([[{ 1: 1 }], null]); // the target can too
     }
   };
 
@@ -564,6 +567,20 @@ describe('ShiftSwapService', () => {
       .mockResolvedValueOnce({ ok: true, violations: [] })
       .mockResolvedValueOnce({ ok: false, violations: [{ code: 'REST_BREAK' }] });
     await expect(svc.approve(1, 9)).rejects.toThrow(/Target would violate/);
+  });
+
+  it('approve rejects when a person cannot take the other shift', async () => {
+    const { pool, conn, execute } = makePool();
+    queueDecideApproved(conn, execute);
+    queueTransactionChecksOnly(conn, [
+      { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
+      { assignment_id: 20, user_id: 2, date: '2026-05-11', start_time: '08', end_time: '16' },
+    ]);
+    conn.execute
+      .mockResolvedValueOnce([[], null]) // duplicate-assignment check -> none
+      .mockResolvedValueOnce([[], null]); // the requester cannot take the other shift
+    const svc = new ShiftSwapService(pool, noopNotifications);
+    await expect(svc.approve(1, 9)).rejects.toThrow(/Requester cannot take the other shift/);
   });
 
   it('approve happy path swaps user_ids and refetches', async () => {

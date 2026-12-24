@@ -25,6 +25,7 @@ interface Services {
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
   offers: import('../../services/ShiftSwapOfferService').ShiftSwapOfferService;
+  candidates: import('../../services/SwapCandidateService').SwapCandidateService;
   decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
   inbox: import('../../services/PendingApprovalService').PendingApprovalService;
   decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
@@ -111,6 +112,7 @@ beforeAll(async () => {
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
   const { ShiftSwapOfferService } = require('../../services/ShiftSwapOfferService');
+  const { SwapCandidateService } = require('../../services/SwapCandidateService');
   const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
   const { PendingApprovalService } = require('../../services/PendingApprovalService');
   const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
@@ -120,6 +122,7 @@ beforeAll(async () => {
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
     offers: new ShiftSwapOfferService(pool, new ShiftSwapService(pool)),
+    candidates: new SwapCandidateService(pool),
     decisions: new ApprovalDecisionService(pool),
     inbox: new PendingApprovalService(pool),
     decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
@@ -372,6 +375,83 @@ describe('a shift swap', () => {
     expect(await services.offers.getOpenOfferById(offer.id)).toMatchObject({
       status: 'claimed',
       claimedBySwapRequestId: swaps[0].id,
+    });
+  });
+
+  describe('that gives a person a shift they cannot work', () => {
+    const requireSkill = async (assignmentId: number, level: number | null): Promise<number> => {
+      const skill = await insert('INSERT INTO skills (name) VALUES (?)', [`Skill of ${assignmentId}`]);
+      await insert(
+        `INSERT INTO shift_skills (shift_id, skill_id, min_proficiency)
+         SELECT shift_id, ?, ? FROM shift_assignments WHERE id = ?`,
+        [skill, level, assignmentId]
+      );
+      return skill;
+    };
+
+    /** Each keeps a person from working the shift of an assignment. */
+    const obstacles: Array<[string, (userId: number, assignmentId: number) => Promise<unknown>]> = [
+      ['a missing skill', (_userId, assignmentId) => requireSkill(assignmentId, null)],
+      [
+        'a level that is too low',
+        async (userId, assignmentId) =>
+          insert('INSERT INTO user_skills (user_id, skill_id, proficiency_level) VALUES (?, ?, 2)', [
+            userId,
+            await requireSkill(assignmentId, 3),
+          ]),
+      ],
+      [
+        'an absence',
+        (userId, assignmentId) =>
+          insert(
+            `INSERT INTO user_unavailability (user_id, start_date, end_date)
+             SELECT ?, s.date, s.date FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id WHERE sa.id = ?`,
+            [userId, assignmentId]
+          ),
+      ],
+    ];
+
+    const refusal = { status: 409, message: expect.stringContaining('cannot take the other shift') };
+
+    it.each(obstacles)('is refused on approval, for either person: %s', async (_name, block) => {
+      for (const blocked of ['requester', 'target']) {
+        const swap = await fileSwap();
+        await (blocked === 'requester'
+          ? block(manager, swap.targetAssignmentId)
+          : block(colleague, swap.requesterAssignmentId));
+
+        await expect(services.swaps.approve(swap.id, manager)).rejects.toMatchObject(refusal);
+
+        expect(await holderOf(swap.requesterAssignmentId)).toBe(manager);
+        expect(await holderOf(swap.targetAssignmentId)).toBe(colleague);
+        expect((await services.swaps.getById(swap.id))?.status).toBe('pending');
+      }
+    });
+
+    it.each(obstacles)('is refused when an offer is claimed, for either person: %s', async (_name, block) => {
+      for (const blocked of ['claimer', 'owner']) {
+        const [offered, given] = [await makeAssignment(employee), await makeAssignment(colleague)];
+        const offer = await services.offers.createOpenOffer(employee, offered);
+        await (blocked === 'claimer' ? block(colleague, offered) : block(employee, given));
+
+        await expect(services.offers.claimOpenOffer(offer.id, colleague, given)).rejects.toMatchObject(refusal);
+
+        expect((await services.offers.getOpenOfferById(offer.id))?.status).toBe('open');
+        expect(await holderOf(offered)).toBe(employee);
+        expect(await holderOf(given)).toBe(colleague);
+      }
+    });
+
+    it.each(obstacles)('is not among the candidates: %s', async (_name, block) => {
+      const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const own = await makeAssignment(manager, inDays(10));
+      const other = await makeAssignment(colleague, inDays(20));
+      const offered = async () =>
+        (await services.candidates.forAssignment(own, manager, null)).candidates.map((c) => c.assignmentId);
+
+      expect(await offered()).toContain(other);
+      await block(manager, other);
+      expect(await offered()).not.toContain(other);
     });
   });
 });

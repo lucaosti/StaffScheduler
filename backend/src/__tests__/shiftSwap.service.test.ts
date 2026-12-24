@@ -212,7 +212,9 @@ describe('ShiftSwapService.approve', () => {
         ],
         null,
       ]) // checkSwapCompliance: assignment pair read
-      .mockResolvedValueOnce([[], null]); // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]); // the target can too
 
     const service = new ShiftSwapService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Requester would violate compliance/);
@@ -263,6 +265,8 @@ describe('ShiftSwapService.approve', () => {
         null,
       ]) // checkSwapCompliance: assignment pair read
       .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the requester can take the other shift
+      .mockResolvedValueOnce([[{ 1: 1 }], null]) // the target can too
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests

@@ -39,6 +39,7 @@ import { ApproverResolutionService } from './ApproverResolutionService';
 import { ApprovalDecisionService } from './ApprovalDecisionService';
 import { NotificationService } from './NotificationService';
 import { AuditLogService } from './AuditLogService';
+import { AssignmentValidator } from './AssignmentValidator';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -98,6 +99,7 @@ export class ShiftSwapService {
   private workflows: ApprovalWorkflowService;
   private resolution: ApproverResolutionService;
   private decisions: ApprovalDecisionService;
+  private validator: AssignmentValidator;
 
   constructor(private pool: Pool, notifications?: NotificationService) {
     this.notifications = notifications ?? new NotificationService(pool);
@@ -105,6 +107,7 @@ export class ShiftSwapService {
     this.workflows = new ApprovalWorkflowService(pool);
     this.resolution = new ApproverResolutionService(pool);
     this.decisions = new ApprovalDecisionService(pool);
+    this.validator = new AssignmentValidator(pool);
   }
 
   /**
@@ -402,6 +405,15 @@ export class ShiftSwapService {
       const dup = dupRows[0];
       const who = dup.user_id === swap.requesterUserId ? 'Requester' : 'Target';
       throw new ConflictError(`${who} is already assigned to the other party's shift (assignment #${dup.id})`);
+    }
+
+    for (const [who, userId, shiftId] of [
+      ['Requester', swap.requesterUserId, tgtRow.shift_id],
+      ['Target', swap.targetUserId, reqRow.shift_id],
+    ] as const) {
+      if (!(await this.validator.canTake(userId, shiftId, conn))) {
+        throw new ConflictError(`${who} cannot take the other shift: absent on its day, or without a skill it requires`);
+      }
     }
 
     // Compliance: requester would be working the target shift, target the requester's.
