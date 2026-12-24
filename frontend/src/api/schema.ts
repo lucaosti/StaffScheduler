@@ -3476,7 +3476,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import employees from CSV/JSON
-         * @description Admin only. Idempotent by email — existing employees are updated.
+         * @description Requires `employee.manage`. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`.
          */
         post: {
             parameters: {
@@ -3523,7 +3523,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk import shifts
-         * @description Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written.
+         * @description Requires `shift.manage`. Every row's schedule and department must lie in the caller's org-unit scope; a row naming another unit's id answers 404 for the whole file, before anything is written. Every row is imported or none: rows that cannot be imported answer 400 `IMPORT_INVALID`, each with its row number in `error.details`.
          */
         post: {
             parameters: {
@@ -6297,7 +6297,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success?: boolean;
+                            data?: {
+                                /** @description Number of users who received the role. */
+                                assigned?: number;
+                            };
+                        };
+                    };
                 };
                 400: components["responses"]["ValidationError"];
                 401: components["responses"]["Unauthorized"];
@@ -12949,10 +12957,12 @@ export interface components {
                 message: string;
                 /** @description Present on INTERNAL_ERROR (500): the request id, also sent as the X-Request-Id header, under which the fault's details are logged. The message of a 500 is always generic; quote this id to find the cause. */
                 requestId?: string;
-                /** @description Field-level validation errors (present on VALIDATION_ERROR). */
+                /** @description Field-level validation errors (VALIDATION_ERROR), or the rejected rows of a file (IMPORT_INVALID). */
                 details?: {
                     field?: string;
                     message?: string;
+                    /** @description Row number in the imported file. */
+                    row?: number;
                 }[];
             };
         };

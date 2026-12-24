@@ -1940,7 +1940,7 @@ describe('bulk-import router (extended)', () => {
   it('POST /employees 400 with a body that fails schema validation', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app()).post('/api/import/employees').send({ csv: 'x' });
     expect(res.status).toBe(400);
   });
@@ -1948,12 +1948,15 @@ describe('bulk-import router (extended)', () => {
   it('POST /employees 400 when the import itself reports row errors', async () => {
     (BulkImportService.prototype.importEmployees as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app())
       .post('/api/import/employees')
       .send({ csv: 'x', defaultPassword: 'Pass123!' });
     expect(res.status).toBe(400);
-    expect(res.body.success).toBe(false);
+    expect(res.body).toEqual({
+      success: false,
+      error: { code: 'IMPORT_INVALID', message: 'Some rows cannot be imported', details: [{ row: 1, message: 'bad' }] },
+    });
   });
 
   it('POST /employees 500 on throw', async () => {
@@ -1990,9 +1993,10 @@ describe('bulk-import router (extended)', () => {
   it('POST /shifts 400 with errors', async () => {
     (BulkImportService.prototype.importShifts as jest.Mock) = jest
       .fn()
-      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, error: 'bad' }] });
+      .mockResolvedValue({ inserted: 0, errors: [{ row: 1, message: 'bad' }] });
     const res = await request(app()).post('/api/import/shifts').send({ csv: 'x' });
     expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: 'IMPORT_INVALID', details: [{ row: 1, message: 'bad' }] });
   });
 
   it('POST /shifts 500 on throw', async () => {

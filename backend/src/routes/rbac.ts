@@ -116,7 +116,7 @@ export const createRbacRouter = (pool: Pool): { roles: Router; permissions: Rout
     // Drop any cached auth context so the new grant applies immediately
     // on this instance even when the permission cache is enabled.
     await invalidateAuthContext(res.locals.params.userId);
-    res.status(201).json({ success: true });
+    res.status(201).json({ success: true, data: { assigned: 1 } });
   });
 
   roles.delete('/users/:userId/:roleId', validateParams(userIdAndRoleIdParam), validateQuery(roleRevokeQuery), validateBody(auditJustificationBody), async (req: Request, res: Response) => {

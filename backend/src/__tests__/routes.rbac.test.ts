@@ -319,7 +319,7 @@ describe('rbac POST /roles/users/:userId', () => {
       .send({ roleId: 2 });
 
     expect(res.status).toBe(201);
-    expect(res.body.success).toBe(true);
+    expect(res.body).toEqual({ success: true, data: { assigned: 1 } });
     expect(RbacService.prototype.assignRole).toHaveBeenCalledWith(7, 2, null, null, 1, null);
   });
 

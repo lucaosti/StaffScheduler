@@ -29,7 +29,7 @@ interface ImportRowError {
   message: string;
 }
 
-interface ImportResult {
+export interface ImportResult {
   inserted: number;
   errors: ImportRowError[];
 }

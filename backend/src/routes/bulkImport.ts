@@ -30,7 +30,18 @@ import { Router, Request, Response } from 'express';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { validateBody } from '../middleware/validation';
 import { bulkImportEmployeesBody, bulkImportShiftsBody } from '../schemas';
-import { BulkImportService } from '../services/BulkImportService';
+import { BulkImportService, ImportResult } from '../services/BulkImportService';
+
+const sendImportResult = (res: Response, result: ImportResult): void => {
+  if (result.errors.length > 0) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'IMPORT_INVALID', message: 'Some rows cannot be imported', details: result.errors },
+    });
+    return;
+  }
+  res.json({ success: true, data: result });
+};
 
 export const createBulkImportRouter = (pool: Pool): Router => {
   const router = Router();
@@ -41,15 +52,13 @@ export const createBulkImportRouter = (pool: Pool): Router => {
   router.post('/employees', requirePermission('employee.manage'), validateBody(bulkImportEmployeesBody), async (req: Request, res: Response) => {
     const { csv, defaultPassword } = res.locals.body as { csv: string; defaultPassword: string };
     const result = await service.importEmployees(csv, defaultPassword, req.user!);
-    const status = result.errors.length > 0 ? 400 : 200;
-    res.status(status).json({ success: result.errors.length === 0, data: result });
+    sendImportResult(res, result);
   });
 
   router.post('/shifts', requirePermission('shift.manage'), validateBody(bulkImportShiftsBody), async (req: Request, res: Response) => {
     const { csv } = res.locals.body as { csv: string };
     const result = await service.importShifts(csv, req.user!);
-    const status = result.errors.length > 0 ? 400 : 200;
-    res.status(status).json({ success: result.errors.length === 0, data: result });
+    sendImportResult(res, result);
   });
 
   return router;
