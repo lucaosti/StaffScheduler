@@ -490,13 +490,16 @@ describe('AutoScheduleService.generate', () => {
       shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
       employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
     });
-    // INSERT IGNORE skipped one row (a duplicate assignment already existed).
-    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    // INSERT IGNORE skipped one row, and it was not a cancelled one to reopen.
+    conn.execute
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
+      .mockResolvedValueOnce([{ affectedRows: 0 }, null]);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
     // Two assignments -> ONE statement with two value groups, not two statements.
-    expect(conn.execute).toHaveBeenCalledTimes(1);
+    const inserts = conn.execute.mock.calls.filter(([statement]) => String(statement).startsWith('INSERT'));
+    expect(inserts).toHaveLength(1);
     const [sql, params] = conn.execute.mock.calls[0] as [string, unknown[]];
     expect(sql).toMatch(/VALUES \(\?, \?, \?, \?\), \(\?, \?, \?, \?\)/);
     expect(params).toHaveLength(8); // 4 bound values per row

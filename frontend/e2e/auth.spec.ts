@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { ADMIN, login } from './helpers';
+import { ADMIN, login, loginFromOwnAddress } from './helpers';
 
 test.describe('authentication', () => {
   test('admin can sign in', async ({ page }) => {
@@ -15,6 +15,7 @@ test.describe('authentication', () => {
   });
 
   test('invalid credentials surface an error message', async ({ page }) => {
+    await loginFromOwnAddress(page);
     await page.goto('/login');
     await page.getByLabel('Email').fill('nobody@example.invalid');
     await page.getByLabel('Password').fill('wrong-password');

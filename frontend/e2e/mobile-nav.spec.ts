@@ -11,8 +11,7 @@
 import { expect, test } from '@playwright/test';
 import { ADMIN_STATE_FILE } from './helpers';
 
-// Signed in through the run's one shared login (see global-setup.ts): with
-// two browser projects, per-spec logins exceed the backend's login limit.
+// Signed in through the run's one shared login (see global-setup.ts).
 test.use({ storageState: ADMIN_STATE_FILE });
 
 test.use({ viewport: { width: 390, height: 844 } });
