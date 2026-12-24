@@ -27,7 +27,7 @@ import { logger } from '../config/logger';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { AssignmentAction, nextState } from './AssignmentStateMachine';
 import { noticeDeclined, withShiftNotices } from './shiftNotices';
-import { inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, inClause, SHIFT_OVERLAP_SQL } from '../utils/sql';
 import { DateUtils } from '../utils';
 
 export class AssignmentOrchestrator {
@@ -233,7 +233,7 @@ export class AssignmentOrchestrator {
             SELECT 1 FROM shift_assignments sa
             INNER JOIN shifts s ON sa.shift_id = s.id
             WHERE sa.user_id = u.id
-            AND sa.status IN ('pending', 'confirmed')
+            AND ${ACTIVE_ASSIGNMENT}
             AND ${SHIFT_OVERLAP_SQL}
           )
           AND NOT EXISTS (

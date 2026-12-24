@@ -95,6 +95,8 @@ export interface HeldAssignment {
    * holder for no "at least N at level L" requirement.
    */
   skill_levels?: string | null;
+  /** The shift was worked: no run may move its holder. */
+  completed?: boolean;
 }
 
 /**
@@ -114,7 +116,7 @@ export interface ScheduleInputs {
   schedule: ScheduleRow;
   shifts: ShiftInputRow[];
   employees: EmployeeInputRow[];
-  /** The held assignments that are published commitments (`is_pinned`). */
+  /** The held assignments that are published commitments (`is_pinned`) and not yet worked. */
   pinned: Array<{ employee_id: string; shift_id: string }>;
   /**
    * Every live assignment already on this schedule, pinned or not. On a
@@ -358,13 +360,15 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
 
 /**
  * The assignments already on this schedule that a run must keep and plan
- * around: every held row of a draft, none of a published schedule.
+ * around: every held row of a draft, only the completed ones of a published
+ * schedule.
  *
  * The asymmetry follows the persistence paths. A draft's run inserts beside
  * what is there and removes nothing, so whatever is held stays and the solve
  * has to treat it as fact. A published schedule's run proposes a WHOLE new
- * set that replaces the current one on approval, so its rows are not fixed:
- * they are the pinned commitments the solver is asked to keep.
+ * set that replaces the current one on approval, so its open rows are not
+ * fixed: they are the pinned commitments the solver is asked to keep. A
+ * completed row is what happened, and approval never removes it.
  *
  * Replacing a draft's unpinned rows on every run was the alternative, and was
  * rejected: nothing distinguishes an earlier run's row from one a manager made
@@ -373,7 +377,8 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
  */
 export const fixedOnThisSchedule = (
   inputs: Pick<ScheduleInputs, 'schedule' | 'held'>
-): ScheduleInputs['held'] => (inputs.schedule.status === 'published' ? [] : inputs.held);
+): ScheduleInputs['held'] =>
+  inputs.schedule.status === 'published' ? inputs.held.filter((h) => h.completed) : inputs.held;
 
 /**
  * A shift's "at least N at level L" requirements, less the people already

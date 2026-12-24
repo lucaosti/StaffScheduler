@@ -29,6 +29,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
+import { ACTIVE_ASSIGNMENT } from '../utils/sql';
 import { visibleSchedule } from './access/AccessPolicy';
 
 export interface CalendarEvent {
@@ -214,7 +215,7 @@ export class CalendarService {
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
         WHERE sa.user_id = ?
-          AND sa.status IN ('pending', 'confirmed')
+          AND ${ACTIVE_ASSIGNMENT}
           AND ${visibleSchedule([])}
         ORDER BY s.date ASC, s.start_time ASC`,
       [userId]
@@ -344,18 +345,18 @@ export class CalendarService {
       // rows would keep the shift and drop the other assignees from its
       // description, so the event would understate who is on duty.
       conditions.push(
-        `EXISTS (SELECT 1 FROM shift_assignments fa
-                  WHERE fa.shift_id = s.id AND fa.status IN ('pending','confirmed')
-                    AND fa.user_id IN (${options.userIds.map(() => '?').join(',')}))`
+        `EXISTS (SELECT 1 FROM shift_assignments sa
+                  WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
+                    AND sa.user_id IN (${options.userIds.map(() => '?').join(',')}))`
       );
       params.push(...options.userIds);
     }
     if (options.roleIds && options.roleIds.length > 0) {
       conditions.push(
-        `EXISTS (SELECT 1 FROM shift_assignments ra
-                   JOIN user_roles ur ON ur.user_id = ra.user_id
+        `EXISTS (SELECT 1 FROM shift_assignments sa
+                   JOIN user_roles ur ON ur.user_id = sa.user_id
                                      AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
-                  WHERE ra.shift_id = s.id AND ra.status IN ('pending','confirmed')
+                  WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
                     AND ur.role_id IN (${options.roleIds.map(() => '?').join(',')}))`
       );
       params.push(...options.roleIds);
@@ -370,7 +371,7 @@ export class CalendarService {
          FROM shifts s
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending','confirmed')
+         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
          LEFT JOIN users u ON sa.user_id = u.id
         WHERE ${conditions.join(' AND ')}
         GROUP BY s.id
@@ -431,7 +432,7 @@ export class CalendarService {
          FROM shifts s
          JOIN schedules sch ON s.schedule_id = sch.id
          LEFT JOIN departments d ON s.department_id = d.id
-         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND sa.status IN ('pending','confirmed')
+         LEFT JOIN shift_assignments sa ON sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
          LEFT JOIN users u ON sa.user_id = u.id
         WHERE s.department_id = ?
           AND ${visibleSchedule([])}
@@ -485,7 +486,7 @@ export class CalendarService {
          FROM shift_assignments sa
          JOIN users u ON sa.user_id = u.id
         WHERE sa.shift_id IN (${placeholders})
-          AND sa.status IN ('pending', 'confirmed')
+          AND ${ACTIVE_ASSIGNMENT}
           AND sa.user_id != ?
         ORDER BY u.last_name`,
       [...shiftIds, excludeUserId]

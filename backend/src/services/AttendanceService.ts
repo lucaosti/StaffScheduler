@@ -28,7 +28,7 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { DateUtils } from '../utils';
-import { SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -542,9 +542,9 @@ export class AttendanceService {
   }
 
   /**
-   * Planned cost (from the schedule, same computation as
-   * `ReportsService.costByDepartment`) versus actual cost (from approved
-   * attendance punches), both priced at `users.hourly_rate`.
+   * Planned cost (from the schedule, pending assignments included) versus
+   * actual cost (from approved attendance punches), both priced at
+   * `users.hourly_rate`.
    */
   async getCostEstimate(input: CostEstimateInput): Promise<CostEstimate> {
     const units = unitCondition('org_unit_id', input.orgUnitIds);
@@ -562,7 +562,7 @@ export class AttendanceService {
          JOIN shifts s ON s.id = sa.shift_id
          JOIN users u ON u.id = sa.user_id
         WHERE s.date BETWEEN ? AND ?
-          AND sa.status IN ('pending', 'confirmed', 'completed')
+          AND ${ACTIVE_ASSIGNMENT}
           ${deptCondition}`,
       plannedParams
     );
