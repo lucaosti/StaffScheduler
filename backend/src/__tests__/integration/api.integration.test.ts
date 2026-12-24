@@ -1197,12 +1197,8 @@ describe('shift-swap and import run against the real schema', () => {
 describe('overnight shifts run against the real schema', () => {
   const tag = (): string => `${Date.now()}${process.hrtime()[1]}`;
 
-  /** A shift on `date`, assigned to the admin fixture user. Returns its id. */
-  const assignedShift = async (
-    date: string,
-    startTime: string,
-    endTime: string
-  ): Promise<number> => {
+  /** An open shift on `date`, with nobody on it. Returns its id. */
+  const openShift = async (date: string, startTime: string, endTime: string): Promise<number> => {
     const [sc] = await admin.query<mysql.ResultSetHeader>(
       `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
        VALUES (?, ?, ?, ?, 'draft', ?)`,
@@ -1213,11 +1209,17 @@ describe('overnight shifts run against the real schema', () => {
        VALUES (?, ?, ?, ?, ?, 1, 3, 'open')`,
       [sc.insertId, departmentId, date, startTime, endTime]
     );
+    return sh.insertId;
+  };
+
+  /** A shift on `date`, assigned to the admin fixture user. Returns its id. */
+  const assignedShift = async (date: string, startTime: string, endTime: string): Promise<number> => {
+    const id = await openShift(date, startTime, endTime);
     await admin.query(
       `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
-      [sh.insertId, userId]
+      [id, userId]
     );
-    return sh.insertId;
+    return id;
   };
 
   const conflictsFor = async (date: string, startTime: string, endTime: string) => {
@@ -1304,6 +1306,55 @@ describe('overnight shifts run against the real schema', () => {
     await assignedShift('2033-08-05', '22:00:00', '06:00:00');
     const conflicts = await conflictsFor('2033-08-05', '09:00', '17:00');
     expect(conflicts).toEqual([]);
+  });
+
+  describe('available employees (#982)', () => {
+    /** Whether the admin fixture user, a member of the department, is offered for the shift. */
+    const isOffered = async (shift: number): Promise<boolean> => {
+      const res = await request(app)
+        .get(`/api/v1/assignments/shift/${shift}/available-employees`)
+        .set('Cookie', await authCookie());
+      expect(res.status).toBe(200);
+      return res.body.data.some((employee: { userId: number }) => employee.userId === userId);
+    };
+
+    it('leaves out a person whose evening shift runs into the night shift', async () => {
+      await assignedShift('2033-09-01', '18:00:00', '23:00:00');
+      expect(await isOffered(await openShift('2033-09-01', '22:00:00', '06:00:00'))).toBe(false);
+    });
+
+    it('leaves out a person still on the previous night shift', async () => {
+      await assignedShift('2033-09-05', '22:00:00', '06:00:00');
+      expect(await isOffered(await openShift('2033-09-06', '05:00:00', '13:00:00'))).toBe(false);
+    });
+
+    it('offers a person whose shift ends when this one starts', async () => {
+      await assignedShift('2033-09-10', '06:00:00', '14:00:00');
+      expect(await isOffered(await openShift('2033-09-10', '14:00:00', '22:00:00'))).toBe(true);
+      expect(await conflictsFor('2033-09-10', '14:00', '22:00')).toEqual([]);
+    });
+
+    it('leaves out a person who is unavailable that day', async () => {
+      await admin.query(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date) VALUES (?, '2033-09-14', '2033-09-15')`,
+        [userId]
+      );
+      expect(await isOffered(await openShift('2033-09-15', '09:00:00', '17:00:00'))).toBe(false);
+      expect(await isOffered(await openShift('2033-09-16', '09:00:00', '17:00:00'))).toBe(true);
+    });
+
+    it('leaves out a person missing a skill the shift requires', async () => {
+      const shift = await openShift('2033-09-20', '09:00:00', '17:00:00');
+      const [skill] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO skills (name, is_active) VALUES (?, 1)`,
+        [`sk-${tag()}`]
+      );
+      await admin.query(`INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?)`, [shift, skill.insertId]);
+      expect(await isOffered(shift)).toBe(false);
+
+      await admin.query(`INSERT INTO user_skills (user_id, skill_id) VALUES (?, ?)`, [userId, skill.insertId]);
+      expect(await isOffered(shift)).toBe(true);
+    });
   });
 });
 

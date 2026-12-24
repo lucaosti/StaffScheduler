@@ -482,7 +482,7 @@ export interface paths {
         };
         /**
          * Available employees for shift
-         * @description Returns users in the shift's department who have no conflicting assignment.
+         * @description Returns the shift's department members, and people on loan to its org unit that day, who have no overlapping assignment, are not marked unavailable on the shift's date and hold every skill it requires.
          */
         get: {
             parameters: {
