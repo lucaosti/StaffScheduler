@@ -1,6 +1,6 @@
 /**
  * The translation-override admin panel: renaming or correcting shipped
- * strings per organization.
+ * strings.
  *
  * @author Luca Ostinelli
  */
@@ -23,7 +23,6 @@ jest.mock('../../services/translationOverrideService', () => ({
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 1,
-  organizationName: 'Acme',
   locale: 'en',
   overrides: { 'auth.signIn': 'Enter' },
   createdAt: '2026-08-01T00:00:00.000Z',
@@ -41,25 +40,18 @@ beforeEach(() => {
 
 describe('<TranslationOverridesSection />', () => {
   it('shows an empty state when there are no overrides', async () => {
-    render(<TranslationOverridesSection organizationName="Acme" />);
+    render(<TranslationOverridesSection />);
     expect(await screen.findByText(/no translation overrides set yet/i)).toBeInTheDocument();
   });
 
   it('lists an existing override row', async () => {
     mockList.mockResolvedValue({ success: true, data: [row()] });
-    render(<TranslationOverridesSection organizationName="Acme" />);
-    expect(await screen.findByText('Acme')).toBeInTheDocument();
-    expect(screen.getByText('en')).toBeInTheDocument();
-  });
-
-  it('marks a row with no organization as Global', async () => {
-    mockList.mockResolvedValue({ success: true, data: [row({ organizationName: null })] });
-    render(<TranslationOverridesSection organizationName="Acme" />);
-    expect(await screen.findByText('Global')).toBeInTheDocument();
+    render(<TranslationOverridesSection />);
+    expect(await screen.findByText('en')).toBeInTheDocument();
   });
 
   it('creates an override from the form', async () => {
-    render(<TranslationOverridesSection organizationName="Acme" />);
+    render(<TranslationOverridesSection />);
     await userEvent.click(await screen.findByRole('button', { name: /add override/i }));
 
     await userEvent.type(screen.getByLabelText(/translation key/i), 'auth.signIn');
@@ -69,7 +61,6 @@ describe('<TranslationOverridesSection />', () => {
     await waitFor(() =>
       expect(mockCreate).toHaveBeenCalledWith(
         {
-          organizationName: 'Acme',
           locale: 'en',
           overrides: { 'auth.signIn': 'Enter' },
         },
@@ -78,12 +69,11 @@ describe('<TranslationOverridesSection />', () => {
     );
   });
 
-  it('edits an existing override, keeping scope and locale fixed', async () => {
+  it('edits an existing override, keeping its locale fixed', async () => {
     mockList.mockResolvedValue({ success: true, data: [row()] });
-    render(<TranslationOverridesSection organizationName="Acme" />);
+    render(<TranslationOverridesSection />);
 
     await userEvent.click(await screen.findByRole('button', { name: /edit/i }));
-    expect(screen.getByLabelText(/applies to/i)).toBeDisabled();
     expect(screen.getByLabelText(/^locale$/i)).toBeDisabled();
 
     const valueInput = screen.getByLabelText(/translation value/i);
@@ -99,7 +89,7 @@ describe('<TranslationOverridesSection />', () => {
   it('removes an override after confirmation', async () => {
     mockList.mockResolvedValue({ success: true, data: [row()] });
     window.confirm = jest.fn().mockReturnValue(true);
-    render(<TranslationOverridesSection organizationName="Acme" />);
+    render(<TranslationOverridesSection />);
 
     await userEvent.click(await screen.findByRole('button', { name: /remove/i }));
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(1));

@@ -11,6 +11,7 @@
 import type { PoolConnection } from 'mysql2/promise';
 import { ApprovalDecisionService } from '../services/ApprovalDecisionService';
 import { NotificationService } from '../services/NotificationService';
+import { WebhookService } from '../services/WebhookService';
 import { ConflictError } from '../errors';
 
 type Tuple = [unknown, unknown];
@@ -35,6 +36,8 @@ const makePool = () => {
 // Who is told is tested on MySQL (integration/approvalWorkflows.integration.test.ts).
 beforeEach(() => {
   jest.spyOn(NotificationService.prototype, 'notifyWithin').mockResolvedValue(1);
+  // Its query would shift the queued answers; the webhook cases below restore it.
+  jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();
 });
 
 const buildPaRow = (overrides: Record<string, unknown> = {}) => ({
@@ -630,35 +633,35 @@ describe('ApprovalDecisionService.decidePendingApproval — webhook dispatch (#3
     ...overrides,
   });
 
-  it('dispatches an approval.decided webhook event on a rejection, given an organization', async () => {
-    const { pool, conn, execute } = makePool();
+  /** Decides on `conn` alone: the pool answers nothing, so a query outside the transaction fails the case. */
+  const decide = async (decision: 'approved' | 'rejected', subscriptions: unknown[]) => {
+    jest.mocked(WebhookService.prototype.dispatch).mockRestore();
+    const { conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[pendingRow()], null]) // locked read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE pending_approvals
-      .mockResolvedValueOnce([[{ id: 1, event_types: 'approval.decided' }], null]) // dispatch: matching subscriptions
-      .mockResolvedValueOnce([{ insertId: 1 }, null]) // INSERT webhook_deliveries
-      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]); // getPendingApprovalById (updated)
+      .mockResolvedValueOnce([subscriptions, null]); // the active subscriptions
+    if (subscriptions.length > 0) execute.mockResolvedValueOnce([{ insertId: 1 }, null]); // INSERT webhook_deliveries
+    if (decision === 'approved') execute.mockResolvedValueOnce([[], null]); // no next step
+    execute.mockResolvedValueOnce([[pendingRow({ status: decision })], null]); // the updated row
 
-    const svc = new ApprovalDecisionService(pool);
-    const result = await svc.decidePendingApproval(conn, 1, 9, 'rejected', null, async () => ({}) as never, 'Acme');
+    const { pool, execute: outside } = makePool();
+    const result = await new ApprovalDecisionService(pool).decidePendingApproval(conn, 1, 9, decision, null, async () => ({}) as never);
+    expect(result.decision).toBe(decision);
+    expect(outside).not.toHaveBeenCalled();
+    return execute.mock.calls.filter(([sql]) => /INSERT INTO webhook_deliveries/.test(sql)).map(([, params]) => params);
+  };
 
-    expect(result.decision).toBe('rejected');
-    const dispatchInsert = execute.mock.calls.find((c) => /INSERT INTO webhook_deliveries/.test(c[0]));
-    expect(dispatchInsert).toBeDefined();
-    expect(dispatchInsert![1][1]).toBe('approval.decided');
-    expect(JSON.parse(dispatchInsert![1][2])).toMatchObject({ pendingApprovalId: 1, decision: 'rejected' });
+  it.each(['approved', 'rejected'] as const)('queues approval.decided in the transaction of the decision: %s', async (decision) => {
+    const [params, ...others] = await decide(decision, [{ id: 3, event_types: 'approval.decided' }]);
+
+    expect(others).toEqual([]);
+    expect(params.slice(0, 2)).toEqual([3, 'approval.decided']);
+    expect(JSON.parse(params[2])).toEqual({ pendingApprovalId: 1, decision, decidedBy: 9 });
   });
 
-  it('does not dispatch when no organization is given', async () => {
-    const { pool, conn, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[pendingRow()], null])
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null])
-      .mockResolvedValueOnce([[pendingRow({ status: 'rejected' })], null]);
-
-    await new ApprovalDecisionService(pool).decidePendingApproval(conn, 1, 9, 'rejected', null, async () => ({}) as never);
-
-    expect(execute.mock.calls.some((c) => /webhook_deliveries|webhook_subscriptions/.test(c[0]))).toBe(false);
+  it('queues nothing when there is no active subscription', async () => {
+    expect(await decide('rejected', [])).toEqual([]);
   });
 });
 

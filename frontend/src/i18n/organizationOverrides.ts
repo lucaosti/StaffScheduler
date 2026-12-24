@@ -8,11 +8,9 @@
  * locale, using i18next's own resource-bundle merge so every already-mounted
  * `useTranslation()` call re-renders with the new strings immediately.
  *
- * `GET /api/i18n/overrides?locale=xx` supplies `overrides`: it is scoped to
- * the caller's own organization (falling back to the platform-wide row when
- * the organization has none), and `AuthContext` calls this function once the
- * authenticated user is known and again on every locale change — see
- * `contexts/AuthContext.tsx`. This function itself stays backend-agnostic:
+ * `GET /api/i18n/overrides?locale=xx` supplies `overrides`, and
+ * `AuthContext` calls this function once the authenticated user is known and
+ * again on every locale change — see `contexts/AuthContext.tsx`. This function itself stays backend-agnostic:
  * it only knows how to merge a map it is handed, which is what keeps it
  * testable independent of the fetch.
  */

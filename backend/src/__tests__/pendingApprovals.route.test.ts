@@ -129,7 +129,7 @@ describe('POST /api/pending-approvals/:id/approve', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(TimeOffService.prototype.approve).toHaveBeenCalledWith(
-      1, 20, 'Looks good', null
+      1, 20, 'Looks good'
     );
   });
 
@@ -174,7 +174,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
     const res = await request(app).post('/api/pending-approvals/1/reject').send({ note: 'Not justified' });
     expect(res.status).toBe(200);
     expect(TimeOffService.prototype.reject).toHaveBeenCalledWith(
-      1, 20, 'Not justified', null
+      1, 20, 'Not justified'
     );
   });
 
@@ -212,7 +212,7 @@ describe('POST /api/pending-approvals/:id/reject', () => {
 
     const res = await request(app).post('/api/pending-approvals/3/reject').send({});
     expect(res.status).toBe(200);
-    expect(ShiftSwapService.prototype.decline).toHaveBeenCalledWith(77, 20, null, null);
+    expect(ShiftSwapService.prototype.decline).toHaveBeenCalledWith(77, 20, null);
   });
 });
 

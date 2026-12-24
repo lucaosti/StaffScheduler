@@ -124,9 +124,8 @@ export class NotificationService {
     // delivered through entirely different transports.
     if (isNativePushConfigured()) {
       const [deviceTokens] = await conn.execute<RowDataPacket[]>(
-        `SELECT d.id FROM device_push_tokens d JOIN users u ON u.id = d.user_id
-          WHERE d.user_id = ? AND d.is_active = TRUE
-            AND ${moduleEnabledSql('integrations', 'u.organization_name')}`,
+        `SELECT id FROM device_push_tokens
+          WHERE user_id = ? AND is_active = TRUE AND ${moduleEnabledSql('integrations')}`,
         [input.userId]
       );
       if (deviceTokens.length > 0) {
