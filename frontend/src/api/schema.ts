@@ -4031,7 +4031,7 @@ export interface paths {
             parameters: {
                 query?: {
                     departmentId?: number;
-                    status?: string;
+                    status?: "open" | "assigned";
                     start?: string;
                     end?: string;
                 };
@@ -4147,8 +4147,6 @@ export interface paths {
                         minStaff?: number;
                         maxStaff?: number;
                         notes?: string | null;
-                        /** @enum {string} */
-                        status?: "open" | "assigned" | "cancelled";
                     };
                 };
             };
@@ -4164,6 +4162,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Someone on the period is absent on the new day or works a shift at the new time, or the maximum is below the minimum. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         post?: never;
@@ -4226,14 +4231,17 @@ export interface paths {
             };
             responses: {
                 /** @description Assigned. */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
+                400: components["responses"]["ValidationError"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Period at max capacity. */
+                /** @description Period at max capacity, or the person is absent that day or works a shift at that time. */
                 409: {
                     headers: {
                         [name: string]: unknown;

@@ -51,7 +51,7 @@ export const createOnCallRouter = (pool: Pool): Router => {
     const data = await service.listPeriods({
       orgUnitIds: scopeFilter(req.user!, 'schedule.read'),
       departmentId,
-      status: status as never,
+      status,
       rangeStart,
       rangeEnd,
     });
@@ -69,13 +69,13 @@ export const createOnCallRouter = (pool: Pool): Router => {
     res.json({ success: true, data: period });
   });
 
-  router.put('/periods/:id', requirePermission('oncall.manage'), validateParams(idParam), validateBody(updateOnCallPeriodBody), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), async (_req: Request, res: Response) => {
-    const updated = await service.updatePeriod(res.locals.params.id, res.locals.body);
+  router.put('/periods/:id', requirePermission('oncall.manage'), validateParams(idParam), validateBody(updateOnCallPeriodBody), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), async (req: Request, res: Response) => {
+    const updated = await service.updatePeriod(res.locals.params.id, res.locals.body, req.user!.id);
     res.json({ success: true, data: updated });
   });
 
-  router.delete('/periods/:id', requirePermission('oncall.manage'), validateParams(idParam), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), async (_req: Request, res: Response) => {
-    await service.deletePeriod(res.locals.params.id);
+  router.delete('/periods/:id', requirePermission('oncall.manage'), validateParams(idParam), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), async (req: Request, res: Response) => {
+    await service.deletePeriod(res.locals.params.id, req.user!.id);
     res.json({ success: true });
   });
 
@@ -94,8 +94,8 @@ export const createOnCallRouter = (pool: Pool): Router => {
     res.status(201).json({ success: true, data });
   });
 
-  router.delete('/periods/:id/assign/:userId', requirePermission('oncall.manage'), validateParams(idAndUserIdParam), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), scope.reach('oncall.manage', 'user', 'params.userId'), async (_req: Request, res: Response) => {
-    const ok = await service.unassign(res.locals.params.id, res.locals.params.userId);
+  router.delete('/periods/:id/assign/:userId', requirePermission('oncall.manage'), validateParams(idAndUserIdParam), scope.reach('oncall.manage', 'onCallPeriod', 'params.id'), scope.reach('oncall.manage', 'user', 'params.userId'), async (req: Request, res: Response) => {
+    const ok = await service.unassign(res.locals.params.id, res.locals.params.userId, req.user!.id);
     if (!ok) return error(res, 404, 'NOT_FOUND', 'Assignment not found');
     res.json({ success: true });
   });

@@ -250,6 +250,7 @@ describe('TimeOffService — audit log', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple) // not on call on those days
       .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);

@@ -187,6 +187,7 @@ describe('TimeOffService.approve', () => {
       .mockResolvedValueOnce([[], null] as Tuple) // checkNoDuplicateUnavailability -> none
       .mockResolvedValueOnce([{ insertId: 555 }, null] as Tuple) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null] as Tuple) // not on call on those days
       .mockResolvedValueOnce([[], null] as Tuple); // no shifts on those days
 
     const service = new TimeOffService(pool);
@@ -452,6 +453,7 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[], null]); // no shifts on those days
     execute
       .mockResolvedValueOnce([[buildRow({ status: 'approved', unavailability_id: 88 })], null]) // final getById
@@ -480,6 +482,7 @@ describe('TimeOffService — residual arms', () => {
       .mockResolvedValueOnce([[], null]) // duplicate unavailability -> none
       .mockResolvedValueOnce([{ insertId: 88 }, null]) // INSERT user_unavailability
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE time_off_requests
+      .mockResolvedValueOnce([[], null]) // not on call on those days
       .mockResolvedValueOnce([[shift], null]) // shifts on those days
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE shift_assignments
       .mockResolvedValueOnce([{ insertId: 5 }, null]); // INSERT notifications
@@ -490,8 +493,8 @@ describe('TimeOffService — residual arms', () => {
     expect(recorded.uncoveredShifts).toEqual([
       { shiftId: 30, date: '2026-05-10', startTime: '08:00:00', endTime: '16:00:00', departmentName: 'Ward' },
     ]);
-    expect(conn.execute.mock.calls[6]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
-    expect(conn.execute.mock.calls[7][1]).toEqual([
+    expect(conn.execute.mock.calls[7]).toEqual([expect.stringContaining(`status = 'cancelled'`), [300]]);
+    expect(conn.execute.mock.calls[8][1]).toEqual([
       99,
       'shift.uncovered',
       'Shifts to cover',
