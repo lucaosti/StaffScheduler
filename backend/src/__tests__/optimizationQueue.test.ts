@@ -16,10 +16,9 @@ let redisEnabled = true;
 // The shared client carries the cross-replica cancellation flag (#966).
 const redisSet = jest.fn();
 const redisExists = jest.fn();
-const redisDel = jest.fn();
 jest.mock('../config/redis', () => ({
   isRedisConfigured: () => redisEnabled,
-  getRedis: () => (redisEnabled ? { set: redisSet, exists: redisExists, del: redisDel } : null),
+  getRedis: () => (redisEnabled ? { set: redisSet, exists: redisExists } : null),
   reconnectDelay: () => 1000,
 }));
 
@@ -72,7 +71,6 @@ beforeEach(() => {
   );
   redisSet.mockReset().mockResolvedValue('OK');
   redisExists.mockReset().mockResolvedValue(0);
-  redisDel.mockReset().mockResolvedValue(1);
 });
 
 describe('gating on Redis', () => {
@@ -118,6 +116,67 @@ describe('enqueueOptimization', () => {
 
     expect(remove).toHaveBeenCalled();
     expect(queueAdd).toHaveBeenCalled();
+  });
+});
+
+describe('a run that is being cancelled (#1223)', () => {
+  const activeJob = () => ({ id: 'schedule-5', timestamp: 1700, getState: jest.fn().mockResolvedValue('active'), remove: jest.fn() });
+
+  it('is not joined: the request is refused until it has stopped', async () => {
+    const q = load();
+    const job = activeJob();
+    queueGetJob.mockResolvedValue(job);
+    redisExists.mockImplementation(async (key: string) => (key === 'optimization:cancel:schedule-5:1700' ? 1 : 0));
+
+    await expect(q.enqueueOptimization({ scheduleId: 5, createdBy: 9 })).rejects.toMatchObject({
+      status: 409,
+      message: 'The previous run is still stopping; try again in a moment',
+    });
+    expect(job.remove).not.toHaveBeenCalled();
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('when Redis does not answer (#970)', () => {
+  const never = () => new Promise(() => undefined);
+  const unavailable = { status: 503, code: 'SERVICE_UNAVAILABLE' };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** What a call comes to within the time a request may wait. */
+  const settled = async (q: ReturnType<typeof load>, call: Promise<unknown>): Promise<unknown> => {
+    const outcome = call.catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(q.QUEUE_ANSWER_MS);
+    return outcome;
+  };
+
+  it('hands the run back to the caller when nothing can have been queued', async () => {
+    const q = load();
+    queueGetJob.mockImplementation(never);
+    await expect(settled(q, q.enqueueOptimization({ scheduleId: 5, createdBy: 9 }))).resolves.toBeNull();
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the run may have been queued', async () => {
+    const q = load();
+    queueGetJob.mockResolvedValue(undefined);
+    queueAdd.mockImplementation(never);
+    await expect(settled(q, q.enqueueOptimization({ scheduleId: 5, createdBy: 9 }))).resolves.toMatchObject(unavailable);
+  });
+
+  it('answers 503 to a status request and to a cancellation', async () => {
+    const q = load();
+    queueGetJob.mockImplementation(never);
+    await expect(settled(q, q.getOptimizationStatus(5))).resolves.toMatchObject(unavailable);
+    await expect(settled(q, q.cancelOptimization(5))).resolves.toMatchObject(unavailable);
+  });
+
+  it('answers 503 when the request to stop could not be recorded', async () => {
+    const q = load();
+    queueGetJob.mockResolvedValue({ id: 'schedule-5', timestamp: 1700, getState: async () => 'active' });
+    redisSet.mockRejectedValue(new Error('Command timed out'));
+    await expect(q.cancelOptimization(5)).rejects.toMatchObject(unavailable);
   });
 });
 
@@ -261,7 +320,6 @@ describe('cooperative cancellation in the worker (#966)', () => {
     const failure = await outcome;
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe(q.CANCELLED_REASON);
-    expect(redisDel).toHaveBeenCalledWith('optimization:cancel:schedule-5:1700');
   });
 
   it('ignores a cancellation left by an earlier run of the same schedule', async () => {

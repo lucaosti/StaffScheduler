@@ -171,6 +171,16 @@ const wait = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 
+/** The job's status, or undefined while the server cannot read it: a 503 says nothing about the job, which runs on. */
+const readOptimization = async (scheduleId: number) => {
+  try {
+    return (await scheduleService.getOptimizationStatus(scheduleId)).data;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503) return undefined;
+    throw error;
+  }
+};
+
 /**
  * Polls the optimization job until it finishes or the server reports it
  * overdue, so a stuck job never hangs the UI; stops at once when `signal`
@@ -184,16 +194,16 @@ const waitForOptimization = async (
 ): Promise<OptimizationOutcome | undefined> => {
   for (;;) {
     await wait(POLL_MS, signal);
-    const status = await scheduleService.getOptimizationStatus(scheduleId);
+    const job = await readOptimization(scheduleId);
     if (signal?.aborted) throw abortError();
-    const state = status.data?.state;
-    if (state === 'completed') return status.data?.result;
+    const state = job?.state;
+    if (state === 'completed') return job?.result;
     // A cancelled job (#966) is as finished as a failed one; its reason says so.
     if (state === 'failed' || state === 'cancelled') {
-      throw new ApiError(status.data?.failedReason || messages.failed);
+      throw new ApiError(job?.failedReason || messages.failed);
     }
     // 'waiting' / 'active' / 'unknown' → keep polling.
-    if (status.data?.overdue) throw new ApiError(messages.timedOut);
+    if (job?.overdue) throw new ApiError(messages.timedOut);
   }
 };
 

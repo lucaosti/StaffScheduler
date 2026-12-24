@@ -34,11 +34,13 @@
 import { Queue, Worker, type Job, type ConnectionOptions } from 'bullmq';
 import { config } from '../config';
 import { getRedis, isRedisConfigured, reconnectDelay } from '../config/redis';
-import { OptimizationNotCancellableError } from '../errors';
+import { ConflictError, OptimizationNotCancellableError, ServiceUnavailableError } from '../errors';
 import { runWithCancellation } from '../optimization/cancellation';
 import { logger } from '../config/logger';
 import { eventBus } from './EventBus';
 import { setOptimizationQueueDepth } from '../observability/metrics';
+import { OUTAGE_RETRY_AFTER_SECONDS } from '../utils/infrastructureError';
+import { within } from '../utils/timeout';
 import type { Pool } from 'mysql2/promise';
 import type { GenerationResult } from '@staff-scheduler/shared';
 
@@ -74,8 +76,16 @@ export const CANCELLED_REASON = 'Cancelled at the planner\'s request';
 /** How often a running job checks whether it has been asked to stop. */
 export const CANCEL_POLL_MS = 500;
 
-/** A cancellation request outlives any solve; it is deleted as soon as the job ends. */
+/** A cancellation request outlives any solve. It names one run, so it can stay once that run ends. */
 const CANCEL_FLAG_TTL_SECONDS = 3600;
+
+/** How long a request waits for the queue. BullMQ itself waits until Redis is back (#970). */
+export const QUEUE_ANSWER_MS = 2_000;
+
+const queueUnavailable = (): ServiceUnavailableError =>
+  new ServiceUnavailableError('The optimization queue is not answering; try again shortly', OUTAGE_RETRY_AFTER_SECONDS);
+
+const answered = <T>(work: Promise<T>): Promise<T> => within(work, QUEUE_ANSWER_MS, queueUnavailable);
 
 // A hyphen, not a colon: BullMQ rejects custom ids containing ':' (they collide
 // with its internal `repeat:` key format), and `schedule:{id}` made every
@@ -173,10 +183,31 @@ export const getOptimizationQueue = (): Queue<OptimizationJobData, GenerationRes
   return queue;
 };
 
+/** Puts a run in the queue, unless `existing` is the same schedule's run still to come or under way. */
+const addRun = async (
+  q: Queue<OptimizationJobData, GenerationResult>,
+  existing: Job<OptimizationJobData, GenerationResult> | undefined,
+  data: OptimizationJobData
+): Promise<void> => {
+  if (existing) {
+    const state = await existing.getState();
+    if (state === 'active' && (await isCancellationRequested(cancelKeyFor(existing)))) {
+      throw new ConflictError('The previous run is still stopping; try again in a moment');
+    }
+    if (state === 'waiting' || state === 'active' || state === 'delayed') return;
+    // A finished/failed job with this deterministic id would block re-adding —
+    // remove it so a new run can start.
+    await existing.remove();
+  }
+  await q.add('optimize', data, { jobId: jobIdFor(data.scheduleId) });
+};
+
 /**
  * Enqueues an optimization run, returning the job id. Idempotent per schedule:
- * a job already in flight for the same schedule is returned as-is; a finished
- * one is replaced. Returns null when the queue is disabled (caller runs sync).
+ * a job already in flight for the same schedule is returned as-is, unless it is
+ * being cancelled (409); a finished one is replaced. Returns null when the
+ * caller must run it itself: the queue is disabled, or Redis does not answer the
+ * first read. After that read the run may have been queued, so it is a 503.
  */
 export const enqueueOptimization = async (
   data: OptimizationJobData
@@ -185,30 +216,33 @@ export const enqueueOptimization = async (
   if (!q) return null;
   const jobId = jobIdFor(data.scheduleId);
 
-  const existing = await q.getJob(jobId);
-  if (existing) {
-    const state = await existing.getState();
-    if (state === 'waiting' || state === 'active' || state === 'delayed') {
-      return jobId; // a solve is already in flight for this schedule
-    }
-    // A finished/failed job with this deterministic id would block re-adding —
-    // remove it so a new run can start.
-    await existing.remove();
+  let existing: Job<OptimizationJobData, GenerationResult> | undefined;
+  try {
+    existing = await answered(q.getJob(jobId));
+  } catch (error) {
+    logger.warn('Optimization queue not reachable; the run goes in process', {
+      scheduleId: data.scheduleId,
+      message: (error as Error).message,
+    });
+    return null;
   }
 
-  await q.add('optimize', data, { jobId });
+  await answered(addRun(q, existing, data));
   refreshQueueDepth();
   return jobId;
 };
 
-/** Reads the status/progress/result of a schedule's optimization job. */
-export const getOptimizationStatus = async (
-  scheduleId: number
-): Promise<OptimizationJobStatus | null> => {
+/** Finds the schedule's job and runs `use` on it, in the time a request may wait. Null when there is no job or no queue. */
+const withJob = async <T>(
+  scheduleId: number,
+  use: (job: Job<OptimizationJobData, GenerationResult>) => Promise<T>
+): Promise<T | null> => {
   const q = getOptimizationQueue();
   if (!q) return null;
-  const job = await q.getJob(jobIdFor(scheduleId));
-  if (!job) return null;
+  return answered(q.getJob(jobIdFor(scheduleId)).then((job) => (job ? use(job) : null)));
+};
+
+const statusOf = async (job: Job<OptimizationJobData, GenerationResult>): Promise<OptimizationJobStatus> => {
   const raw = (await job.getState()) as OptimizationJobStatus['state'];
   const state = raw === 'failed' && job.failedReason === CANCELLED_REASON ? 'cancelled' : raw;
   const progress = typeof job.progress === 'number' ? job.progress : 0;
@@ -222,27 +256,11 @@ export const getOptimizationStatus = async (
   };
 };
 
-/**
- * Cancels a schedule's optimization job (#966). Returns null when there is no
- * job (or no queue), `'removed'` when a job that had not started was dropped,
- * and `'cancelling'` when a running job was asked to stop; throws
- * `OptimizationNotCancellableError` (409) for a job that already finished.
- *
- * A running job is asked, not removed: BullMQ does not remove an active job,
- * and the solve may be on another replica. The request is a Redis key; the
- * worker running the job polls it and aborts the run before it persists (see
- * optimization/cancellation.ts). BullMQ's own `Worker.cancelJob` reaches only
- * the replica it is called on.
- *
- * A waiting job that is picked up between the state read and the removal
- * makes `remove()` reject the same way; it is then running, and is asked to
- * stop like any other running job.
- */
-export const cancelOptimization = async (scheduleId: number): Promise<CancelOutcome | null> => {
-  const q = getOptimizationQueue();
-  if (!q) return null;
-  const job = await q.getJob(jobIdFor(scheduleId));
-  if (!job) return null;
+/** Reads the status/progress/result of a schedule's optimization job; 503 when the queue does not answer. */
+export const getOptimizationStatus = (scheduleId: number): Promise<OptimizationJobStatus | null> =>
+  withJob(scheduleId, statusOf);
+
+const cancelJob = async (job: Job<OptimizationJobData, GenerationResult>): Promise<CancelOutcome> => {
   const state = await job.getState();
   if (state === 'completed' || state === 'failed') throw new OptimizationNotCancellableError();
   if (state !== 'active') {
@@ -254,9 +272,32 @@ export const cancelOptimization = async (scheduleId: number): Promise<CancelOutc
     }
   }
   // Non-null: a queue exists only when Redis is configured, and then so does the client.
-  await getRedis()!.set(cancelKeyFor(job), '1', 'EX', CANCEL_FLAG_TTL_SECONDS);
+  try {
+    await getRedis()!.set(cancelKeyFor(job), '1', 'EX', CANCEL_FLAG_TTL_SECONDS);
+  } catch {
+    throw queueUnavailable();
+  }
   return 'cancelling';
 };
+
+/**
+ * Cancels a schedule's optimization job (#966). Returns null when there is no
+ * job (or no queue), `'removed'` when a job that had not started was dropped,
+ * and `'cancelling'` when a running job was asked to stop; throws
+ * `OptimizationNotCancellableError` (409) for a job that already finished, and
+ * 503 when the queue does not answer.
+ *
+ * A running job is asked, not removed: BullMQ does not remove an active job,
+ * and the solve may be on another replica. The request is a Redis key; the
+ * worker running the job polls it and aborts the run before it persists (see
+ * optimization/cancellation.ts). BullMQ's own `Worker.cancelJob` reaches only
+ * the replica it is called on.
+ *
+ * A waiting job that is picked up between the state read and the removal
+ * makes `remove()` reject the same way; it is then running, and is asked to
+ * stop like any other running job.
+ */
+export const cancelOptimization = (scheduleId: number): Promise<CancelOutcome | null> => withJob(scheduleId, cancelJob);
 
 /** True when someone asked the job to stop. A failed read is "not yet": the next poll asks again. */
 const isCancellationRequested = async (cancelKey: string): Promise<boolean> => {
@@ -289,7 +330,6 @@ const runCancellable = async <T>(job: Job, work: () => Promise<T>): Promise<T> =
     throw err;
   } finally {
     clearInterval(watcher);
-    await getRedis()?.del(cancelKey).catch(() => undefined);
   }
 };
 

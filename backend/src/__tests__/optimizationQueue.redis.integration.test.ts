@@ -17,7 +17,8 @@
 process.env.REDIS_ENABLED = 'true';
 
 // The solve, stood in for: it runs until the cancellation signal it runs
-// under fires (or 20 s pass, which fails the test by finishing "completed").
+// under fires (or 20 s pass, which fails the test by finishing "completed"),
+// and takes a second to stop, as an engine may.
 let mockSolveStarts = 0;
 jest.mock('../services/ScheduleOptimizationOrchestrator', () => ({
   ScheduleOptimizationOrchestrator: jest.fn().mockImplementation(() => ({
@@ -28,7 +29,7 @@ jest.mock('../services/ScheduleOptimizationOrchestrator', () => ({
         const { currentCancellationSignal } = require('../optimization/cancellation');
         currentCancellationSignal()?.addEventListener('abort', () => {
           clearTimeout(timer);
-          reject(new Error('solver stopped'));
+          setTimeout(() => reject(new Error('solver stopped')), 1_000);
         });
       }),
   })),
@@ -108,4 +109,19 @@ describe('cancelling a running optimization on real BullMQ (#966)', () => {
     expect(finished.result).toBeUndefined();
     expect(mockSolveStarts).toBe(1);
   }, 30_000);
+
+  it('refuses a new run while the cancelled one is stopping, and starts it afterwards (#1223)', async () => {
+    const run = { scheduleId: RUNNING_ID, createdBy: 1 };
+    await enqueueOptimization(run);
+    await waitForState('active');
+    await cancelOptimization(RUNNING_ID);
+
+    await expect(enqueueOptimization(run)).rejects.toMatchObject({ status: 409 });
+
+    await waitForState('cancelled');
+    await expect(enqueueOptimization(run)).resolves.toEqual(expect.any(String));
+    await waitForState('active');
+    await cancelOptimization(RUNNING_ID);
+    await waitForState('cancelled');
+  }, 60_000);
 });
