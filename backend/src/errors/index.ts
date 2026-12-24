@@ -97,6 +97,17 @@ export class AssignmentRuleViolationError extends AppError {
   }
 }
 
+/** 409: a change would put a person on a shift that does not fit them (services/placement.ts). */
+export class PlacementRefusedError extends AppError {
+  constructor(
+    message: string,
+    public readonly userId: number,
+    public readonly violations: readonly object[]
+  ) {
+    super(message, 409, 'PLACEMENT_REFUSED', violations);
+  }
+}
+
 /**
  * 503 — a transient condition outside the request stopped it: a transaction
  * that kept losing lock conflicts, a dependency that could not be reached.

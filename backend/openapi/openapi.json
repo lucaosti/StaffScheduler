@@ -9738,7 +9738,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Already decided, or the plan refers to shifts or people that have since changed."
+            "description": "Already decided, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift."
           }
         },
         "requestBody": {
@@ -10682,6 +10682,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Already decided, an assignment has changed hands, or one of the two people cannot take the other shift."
           }
         },
         "requestBody": {
@@ -11571,6 +11574,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Someone assigned to the shift no longer fits it once it has moved."
           },
           "422": {
             "$ref": "#/components/responses/ReferenceNotFound"

@@ -135,8 +135,8 @@ export class AssignmentValidator {
   }
 
   /** Whether a person may take over a shift: present on its day and holding every skill it requires. */
-  async canTake(userId: number, shiftId: number, executor: SqlExecutor = this.pool): Promise<boolean> {
-    const [rows] = await executor.execute<RowDataPacket[]>(
+  async canTake(userId: number, shiftId: number): Promise<boolean> {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 1
          FROM users u
          JOIN shifts s ON s.id = ?

@@ -21,7 +21,7 @@
  *   - redis_connected / redis_reconnect_attempts_total — the shared Redis
  *     connection's state and its attempts to come back after an outage;
  *   - optimization_withheld_assignments_total — generated assignments the
- *     post-solve compliance check refused, by rule (#963);
+ *     check before persisting refused, by rule (#963);
  *   - approval_escalations_total and approval_escalation_last_run_timestamp_seconds
  *     — steps handed over for being overdue, and proof that the check still runs.
  *
@@ -137,17 +137,17 @@ export function countRedisReconnectAttempt(): void {
 }
 
 /**
- * Generated assignments the post-solve compliance check withheld (#963), by
- * the ComplianceEngine rule they would have broken.
+ * Generated assignments the check before persisting withheld (#963), by the
+ * rule they would have broken (see services/placement.ts).
  *
  * Labelled by rule only — never by schedule, shift or person, which are
- * unbounded. A non-zero rate means an engine or the problem builder disagrees
- * with ComplianceEngine about someone's work, which is a defect to chase, not
- * a normal condition: the counter is how that becomes visible across runs.
+ * unbounded. One now and then is someone booked while the solver ran. A steady
+ * rate means an engine or the problem builder disagrees with the check about
+ * someone's work, which is a defect to chase: the counter makes it visible.
  */
 const withheldAssignments = new client.Counter({
   name: 'optimization_withheld_assignments_total',
-  help: 'Generated assignments withheld by the post-solve compliance check, by rule',
+  help: 'Generated assignments withheld by the check before persisting, by rule',
   labelNames: ['rule'] as const,
   registers: [registry],
 });

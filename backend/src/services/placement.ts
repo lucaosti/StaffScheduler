@@ -1,0 +1,277 @@
+/**
+ * Placing people on shifts: the locks every writer takes first, and the one
+ * check of whether the people it places still fit (#987).
+ *
+ * A check is only sound if nobody can book the same person between its reads
+ * and the commit. So a writer locks its shifts, then the people it places, and
+ * only then reads: under REPEATABLE READ the first plain read fixes what the
+ * transaction sees, and it must include what the previous holder committed.
+ *
+ * Placements are judged together, in time order, each against the work a person
+ * already holds plus the placements accepted before it. Every rule is an upper
+ * bound or a minimum gap, so leaving out the refused ones leaves a legal whole.
+ *
+ * @author Luca Ostinelli
+ */
+
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { DateUtils } from '../utils';
+import { inClause, UNPUBLISHED_SQL } from '../utils/sql';
+import { PlacementRefusedError } from '../errors';
+import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
+import { checkCompliance, type ComplianceViolation } from './ComplianceEngine';
+import { LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
+import { WorkingTimeLimitsService, type WorkingTimeLimits } from './WorkingTimeLimitsService';
+
+export interface Placement {
+  userId: number;
+  shiftId: number;
+}
+
+type Violation =
+  | ComplianceViolation
+  | {
+      code: 'SHIFT_GONE' | 'NOT_ACTIVE' | 'ALREADY_ASSIGNED' | 'SHIFT_FULL' | 'ABSENT' | 'MISSING_SKILL' | 'OVERLAP';
+      message: string;
+    };
+
+export interface Refusal extends Placement {
+  /** The first violation in words, naming the person and the shift. */
+  message: string;
+  violations: Violation[];
+}
+
+interface Context {
+  /** Assignments the change moves, by id: they neither count as work nor take a new seat. */
+  moving?: number[];
+  /**
+   * The placements are a plan for this schedule. Unpublished schedules of the
+   * same department are alternatives to it, so work on them does not count,
+   * except on its chosen predecessor. `replaces`: the plan takes the place of
+   * everything the schedule holds now.
+   */
+  plan?: { scheduleId: number; replaces: boolean };
+}
+
+/** ComplianceEngine's lookback and lookahead around a shift, in days. */
+const WINDOW_DAYS = 14;
+
+const isLive = (status: string): boolean => status === 'pending' || status === 'confirmed';
+
+const keyOf = (p: Placement): string => `${p.shiftId}:${p.userId}`;
+
+const timesOf = (row: RowDataPacket): ShiftTimes => ({
+  date: DateUtils.toDateString(row.date),
+  start_time: row.start_time,
+  end_time: row.end_time,
+});
+
+const append = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
+  map.set(key, [...(map.get(key) ?? []), value]);
+};
+
+export const lockShifts = async (conn: PoolConnection, shiftIds: number[]): Promise<void> => {
+  await conn.execute(`SELECT id FROM shifts WHERE id IN (${inClause(shiftIds)}) ORDER BY id FOR UPDATE`);
+};
+
+/** Locks people in id order, after any shift lock and before any plain read. Returns the active ones. */
+export const lockPersons = async (conn: PoolConnection, userIds: number[]): Promise<number[]> => {
+  const [rows] = await conn.execute<RowDataPacket[]>(
+    `SELECT id FROM users WHERE id IN (${inClause(userIds)}) AND is_active = 1 ORDER BY id FOR UPDATE`
+  );
+  return rows.map((row) => row.id as number);
+};
+
+const readShifts = async (db: Pool | PoolConnection, shiftIds: number[]) => {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT id, date, start_time, end_time, max_staff
+       -- placement: the shifts
+       FROM shifts WHERE id IN (${inClause(shiftIds)})`
+  );
+  return new Map(rows.map((row) => [Number(row.id), { ...timesOf(row), maxStaff: Number(row.max_staff) }]));
+};
+
+/** The active people among `placements` with what keeps each from their shift, by `keyOf`. */
+const readPeople = async (
+  db: Pool | PoolConnection,
+  placements: Placement[],
+  shifts: Map<number, ShiftTimes>
+): Promise<Map<string, RowDataPacket>> => {
+  const byShift = new Map<number, number[]>();
+  for (const p of placements) append(byShift, p.shiftId, p.userId);
+  const people = new Map<string, RowDataPacket>();
+  for (const [shiftId, userIds] of byShift) {
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name,
+              EXISTS (SELECT 1 FROM user_unavailability un
+                       WHERE un.user_id = u.id AND ? BETWEEN un.start_date AND un.end_date) AS absent,
+              ${LACKS_REQUIRED_SKILL_SQL} AS unskilled
+         FROM users u
+        WHERE u.is_active = 1 AND u.id IN (${inClause(userIds)})`,
+      [shifts.get(shiftId)!.date, shiftId]
+    );
+    for (const row of rows) people.set(keyOf({ shiftId, userId: Number(row.id) }), row);
+  }
+  return people;
+};
+
+/** Who is already on each shift, whatever the status, apart from what the change moves or replaces. */
+const readSeats = async (
+  db: Pool | PoolConnection,
+  shiftIds: number[],
+  { moving = [], plan }: Context
+): Promise<Map<number, RowDataPacket[]>> => {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT id, shift_id, user_id, status
+       -- placement: the seats taken
+       FROM shift_assignments WHERE shift_id IN (${inClause(shiftIds)})`
+  );
+  const seats = new Map<number, RowDataPacket[]>();
+  for (const row of rows) {
+    // A replanned schedule keeps what was worked; the plan may name it again.
+    const replaced = plan?.replaces && (isLive(row.status) || row.status === 'completed');
+    if (!replaced && !moving.includes(row.id)) append(seats, Number(row.shift_id), row);
+  }
+  return seats;
+};
+
+/** Every live assignment of `userIds` close enough to `shifts` to matter, by person. */
+const readWork = async (
+  db: Pool | PoolConnection,
+  userIds: number[],
+  shifts: ShiftTimes[],
+  { moving = [], plan }: Context
+): Promise<Map<number, ShiftTimes[]>> => {
+  const dates = shifts.map((s) => s.date).sort();
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT sa.user_id, s.date, s.start_time, s.end_time
+       -- placement: the work people hold
+       FROM shift_assignments sa
+       JOIN shifts s ON s.id = sa.shift_id
+       JOIN schedules sc ON sc.id = s.schedule_id
+       LEFT JOIN schedules plan ON plan.id = ?
+      WHERE sa.user_id IN (${inClause(userIds)})
+        AND sa.status IN ('pending', 'confirmed')
+        AND s.date BETWEEN DATE_SUB(?, INTERVAL ${WINDOW_DAYS} DAY) AND DATE_ADD(?, INTERVAL ${WINDOW_DAYS} DAY)
+        ${moving.length > 0 ? `AND sa.id NOT IN (${inClause(moving)})` : ''}
+        AND sc.id <> ?
+        AND NOT (plan.id IS NOT NULL
+                 AND sc.department_id = plan.department_id
+                 AND sc.id <> plan.id
+                 AND NOT (sc.id <=> plan.previous_schedule_id)
+                 AND ${UNPUBLISHED_SQL})`,
+    [plan?.scheduleId ?? 0, dates[0], dates[dates.length - 1], plan?.replaces ? plan.scheduleId : 0]
+  );
+  const work = new Map<number, ShiftTimes[]>();
+  for (const row of rows) append(work, Number(row.user_id), timesOf(row));
+  return work;
+};
+
+/** Each person's limits on the dates they are placed, resolved as for a manual assignment. */
+const readLimits = async (
+  db: Pool | PoolConnection,
+  placements: Placement[],
+  shifts: Map<number, ShiftTimes>
+): Promise<Map<string, Map<number, WorkingTimeLimits>>> => {
+  const byDate = new Map<string, Set<number>>();
+  for (const p of placements) {
+    const { date } = shifts.get(p.shiftId)!;
+    byDate.set(date, (byDate.get(date) ?? new Set()).add(p.userId));
+  }
+  const resolver = new WorkingTimeLimitsService(db);
+  const limits = new Map<string, Map<number, WorkingTimeLimits>>();
+  for (const [date, userIds] of byDate) limits.set(date, (await resolver.resolve([...userIds], date, date)).limits);
+  return limits;
+};
+
+const overlap = (a: ShiftTimes, b: ShiftTimes): boolean => {
+  const [aStart, aEnd] = shiftBoundsMs(a);
+  const [bStart, bEnd] = shiftBoundsMs(b);
+  return aStart < bEnd && aEnd > bStart;
+};
+
+const describeShift = (shift: ShiftTimes): string =>
+  `${shift.date} ${shift.start_time.slice(0, 5)}-${shift.end_time.slice(0, 5)}`;
+
+/** The placements that no longer fit, and why. */
+export const findUnplaceable = async (
+  db: Pool | PoolConnection,
+  placements: Placement[],
+  context: Context = {}
+): Promise<Refusal[]> => {
+  if (placements.length === 0) return [];
+  const shifts = await readShifts(db, [...new Set(placements.map((p) => p.shiftId))]);
+  const refused: Refusal[] = placements
+    .filter((p) => !shifts.has(p.shiftId))
+    .map((p): Refusal => {
+      const message = `Shift ${p.shiftId} no longer exists`;
+      return { ...p, message, violations: [{ code: 'SHIFT_GONE', message }] };
+    });
+
+  const candidates = placements
+    .filter((p) => shifts.has(p.shiftId))
+    .map((p) => ({ ...p, shift: shifts.get(p.shiftId)! }))
+    .sort(
+      (a, b) =>
+        a.shift.date.localeCompare(b.shift.date) ||
+        a.shift.start_time.localeCompare(b.shift.start_time) ||
+        a.shiftId - b.shiftId ||
+        a.userId - b.userId
+    );
+  if (candidates.length === 0) return refused;
+
+  const people = await readPeople(db, candidates, shifts);
+  const seats = await readSeats(db, [...shifts.keys()], context);
+  const work = await readWork(db, [...new Set(candidates.map((c) => c.userId))], [...shifts.values()], context);
+  const limits = await readLimits(db, candidates, shifts);
+  const addsSeats = !context.moving;
+  const accepted = new Map<number, number>();
+
+  const violationsOf = ({ userId, shiftId, shift }: (typeof candidates)[number]): Violation[] => {
+    const person = people.get(keyOf({ userId, shiftId }));
+    if (!person) return [{ code: 'NOT_ACTIVE', message: 'the account is not active' }];
+    const taken = seats.get(shiftId) ?? [];
+    const own = taken.find((row) => row.user_id === userId);
+    if (own) return [{ code: 'ALREADY_ASSIGNED', message: `there is already a ${own.status} assignment for them on it` }];
+    const live = taken.filter((row) => isLive(row.status)).length + (accepted.get(shiftId) ?? 0);
+    if (addsSeats && live >= shift.maxStaff) return [{ code: 'SHIFT_FULL', message: 'it is already at maximum capacity' }];
+    if (person.absent) return [{ code: 'ABSENT', message: 'they are absent that day' }];
+    if (person.unskilled) {
+      return [{ code: 'MISSING_SKILL', message: 'they lack a required skill, or hold it at too low a level' }];
+    }
+    const held = work.get(userId) ?? [];
+    const clash = held.find((other) => overlap(shift, other));
+    if (clash) return [{ code: 'OVERLAP', message: `it overlaps their shift on ${describeShift(clash)}` }];
+    return checkCompliance({
+      candidate: { date: shift.date, startTime: shift.start_time, endTime: shift.end_time },
+      existing: held
+        .filter((other) => Math.abs(dateToMs(other.date) - dateToMs(shift.date)) <= WINDOW_DAYS * DAY_MS)
+        .map((other, id) => ({ id, date: other.date, startTime: other.start_time, endTime: other.end_time })),
+      policy: limits.get(shift.date)!.get(userId)!,
+    }).violations;
+  };
+
+  for (const candidate of candidates) {
+    const { userId, shiftId, shift } = candidate;
+    const violations = violationsOf(candidate);
+    if (violations.length > 0) {
+      const who = people.get(keyOf(candidate))?.name ?? `User ${userId}`;
+      const message = `${who} cannot take the shift on ${describeShift(shift)}: ${violations[0].message}`;
+      refused.push({ userId, shiftId, message, violations });
+    } else {
+      append(work, userId, shift);
+      accepted.set(shiftId, (accepted.get(shiftId) ?? 0) + 1);
+    }
+  }
+  return refused;
+};
+
+/** Refuses the whole change, with 409, when any of its placements no longer fits. */
+export const assertPlaceable = async (
+  conn: PoolConnection,
+  placements: Placement[],
+  context: Context = {}
+): Promise<void> => {
+  const [refusal] = await findUnplaceable(conn, placements, context);
+  if (refusal) throw new PlacementRefusedError(refusal.message, refusal.userId, refusal.violations);
+};

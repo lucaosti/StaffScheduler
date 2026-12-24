@@ -2056,6 +2056,16 @@ describe('replanning a published schedule', () => {
 
   it('cancels, rather than deletes, an assignment that a swap refers to', async () => {
     const { scheduleId, shiftId } = await publishedScheduleWithShift();
+    // People of their own: whoever a plan names must be free that day.
+    const makeUser = async (name: string): Promise<number> => {
+      const [r] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Replan', ?, 1)`,
+        [`replan-${name}-${tag()}@example.com`, name]
+      );
+      return r.insertId;
+    };
+    const leaver = await makeUser('leaver');
+    const stayer = await makeUser('stayer');
     const assign = async (person: number): Promise<number> => {
       const [r] = await admin.query<mysql.ResultSetHeader>(
         `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
@@ -2067,10 +2077,10 @@ describe('replanning a published schedule', () => {
       `INSERT INTO shift_swap_requests
          (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
        VALUES (?, ?, ?, ?, 'approved')`,
-      [userId, await assign(userId), delegateeId, await assign(delegateeId)]
+      [leaver, await assign(leaver), stayer, await assign(stayer)]
     );
     const id = await proposal(scheduleId, {
-      assignments: [{ shiftId, userId: delegateeId }],
+      assignments: [{ shiftId, userId: stayer }],
       brokenCommitments: [],
       keptCommitments: 1,
       totalShifts: 1,
@@ -2088,8 +2098,8 @@ describe('replanning a published schedule', () => {
       [shiftId]
     );
     expect(rows).toEqual([
-      { user_id: userId, status: 'cancelled' },
-      { user_id: delegateeId, status: 'confirmed' },
+      { user_id: leaver, status: 'cancelled' },
+      { user_id: stayer, status: 'confirmed' },
     ]);
   });
 

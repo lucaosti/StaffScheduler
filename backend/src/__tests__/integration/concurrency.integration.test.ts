@@ -24,6 +24,8 @@ process.env.NODE_ENV = 'test';
 // Redis is not the subject here; the caches fall back in-process (see
 // api.integration.test.ts for the same choice).
 process.env.REDIS_ENABLED = 'false';
+// Nor is the solver: the quick engine keeps the race the subject.
+process.env.OPTIMIZATION_ENGINE = 'greedy';
 
 import http from 'http';
 import mysql from 'mysql2/promise';
@@ -262,4 +264,190 @@ describe('POST /assignments under concurrency (#829)', () => {
 
     expect(statusesOf(responses)).toEqual(Array(K).fill('201'));
   }, 60_000);
+});
+
+// ── #987: every other writer that places people ──────────────────────────────
+
+/**
+ * The optimizer, a replan, a swap approval and a shift edit all put people on
+ * shifts, and used to do it on what was true when their input was read. Each
+ * must refuse a person who has been booked elsewhere since.
+ */
+describe('placing people without POST /assignments (#987)', () => {
+  let elsewhere: { departmentId: number; scheduleId: number };
+  let adminId: number;
+  /** Days no other test in this file books anyone on. */
+  let day = 100;
+
+  const insert = async (sql: string, params: unknown[]): Promise<number> => {
+    const [res] = await admin.query<mysql.ResultSetHeader>(sql, params);
+    return res.insertId;
+  };
+  const createSchedule = (department: number, status: string): Promise<number> =>
+    insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Placement', CURDATE() + INTERVAL 90 DAY, CURDATE() + INTERVAL 400 DAY, ?, ?, ?)`,
+      [department, status, adminId]
+    );
+  const createShift = (onDay: number, start: string, end: string, schedule = elsewhere): Promise<number> =>
+    insert(
+      `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
+       VALUES (?, ?, CURDATE() + INTERVAL ? DAY, ?, ?, 1, 3, 'open')`,
+      [schedule.scheduleId, schedule.departmentId, onDay, start, end]
+    );
+  const book = (shiftId: number, userId: number): Promise<number> =>
+    insert(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [shiftId, userId]);
+  const shiftsOf = async (userId: number): Promise<number[]> => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT shift_id FROM shift_assignments WHERE user_id = ? AND status IN ('pending', 'confirmed') ORDER BY shift_id`,
+      [userId]
+    );
+    return rows.map((r) => r.shift_id as number);
+  };
+  const post = (path: string, body: object = {}) =>
+    request(server).post(`/api/v1${path}`).set('Cookie', cookie).send(body);
+
+  beforeAll(async () => {
+    const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [ADMIN_EMAIL]);
+    adminId = rows[0].id;
+    const other = await insert(`INSERT INTO departments (name, is_active) VALUES ('Elsewhere', 1)`, []);
+    elsewhere = { departmentId: other, scheduleId: await createSchedule(other, 'published') };
+  });
+
+  beforeEach(() => {
+    day += 10;
+  });
+
+  /** Resolves once a request waits for a person's row. */
+  const personLockWaitedFor = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT 1 FROM performance_schema.data_lock_waits w
+           JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+          WHERE l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = 'users'`,
+        [CTEST_DB]
+      );
+      if (rows.length > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('no request ever waited for the person');
+  };
+
+  it('a generated draft waits for a booking in flight, and withholds the shift it overlaps', async () => {
+    const [person] = await createUsers('optimizer-person', 1);
+    await admin.query('INSERT INTO user_departments (user_id, department_id) VALUES (?, ?)', [person, departmentId]);
+    const draft = { departmentId, scheduleId: await createSchedule(departmentId, 'draft') };
+    await createShift(day, '09:00:00', '17:00:00', draft);
+    const taken = await createShift(day, '12:00:00', '20:00:00');
+
+    const rival = await mysql.createConnection({ ...DB, database: CTEST_DB });
+    try {
+      await rival.beginTransaction();
+      await rival.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [person]);
+      await rival.query(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [taken, person]);
+      // The solve reads its input now, when nobody else can see that booking.
+      const generated = Promise.resolve(post(`/schedules/${draft.scheduleId}/generate`));
+      await personLockWaitedFor();
+      await rival.commit();
+
+      const res = await generated;
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({
+        assignmentsCreated: 0,
+        coveragePercentage: 0,
+        degraded: true,
+        degradedReason: expect.stringContaining('OVERLAP'),
+      });
+      expect(await shiftsOf(person)).toEqual([taken]);
+    } finally {
+      await rival.end();
+    }
+  }, 60_000);
+
+  it('a replan approved days later is refused whole when one of its people has been booked since', async () => {
+    const [booked, free] = await createUsers('replan-person', 2);
+    const live = { departmentId, scheduleId: await createSchedule(departmentId, 'published') };
+    const shift = await createShift(day, '09:00:00', '17:00:00', live);
+    const proposal = await insert(
+      `INSERT INTO schedule_replan_proposals (schedule_id, proposed_by, status, engine, payload)
+       VALUES (?, ?, 'pending', 'greedy', ?)`,
+      [
+        live.scheduleId,
+        adminId,
+        JSON.stringify({
+          assignments: [booked, free].map((userId) => ({ shiftId: shift, userId })),
+          brokenCommitments: [],
+          keptCommitments: 0,
+          totalShifts: 1,
+        }),
+      ]
+    );
+    const taken = await createShift(day, '12:00:00', '20:00:00');
+    const booking = await book(taken, booked);
+    const apply = () => post(`/schedules/${live.scheduleId}/replan-proposals/${proposal}/apply`);
+
+    const refused = await apply();
+    expect([refused.status, refused.body.error?.code]).toEqual([409, 'PLACEMENT_REFUSED']);
+    expect(await shiftsOf(free)).toEqual([]);
+
+    // Still pending, so it applies once the clash is gone.
+    await admin.query('DELETE FROM shift_assignments WHERE id = ?', [booking]);
+    expect((await apply()).status).toBe(200);
+    expect([await shiftsOf(booked), await shiftsOf(free)]).toEqual([[shift], [shift]]);
+  });
+
+  it('a swap approval racing a booking of the same person: exactly one of them goes through', async () => {
+    const swapStep = `SELECT s.workflow_id, s.id, s.step_order FROM approval_steps s
+                        JOIN approval_workflows w ON w.id = s.workflow_id
+                       WHERE w.change_type = 'ShiftSwap.Request' ORDER BY s.step_order DESC LIMIT 1`;
+    for (let round = 0; round < 8; round++) {
+      const [person, colleague] = await createUsers(`swap-person-${round}`, 2);
+      const own = await createShift(day, '09:00:00', '17:00:00');
+      const other = await createShift(day + 2, '09:00:00', '17:00:00');
+      const overlapping = await createShift(day + 2, '12:00:00', '20:00:00');
+      const swap = await insert(
+        `INSERT INTO shift_swap_requests
+           (requester_user_id, requester_assignment_id, target_user_id, target_assignment_id, status)
+         VALUES (?, ?, ?, ?, 'pending')`,
+        [person, await book(own, person), colleague, await book(other, colleague)]
+      );
+      await insert(
+        `INSERT INTO pending_approvals (shift_swap_request_id, workflow_id, step_id, step_order, assigned_to_user_id)
+         SELECT ?, step.workflow_id, step.id, step.step_order, ? FROM (${swapStep}) step`,
+        [swap, adminId]
+      );
+
+      const [approved, assigned] = await Promise.all([
+        post(`/shift-swap/${swap}/approve`),
+        post('/assignments', { shiftId: overlapping, userId: person }),
+      ]);
+
+      const outcome = [approved.status, assigned.status];
+      expect([[200, 409], [409, 201]]).toContainEqual(outcome);
+      expect(await shiftsOf(person)).toEqual(approved.status === 200 ? [other] : [own, overlapping]);
+      expect(await shiftsOf(colleague)).toEqual(approved.status === 200 ? [own] : [other]);
+    }
+  }, 60_000);
+
+  it('a shift is not moved onto another shift of someone assigned to it', async () => {
+    const [person] = await createUsers('moved-person', 1);
+    const shift = await createShift(day, '09:00:00', '12:00:00');
+    await book(shift, person);
+    await book(await createShift(day, '19:00:00', '22:00:00'), person);
+    const edit = (body: object) => request(server).put(`/api/v1/shifts/${shift}`).set('Cookie', cookie).send(body);
+    const hours = async () => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>('SELECT start_time, end_time, notes FROM shifts WHERE id = ?', [shift]);
+      return rows[0];
+    };
+
+    const refused = await edit({ startTime: '18:00', endTime: '21:00', notes: 'late' });
+    expect([refused.status, refused.body.error?.code]).toEqual([409, 'PLACEMENT_REFUSED']);
+    expect(await hours()).toEqual({ start_time: '09:00:00', end_time: '12:00:00', notes: null });
+
+    // The two shifts were already closer than the rest rule allows: an edit
+    // that does not move this one is not the place to raise it.
+    expect((await edit({ startTime: '09:00', notes: 'bring keys' })).status).toBe(200);
+    expect((await edit({ startTime: '08:00', endTime: '11:00' })).status).toBe(200);
+    expect(await hours()).toEqual({ start_time: '08:00:00', end_time: '11:00:00', notes: 'bring keys' });
+  });
 });

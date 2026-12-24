@@ -59,6 +59,7 @@ import { WebhookService } from './WebhookService';
 import { DateUtils } from '../utils';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
+import { lockPersons } from './placement';
 
 /** Filters accepted by the assignment listing, mirrored by the route's query schema. */
 export interface AssignmentFilters {
@@ -189,12 +190,8 @@ export class AssignmentService {
 
         const shift = shiftRows[0];
 
-        const [userRows] = await connection.execute<RowDataPacket[]>(
-          'SELECT id FROM users WHERE id = ? AND is_active = 1 FOR UPDATE',
-          [assignmentData.userId]
-        );
-
-        if (userRows.length === 0) throw new NotFoundError('User not found or inactive');
+        const active = await lockPersons(connection, [assignmentData.userId]);
+        if (active.length === 0) throw new NotFoundError('User not found or inactive');
 
         const [countRows] = await connection.execute<RowDataPacket[]>(
           `SELECT COUNT(*) AS current_assignments

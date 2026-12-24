@@ -7036,7 +7036,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description Already decided, or the plan refers to shifts or people that have since changed. */
+                /** @description Already decided, the plan refers to shifts or people that have since changed, or someone it assigns no longer fits their shift. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7965,6 +7965,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Already decided, an assignment has changed hands, or one of the two people cannot take the other shift. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -8489,6 +8496,13 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description Someone assigned to the shift no longer fits it once it has moved. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 422: components["responses"]["ReferenceNotFound"];
             };
         };

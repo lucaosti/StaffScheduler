@@ -42,8 +42,12 @@ const makePool = () => {
     // The per-schedule generation lock (GET_LOCK / RELEASE_LOCK): granted.
     query: jest.fn().mockResolvedValue([[{ acquired: 1 }], null]),
   };
+  // `conn.execute` sees the writes only: a read inside the transaction is
+  // answered by the same fixtures as one on the pool.
+  const onConnection = (sql: string, params: unknown[]) =>
+    (/^\s*SELECT/.test(sql) ? execute : conn.execute)(sql, params);
   return {
-    pool: { execute, getConnection: jest.fn().mockResolvedValue(conn) } as never,
+    pool: { execute, getConnection: jest.fn().mockResolvedValue({ ...conn, execute: onConnection }) } as never,
     execute,
     conn,
   };
@@ -74,8 +78,11 @@ interface Fixtures {
   rotationPredecessorRow?: Rows;
   /** Answers the rotation walk's per-predecessor-period worked-shifts read. */
   rotationWorked?: Rows;
-  /** The post-solve compliance check's own read of everyone's work. */
+  /** The placement check's own reads: everyone's work, and who is on the shifts already. */
   recheck?: Rows;
+  seats?: Rows;
+  /** The row locks taken before the placement check; nothing reads their answer. */
+  locks?: Rows;
 }
 
 /**
@@ -87,6 +94,7 @@ interface Fixtures {
  * matching on a leading clause rather than the table name.
  */
 const MATCHERS: Array<[keyof Fixtures, string]> = [
+  ['locks', 'FOR UPDATE'],
   ['schedule', 'FROM schedules WHERE id = ?'],
   ['predecessor', 'SELECT id FROM schedules'],
   ['deptOrgUnit', 'SELECT org_unit_id FROM departments'],
@@ -105,7 +113,9 @@ const MATCHERS: Array<[keyof Fixtures, string]> = [
   ['proposal', 'schedule_replan_proposals'],
   ['rotationPredecessorRow', 'FROM schedules AS sc WHERE sc.id = ?'],
   ['rotationWorked', 'rotation streak: shifts worked in this predecessor period'],
-  ['recheck', '-- post-solve compliance check'],
+  ['shifts', '-- placement: the shifts'],
+  ['seats', '-- placement: the seats taken'],
+  ['recheck', '-- placement: the work people hold'],
 ];
 
 const SCHEDULE_ROW = {
@@ -472,14 +482,13 @@ describe('AutoScheduleService.generate', () => {
     ).toBe(false);
   });
 
-  it('persists with one multi-row INSERT and counts only rows actually inserted', async () => {
+  it('persists with one multi-row INSERT, once the shifts and then the people are locked', async () => {
     const { pool, conn, execute } = makePool();
     primeQueries(execute, {
       shifts: [SHIFT_ROW, { ...SHIFT_ROW, id: 11 }],
       employees: [EMPLOYEE_ROW, { ...EMPLOYEE_ROW, id: 2 }],
     });
-    // INSERT IGNORE skipped one row (a duplicate assignment already existed).
-    conn.execute.mockResolvedValue([{ affectedRows: 1 }, null]);
+    conn.execute.mockResolvedValue([{ affectedRows: 2 }, null]);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
@@ -488,10 +497,18 @@ describe('AutoScheduleService.generate', () => {
     const [sql, params] = conn.execute.mock.calls[0] as [string, unknown[]];
     expect(sql).toMatch(/VALUES \(\?, \?, \?, \?\), \(\?, \?, \?, \?\)/);
     expect(params).toHaveLength(8); // 4 bound values per row
+    expect(out.assignmentsCreated).toBe(2);
 
-    // ...and the count reflects rows the database actually inserted, so an
-    // IGNOREd duplicate is not reported as created.
-    expect(out.assignmentsCreated).toBe(1);
+    // A read before the locks would fix a snapshot without what the previous holder committed.
+    const reads = execute.mock.calls.map(([read]) => String(read));
+    const position = (fragment: string) => reads.findIndex((read) => read.includes(fragment));
+    const order = [
+      'FROM shifts WHERE id IN (10,11) ORDER BY id FOR UPDATE',
+      'FROM users WHERE id IN (1,2)',
+      '-- placement: the shifts',
+    ].map(position);
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   /**
@@ -953,15 +970,18 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
     warn.mockRestore();
   });
 
-  it('does not count an assignment the database skipped as a filled seat', async () => {
+  it('withholds an assignment the person has already had cancelled, leaving the seat unfilled', async () => {
     const { pool, conn, execute } = makePool();
-    primeQueries(execute);
-    // The person's cancelled row on the same shift makes INSERT IGNORE skip it.
-    conn.execute.mockResolvedValue([{ affectedRows: 0 }, null]);
+    primeQueries(execute, { seats: [{ id: 5, shift_id: 10, user_id: 1, status: 'cancelled' }] });
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
     const out = await new AutoScheduleService(pool).generate(1, 7);
 
+    expect(conn.execute).not.toHaveBeenCalled();
+    expect(out.assignmentsCreated).toBe(0);
     expect(out.coveragePercentage).toBe(0);
+    expect(out.degradedReason).toContain('user 1 on shift 10 (ALREADY_ASSIGNED');
+    warn.mockRestore();
   });
 
   it('signals a degraded greedy fallback when CP-SAT is unavailable', async () => {
@@ -1323,7 +1343,7 @@ describe('AutoScheduleService.generate — engine selection and fallback signall
 
     await new AutoScheduleService(pool).generate(1, 7);
 
-    const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes('ComplianceEngine refuses'))!;
+    const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes('do not fit'))!;
     expect(line).toContain('produced 22 assignment(s)');
     expect(line).toContain('; and 2 more');
     warn.mockRestore();
