@@ -119,7 +119,7 @@ describe('<Schedule />', () => {
     mockGetShifts.mockResolvedValue(ok([monthShiftFixture]));
 
     // Wide enough to cover whatever week a test shows: the page loads only
-    // the assignments of schedules overlapping the visible week (#844).
+    // the shifts of schedules overlapping the visible week (#844).
     mockGetSchedules.mockResolvedValue(
       ok([
         {
@@ -258,10 +258,47 @@ describe('<Schedule />', () => {
 
   // #891: the API's `HH:MM:SS` times were printed as-is ("07:00:00 - 15:00:00").
   it('shows shift times without seconds in the week view', async () => {
-    mockGetShifts.mockResolvedValue(ok([{ ...monthShiftFixture, startTime: '07:00:00', endTime: '15:00:00' }]));
     render(<Schedule />);
-    expect(await screen.findByText('07:00 - 15:00')).toBeInTheDocument();
-    expect(screen.queryByText(/07:00:00/)).not.toBeInTheDocument();
+    expect(await screen.findByText('08:00 - 16:00')).toBeInTheDocument();
+    expect(screen.queryByText(/08:00:00/)).not.toBeInTheDocument();
+  });
+
+  // #946: every shift there is was a row of every week.
+  it("lists only the week's shifts, with a night shift that runs into it on the first day", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-05T12:00:00.000Z')); // Wednesday, midday UTC
+    const schedule = scheduleWithAssignment(1, '2026-08-06');
+    const [shift] = schedule.shifts;
+    mockGetScheduleWithShifts.mockResolvedValue(
+      ok({
+        ...schedule,
+        shifts: [
+          { ...shift, id: 1, date: '2026-08-01', startTime: '22:00:00', endTime: '06:00:00' }, // Saturday night
+          { ...shift, id: 2, date: '2026-08-01' }, // Saturday, over before the week starts
+          shift,
+          { ...shift, id: 3, date: '2026-09-25' },
+        ],
+      })
+    );
+
+    render(<Schedule />);
+
+    await screen.findByText('2026-08-06');
+    const [, ...rows] = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    const [night, sunday] = within(rows[0]).getAllByRole('cell');
+    expect(night).toHaveTextContent('2026-08-01');
+    expect(night).toHaveTextContent('22:00 - 06:00');
+    expect(sunday).toHaveTextContent('Grace Hopper');
+    expect(within(rows[0]).getAllByText('Grace Hopper')).toHaveLength(1);
+    expect(screen.queryByText(/assign staff/i)).not.toBeInTheDocument();
+  });
+
+  it('says so when the week could not be loaded, instead of showing it as empty', async () => {
+    mockGetScheduleWithShifts.mockRejectedValue(new Error('unreachable'));
+    render(<Schedule />);
+    expect(await screen.findByText('unreachable')).toBeInTheDocument();
+    expect(screen.queryByText(/no shifts to display/i)).not.toBeInTheDocument();
   });
 
   const findChevron = (className: string): HTMLElement => {
