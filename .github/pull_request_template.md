@@ -45,10 +45,7 @@
   is in .github/CONTRIBUTING.md ("The local gate").
 -->
 
-- [ ] Backend: `npm run lint && npm run typecheck && npm run deadcode && npm run deadcode:cycles && npm run build && REQUIRE_ORTOOLS=1 npm run test:coverage`
-- [ ] Frontend: `npm run lint && npx tsc --noEmit && npm run deadcode && npm run test:coverage && npm run build`
-- [ ] Suites pass off UTC (`TZ=America/Los_Angeles npx jest`, `TZ=Pacific/Auckland npx jest`)
-- [ ] `cd frontend && npm run test:e2e` (against `./scripts/demo.sh up`)
+- [ ] `./scripts/verify-in-docker.sh` passes
 - [ ] Manual smoke test of the affected flow(s)
 
 ## Documentation
