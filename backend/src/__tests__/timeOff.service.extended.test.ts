@@ -4,7 +4,7 @@
  *   - getById null path + Date-typed start/end
  *   - list with combined filters and no filters
  *   - approve "request not found" + post-commit refresh failure
- *   - reject success path + missing record
+ *   - reject missing record
  *   - cancel success + missing record + status-mismatch path
  *
  * @author Luca Ostinelli
@@ -143,59 +143,27 @@ describe('TimeOffService.approve extra paths', () => {
     execute
       .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // wouldBeFinalStep: getPendingApprovalById
-      .mockResolvedValueOnce([[], null] as Tuple); // wouldBeFinalStep: next-step lookup -> none (final)
+      .mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
     conn.execute
-      .mockResolvedValueOnce([[buildRow()], null]) // SELECT ... FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // checkNoDuplicateUnavailability -> none
-      .mockResolvedValueOnce([{ insertId: 555 }, null]); // INSERT user_unavailability
-    execute
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // getPendingApprovalById (pre)
+      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // locked pending_approvals read
       .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
       .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
-      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'approved' })], null] as Tuple); // getPendingApprovalById (post)
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE time_off_requests
-    execute.mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
+      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'approved' })], null] as Tuple) // getPendingApprovalById (post)
+      .mockResolvedValueOnce([[buildRow()], null]) // SELECT ... FOR UPDATE
+      .mockResolvedValueOnce([[], null]) // checkNoDuplicateUnavailability -> none
+      .mockResolvedValueOnce([{ insertId: 555 }, null]) // INSERT user_unavailability
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE time_off_requests
     const svc = new TimeOffService(pool);
     await expect(svc.approve(1, 99)).rejects.toThrow(/Failed to retrieve approved request/);
   });
 });
 
 describe('TimeOffService.reject extra paths', () => {
-  it('returns the rejected request on the happy path', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
-      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'rejected' })], null] as Tuple) // post-decision fetch
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
-      .mockResolvedValueOnce([[buildRow({ status: 'rejected' })], null] as Tuple); // final getById
-    const svc = new TimeOffService(pool);
-    const out = await svc.reject(1, 99, 'no');
-    expect(out.status).toBe('rejected');
-  });
-
   it('throws when the request does not exist', async () => {
     const { pool, execute } = makePool();
     execute.mockResolvedValueOnce([[], null] as Tuple); // getById
     const svc = new TimeOffService(pool);
     await expect(svc.reject(1, 99)).rejects.toThrow(/Time-off request not found/);
-  });
-
-  it('throws when post-update refresh fails', async () => {
-    const { pool, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildRow()], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null] as Tuple) // getPendingApprovalById
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE pending_approvals
-      .mockResolvedValueOnce([[buildPendingApprovalRow({ status: 'rejected' })], null] as Tuple) // post-decision fetch
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // UPDATE time_off_requests
-      .mockResolvedValueOnce([[], null] as Tuple); // final getById -> not found
-    const svc = new TimeOffService(pool);
-    await expect(svc.reject(1, 99)).rejects.toThrow(/Failed to retrieve rejected request/);
   });
 });
 

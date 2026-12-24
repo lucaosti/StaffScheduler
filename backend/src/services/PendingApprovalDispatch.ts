@@ -31,6 +31,8 @@ export async function dispatchPendingApprovalDecision(
   const engine = new ApprovalDecisionService(pool);
   const pa = await engine.getPendingApprovalById(id);
   if (!pa) throw new NotFoundError('Pending approval not found');
+  // The entity services decide the request's open step, which may be a later one than this.
+  if (pa.status !== 'pending') throw new ConflictError(`Pending approval is already ${pa.status}`);
 
   if (pa.timeOffRequestId !== null) {
     const svc = new TimeOffService(pool);

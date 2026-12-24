@@ -20,7 +20,7 @@ type Tuple = [unknown, unknown];
 const makePool = () => {
   const execute = jest.fn();
   const fakeConn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -456,7 +456,7 @@ describe('PolicyExceptionService extended', () => {
     jest
       .spyOn(policyExceptionInternalsOf(service).decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        const ctx = await (args[4] as () => Promise<{ policyOwnerId: number }>)();
+        const ctx = await (args[5] as () => Promise<{ policyOwnerId: number }>)();
         expect(ctx.policyOwnerId).toBe(8); // decisions are scoped to the policy's owner
         return result as never;
       });
@@ -556,7 +556,7 @@ describe('PolicyExceptionService extended', () => {
     const svc = new PolicyExceptionService(pool);
     spyDecide(svc, { isFinalStep: true });
 
-    await expect(svc.approve(1, 8)).rejects.toThrow(/Cannot approve exception in status 'pending'/);
+    await expect(svc.approve(1, 8)).rejects.toThrow(/Cannot approve an exception that is no longer pending/);
   });
 
   it('approve flow updates and notifies requester', async () => {
@@ -606,7 +606,7 @@ describe('PolicyExceptionService extended', () => {
     const svc = new PolicyExceptionService(pool);
     spyDecide(svc, undefined);
 
-    await expect(svc.reject(1, 8)).rejects.toThrow(/Cannot reject exception in status 'pending'/);
+    await expect(svc.reject(1, 8)).rejects.toThrow(/Cannot reject an exception that is no longer pending/);
   });
 
   it('reject flow updates and notifies', async () => {

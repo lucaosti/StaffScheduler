@@ -1,6 +1,7 @@
 /**
- * What an approval step's "approve the owner's own request" setting does, for
- * every request type, against a real MySQL server.
+ * Approval workflows against a real MySQL server: what "approve the owner's own
+ * request" does for every request type, and that a decision, its effect and the
+ * next step happen together or not at all.
  *
  * Run with: npm run test:integration
  *
@@ -22,6 +23,8 @@ let services: {
   loans: import('../../services/EmployeeLoanService').EmployeeLoanService;
   exceptions: import('../../services/PolicyExceptionService').PolicyExceptionService;
   swaps: import('../../services/ShiftSwapService').ShiftSwapService;
+  decisions: import('../../services/ApprovalDecisionService').ApprovalDecisionService;
+  decide: (id: number, userId: number, decision: 'approved' | 'rejected') => Promise<unknown>;
 };
 
 /** Manages both units and owns the policy, so every first step resolves to them. */
@@ -98,12 +101,16 @@ beforeAll(async () => {
   const { EmployeeLoanService } = require('../../services/EmployeeLoanService');
   const { PolicyExceptionService } = require('../../services/PolicyExceptionService');
   const { ShiftSwapService } = require('../../services/ShiftSwapService');
+  const { ApprovalDecisionService } = require('../../services/ApprovalDecisionService');
+  const { dispatchPendingApprovalDecision } = require('../../services/PendingApprovalDispatch');
   const pool = database.getPool();
   services = {
     timeOff: new TimeOffService(pool),
     loans: new EmployeeLoanService(pool),
     exceptions: new PolicyExceptionService(pool),
     swaps: new ShiftSwapService(pool),
+    decisions: new ApprovalDecisionService(pool),
+    decide: (id, userId, decision) => dispatchPendingApprovalDecision(pool, id, userId, decision, null),
   };
   closeAppPool = () => database.close();
 }, 90_000);
@@ -166,6 +173,31 @@ const setAutoApprove = (changeType: string, enabled: boolean) =>
     [enabled, changeType]
   );
 
+/** Gives time off these approvers, one step each; null is a step nobody can decide. */
+const setApprovers = async (...approvers: Array<number | null>): Promise<void> => {
+  await admin.query('DELETE FROM pending_approvals'); // earlier requests still reference the steps
+  await admin.query(
+    `DELETE s FROM approval_steps s JOIN approval_workflows w ON w.id = s.workflow_id
+      WHERE w.change_type = 'TimeOff.Request'`
+  );
+  for (const [index, approver] of approvers.entries()) {
+    await admin.query(
+      `INSERT INTO approval_steps (workflow_id, step_order, approver_scope, approver_user_id, auto_approve_for_owner)
+       SELECT id, ?, 'company_user', ?, 1 FROM approval_workflows WHERE change_type = 'TimeOff.Request'`,
+      [index + 1, approver]
+    );
+  }
+};
+
+/** Every step opened for a request, oldest first. */
+const stepsOf = async (requestId: number) => {
+  const [rows] = await admin.query<mysql.RowDataPacket[]>(
+    'SELECT id, status, assigned_to_user_id AS assignee FROM pending_approvals WHERE time_off_request_id = ? ORDER BY id',
+    [requestId]
+  );
+  return rows;
+};
+
 describe('auto_approve_for_owner', () => {
   it.each(requestTypes)('%s: on, the owner\'s own request is approved at once', async (changeType, file) => {
     await setAutoApprove(changeType, true);
@@ -185,24 +217,6 @@ describe('auto_approve_for_owner', () => {
   });
 
   describe('with a second step', () => {
-    const setApprovers = async (first: number, second: number): Promise<void> => {
-      await admin.query(
-        `DELETE s FROM approval_steps s JOIN approval_workflows w ON w.id = s.workflow_id
-          WHERE w.change_type = 'TimeOff.Request'`
-      );
-      await admin.query(
-        `INSERT INTO approval_steps (workflow_id, step_order, approver_scope, approver_user_id, auto_approve_for_owner)
-         SELECT w.id, o.step_order, 'company_user', o.approver, 1
-           FROM approval_workflows w
-           JOIN (SELECT 1 AS step_order, ? AS approver UNION ALL SELECT 2, ?) o
-          WHERE w.change_type = 'TimeOff.Request'`,
-        [first, second]
-      );
-    };
-
-    // Earlier requests still reference the steps this replaces.
-    beforeEach(() => admin.query('DELETE FROM pending_approvals'));
-
     it('still waits for the other approver after the owner\'s step', async () => {
       await setApprovers(manager, colleague);
       const request = await fileTimeOff();
@@ -216,5 +230,83 @@ describe('auto_approve_for_owner', () => {
       expect(request.status).toBe('pending');
       expect((await services.timeOff.approve(request.id, colleague)).status).toBe('approved');
     });
+  });
+});
+
+describe('a decision', () => {
+  it('is refused when nobody can decide the next step, and leaves the step open', async () => {
+    await setApprovers(colleague, null);
+    const request = await fileTimeOff();
+    await expect(services.timeOff.approve(request.id, colleague)).rejects.toThrow(/next step/);
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: colleague })]);
+  });
+
+  it('reaches the requester\'s unit manager in a later step', async () => {
+    await setApprovers(colleague, null);
+    await admin.query(`UPDATE approval_steps SET approver_scope = 'unit_manager' WHERE approver_user_id IS NULL AND step_order = 2`);
+    const date = nextDate();
+    const request = await services.timeOff.create({ userId: colleague, startDate: date, endDate: date });
+    expect((await stepsOf(request.id)).map((step) => step.assignee)).toEqual([colleague, manager]);
+  });
+
+  it('is taken back when the request cannot be applied', async () => {
+    await setApprovers(colleague);
+    const date = nextDate();
+    const [first, second] = [await fileTimeOff(date), await fileTimeOff(date)];
+    await services.timeOff.approve(first.id, colleague);
+    await expect(services.timeOff.approve(second.id, colleague)).rejects.toThrow(/already has unavailability/);
+    expect(await stepsOf(second.id)).toEqual([expect.objectContaining({ status: 'pending' })]);
+  });
+
+  it('counts once when two people decide at the same time', async () => {
+    await setApprovers(colleague);
+    const request = await fileTimeOff();
+    await admin.query('UPDATE pending_approvals SET open_to_structure = 1, assigned_to_org_unit_id = ?', [unit]);
+
+    const outcomes = await Promise.allSettled([
+      services.timeOff.approve(request.id, colleague),
+      services.timeOff.reject(request.id, manager),
+    ]);
+
+    expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const winner = outcomes[0].status === 'fulfilled' ? 'approved' : 'rejected';
+    expect((await services.timeOff.getById(request.id))?.status).toBe(winner);
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: winner })]);
+  });
+
+  it('on a step already decided does not decide the next one', async () => {
+    await setApprovers(colleague, colleague);
+    const request = await fileTimeOff();
+    const [first] = await stepsOf(request.id);
+    await services.decide(first.id, colleague, 'approved');
+    await expect(services.decide(first.id, colleague, 'approved')).rejects.toThrow(/already approved/);
+    expect((await stepsOf(request.id)).map((step) => step.status)).toEqual(['approved', 'pending']);
+  });
+});
+
+describe('escalation', () => {
+  /** Files a request whose only step has been waiting on `approver` for two days. */
+  const fileOverdue = async (approver: number) => {
+    await setApprovers(approver);
+    await admin.query('UPDATE approval_steps SET escalate_after_hours = 1, auto_approve_for_owner = 0');
+    const request = await fileTimeOff();
+    await admin.query('UPDATE pending_approvals SET created_at = NOW() - INTERVAL 2 DAY');
+    return request;
+  };
+
+  it('hands an overdue step on once, however many runs overlap', async () => {
+    const request = await fileOverdue(colleague);
+    const runs = await Promise.all([services.decisions.processEscalations(), services.decisions.processEscalations()]);
+    expect(runs[0].escalated + runs[1].escalated).toBe(1);
+    expect(await stepsOf(request.id)).toEqual([
+      expect.objectContaining({ status: 'escalated', assignee: colleague }),
+      expect.objectContaining({ status: 'pending', assignee: manager }),
+    ]);
+  });
+
+  it('leaves the step with an assignee who has nobody above', async () => {
+    const request = await fileOverdue(manager);
+    await expect(services.decisions.processEscalations()).resolves.toEqual({ escalated: 0, items: [] });
+    expect(await stepsOf(request.id)).toEqual([expect.objectContaining({ status: 'pending', assignee: manager })]);
   });
 });

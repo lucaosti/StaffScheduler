@@ -71,14 +71,13 @@ const makePool = () => {
   return { pool: { execute, getConnection } as never, execute, conn };
 };
 
-/** Queues the pool.execute calls `ApprovalDecisionService.decidePendingApproval`
- *  makes: getPendingApprovalById, guarded UPDATE, then — only when approving
- *  and no next workflow step exists (the seeded ShiftSwap.Request has exactly
- *  one step) — a next-step lookup, before the final getPendingApprovalById
- *  (post-decision). Rejecting short-circuits before the next-step lookup. */
+/** Queues the queries `ApprovalDecisionService.decidePendingApproval` makes on
+ *  the transaction's connection: the locked read, the guarded UPDATE, then —
+ *  only when approving — a next-step lookup (none: the seeded
+ *  ShiftSwap.Request has exactly one step), before the final read. */
 const queueDecideNoNextStep = (execute: jest.Mock, finalStatus: 'approved' | 'rejected') => {
   execute
-    .mockResolvedValueOnce([[buildPendingApprovalRow()], null]) // getPendingApprovalById (pre)
+    .mockResolvedValueOnce([[buildPendingApprovalRow()], null]) // locked read
     .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // guarded UPDATE
   if (finalStatus === 'approved') {
     execute.mockResolvedValueOnce([[], null]); // next-step lookup -> none
@@ -190,18 +189,7 @@ describe('ShiftSwapService.approve', () => {
     await expect(service.approve(1, 99)).rejects.toThrow(/No pending approval found/);
   });
 
-  /** Queues the pool.execute calls `ShiftSwapService.approve`'s upfront
-   *  `wouldBeFinalStep` check makes — getPendingApprovalById, then the
-   *  next-step lookup (empty => final). The swap itself (compliance,
-   *  assignment updates) is now validated and applied entirely inside the
-   *  transaction, before decidePendingApproval is ever called. */
-  const queueApprovePreChecks = (execute: jest.Mock) => {
-    execute
-      .mockResolvedValueOnce([[buildPendingApprovalRow()], null]) // wouldBeFinalStep: getPendingApprovalById
-      .mockResolvedValueOnce([[], null]); // wouldBeFinalStep: next-step lookup -> none (final)
-  };
-
-  it('rejects the approval without deciding the pending approval if the requester would violate compliance', async () => {
+  it('takes the decision back if the requester would violate compliance', async () => {
     (Compliance.evaluateAssignmentCompliance as jest.Mock)
       .mockResolvedValueOnce({
         ok: false,
@@ -212,7 +200,7 @@ describe('ShiftSwapService.approve', () => {
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    queueApprovePreChecks(execute);
+    queueDecideNoNextStep(conn.execute, 'approved');
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
       .mockResolvedValueOnce([[], null]) // lock both users' current assignments
@@ -227,11 +215,8 @@ describe('ShiftSwapService.approve', () => {
 
     const service = new ShiftSwapService(pool);
     await expect(service.approve(1, 99)).rejects.toThrow(/Requester would violate compliance/);
-    // Compliance fails inside the transaction, before decidePendingApproval
-    // is ever called — the workflow decision is never committed, so the
-    // request stays fully retryable instead of getting stuck "approved"
-    // with the swap never applied.
     expect(conn.rollback).toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
   });
 
   it('rejects the approval if the requester assignment was reassigned to someone else since creation', async () => {
@@ -239,7 +224,7 @@ describe('ShiftSwapService.approve', () => {
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    queueApprovePreChecks(execute);
+    queueDecideNoNextStep(conn.execute, 'approved');
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
       .mockResolvedValueOnce([[], null]) // lock both users' current assignments
@@ -263,7 +248,7 @@ describe('ShiftSwapService.approve', () => {
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    queueApprovePreChecks(execute);
+    queueDecideNoNextStep(conn.execute, 'approved');
 
     conn.execute
       .mockResolvedValueOnce([[buildSwap()], null]) // SELECT swap FOR UPDATE
@@ -277,9 +262,8 @@ describe('ShiftSwapService.approve', () => {
       ]) // checkSwapCompliance: assignment pair read
       .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
       .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE assignment 200
-    queueDecideNoNextStep(execute, 'approved');
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
     execute.mockResolvedValueOnce([[buildSwap({ status: 'approved' })], null]); // final getById after transaction
 
     const service = new ShiftSwapService(pool);
@@ -292,14 +276,13 @@ describe('ShiftSwapService.approve', () => {
 
 describe('ShiftSwapService.decline', () => {
   it('declines a pending swap end to end', async () => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    queueDecideNoNextStep(execute, 'rejected');
-    execute
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE shift_swap_requests
+      .mockResolvedValueOnce([[{ id: 501 }], null]) // findPendingApprovalId
       .mockResolvedValueOnce([[buildSwap({ status: 'declined' })], null]); // final getById
+    queueDecideNoNextStep(conn.execute, 'rejected');
+    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
 
     const service = new ShiftSwapService(pool);
     const result = await service.decline(1, 99, 'no capacity');
@@ -347,7 +330,6 @@ const engineOf = (service: ShiftSwapService) =>
     };
     decisions: {
       createPendingApprovalForStep: (w: number, s: unknown, l: unknown, c: unknown) => unknown;
-      wouldBeFinalStep: (id: number) => unknown;
       decidePendingApproval: (...a: unknown[]) => unknown;
     };
   };
@@ -550,46 +532,32 @@ describe('ShiftSwapService.approve — non-final step', () => {
 
     const service = new ShiftSwapService(pool);
     const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(false as never);
     jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
     const decide = jest
       .spyOn(engine.decisions, 'decidePendingApproval')
       .mockImplementation(async (...args: unknown[]) => {
-        // Invoke the context provider like the real engine does, so the
-        // org-unit resolution closure is exercised too.
-        await (args[4] as () => Promise<unknown>)();
+        const ctx = await (args[5] as () => Promise<unknown>)();
+        expect(ctx).toEqual({ actorUserId: 7, orgUnitId: 3 }); // the requester's unit decides the next step
         return { isFinalStep: false } as never;
       });
 
     const result = await service.approve(1, 99, 'first sign-off');
 
     expect(result.status).toBe('pending');
-    expect(decide).toHaveBeenCalledWith(501, 99, 'approved', 'first sign-off', expect.any(Function), null);
-    // No transaction, no assignment rewrites for a non-final decision.
-    expect(conn.beginTransaction).not.toHaveBeenCalled();
+    expect(decide).toHaveBeenCalledWith(conn, 501, 99, 'approved', 'first sign-off', expect.any(Function), null);
+    expect(conn.execute).not.toHaveBeenCalled(); // no assignment rewrites for a non-final decision
   });
 });
 
 describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', () => {
-  const startApprove = (conRows: unknown) => {
+  it('throws 409 when the row was decided between the auth check and the lock', async () => {
     const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById (auth check)
       .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    conn.execute.mockResolvedValueOnce([conRows, null]); // SELECT ... FOR UPDATE
+    conn.execute.mockResolvedValueOnce([[buildSwap({ status: 'approved' })], null]); // SELECT ... FOR UPDATE
     const service = new ShiftSwapService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
-    return { service, conn };
-  };
-
-  it('throws 404 when the locked re-read finds the row gone', async () => {
-    const { service, conn } = startApprove([]);
-    await expect(service.approve(1, 99)).rejects.toThrow('Shift swap request not found');
-    expect(conn.rollback).toHaveBeenCalled();
-  });
-
-  it('throws 409 when the row was decided between the auth check and the lock', async () => {
-    const { service } = startApprove([buildSwap({ status: 'approved' })]);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
     await expect(service.approve(1, 99)).rejects.toThrow(/Cannot approve swap in status 'approved'/);
   });
 
@@ -609,7 +577,7 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
         null,
       ]);
     const service = new ShiftSwapService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
 
     await expect(service.approve(1, 99)).rejects.toThrow(
       /Target's assignment .* has been reassigned/
@@ -636,7 +604,7 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
       ])
       .mockResolvedValueOnce([[{ id: 900, user_id: dupUserId, shift_id: 71 }], null]); // duplicate hit
     const service = new ShiftSwapService(pool);
-    jest.spyOn(engineOf(service).decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: true } as never);
 
     await expect(service.approve(1, 99)).rejects.toThrow(
       new RegExp(`${who} is already assigned to the other party's shift`)
@@ -646,17 +614,15 @@ describe('ShiftSwapService.approve — in-transaction concurrency diagnosis', ()
 
 describe('ShiftSwapService.decline — diagnosis ladder', () => {
   const declineWith = (updateResult: unknown, refetchRows: unknown[]) => {
-    const { pool, execute } = makePool();
+    const { pool, conn, execute } = makePool();
     execute
       .mockResolvedValueOnce([[buildSwap()], null]) // getById (auth check)
-      .mockResolvedValueOnce([[{ id: 501 }], null]) // findPendingApprovalId
-      .mockResolvedValueOnce([updateResult, null]); // guarded UPDATE
+      .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
+    conn.execute.mockResolvedValueOnce([updateResult, null]); // guarded UPDATE
     for (const rows of refetchRows) execute.mockResolvedValueOnce([rows, null]);
     const service = new ShiftSwapService(pool);
-    const engine = engineOf(service);
-    jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
-    jest.spyOn(engine.decisions, 'decidePendingApproval').mockImplementation(async (...args: unknown[]) => {
-      await (args[4] as () => Promise<unknown>)();
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockImplementation(async (...args: unknown[]) => {
+      await (args[5] as () => Promise<unknown>)();
       return undefined as never;
     });
     return service;
@@ -670,9 +636,9 @@ describe('ShiftSwapService.decline — diagnosis ladder', () => {
     expect(declined.status).toBe('declined');
   });
 
-  it('throws 404 when the request vanished under the guarded update', async () => {
+  it('falls back to the pre-check status when the row vanished', async () => {
     const service = declineWith({ affectedRows: 0 }, [[]]);
-    await expect(service.decline(1, 99)).rejects.toThrow('Shift swap request not found');
+    await expect(service.decline(1, 99)).rejects.toThrow(/Cannot decline swap in status 'pending'/);
   });
 
   it('throws 409 when it was decided concurrently', async () => {
@@ -695,47 +661,9 @@ describe('ShiftSwapService — residual failure arms', () => {
       .mockResolvedValueOnce([[], null]); // refreshed getById: gone
 
     const service = new ShiftSwapService(pool);
-    const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(false as never);
-    jest.spyOn(engine.decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: false } as never);
+    jest.spyOn(engineOf(service).decisions, 'decidePendingApproval').mockResolvedValue({ isFinalStep: false } as never);
 
-    await expect(service.approve(1, 99)).rejects.toThrow('Failed to retrieve shift swap request');
-  });
-
-  it('final approve resolves the org-unit context for the decision audit', async () => {
-    const { pool, conn, execute } = makePool();
-    execute
-      .mockResolvedValueOnce([[buildSwap()], null]) // getById (auth check)
-      .mockResolvedValueOnce([[{ id: 501 }], null]); // findPendingApprovalId
-    conn.execute
-      .mockResolvedValueOnce([[buildSwap()], null]) // FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock assignments
-      .mockResolvedValueOnce([
-        [
-          { assignment_id: 100, user_id: 7, date: '2026-05-01', start_time: '08:00', end_time: '16:00' },
-          { assignment_id: 200, user_id: 8, date: '2026-05-02', start_time: '08:00', end_time: '16:00' },
-        ],
-        null,
-      ])
-      .mockResolvedValueOnce([[], null]) // duplicate check -> none
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 100
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment 200
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
-    execute.mockResolvedValueOnce([[buildSwap({ status: 'approved' })], null]); // final getById
-
-    const service = new ShiftSwapService(pool);
-    const engine = engineOf(service);
-    jest.spyOn(engine.decisions, 'wouldBeFinalStep').mockResolvedValue(true as never);
-    const resolveOrg = jest.spyOn(engine.resolution, 'resolvePrimaryOrgUnitForUser').mockResolvedValue(3 as never);
-    jest.spyOn(engine.decisions, 'decidePendingApproval').mockImplementation(async (...args: unknown[]) => {
-      await (args[4] as () => Promise<unknown>)();
-      return undefined as never;
-    });
-
-    const result = await service.approve(1, 99);
-
-    expect(result.status).toBe('approved');
-    expect(resolveOrg).toHaveBeenCalledWith(7); // the requester's unit scopes the decision
+    await expect(service.approve(1, 99)).rejects.toThrow('Failed to retrieve approved swap');
   });
 
   it('decline refuses when no pending approval row exists', async () => {

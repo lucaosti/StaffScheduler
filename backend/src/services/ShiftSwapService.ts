@@ -26,7 +26,7 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { usingConnection, withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { evaluateAssignmentCompliance } from './ComplianceEngine';
@@ -341,12 +341,10 @@ export class ShiftSwapService {
   }
 
   /**
-   * Verifies both parties would still be compliant after the swap. Runs
-   * against `this.pool` (no lock held) as an upfront dry run, and again
-   * against a transaction connection with the row locked immediately before
-   * commit — same query either way.
+   * Verifies both parties would still be compliant after the swap, inside the
+   * transaction that applies it.
    */
-  private async checkSwapCompliance(swap: ShiftSwapRequest, conn: PoolConnection | Pool = this.pool): Promise<void> {
+  private async checkSwapCompliance(swap: ShiftSwapRequest, conn: PoolConnection): Promise<void> {
     const [pairRows] = await conn.execute<RowDataPacket[]>(
       `SELECT sa.id AS assignment_id, sa.user_id, sa.shift_id, s.date, s.start_time, s.end_time
          FROM shift_assignments sa
@@ -379,9 +377,7 @@ export class ShiftSwapService {
 
     // shift_assignments has a UNIQUE (shift_id, user_id) constraint. If
     // either party already holds a *different* assignment on the shift
-    // they'd be swapped onto, completing the swap would collide with it —
-    // check this before compliance so it's caught in the same upfront dry
-    // run, not left to fail the UPDATE after the decision already committed.
+    // they'd be swapped onto, completing the swap would collide with it.
     const [dupRows] = await conn.execute<RowDataPacket[]>(
       `SELECT id, user_id, shift_id FROM shift_assignments
         WHERE (shift_id = ? AND user_id = ? AND id != ?)
@@ -446,11 +442,9 @@ export class ShiftSwapService {
     const pendingApprovalId = await this.findPendingApprovalId(id);
     if (pendingApprovalId === null) throw new ConflictError('No pending approval found for this shift swap');
 
-    // A non-final step (an earlier approver in a multi-step workflow) has no
-    // swap side effects to apply yet — just record the decision and let the
-    // next step take over.
-    if (!(await this.decisions.wouldBeFinalStep(pendingApprovalId))) {
-      const decision = await this.decisions.decidePendingApproval(
+    const decision = await withTransaction(this.pool, async (conn) => {
+      const result = await this.decisions.decidePendingApproval(
+        conn,
         pendingApprovalId,
         reviewerId,
         'approved',
@@ -461,31 +455,13 @@ export class ShiftSwapService {
         },
         organizationName
       );
-      const refreshed = await this.getById(id);
-      if (!refreshed) throw new Error('Failed to retrieve shift swap request');
-      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
-        this.approve(id, existingForAuth.requesterUserId, note, organizationName)
-      );
-    }
+      if (!result.isFinalStep) return result;
 
-    // Final step: validate and apply the swap itself *before* deciding the
-    // pending_approvals row. decidePendingApproval commits immediately via
-    // its own connection — deciding first and validating after would leave
-    // the decision permanently "approved" if the swap then failed
-    // compliance (or an ownership/concurrency check), a stuck, unretryable
-    // request (see managerActor.ts's handling of exactly this failure mode).
-    // Doing the real work first means the only way to end up decided-but-
-    // unapplied is the trivial status UPDATE below failing outright.
-    const conn = await this.pool.getConnection();
-    let swap: ShiftSwapRequest;
-    try {
-      await conn.beginTransaction();
       const [rows] = await conn.execute<RowDataPacket[]>(
         `SELECT * FROM shift_swap_requests WHERE id = ? FOR UPDATE`,
         [id]
       );
-      if (rows.length === 0) throw new NotFoundError('Shift swap request not found');
-      swap = mapShiftSwapRequestRow(rows[0]);
+      const swap = mapShiftSwapRequestRow(rows[0]);
       if (swap.status !== 'pending') {
         throw new ConflictError(`Cannot approve swap in status '${swap.status}'`);
       }
@@ -516,35 +492,22 @@ export class ShiftSwapService {
         [swap.requesterUserId, swap.targetAssignmentId]
       );
 
-      await this.decisions.decidePendingApproval(
-        pendingApprovalId,
-        reviewerId,
-        'approved',
-        notes,
-        async () => {
-          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(swap.requesterUserId);
-          return { actorUserId: swap.requesterUserId, orgUnitId: orgUnitId ?? undefined };
-        },
-        organizationName
-      );
-
       await conn.execute(
         `UPDATE shift_swap_requests
             SET status = 'approved', reviewer_id = ?, reviewed_at = CURRENT_TIMESTAMP, review_notes = ?
           WHERE id = ?`,
         [reviewerId, notes, id]
       );
-
-      await conn.commit();
-      logger.info(`Shift swap approved: id=${id} reviewer=${reviewerId}`);
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+      return result;
+    });
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to retrieve approved swap');
+    if (!decision.isFinalStep) {
+      return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
+        this.approve(id, existingForAuth.requesterUserId, note, organizationName)
+      );
+    }
+    logger.info(`Shift swap approved: id=${id} reviewer=${reviewerId}`);
     await this.audit.write({
       actorId: reviewerId,
       action: 'shift_swap.approve',
@@ -584,29 +547,27 @@ export class ShiftSwapService {
     }
     const pendingApprovalId = await this.findPendingApprovalId(id);
     if (pendingApprovalId === null) throw new ConflictError('No pending approval found for this shift swap');
-    await this.decisions.decidePendingApproval(
-      pendingApprovalId,
-      reviewerId,
-      'rejected',
-      notes,
-      async () => {
-        const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.requesterUserId);
-        return { actorUserId: existing.requesterUserId, orgUnitId: orgUnitId ?? undefined };
-      },
-      organizationName
-    );
-
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE shift_swap_requests
-          SET status = 'declined', declined_by = 'manager', reviewer_id = ?, reviewed_at = CURRENT_TIMESTAMP, review_notes = ?
-        WHERE id = ? AND status = 'pending'`,
-      [reviewerId, notes, id]
-    );
-    if (result.affectedRows === 0) {
-      const existing = await this.getById(id);
-      if (!existing) throw new NotFoundError('Shift swap request not found');
-      throw new ConflictError(`Cannot decline swap in status '${existing.status}'`);
-    }
+    await withTransaction(this.pool, async (conn) => {
+      await this.decisions.decidePendingApproval(
+        conn,
+        pendingApprovalId,
+        reviewerId,
+        'rejected',
+        notes,
+        async () => ({ actorUserId: existing.requesterUserId }),
+        organizationName
+      );
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE shift_swap_requests
+            SET status = 'declined', declined_by = 'manager', reviewer_id = ?, reviewed_at = CURRENT_TIMESTAMP, review_notes = ?
+          WHERE id = ? AND status = 'pending'`,
+        [reviewerId, notes, id]
+      );
+      if (result.affectedRows === 0) {
+        const current = await this.getById(id);
+        throw new ConflictError(`Cannot decline swap in status '${current?.status ?? existing.status}'`);
+      }
+    });
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to retrieve declined swap');
     await this.audit.write({

@@ -32,7 +32,7 @@ type Tuple = [unknown, unknown];
 const makePool = () => {
   const execute = jest.fn();
   const conn = {
-    execute: jest.fn(),
+    execute: jest.fn((...args: unknown[]) => execute(...args)), // the pool's queue, unless a test queues its own
     beginTransaction: jest.fn().mockResolvedValue(undefined),
     commit: jest.fn().mockResolvedValue(undefined),
     rollback: jest.fn().mockResolvedValue(undefined),
@@ -408,15 +408,17 @@ describe('ShiftSwapService', () => {
     ...overrides,
   });
 
-  /** Queues the pool.execute calls `approve()` makes before it ever opens a
-   *  transaction: getById, findPendingApprovalId, the upfront
-   *  wouldBeFinalStep check (getPendingApprovalById + next-step lookup). */
-  const queueApprovePreChecks = (execute: jest.Mock) => {
+  /** Queues what `approve()` runs up to the final decision: the two reads
+   *  before the transaction, then decidePendingApproval on its connection. */
+  const queueDecideApproved = (conn: { execute: jest.Mock }, execute: jest.Mock) => {
     execute
       .mockResolvedValueOnce([[swap], null] as Tuple) // getById
-      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple) // findPendingApprovalId
-      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // wouldBeFinalStep: getPendingApprovalById
-      .mockResolvedValueOnce([[], null] as Tuple); // wouldBeFinalStep: next-step lookup -> none (final)
+      .mockResolvedValueOnce([[{ id: 501 }], null] as Tuple); // findPendingApprovalId
+    conn.execute
+      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // locked pending_approvals read
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple) // guarded UPDATE
+      .mockResolvedValueOnce([[], null] as Tuple) // next-step lookup -> none
+      .mockResolvedValueOnce([[pendingApprovalRow({ status: 'approved' })], null] as Tuple); // post-decision fetch
   };
 
   /** Queues the conn.execute calls the transaction makes for the swap-row
@@ -437,35 +439,6 @@ describe('ShiftSwapService', () => {
     if (includeDupCheck) {
       conn.execute.mockResolvedValueOnce([[], null]); // checkSwapCompliance: duplicate-assignment check -> none
     }
-  };
-
-  /** Queues the conn.execute calls the transaction makes up through a
-   *  successful checkSwapCompliance (pair read + duplicate check -> none)
-   *  and the two assignment UPDATEs, plus the pool.execute calls
-   *  ApprovalDecisionService.decidePendingApproval makes once that succeeds:
-   *  getPendingApprovalById(pre) + guarded UPDATE + (approved only)
-   *  next-step lookup + getPendingApprovalById(post). */
-  const queueApproveTransactionAndDecide = (
-    conn: { execute: jest.Mock },
-    execute: jest.Mock,
-    pairRows: unknown[],
-    decision: 'approved' | 'rejected' = 'approved'
-  ) => {
-    conn.execute
-      .mockResolvedValueOnce([[swap], null]) // SELECT swap FOR UPDATE
-      .mockResolvedValueOnce([[], null]) // lock both users' current assignments
-      .mockResolvedValueOnce([pairRows, null]) // checkSwapCompliance: pair read
-      .mockResolvedValueOnce([[], null]) // checkSwapCompliance: duplicate-assignment check -> none
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment (requester)
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE assignment (target)
-    execute
-      .mockResolvedValueOnce([[pendingApprovalRow()], null] as Tuple) // getPendingApprovalById (pre)
-      .mockResolvedValueOnce([{ affectedRows: 1 }, null] as Tuple); // guarded UPDATE
-    if (decision === 'approved') {
-      execute.mockResolvedValueOnce([[], null] as Tuple); // next-step lookup -> none
-    }
-    execute.mockResolvedValueOnce([[pendingApprovalRow({ status: decision })], null] as Tuple); // post-decision fetch
-    conn.execute.mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
   };
 
   it('create rejects when requester assignment missing', async () => {
@@ -563,10 +536,8 @@ describe('ShiftSwapService', () => {
 
   it('approve fails when assignments are gone', async () => {
     const { pool, conn, execute } = makePool();
-    queueApprovePreChecks(execute);
-    // checkSwapCompliance's pair read happens inside the transaction now —
-    // a single row means "gone" is caught there, before any assignment
-    // UPDATE or decidePendingApproval call.
+    queueDecideApproved(conn, execute);
+    // A single row in checkSwapCompliance's pair read means "gone".
     queueTransactionChecksOnly(conn, [
       { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
     ]);
@@ -580,9 +551,7 @@ describe('ShiftSwapService', () => {
       { assignment_id: 10, user_id: 1, date: '2026-05-10', start_time: '08', end_time: '16' },
       { assignment_id: 20, user_id: 2, date: '2026-05-11', start_time: '08', end_time: '16' },
     ];
-    // Both cases are caught inside the transaction, before decidePendingApproval
-    // or any assignment UPDATE is ever reached.
-    queueApprovePreChecks(execute);
+    queueDecideApproved(conn, execute);
     queueTransactionChecksOnly(conn, pair, true);
     (evaluateAssignmentCompliance as jest.Mock).mockResolvedValueOnce({
       ok: false,
@@ -591,7 +560,7 @@ describe('ShiftSwapService', () => {
     const svc = new ShiftSwapService(pool, noopNotifications);
     await expect(svc.approve(1, 9)).rejects.toThrow(/Requester would violate/);
 
-    queueApprovePreChecks(execute);
+    queueDecideApproved(conn, execute);
     queueTransactionChecksOnly(conn, pair, true);
     (evaluateAssignmentCompliance as jest.Mock)
       .mockResolvedValueOnce({ ok: true, violations: [] })
@@ -617,8 +586,12 @@ describe('ShiftSwapService', () => {
         end_time: '16',
       },
     ];
-    queueApprovePreChecks(execute);
-    queueApproveTransactionAndDecide(conn, execute, pair);
+    queueDecideApproved(conn, execute);
+    queueTransactionChecksOnly(conn, pair, true);
+    conn.execute
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment (requester)
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]) // UPDATE assignment (target)
+      .mockResolvedValueOnce([{ affectedRows: 1 }, null]); // UPDATE shift_swap_requests
     (evaluateAssignmentCompliance as jest.Mock)
       .mockResolvedValueOnce({ ok: true, violations: [] }) // requester
       .mockResolvedValueOnce({ ok: true, violations: [] }); // target

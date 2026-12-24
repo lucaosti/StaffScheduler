@@ -23,7 +23,7 @@
  */
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { usingConnection } from '../utils/transaction';
+import { withTransaction } from '../utils/transaction';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
@@ -220,25 +220,11 @@ export class TimeOffService {
   }
 
   /**
-   * Approves a pending request. Authorization is delegated to
-   * `ApprovalDecisionService.decidePendingApproval` (assignee, or any member
-   * of the structure once opened). Only once the workflow is fully resolved
-   * (`isFinalStep`) does this insert the `user_unavailability` row — atomic
-   * with the status flip, in the same transaction.
-   */
-  /**
    * Throws if `userId` already has a `user_unavailability` row for the exact
-   * same range (the table's unique constraint). Called both as an upfront
-   * dry run (before the workflow decision commits) and again with the row
-   * lock held, mirroring the same fix applied to
-   * ShiftSwapService.approve — see that file's `checkSwapCompliance` for the
-   * original bug this pattern fixes: without the dry run, a duplicate-range
-   * request could get its pending_approval committed "approved" and then
-   * fail on the INSERT, leaving it permanently stuck (approved decision,
-   * never-applied side effect, unretryable).
+   * same range (the table's unique constraint).
    */
   private async checkNoDuplicateUnavailability(
-    conn: Pool | PoolConnection,
+    conn: PoolConnection,
     userId: number,
     startDate: string,
     endDate: string
@@ -252,6 +238,13 @@ export class TimeOffService {
     }
   }
 
+  /**
+   * Approves a pending request. Authorization is delegated to
+   * `ApprovalDecisionService.decidePendingApproval` (assignee, or any member
+   * of the structure once opened). Only once the workflow is fully resolved
+   * (`isFinalStep`) does this insert the `user_unavailability` row, in the
+   * same transaction as the decision.
+   */
   async approve(
     id: number,
     reviewerId: number,
@@ -269,85 +262,61 @@ export class TimeOffService {
       throw new ConflictError('No pending approval found for this time-off request');
     }
 
-    // A non-final step has no entity side effects to apply yet — just
-    // record the decision and let the next step take over.
-    if (!(await this.decisions.wouldBeFinalStep(pendingApprovalId))) {
-      const decision = await this.decisions.decidePendingApproval(
+    const decision = await withTransaction(this.pool, async (conn) => {
+      const result = await this.decisions.decidePendingApproval(
+        conn,
         pendingApprovalId,
         reviewerId,
         'approved',
         notes,
-        async () => ({ actorUserId: existing.userId }),
+        async () => {
+          const orgUnitId = await this.resolution.resolvePrimaryOrgUnitForUser(existing.userId);
+          return { actorUserId: existing.userId, orgUnitId: orgUnitId ?? undefined };
+        },
         organizationName
       );
-      const refreshed = await this.getById(id);
-      if (!refreshed) throw new Error('Failed to retrieve time-off request');
+      if (!result.isFinalStep) return result;
+
+      const [rows] = await conn.execute<RowDataPacket[]>(
+        `SELECT * FROM time_off_requests WHERE id = ? FOR UPDATE`,
+        [id]
+      );
+      const current = mapRow(rows[0]);
+      if (current.status !== 'pending') {
+        throw new ConflictError(`Cannot approve request in status '${current.status}'`);
+      }
+      await this.checkNoDuplicateUnavailability(conn, current.userId, current.startDate, current.endDate);
+
+      const [unavailRes] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date, reason)
+         VALUES (?, ?, ?, ?)`,
+        [
+          current.userId,
+          current.startDate,
+          current.endDate,
+          `[time-off-request:${id}] ${current.reason ?? current.type}`,
+        ]
+      );
+      await conn.execute(
+        `UPDATE time_off_requests
+            SET status = 'approved',
+                reviewer_id = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                review_notes = ?,
+                unavailability_id = ?
+          WHERE id = ?`,
+        [reviewerId, notes, unavailRes.insertId, id]
+      );
+      return result;
+    });
+    const refreshed = await this.getById(id);
+    if (!refreshed) throw new Error('Failed to retrieve approved request');
+    if (!decision.isFinalStep) {
       return this.decisions.approveOwnStep(decision.autoApproveNext, refreshed, (note) =>
         this.approve(id, existing.userId, note, organizationName)
       );
     }
-
-    // Final step: validate and apply the unavailability insert *before*
-    // deciding the pending_approvals row. decidePendingApproval commits
-    // immediately via its own connection — deciding first and validating
-    // after would leave the decision permanently "approved" while the
-    // time-off request itself stays "pending" forever if the duplicate
-    // check then failed (see managerActor.ts's handling of exactly this
-    // failure mode for the analogous ShiftSwapService bug).
-    await usingConnection(this.pool, async (conn) => {
-      try {
-        await conn.beginTransaction();
-        const [rows] = await conn.execute<RowDataPacket[]>(
-          `SELECT * FROM time_off_requests WHERE id = ? FOR UPDATE`,
-          [id]
-        );
-        if (rows.length === 0) throw new NotFoundError('Time-off request not found');
-        const current = mapRow(rows[0]);
-        if (current.status !== 'pending') {
-          throw new ConflictError(`Cannot approve request in status '${current.status}'`);
-        }
-        await this.checkNoDuplicateUnavailability(conn, current.userId, current.startDate, current.endDate);
-
-        const [unavailRes] = await conn.execute<ResultSetHeader>(
-          `INSERT INTO user_unavailability (user_id, start_date, end_date, reason)
-           VALUES (?, ?, ?, ?)`,
-          [
-            current.userId,
-            current.startDate,
-            current.endDate,
-            `[time-off-request:${id}] ${current.reason ?? current.type}`,
-          ]
-        );
-
-        await this.decisions.decidePendingApproval(
-          pendingApprovalId,
-          reviewerId,
-          'approved',
-          notes,
-          async () => ({ actorUserId: existing.userId }),
-          organizationName
-        );
-
-        await conn.execute(
-          `UPDATE time_off_requests
-              SET status = 'approved',
-                  reviewer_id = ?,
-                  reviewed_at = CURRENT_TIMESTAMP,
-                  review_notes = ?,
-                  unavailability_id = ?
-            WHERE id = ?`,
-          [reviewerId, notes, unavailRes.insertId, id]
-        );
-
-        await conn.commit();
-        logger.info(`Time-off request approved: id=${id} reviewer=${reviewerId}`);
-      } catch (err) {
-        await conn.rollback();
-        throw err;
-      }
-    });
-    const refreshed = await this.getById(id);
-    if (!refreshed) throw new Error('Failed to retrieve approved request');
+    logger.info(`Time-off request approved: id=${id} reviewer=${reviewerId}`);
     await this.audit.write({
       actorId: reviewerId,
       action: 'time_off.approve',
@@ -383,29 +352,30 @@ export class TimeOffService {
       throw new ConflictError('No pending approval found for this time-off request');
     }
 
-    const decision = await this.decisions.decidePendingApproval(
-      pendingApprovalId,
-      reviewerId,
-      'rejected',
-      notes,
-      async () => ({ actorUserId: existing.userId }),
-      organizationName
-    );
-    void decision;
-
-    const [result] = await this.pool.execute<ResultSetHeader>(
-      `UPDATE time_off_requests
-          SET status = 'rejected',
-              reviewer_id = ?,
-              reviewed_at = CURRENT_TIMESTAMP,
-              review_notes = ?
-        WHERE id = ? AND status = 'pending'`,
-      [reviewerId, notes, id]
-    );
-    if (result.affectedRows === 0) {
-      const current = await this.getById(id);
-      throw new ConflictError(`Cannot reject request in status '${current?.status ?? existing.status}'`);
-    }
+    await withTransaction(this.pool, async (conn) => {
+      await this.decisions.decidePendingApproval(
+        conn,
+        pendingApprovalId,
+        reviewerId,
+        'rejected',
+        notes,
+        async () => ({ actorUserId: existing.userId }),
+        organizationName
+      );
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE time_off_requests
+            SET status = 'rejected',
+                reviewer_id = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                review_notes = ?
+          WHERE id = ? AND status = 'pending'`,
+        [reviewerId, notes, id]
+      );
+      if (result.affectedRows === 0) {
+        const current = await this.getById(id);
+        throw new ConflictError(`Cannot reject request in status '${current?.status ?? existing.status}'`);
+      }
+    });
     logger.info(`Time-off request rejected: id=${id} reviewer=${reviewerId}`);
     const refreshed = await this.getById(id);
     if (!refreshed) throw new Error('Failed to retrieve rejected request');
