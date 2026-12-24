@@ -40,6 +40,7 @@
 
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { usingConnection } from '../utils/transaction';
+import type { AvailableEmployee } from '@staff-scheduler/shared';
 import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
@@ -628,7 +629,7 @@ export class AssignmentService {
     return this.orchestrator.getAssignmentsByDepartment(departmentId, status);
   }
 
-  async getAvailableEmployeesForShift(shiftId: number): Promise<Array<{ userId: number; firstName: string; lastName: string; email: string }>> {
+  async getAvailableEmployeesForShift(shiftId: number): Promise<AvailableEmployee[]> {
     return this.orchestrator.getAvailableEmployeesForShift(shiftId);
   }
 }

@@ -13,7 +13,7 @@
  * @author Luca Ostinelli
  */
 
-import { ApiResponse, ShiftAssignment } from '../types';
+import { ApiResponse, AvailableEmployee, ShiftAssignment } from '../types';
 import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
 
@@ -21,14 +21,6 @@ export type AssignmentFilters = NonNullable<paths['/assignments']['get']['parame
 type CreateAssignmentBody = NonNullable<
   paths['/assignments']['post']['requestBody']
 >['content']['application/json'];
-
-/** Someone the server considers eligible for a shift, with why they are not. */
-export interface AvailableEmployee {
-  id: number;
-  firstName?: string;
-  lastName?: string;
-  email?: string;
-}
 
 /**
  * The planner's listing. Requires `assignment.manage`.

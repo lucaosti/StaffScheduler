@@ -470,6 +470,15 @@ export const scheduleWithShiftsSchema = scheduleSchema.extend({
 });
 export type ScheduleWithShifts = z.infer<typeof scheduleWithShiftsSchema>;
 
+/** A person who can still be put on a shift. */
+export const availableEmployeeSchema = z.object({
+  userId: z.number().int(),
+  firstName: z.string(),
+  lastName: z.string(),
+  email: z.string(),
+});
+export type AvailableEmployee = z.infer<typeof availableEmployeeSchema>;
+
 /** What a generation run did, and how good its schedule is. */
 export const generationResultSchema = z.object({
   scheduleId: z.number().int(),

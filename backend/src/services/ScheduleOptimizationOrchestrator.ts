@@ -331,12 +331,12 @@ export class ScheduleOptimizationOrchestrator {
   async generateOptimizedSchedule(
     scheduleId: number,
     createdBy: number
-  ): Promise<{ success: true } & GenerationResult> {
+  ): Promise<GenerationResult> {
     // Lazy require to avoid a circular dependency at module load.
     const { AutoScheduleService } = require('./AutoScheduleService');
     const auto = new AutoScheduleService(this.pool);
     const result = await auto.generate(scheduleId, createdBy);
     logger.info(`Auto-schedule completed for schedule ${scheduleId}: ${result.assignmentsCreated} assignments`);
-    return { success: true, ...result };
+    return result;
   }
 }

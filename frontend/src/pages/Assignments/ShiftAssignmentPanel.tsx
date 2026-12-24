@@ -114,7 +114,7 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
           <ul className="list-group">
             {(available.data ?? []).map((person) => (
               <li
-                key={person.id}
+                key={person.userId}
                 className="list-group-item d-flex justify-content-between align-items-center"
               >
                 <span>{nameOf(person)}</span>
@@ -122,7 +122,7 @@ const ShiftAssignmentPanel: React.FC<Props> = ({ shiftId, canManage }) => {
                   type="button"
                   className="btn btn-sm btn-outline-primary"
                   onClick={() =>
-                    act(create.mutateAsync({ shiftId, userId: person.id }).then(() => setPicking(false)))
+                    act(create.mutateAsync({ shiftId, userId: person.userId }).then(() => setPicking(false)))
                   }
                   disabled={create.isPending}
                 >

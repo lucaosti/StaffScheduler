@@ -714,7 +714,7 @@ export class ScheduleService {
   async generateOptimizedSchedule(
     scheduleId: number,
     createdBy: number
-  ): Promise<{ success: true } & GenerationResult> {
+  ): Promise<GenerationResult> {
     return this.orchestrator.generateOptimizedSchedule(scheduleId, createdBy);
   }
 }
