@@ -24,6 +24,8 @@
   "auth.twoFactorCodeHelp": "Introduce el código de tu aplicación de autenticación o un código de recuperación.",
   "auth.sendEmailCode": "Enviar código a mi correo",
   "auth.emailCode": "Código de tu correo",
+  "auth.recoveryCode": "Código de recuperación",
+  "auth.useRecoveryCode": "Usar un código de recuperación",
   "auth.continueWithPasskey": "Continuar con clave de acceso",
   "auth.methods.totp": "Aplicación de autenticación",
   "auth.methods.webauthn": "Clave de acceso",

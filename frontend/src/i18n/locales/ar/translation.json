@@ -24,6 +24,8 @@
   "auth.twoFactorCodeHelp": "أدخل الرمز من تطبيق المصادقة الخاص بك، أو رمز استرداد.",
   "auth.sendEmailCode": "أرسل الرمز إلى بريدي الإلكتروني",
   "auth.emailCode": "الرمز الوارد عبر البريد الإلكتروني",
+  "auth.recoveryCode": "رمز الاسترداد",
+  "auth.useRecoveryCode": "استخدام رمز استرداد بدلاً من ذلك",
   "auth.continueWithPasskey": "المتابعة باستخدام مفتاح المرور",
   "auth.methods.totp": "تطبيق المصادقة",
   "auth.methods.webauthn": "مفتاح المرور",
