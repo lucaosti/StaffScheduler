@@ -44,7 +44,7 @@ import { limitOffsetClause } from '../utils/sql';
 import { ShiftAssignment, CreateAssignmentRequest, SqlParam } from '../types';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
-import { evaluateAssignmentCompliance } from './ComplianceEngine';
+import { evaluateAssignmentCompliance, recordComplianceViolations } from './ComplianceEngine';
 import { PolicyValidator } from './PolicyValidator';
 import { AssignmentValidator } from './AssignmentValidator';
 import { AssignmentOrchestrator } from './AssignmentOrchestrator';
@@ -213,6 +213,7 @@ export class AssignmentService {
           endTime: shift.end_time,
         });
         if (!compliance.ok) {
+          await recordComplianceViolations(this.pool, assignmentData.userId, compliance.violations);
           const head = compliance.violations[0];
           const err = new Error(`Compliance violation: ${head.message}`) as Error & {
             code?: string;

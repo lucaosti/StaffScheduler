@@ -385,8 +385,8 @@ export class RbacService {
    * Returns the given org-unit ID plus all descendant org-unit IDs using a
    * single recursive CTE. O(tree depth) in DB round-trips (one query total).
    */
-  async getDescendantOrgUnitIds(rootId: number): Promise<number[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async getDescendantOrgUnitIds(rootId: number, db: Pool | PoolConnection = this.pool): Promise<number[]> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `WITH RECURSIVE subtree (id) AS (
          SELECT id FROM org_units WHERE id = ?
          UNION ALL
@@ -493,8 +493,8 @@ export class RbacService {
    * codes and grants are read in one query each, and each distinct subtree is
    * expanded once.
    */
-  async getActiveDelegations(userId: number): Promise<ActiveDelegation[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(
+  async getActiveDelegations(userId: number, db: Pool | PoolConnection = this.pool): Promise<ActiveDelegation[]> {
+    const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT d.delegator_id, d.permission_codes, d.scope_org_unit_id
          FROM delegations d
         WHERE d.delegatee_id = ? AND d.is_active = TRUE
@@ -505,7 +505,7 @@ export class RbacService {
 
     const delegatorIds = [...new Set(rows.map((r) => r.delegator_id as number))];
     const inList = delegatorIds.map(() => '?').join(',');
-    const [codeRows] = await this.pool.execute<RowDataPacket[]>(
+    const [codeRows] = await db.execute<RowDataPacket[]>(
       `SELECT DISTINCT ur.user_id, p.code
          FROM user_roles ur
          JOIN role_permissions rp ON rp.role_id = ur.role_id
@@ -514,7 +514,7 @@ export class RbacService {
           AND (ur.expires_at IS NULL OR ur.expires_at > NOW())`,
       delegatorIds
     );
-    const [grantRows] = await this.pool.execute<RowDataPacket[]>(
+    const [grantRows] = await db.execute<RowDataPacket[]>(
       `SELECT ur.user_id, ur.scope_org_unit_id
          FROM user_roles ur
         WHERE ur.user_id IN (${inList})
@@ -523,7 +523,7 @@ export class RbacService {
     );
     const subtrees = new Map<number, Promise<number[]>>();
     const subtree = (root: number) => {
-      if (!subtrees.has(root)) subtrees.set(root, this.getDescendantOrgUnitIds(root));
+      if (!subtrees.has(root)) subtrees.set(root, this.getDescendantOrgUnitIds(root, db));
       return subtrees.get(root)!;
     };
     const codesOf = new Map<number, Set<string>>();
