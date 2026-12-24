@@ -2212,6 +2212,35 @@ describe('replanning a published schedule', () => {
     ]);
   });
 
+  it('puts back a person whose assignment was cancelled (#1169)', async () => {
+    const { scheduleId, shiftId } = await publishedScheduleWithShift();
+    await admin.query(
+      `INSERT INTO shift_assignments (shift_id, user_id, status, confirmed_at, notes)
+       VALUES (?, ?, 'cancelled', NOW(), 'old')`,
+      [shiftId, userId]
+    );
+    const id = await proposal(scheduleId, {
+      assignments: [{ shiftId, userId }],
+      brokenCommitments: [],
+      keptCommitments: 0,
+      totalShifts: 1,
+    });
+
+    const applied = await request(app)
+      .post(`/api/v1/schedules/${scheduleId}/replan-proposals/${id}/apply`)
+      .set('Cookie', await authCookie())
+      .send({});
+    expect(applied.status).toBe(200);
+    expect(applied.body.data).toMatchObject({ inserted: 1, removed: 0 });
+    const [rows] = await admin.query<mysql.RowDataPacket[]>(
+      'SELECT status, is_pinned, confirmed_at, notes, assigned_by FROM shift_assignments WHERE shift_id = ?',
+      [shiftId]
+    );
+    expect(rows).toEqual([
+      { status: 'pending', is_pinned: 1, confirmed_at: null, notes: null, assigned_by: userId },
+    ]);
+  });
+
   it('refuses the whole plan when a shift it names has gone', async () => {
     const cookie = await authCookie();
     const { scheduleId, shiftId } = await publishedScheduleWithShift();
@@ -4722,6 +4751,54 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     expect(result.engine).toBe('or-tools');
     expect(result.degraded).toBe(false);
   };
+
+  describe('assigning again after a cancellation (#1169)', () => {
+    /** A draft with one shift, and the person whose assignment on it was cancelled. */
+    const cancelled = async (day: number) => {
+      const dept = await department();
+      const personId = await person(dept.id);
+      const id = await draft(dept.id, day, day);
+      const shiftId = await shift(id, dept.id, day, '09:00:00', '17:00:00');
+      await hold(shiftId, personId);
+      await admin.query(`UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ?`, [shiftId]);
+      return { id, shiftId, personId };
+    };
+    const rowsOn = async (shiftId: number) => {
+      const [rows] = await admin.query<mysql.RowDataPacket[]>(
+        'SELECT id, user_id, status, notes, is_pinned FROM shift_assignments WHERE shift_id = ?',
+        [shiftId]
+      );
+      return rows;
+    };
+
+    it('by hand reopens the row, and still refuses a person who worked the shift', async () => {
+      const { shiftId, personId } = await cancelled(300);
+      const [before] = await rowsOn(shiftId);
+      const assign = async () =>
+        request(app)
+          .post('/api/v1/assignments')
+          .set('Cookie', await authCookie())
+          .send({ shiftId, userId: personId, notes: 'back again' });
+
+      const res = await assign();
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ id: before.id, status: 'pending', notes: 'back again' });
+
+      await admin.query(`UPDATE shift_assignments SET status = 'completed' WHERE shift_id = ?`, [shiftId]);
+      expect((await assign()).status).toBe(409);
+      expect(await rowsOn(shiftId)).toMatchObject([{ id: before.id, status: 'completed' }]);
+    });
+
+    it('by generation fills the place again', async () => {
+      const { id, shiftId, personId } = await cancelled(310);
+
+      const result = await generate(id);
+
+      expect(result.assignmentsCreated).toBe(1);
+      expect(result).toMatchObject({ coveragePercentage: 100 });
+      expect(await rowsOn(shiftId)).toMatchObject([{ user_id: personId, status: 'pending', is_pinned: 0 }]);
+    });
+  });
 
   it('gives no one 0 h of rest from a night shift into a morning they already hold on the draft', async () => {
     // The morning is held by A; B cannot work the night. Blind to A's
