@@ -263,8 +263,7 @@ export function findConstraintViolations(
     }
 
     // Weekly-hours cap: any 7-consecutive-day window must stay within
-    // max_hours_per_week. Forward window [d, d+7) over each worked day — a
-    // subset of the greedy's centred check, so a greedy solution always passes.
+    // max_hours_per_week. Forward window [d, d+7) over each worked day.
     if (emp.max_hours_per_week) {
       const days = [...new Set(worked.map((s) => s.date))].sort();
       for (const anchor of days) {
