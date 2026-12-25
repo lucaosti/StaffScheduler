@@ -94,7 +94,7 @@ export const generateScalingInstance = ({
     const employee: Employee = {
       id: `e${i + 1}`,
       max_hours_per_week: rng.pick(WEEKLY_CAPS),
-      max_hours_per_day: rng.pick(DAILY_CAPS),
+      contract_terms: [{ max_hours_per_day: rng.pick(DAILY_CAPS) }],
       max_consecutive_days: rng.int(5, 6),
       skills,
       skill_levels: Object.fromEntries(skills.map((s) => [s, rng.int(1, 5)])),
