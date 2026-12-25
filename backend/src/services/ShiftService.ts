@@ -24,7 +24,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection, withTransaction } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, assertNotCut, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, ASSIGNED_STAFF_SQL, assertNotCut, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
@@ -163,14 +163,12 @@ export class ShiftService {
         sch.name as schedule_name,
         d.name as department_name,
         st.name as template_name,
-        COUNT(DISTINCT sa.id) as assigned_staff
+        ${ASSIGNED_STAFF_SQL} as assigned_staff
       FROM shifts s
       LEFT JOIN schedules sch ON s.schedule_id = sch.id
       LEFT JOIN departments d ON s.department_id = d.id
       LEFT JOIN shift_templates st ON s.template_id = st.id
-      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      WHERE s.id = ?
-      GROUP BY s.id`,
+      WHERE s.id = ?`,
       [id]
     );
 
@@ -252,12 +250,11 @@ export class ShiftService {
         sch.name as schedule_name,
         d.name as department_name,
         st.name as template_name,
-        COUNT(DISTINCT sa.id) as assigned_staff
+        ${ASSIGNED_STAFF_SQL} as assigned_staff
       FROM shifts s
       LEFT JOIN schedules sch ON s.schedule_id = sch.id
       LEFT JOIN departments d ON s.department_id = d.id
       LEFT JOIN shift_templates st ON s.template_id = st.id
-      LEFT JOIN shift_assignments sa ON s.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
     `;
 
     const conditions: string[] = [];
@@ -299,7 +296,7 @@ export class ShiftService {
 
     // `s.id` breaks ties between shifts in the same slot, so a page boundary
     // never repeats or skips a shift.
-    query += ' GROUP BY s.id ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
+    query += ' ORDER BY s.date ASC, s.start_time ASC, s.id ASC';
     query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
@@ -338,7 +335,7 @@ export class ShiftService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }): Promise<number> {
-    let query = `SELECT COUNT(DISTINCT s.id) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
+    let query = `SELECT COUNT(*) AS total FROM shifts s LEFT JOIN departments d ON s.department_id = d.id`;
     const conditions: string[] = [];
     const params: SqlParam[] = [];
 
@@ -570,7 +567,7 @@ export class ShiftService {
   /** What the audit log keeps of a shift about to change. */
   private async readForAudit(connection: PoolConnection, id: number) {
     const [[row]] = await connection.execute<RowDataPacket[]>(
-      `SELECT s.*, (SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}) AS assignments
+      `SELECT s.*, ${ASSIGNED_STAFF_SQL} AS assignments
          FROM shifts s WHERE s.id = ?`,
       [id]
     );
