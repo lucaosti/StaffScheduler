@@ -137,3 +137,16 @@ describe('AssignmentValidator.checkConflicts', () => {
     ]);
   });
 });
+
+describe('AssignmentValidator.exchangeable', () => {
+  it('asks nothing for no candidate, and once for many', async () => {
+    const { pool, execute } = makePool();
+    const validator = new AssignmentValidator(pool);
+    expect(await validator.exchangeable(1, [])).toEqual(new Set());
+    expect(execute).not.toHaveBeenCalled();
+
+    execute.mockResolvedValueOnce([[{ id: 2 }, { id: 4 }], []]);
+    expect(await validator.exchangeable(1, [2, 3, 4])).toEqual(new Set([2, 4]));
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
