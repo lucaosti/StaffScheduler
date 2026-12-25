@@ -2200,8 +2200,8 @@ describe('zero-length shifts are read consistently', () => {
 
   it('still measures an ordinary shift normally', () => {
     // The guard that stops the fix from making every shift a day long.
-    expect(shiftHours({ date: '2033-12-01', start_time: '09:00', end_time: '17:00' })).toBe(8);
-    expect(shiftHours({ date: '2033-12-01', start_time: '22:00', end_time: '06:00' })).toBe(8);
+    expect(shiftHours({ start_time: '09:00', end_time: '17:00' })).toBe(8);
+    expect(shiftHours({ start_time: '22:00', end_time: '06:00' })).toBe(8);
   });
 
   it('consumes a daily cap rather than slipping past it', () => {

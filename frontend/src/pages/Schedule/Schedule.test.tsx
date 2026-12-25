@@ -102,6 +102,7 @@ const scheduleWithAssignment = (id: number, shiftDate: string): ScheduleWithShif
       date: shiftDate,
       startTime: '08:00:00',
       endTime: '16:00:00',
+      breakMinutes: 0,
       minStaff: 2,
       maxStaff: 3,
       assignedStaff: 1,
