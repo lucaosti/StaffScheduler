@@ -25,10 +25,8 @@
  *   4. Skill requirements — employee must hold every skill the shift demands
  *   5. Daily hours cap — total hours already assigned on that date must not
  *      exceed the employee's daily budget (max_hours_per_week / 5)
- *   6. Weekly hours cap — rolling 7-day window, matching
- *      ComplianceEngine.checkMaxWeeklyHours
+ *   6. Weekly hours, in any 7 days, and their average over several weeks
  *   7. Max consecutive working days
- *   8. Average weekly hours — over any window that contains the shift
  * 3 and 4 run right after 1: they are the cheapest and refuse most people.
  *
  * To add a new constraint:
@@ -59,7 +57,7 @@ import {
 // The overnight-aware time arithmetic these engines share. It used to be four
 // private helpers here and equivalent copies in constraintValidator, kept in
 // step by a comment — see ./shiftTime for why that was not good enough.
-import { addToLoad, averageHoursBreach, dayLoad, type AverageHoursLimit, type DayLoad } from './averageHours';
+import { addToLoad, averageHoursBreach, countedMinutes, dayLoad, type AverageHoursLimit, type DayLoad } from './averageHours';
 import { dateToMs, exceedsHours, shiftBoundsMs, shiftHours, shiftMinutes } from './shiftTime';
 import type { OverCommitment } from './constraintValidator';
 
@@ -157,8 +155,8 @@ export interface CandidateContext {
    * Minutes, not hours: rounded hours drift when summed (see shiftMinutes).
    */
   dailyMinutesMap: Map<string, number>;
-  /** The employee's limits on average hours, with what counts on each day so far. */
-  averageLoads?: Array<AverageHoursLimit & { load: DayLoad }>;
+  /** The employee's weekly and average hours limits, with what counts on each day so far. */
+  hourLoads?: Array<AverageHoursLimit & { load: DayLoad }>;
   /** Assignments already committed to this shift (for max_staff check). */
   currentShiftAssignmentCount: number;
   /**
@@ -780,32 +778,19 @@ export class ScheduleOptimizer {
       return false;
     }
 
-    // 6. Weekly hours cap — sum hours already assigned to this employee in
-    //    the trailing 7-day window ending on this shift's date, matching
-    //    ComplianceEngine.checkMaxWeeklyHours (the same rule enforced
-    //    elsewhere, e.g. ShiftSwapService.approve) so a greedily-generated
-    //    schedule can't violate the constraint the rest of the app assumes
-    //    every assignment respects.
-    if (this._wouldExceedWeeklyHours(emp, shift, ctx)) {
-      return false;
-    }
-
-    // 7. Max consecutive working days — reject if taking this shift would
-    //    extend an unbroken run of worked days past emp.max_consecutive_days.
-    if (this._wouldExceedConsecutiveDays(emp, shift, ctx)) {
-      return false;
-    }
-
-    // 8. Average weekly hours, over every window that contains the shift.
+    // 6. Weekly hours, and their average over several weeks: every window that
+    //    contains the shift.
     if (
-      ctx.averageLoads?.some(
+      ctx.hourLoads?.some(
         ({ load, ...limit }) => averageHoursBreach(limit, load, shift.date, shiftMinutes(shift)) !== null
       )
     ) {
       return false;
     }
 
-    return true;
+    // 7. Max consecutive working days — reject if taking this shift would
+    //    extend an unbroken run of worked days past emp.max_consecutive_days.
+    return !this._wouldExceedConsecutiveDays(emp, shift, ctx);
   }
 
   /** The rules that depend on the person and the shift alone. */
@@ -833,45 +818,6 @@ export class ScheduleOptimizer {
       this._shiftsByIdCache.set(allShifts, shiftsById);
     }
     return shiftsById;
-  }
-
-  /**
-   * The rolling window this mirrors (ComplianceEngine.checkMaxWeeklyHours) is
-   * *centered* on whichever assignment is being evaluated (±6 days), not
-   * trailing-only. A single forward greedy pass only knows about shifts
-   * already assigned *before* the candidate in date order — checking just
-   * the candidate's own backward-looking window lets a later assignment
-   * retroactively push an earlier one over the limit (e.g. day 26 and day 27
-   * each look fine 6 days back, but day 19..28 combined isn't).
-   *
-   * Fix: whenever a candidate is added, re-verify every already-assigned
-   * shift within reach of it too — not just the candidate's own window.
-   * Each such shift already passed its own check without this candidate; the
-   * only thing that changed is this candidate now also falls inside it.
-   * Checking all of them here, every time, maintains the invariant
-   * inductively: by the time a later shift is being added, every earlier
-   * shift's window was already re-verified against everything before it.
-   */
-  private _wouldExceedWeeklyHours(emp: Employee, shift: Shift, ctx: CandidateContext): boolean {
-    if (!emp.max_hours_per_week) return false;
-    const shiftsById = this._getShiftsById(ctx.allShifts);
-    const assigned = [...ctx.assignedShiftIds]
-      .map((id) => shiftsById.get(id))
-      .filter((s): s is Shift => s !== undefined);
-
-    const withinWeek = (a: Shift, b: Shift): boolean =>
-      Math.abs(dateToMs(a.date) - dateToMs(b.date)) / 86_400_000 < 7;
-
-    const anchors = [shift, ...assigned.filter((s) => withinWeek(s, shift))];
-    for (const anchor of anchors) {
-      let totalMinutes = shiftMinutes(anchor);
-      for (const other of assigned) {
-        if (other !== anchor && withinWeek(anchor, other)) totalMinutes += shiftMinutes(other);
-      }
-      if (anchor !== shift && withinWeek(anchor, shift)) totalMinutes += shiftMinutes(shift);
-      if (exceedsHours(totalMinutes, emp.max_hours_per_week)) return true;
-    }
-    return false;
   }
 
   /**
@@ -1036,11 +982,17 @@ export class ScheduleOptimizer {
       ])
     );
 
-    const averageLoads = new Map(
-      problem.employees.map((emp) => [
-        emp.id,
-        (emp.average_hours ?? []).map(({ counted, ...limit }) => ({ ...limit, load: dayLoad(counted) })),
-      ])
+    // The weekly cap is the average over one week. It counts work alone, the
+    // others also count leave.
+    const hourLoads = new Map(
+      problem.employees.map((emp) => {
+        const loads = (emp.average_hours ?? []).map(({ counted, ...limit }) => ({ ...limit, load: dayLoad(counted) }));
+        if (emp.max_hours_per_week) {
+          const week = { hours: emp.max_hours_per_week, weeks: 1 };
+          loads.push({ ...week, load: dayLoad(countedMinutes(week, externalShiftsByEmployee.get(emp.id)!)) });
+        }
+        return [emp.id, loads] as const;
+      })
     );
 
     // Order of choice per "empId|shiftId"; no entry means no preference.
@@ -1075,7 +1027,7 @@ export class ScheduleOptimizer {
           assignedShiftIds: employeeAssignments.get(emp.id)!,
           allShifts: allShiftsForLookup,
           dailyMinutesMap,
-          averageLoads: averageLoads.get(emp.id),
+          hourLoads: hourLoads.get(emp.id),
           // The employee's own rest requirement, by the validator's rule.
           minRestHoursBetweenShifts: minRestHoursFor(problem, emp),
           currentShiftAssignmentCount: placed,
@@ -1103,7 +1055,7 @@ export class ScheduleOptimizer {
         const dailyKey = `${emp.id}|${shift.date}`;
         dailyMinutesMap.set(dailyKey, (dailyMinutesMap.get(dailyKey) ?? 0) + shiftMinutes(shift));
         share.set(emp.id, share.get(emp.id)! + shareOf(emp, shift));
-        for (const { load } of averageLoads.get(emp.id)!) addToLoad(load, shift);
+        for (const { load } of hourLoads.get(emp.id)!) addToLoad(load, shift);
       }
     }
 

@@ -1143,7 +1143,7 @@ Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.
 | 4 | Skill requirements | `shift_skills` join; employee must hold every required skill, valid on the day the shift starts |
 | 4b | Skill policies and lapsed skills | `emp.barred_shift_ids`: shifts a `skill_required` policy keeps the person off, unless an exception was approved, and shifts that require a skill the person holds but not on that day |
 | 5 | Daily hours cap | The `max_hours_per_day` of the contract in force that day (`emp.contract_terms`), else `max(8, emp.max_hours_per_week / 5)` |
-| 6 | Weekly hours cap | Rolling 7-day window ≤ `emp.max_hours_per_week` |
+| 6 | Weekly hours cap | Any 7 consecutive days ≤ `emp.max_hours_per_week`, and the averages over several weeks in `emp.average_hours` |
 | 7 | Max consecutive days | Longest run of worked days ≤ `emp.max_consecutive_days` |
 
 Constraints 2, 2b, 5, 6 and 7 also account for shifts the employee already holds
