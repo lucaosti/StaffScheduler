@@ -41,16 +41,19 @@ import { DateUtils } from '../utils';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, overlapsShift, shiftAbsEnd } from '../utils/sql';
 
-/** True when the person aliased `u` is present for the shift aliased `s` and holds every skill it or a policy requires. */
-const CAN_TAKE_SQL = `NOT ${ABSENT_SQL}
-          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
-          AND NOT ${LACKS_POLICY_SKILL_SQL}`;
+/** True when an absence, or a skill it or a policy requires, keeps the person aliased `u` off the shift aliased `s`. */
+const KEPT_OFF_SQL = `(${ABSENT_SQL}
+          OR ${LACKS_REQUIRED_SKILL_SQL}
+          OR ${LACKS_POLICY_SKILL_SQL})`;
 
-/** True when who holds the assignment `given` can take the shift `taken` in exchange for it. */
+/**
+ * True when who holds the assignment `given` can take the shift `taken` in exchange for it.
+ * Asked as "nothing keeps them off": MySQL finds no plan for an EXISTS over the three negations.
+ */
 const canExchange = (given: string, taken: string): string => `
-  EXISTS (
+  NOT EXISTS (
     SELECT 1 FROM users u JOIN shifts s ON s.id = ${taken}.id
-     WHERE u.id = ${given}.user_id AND ${CAN_TAKE_SQL})
+     WHERE u.id = ${given}.user_id AND ${KEPT_OFF_SQL})
   AND NOT EXISTS (
     SELECT 1 FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
      WHERE sa.user_id = ${given}.user_id AND sa.id <> ${given}.id AND ${ACTIVE_ASSIGNMENT}
@@ -123,7 +126,7 @@ export class AssignmentValidator {
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.id = ?
-          AND ${CAN_TAKE_SQL}`,
+          AND NOT ${KEPT_OFF_SQL}`,
       [shiftId, userId]
     );
     return rows.length > 0;
