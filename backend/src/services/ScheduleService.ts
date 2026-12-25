@@ -192,8 +192,7 @@ export class ScheduleService {
         s.id, s.name, s.department_id, s.start_date, s.end_date,
         s.status, s.published_at, s.notes, s.created_at, s.updated_at,
         s.previous_schedule_id,
-        d.name as department_name,
-        ${SCHEDULE_TOTALS_SQL}
+        d.name as department_name
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
     `;
@@ -228,8 +227,6 @@ export class ScheduleService {
       endDate: row.end_date,
       status: row.status,
       publishedAt: row.published_at,
-      totalShifts: row.total_shifts || 0,
-      totalAssignments: row.total_assignments || 0,
       notes: row.notes,
       previousScheduleId: row.previous_schedule_id ?? null,
       createdAt: row.created_at,
