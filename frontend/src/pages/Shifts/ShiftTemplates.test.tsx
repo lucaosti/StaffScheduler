@@ -54,6 +54,7 @@ const template = (over: Record<string, unknown> = {}) => ({
   departmentName: 'Ward A',
   startTime: '07:00:00',
   endTime: '15:00:00',
+  breakMinutes: 30,
   minStaff: 2,
   maxStaff: 4,
   requiredSkills: [{ skillId: 2, skillName: 'Triage' }],
@@ -127,7 +128,7 @@ describe('ShiftTemplates', () => {
 
     await waitFor(() =>
       expect(updateShiftTemplate).toHaveBeenCalledWith(1, {
-        name: 'Dawn', startTime: '07:00', endTime: '15:00', minStaff: 2, maxStaff: 4,
+        name: 'Dawn', startTime: '07:00', endTime: '15:00', breakMinutes: 30, minStaff: 2, maxStaff: 4,
         requiredSkills: [{ skillId: 2, skillName: 'Triage' }],
       })
     );

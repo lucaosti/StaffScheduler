@@ -13,6 +13,7 @@
  *   - `max_hours_week`        -> { hours: number }
  *   - `max_average_hours_week` -> { hours: number, weeks: number }
  *   - `max_consecutive_days`  -> { days: number }
+ *   - `required_break`        -> { hours: number, minutes: number }, read by `shiftBreaks.ts`
  *   - `skill_required`        -> { skillIds: number[] }
  *   - `manual_assignment_locked` -> {}
  *

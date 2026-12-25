@@ -403,6 +403,21 @@ describe('buildOptimizationProblem', () => {
       expect(problem.employees[1].existing_assignments).toHaveLength(1);
     });
 
+    it('carries the break of a shift, of the work held on it and of the work elsewhere', () => {
+      const [shift] = inputs().shifts;
+      const problem = buildOptimizationProblem(
+        inputs({
+          shifts: [{ ...shift, break_minutes: 30 }],
+          held: [{ employee_id: '1', shift_id: '10' }],
+          externalAssignmentsByUser: new Map([
+            [1, [{ date: '2026-04-30', start_time: '08:00', end_time: '16:00', break_minutes: 45 }]],
+          ]),
+        })
+      );
+      expect(problem.shifts[0].break_minutes).toBe(30);
+      expect(problem.employees[0].existing_assignments?.map((a) => a.break_minutes)).toEqual([45, 30]);
+    });
+
     it('counts distant work and leave only towards the average hours', () => {
       const averageHours = [{ hours: 42, weeks: 17 }];
       const problem = buildOptimizationProblem(

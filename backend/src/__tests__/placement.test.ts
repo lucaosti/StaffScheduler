@@ -148,6 +148,16 @@ describe('findUnplaceable', () => {
     ]);
   });
 
+  it('counts no break in the hours, of the shift or of the work already held', async () => {
+    limitsFor({ maxHoursPerWeek: 15 });
+    const breakOf = (break_minutes: number) => ({
+      shifts: [{ ...MORNING, break_minutes }],
+      work: [{ ...work(1, '2026-04-29', '08:00', '16:00'), break_minutes }],
+    });
+    expect(await findUnplaceable(dbWith(breakOf(30)).db, [on(10)])).toEqual([]);
+    expect(codes(await findUnplaceable(dbWith(breakOf(0)).db, [on(10)]))).toEqual([[10, ['MAX_WEEKLY_HOURS']]]);
+  });
+
   it('judges the average over all its weeks, with the leave taken in them', async () => {
     limitsFor({ averageHours: [{ hours: 8, weeks: 4 }] });
     // 24 h three weeks before: with this shift, the 32 h the four weeks allow.

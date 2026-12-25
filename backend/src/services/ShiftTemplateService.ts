@@ -26,6 +26,7 @@ import {
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition } from './access/AccessPolicy';
+import { assertBreaks, clockOf } from './shiftBreaks';
 import { addRequiredSkills, readRequiredSkills, replaceRequiredSkills } from './requiredSkills';
 import type { NamedRequiredSkill } from '../schemas';
 
@@ -36,6 +37,7 @@ const mapTemplate = (row: RowDataPacket, requiredSkills: NamedRequiredSkill[] = 
   departmentId: row.department_id,
   startTime: row.start_time,
   endTime: row.end_time,
+  breakMinutes: row.break_minutes,
   minStaff: row.min_staff,
   maxStaff: row.max_staff,
   requiredSkills,
@@ -78,9 +80,10 @@ export class ShiftTemplateService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        await assertBreaks(connection, [clockOf(templateData)]);
         const [result] = await connection.execute<ResultSetHeader>(
-          'INSERT INTO shift_templates (name, description, department_id, start_time, end_time, min_staff, max_staff) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [templateData.name, templateData.description || null, templateData.departmentId, templateData.startTime, templateData.endTime, templateData.minStaff, templateData.maxStaff]
+          'INSERT INTO shift_templates (name, description, department_id, start_time, end_time, break_minutes, min_staff, max_staff) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [templateData.name, templateData.description || null, templateData.departmentId, templateData.startTime, templateData.endTime, templateData.breakMinutes ?? 0, templateData.minStaff, templateData.maxStaff]
         );
         await addRequiredSkills(connection, 'template', result.insertId, templateData.requiredSkills);
         await this.audit.write(
@@ -118,6 +121,7 @@ export class ShiftTemplateService {
     return usingConnection(this.pool, async (connection) => {
       try {
         await connection.beginTransaction();
+        await assertBreaks(connection, [clockOf({ ...before, ...templateData })]);
         // Every fragment pushed below is a hardcoded string literal, never derived from
         // user-controlled input.  The UPDATE template is therefore not susceptible to
         // SQL injection through column-name interpolation.
@@ -138,6 +142,10 @@ export class ShiftTemplateService {
         if (templateData.endTime !== undefined) {
           updates.push('end_time = ?');
           values.push(templateData.endTime);
+        }
+        if (templateData.breakMinutes !== undefined) {
+          updates.push('break_minutes = ?');
+          values.push(templateData.breakMinutes);
         }
         if (templateData.minStaff !== undefined) {
           updates.push('min_staff = ?');

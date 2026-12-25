@@ -2325,6 +2325,42 @@ describe('per-employee rest reaches both engines', () => {
   });
 });
 
+describe('a break counts in no hours, for both engines (#1339)', () => {
+  // Two shifts of 4 h 30 in one day, for one person who may work 8 h: they fit only with their breaks.
+  const problemWith = (break_minutes?: number): OptimizationProblem => ({
+    shifts: [
+      { id: 'a', date: '2026-03-02', start_time: '08:00', end_time: '12:30', break_minutes, min_staff: 1, max_staff: 1 },
+      { id: 'b', date: '2026-03-02', start_time: '13:00', end_time: '17:30', break_minutes, min_staff: 1, max_staff: 1 },
+    ],
+    employees: [
+      { id: 'e1', max_hours_per_week: 40, contract_terms: [{ max_hours_per_day: 8 }], skills: [], unavailable_dates: [] },
+    ],
+    constraints: { min_hours_between_shifts: 0 },
+  });
+  const both = ['a', 'b'].map((shiftId) => ({ employeeId: 'e1', shiftId }));
+
+  it('the validator accepts the day with the breaks and refuses it without', () => {
+    expect(findConstraintViolations(problemWith(30), both)).toEqual([]);
+    expect(findConstraintViolations(problemWith(), both).map((v) => v.rule)).toEqual(['daily-hours']);
+  });
+
+  it.each([
+    [30, 2],
+    [undefined, 1],
+  ])('greedy: with a break of %s minutes it assigns %s', async (minutes, count) => {
+    expect((await new ScheduleOptimizer().generateGreedySchedule(problemWith(minutes))).length).toBe(count);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it.each([
+      [30, 2],
+      [undefined, 1],
+    ])('with a break of %s minutes it assigns %s', (minutes, count) => {
+      expect(runPython(problemWith(minutes))).toHaveLength(count);
+    });
+  });
+});
+
 describe('the average weekly hours bind both engines (#1054)', () => {
   const day = (n: number): string => new Date(Date.UTC(2026, 2, 2 + n)).toISOString().slice(0, 10);
   const tenHours = (n: number) => ({ date: day(n), start_time: '08:00', end_time: '18:00' });

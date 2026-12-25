@@ -269,6 +269,7 @@ export interface CreateShiftRequest {
   date: string;
   startTime: string;
   endTime: string;
+  breakMinutes?: number;
   minStaff: number;
   maxStaff: number;
   requiredSkills?: RequiredSkill[];
@@ -279,6 +280,7 @@ export interface UpdateShiftRequest {
   date?: string;
   startTime?: string;
   endTime?: string;
+  breakMinutes?: number;
   minStaff?: number;
   maxStaff?: number;
   status?: 'open' | 'assigned' | 'confirmed' | 'cancelled';
@@ -294,6 +296,7 @@ export interface ShiftTemplate {
   departmentName?: string;
   startTime: string;
   endTime: string;
+  breakMinutes: number;
   minStaff: number;
   maxStaff: number;
   requiredSkills: NamedRequiredSkill[];
@@ -308,6 +311,7 @@ export interface CreateShiftTemplateRequest {
   departmentId: number;
   startTime: string;
   endTime: string;
+  breakMinutes?: number;
   minStaff: number;
   maxStaff: number;
   requiredSkills?: RequiredSkill[];
@@ -318,6 +322,7 @@ export interface UpdateShiftTemplateRequest {
   description?: string;
   startTime?: string;
   endTime?: string;
+  breakMinutes?: number;
   minStaff?: number;
   maxStaff?: number;
   requiredSkills?: RequiredSkill[];

@@ -44,8 +44,8 @@ export const SECTIONS = {
   contracts: `SELECT c.name, ${day('uc.effective_from')} AS effectiveFrom, ${day('uc.effective_to')} AS effectiveTo
     FROM user_employment_contracts uc JOIN employment_contracts c ON c.id = uc.contract_id WHERE uc.user_id = ?`,
   leaveEntitlements: 'SELECT year, days FROM leave_entitlements WHERE user_id = ? ORDER BY year',
-  assignments: `SELECT ${day('s.date')} AS date, s.start_time AS startTime, s.end_time AS endTime, d.name AS department,
-      sa.status, sa.notes, sa.assigned_at AS assignedAt, sa.confirmed_at AS confirmedAt
+  assignments: `SELECT ${day('s.date')} AS date, s.start_time AS startTime, s.end_time AS endTime,
+      s.break_minutes AS breakMinutes, d.name AS department, sa.status, sa.notes, sa.assigned_at AS assignedAt, sa.confirmed_at AS confirmedAt
     FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id JOIN departments d ON d.id = s.department_id
     WHERE sa.user_id = ? ORDER BY s.date`,
   onCall: `SELECT ${day('p.date')} AS date, p.start_time AS startTime, p.end_time AS endTime, a.notes

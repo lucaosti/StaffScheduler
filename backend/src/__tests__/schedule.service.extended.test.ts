@@ -14,6 +14,9 @@
 
 import { ScheduleService } from '../services/ScheduleService';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 type Tuple = [unknown, unknown];
 
 const buildScheduleRow = (overrides: Record<string, unknown> = {}) => ({

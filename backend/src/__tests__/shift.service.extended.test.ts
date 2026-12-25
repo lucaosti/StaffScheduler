@@ -15,6 +15,9 @@ import { assertPlaceable, findUnplaceable, lockPersons } from '../services/place
 import { lockOpenShifts } from '../services/archivedSchedules';
 import { NotFoundError, PlacementRefusedError } from '../errors';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 // Who is told about a change is shiftNotices.test.ts's subject; here the change just runs.
 jest.mock('../services/shiftNotices', () => ({
   withShiftNotices: (_pool: unknown, _conn: unknown, _shiftIds: unknown, _actorId: unknown, change: () => unknown) => change(),

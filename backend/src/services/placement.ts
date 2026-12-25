@@ -93,6 +93,14 @@ const timesOf = (row: RowDataPacket): ShiftTimes => ({
   date: row.date,
   start_time: row.start_time,
   end_time: row.end_time,
+  break_minutes: row.break_minutes,
+});
+
+const candidateOf = (shift: ShiftTimes) => ({
+  date: shift.date,
+  startTime: shift.start_time,
+  endTime: shift.end_time,
+  breakMinutes: shift.break_minutes,
 });
 
 /** Work a person holds; `id` is its assignment, absent for a placement accepted in this check. */
@@ -112,7 +120,7 @@ export const lockPersons = async (conn: PoolConnection, userIds: number[]): Prom
 
 const readShifts = async (db: Pool | PoolConnection, shiftIds: number[]) => {
   const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT id, date, start_time, end_time, max_staff, status
+    `SELECT id, date, start_time, end_time, break_minutes, max_staff, status
        -- placement: the shifts
        FROM shifts WHERE id IN (${inClause(shiftIds)})`
   );
@@ -173,7 +181,7 @@ const readWork = async (
   { moving = [], plan }: Context
 ): Promise<Map<number, Held[]>> => {
   const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
+    `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time, s.break_minutes
        -- placement: the work people hold
        FROM shift_assignments sa
        JOIN shifts s ON s.id = sa.shift_id
@@ -302,10 +310,10 @@ export const findUnplaceable = async (
       violations.push({ code: 'SKILL_POLICY', message: 'a policy requires a skill they do not hold that day' });
     }
     const compliance = checkCompliance({
-      candidate: { date: shift.date, startTime: shift.start_time, endTime: shift.end_time },
+      candidate: candidateOf(shift),
       existing: held
         .filter((other) => Math.abs(dateToMs(other.date) - dateToMs(shift.date)) <= WINDOW_DAYS * DAY_MS)
-        .map((other, id) => ({ id, date: other.date, startTime: other.start_time, endTime: other.end_time })),
+        .map((other, id) => ({ ...candidateOf(other), id })),
       policy: limits.get(shift.date)!.get(userId)!,
       averages: averageLimits.map((limit) => ({ ...limit, counted: countedMinutes(limit, held, leave.get(userId)) })),
     });

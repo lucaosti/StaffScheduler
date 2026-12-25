@@ -884,8 +884,8 @@ class ScheduleOptimizerORTools:
 
     def _shift_minutes(self, shift: Dict) -> int:
         """
-        Shift duration in MINUTES, overnight-aware: the unit every cap, the
-        rest rule and fairness are modelled in.
+        Minutes worked in a shift, overnight-aware and with its break taken
+        out: the unit every cap and fairness are modelled in.
 
         `<=` and not `<`: a shift whose end equals its start spans a full day,
         matching _abs_bounds and the TypeScript shiftHours. This is the safe
@@ -902,7 +902,7 @@ class ScheduleOptimizerORTools:
         end = self._parse_time(shift['end_time'])
         if end <= start:
             end += 24 * 60
-        return end - start
+        return end - start - (shift.get('break_minutes') or 0)
 
     @staticmethod
     def _cap_minutes(hours: float) -> int:

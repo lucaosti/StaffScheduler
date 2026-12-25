@@ -5388,6 +5388,50 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     });
   });
 
+  it('asks for the break a policy requires wherever a shift is saved, and leaves it out of the hours (#1339)', async () => {
+    const { scheduleId, personId } = await loneCandidateSchedule([]);
+    const cookie = await authCookie();
+    const send = (method: 'post' | 'put', path: string, body: object) =>
+      request(app)[method](`/api/v1${path}`).set('Cookie', cookie).send(body);
+    const [[{ departmentId, day }]] = await admin.query<mysql.RowDataPacket[]>(
+      `SELECT department_id AS departmentId, DATE_FORMAT(start_date, '%Y-%m-%d') AS day FROM schedules WHERE id = ?`,
+      [scheduleId]
+    );
+    const nineHours = { departmentId, startTime: '09:00', endTime: '18:00', minStaff: 1, maxStaff: 1 };
+    const template = await send('post', '/shifts/templates', { ...nineHours, name: `break-${tag()}` });
+    expect(template.body.data).toMatchObject({ breakMinutes: 0 });
+
+    await withPolicy('required_break', { hours: 6, minutes: 30 }, async () => {
+      const shift = { ...nineHours, scheduleId, date: day };
+      const fill = { templateId: template.body.data.id, startDate: day, endDate: day, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] };
+      for (const refused of [
+        await send('post', '/shifts', shift),
+        await send('post', '/shifts/templates', { ...nineHours, name: 'x' }),
+        await send('post', `/schedules/${scheduleId}/shifts/from-template`, fill),
+      ]) {
+        expect(refused.status).toBe(400);
+        expect(refused.body.error.message).toContain('needs a break of at least 30 minutes');
+      }
+
+      const saved = await send('post', '/shifts', { ...shift, breakMinutes: 60 });
+      expect(saved.status).toBe(201);
+      expect(saved.body.data).toMatchObject({ breakMinutes: 60 });
+      expect((await send('put', `/shifts/${saved.body.data.id}`, { breakMinutes: 0 })).status).toBe(400);
+      expect((await send('put', `/shifts/${saved.body.data.id}`, { notes: 'kept' })).body.data).toMatchObject({ breakMinutes: 60 });
+
+      await admin.query(`INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`, [
+        saved.body.data.id,
+        personId,
+      ]);
+      const { SHIFT_HOURS_SQL } = require('../../utils/sql');
+      const [[counted]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT ${SHIFT_HOURS_SQL} AS hours FROM shifts s WHERE s.id = ?`,
+        [saved.body.data.id]
+      );
+      expect(Number(counted.hours)).toBe(8);
+    });
+  });
+
   // 8 h a week over 17 weeks are 136 h: 17 shifts of 8 h, wherever they fall in the window.
   it.each([
     ['leaves room for one shift', 16, false, 1],

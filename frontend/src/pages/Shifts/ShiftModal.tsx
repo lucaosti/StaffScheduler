@@ -45,6 +45,7 @@ const ShiftModal: React.FC<Props> = ({
   const [date, setDate] = useState(editingDateDefault);
   const [startTime, setStartTime] = useState(editingShift?.startTime || '');
   const [endTime, setEndTime] = useState(editingShift?.endTime || '');
+  const [breakMinutes, setBreakMinutes] = useState(String(editingShift?.breakMinutes ?? 0));
   const [minStaff, setMinStaff] = useState(String(editingShift?.minStaff ?? 1));
   const [maxStaff, setMaxStaff] = useState(String(editingShift?.maxStaff ?? ''));
   const [templateId, setTemplateId] = useState('');
@@ -78,6 +79,7 @@ const ShiftModal: React.FC<Props> = ({
     if (!template) return;
     setStartTime(formatTime(template.startTime));
     setEndTime(formatTime(template.endTime));
+    setBreakMinutes(String(template.breakMinutes));
     setMinStaff(String(template.minStaff));
     setMaxStaff(String(template.maxStaff));
     setChangedSkills(template.requiredSkills);
@@ -207,6 +209,25 @@ const ShiftModal: React.FC<Props> = ({
               <div className="form-text">
                 {t('shifts.form.overnightHint')}
               </div>
+            </div>
+          </div>
+
+          <div className="row">
+            <div className="col-md-6 mb-3">
+              <label htmlFor="shift-break" className="form-label">
+                {t('shifts.form.breakMinutes')}
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="1439"
+                id="shift-break"
+                name="breakMinutes"
+                className="form-control"
+                value={breakMinutes}
+                onChange={(e) => setBreakMinutes(e.target.value)}
+                disabled={submitting}
+              />
             </div>
           </div>
 

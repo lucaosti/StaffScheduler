@@ -6,7 +6,7 @@
  *   - employees: email,firstName,lastName,role,employeeId,phone,position,hourlyRate
  *       (the `role` column holds a role NAME, e.g. "Manager", resolved against
  *        the configurable `roles` table at import time; blank means the default role)
- *   - shifts:    scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff
+ *   - shifts:    scheduleId,departmentId,date,startTime,endTime,minStaff,maxStaff, and breakMinutes when a break is unpaid
  *
  * The parser is hand-rolled (no csv-parser dependency surface in the public
  * API) so the pure functions stay easy to unit test. The importer runs each
@@ -27,6 +27,7 @@ import { grantRoles } from './RbacService';
 import { AuditLogService, WriteAuditLogInput } from './AuditLogService';
 import { UserAuthorityService } from './access/UserAuthorityService';
 import { AccessPolicy } from './access/AccessPolicy';
+import { assertBreaks, clockOf } from './shiftBreaks';
 import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
 import { ConflictError, NotFoundError, toAppError } from '../errors';
 import { createShiftBody, createUserBody } from '../schemas';
@@ -170,7 +171,8 @@ export const mapShiftRows = (rows: string[][]) =>
     rows,
     {
       required: ['scheduleId', 'departmentId', 'date', 'startTime', 'endTime', 'minStaff', 'maxStaff'],
-      numeric: ['scheduleId', 'departmentId', 'minStaff', 'maxStaff'],
+      optional: ['breakMinutes'],
+      numeric: ['scheduleId', 'departmentId', 'minStaff', 'maxStaff', 'breakMinutes'],
     },
     (cells) => createShiftBody.safeParse(cells)
   );
@@ -313,10 +315,11 @@ export class BulkImportService {
     return this.writeAll(rows, async (conn, r) => {
       await assertFitsSchedule(conn, r.scheduleId, r);
       await assertActiveDepartment(conn, r.departmentId);
+      await assertBreaks(conn, [clockOf(r)]);
       await conn.execute(
-        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
-        [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.minStaff, r.maxStaff]
+        `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, break_minutes, min_staff, max_staff, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+        [r.scheduleId, r.departmentId, r.date, r.startTime, r.endTime, r.breakMinutes ?? 0, r.minStaff, r.maxStaff]
       );
     }, entry);
   }

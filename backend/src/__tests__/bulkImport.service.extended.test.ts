@@ -9,6 +9,9 @@ import { BulkImportService } from '../services/BulkImportService';
 import { ADMIN_ACTOR, orgWide } from './helpers/permissions';
 import { NotFoundError } from '../errors';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 /** An unscoped importer: the scope check passes without a query. */
 const UNSCOPED = { id: 1, ...orgWide(['shift.manage']) } as never;
 

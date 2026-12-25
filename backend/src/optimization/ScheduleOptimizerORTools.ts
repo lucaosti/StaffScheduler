@@ -1012,6 +1012,7 @@ export class ScheduleOptimizer {
         date: a.date,
         start_time: a.start_time,
         end_time: a.end_time,
+        break_minutes: a.break_minutes,
         min_staff: 0,
         max_staff: 0,
       }));

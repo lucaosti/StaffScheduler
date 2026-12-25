@@ -21,6 +21,9 @@ import { ValidationUtils } from '../utils';
 import { logger } from '../config/logger';
 import { WebhookService } from '../services/WebhookService';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 // Webhooks have their own tests; their query would shift the queued answers here.
 beforeEach(() => {
   jest.spyOn(WebhookService.prototype, 'dispatch').mockResolvedValue();

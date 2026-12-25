@@ -34,6 +34,7 @@ import { assertNoRecords } from './assignmentRecords';
 import { assertPlaceable, findUnplaceable, lockPersons } from './placement';
 import { lockOpenShifts } from './archivedSchedules';
 import { assertActiveDepartment, assertFitsSchedule } from './shiftPlacement';
+import { assertBreaks, clockOf } from './shiftBreaks';
 import {
   Shift,
   CreateShiftRequest,
@@ -41,7 +42,7 @@ import {
   SqlParam,
 } from '../types';
 import { logger } from '../config/logger';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import { DAY_MS, dateToMs, type ShiftClock } from '../optimization/shiftTime';
 import type { CreateShiftsFromTemplateRequest } from '../schemas';
 
 const MAX_SHIFTS_PER_TEMPLATE_RUN = 366;
@@ -83,14 +84,15 @@ export class ShiftService {
 
         await assertFitsSchedule(connection, shiftData.scheduleId, shiftData);
         await assertActiveDepartment(connection, shiftData.departmentId);
+        await assertBreaks(connection, [clockOf(shiftData)]);
 
         if (shiftData.templateId) await this.templateOf(connection, shiftData.templateId, shiftData.departmentId);
 
         const [result] = await connection.execute<ResultSetHeader>(
           `INSERT INTO shifts (
             schedule_id, department_id, template_id, date, start_time, end_time,
-            min_staff, max_staff, notes, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            break_minutes, min_staff, max_staff, notes, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             shiftData.scheduleId,
             shiftData.departmentId,
@@ -98,6 +100,7 @@ export class ShiftService {
             shiftData.date,
             shiftData.startTime,
             shiftData.endTime,
+            shiftData.breakMinutes ?? 0,
             shiftData.minStaff,
             shiftData.maxStaff,
             shiftData.notes || null,
@@ -155,7 +158,7 @@ export class ShiftService {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 
         s.id, s.schedule_id, s.department_id, s.template_id, s.date,
-        s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
+        s.start_time, s.end_time, s.break_minutes, s.min_staff, s.max_staff, s.notes, s.status,
         s.created_at, s.updated_at,
         sch.name as schedule_name,
         d.name as department_name,
@@ -201,6 +204,7 @@ export class ShiftService {
       date: row.date,
       startTime: row.start_time,
       endTime: row.end_time,
+      breakMinutes: row.break_minutes,
       minStaff: row.min_staff,
       maxStaff: row.max_staff,
       assignedStaff: row.assigned_staff || 0,
@@ -243,7 +247,7 @@ export class ShiftService {
     let query = `
       SELECT 
         s.id, s.schedule_id, s.department_id, s.template_id, s.date,
-        s.start_time, s.end_time, s.min_staff, s.max_staff, s.notes, s.status,
+        s.start_time, s.end_time, s.break_minutes, s.min_staff, s.max_staff, s.notes, s.status,
         s.created_at, s.updated_at,
         sch.name as schedule_name,
         d.name as department_name,
@@ -312,6 +316,7 @@ export class ShiftService {
       date: row.date,
       startTime: row.start_time,
       endTime: row.end_time,
+      breakMinutes: row.break_minutes,
       minStaff: row.min_staff,
       maxStaff: row.max_staff,
       assignedStaff: row.assigned_staff || 0,
@@ -390,6 +395,11 @@ export class ShiftService {
         values.push(shiftData.endTime);
       }
 
+      if (shiftData.breakMinutes !== undefined) {
+        updates.push('break_minutes = ?');
+        values.push(shiftData.breakMinutes);
+      }
+
       if (shiftData.minStaff !== undefined) {
         updates.push('min_staff = ?');
         values.push(shiftData.minStaff);
@@ -465,13 +475,13 @@ export class ShiftService {
   }
 
   /**
-   * Locks a shift the edit may be made to and, when it moves the shift, the people
+   * Locks a shift the edit may be made to and, when it changes its day or hours, the people
    * assigned to it, whose assignments it returns: the move must not leave them worse placed.
    */
   private async lockForMove(connection: PoolConnection, id: number, edit: UpdateShiftRequest): Promise<RowDataPacket[]> {
     await lockOpenShifts(connection, [id]);
     const [[stored]] = await connection.execute<RowDataPacket[]>(
-      'SELECT schedule_id, date, start_time, end_time FROM shifts WHERE id = ? FOR UPDATE',
+      'SELECT schedule_id, date, start_time, end_time, break_minutes FROM shifts WHERE id = ? FOR UPDATE',
       [id]
     );
     if (!stored) throw new NotFoundError('Shift not found');
@@ -479,8 +489,16 @@ export class ShiftService {
     const moves =
       (edit.date !== undefined && edit.date !== stored.date) ||
       (edit.startTime !== undefined && edit.startTime.slice(0, 5) !== stored.start_time.slice(0, 5)) ||
-      (edit.endTime !== undefined && edit.endTime.slice(0, 5) !== stored.end_time.slice(0, 5));
+      (edit.endTime !== undefined && edit.endTime.slice(0, 5) !== stored.end_time.slice(0, 5)) ||
+      (edit.breakMinutes !== undefined && edit.breakMinutes !== stored.break_minutes);
     if (!moves) return [];
+    await assertBreaks(connection, [
+      {
+        start_time: edit.startTime ?? stored.start_time,
+        end_time: edit.endTime ?? stored.end_time,
+        break_minutes: edit.breakMinutes ?? stored.break_minutes,
+      },
+    ]);
 
     // A locking read: a plain one would fix the snapshot before the people are locked.
     const [assigned] = await connection.execute<RowDataPacket[]>(
@@ -563,6 +581,7 @@ export class ShiftService {
       date: row.date,
       startTime: row.start_time as string,
       endTime: row.end_time as string,
+      breakMinutes: row.break_minutes as number,
       minStaff: row.min_staff as number,
       maxStaff: row.max_staff as number,
       status: row.status as string,
@@ -629,6 +648,7 @@ export class ShiftService {
           throw new ValidationError(`At most ${MAX_SHIFTS_PER_TEMPLATE_RUN} shifts can be created at once`);
         }
 
+        await assertBreaks(connection, [template as unknown as ShiftClock]);
         const requiredSkills = await readRequiredSkills(connection, 'template', [templateId]);
         const [takenRows] = await connection.execute<RowDataPacket[]>(
           'SELECT date FROM shifts WHERE schedule_id = ? AND template_id = ?',
@@ -641,8 +661,8 @@ export class ShiftService {
           const [result] = await connection.execute<ResultSetHeader>(
             `INSERT INTO shifts (
               schedule_id, department_id, template_id, date, start_time, end_time,
-              min_staff, max_staff, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+              break_minutes, min_staff, max_staff, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
             [
               scheduleId,
               template.department_id,
@@ -650,6 +670,7 @@ export class ShiftService {
               date,
               template.start_time,
               template.end_time,
+              template.break_minutes,
               template.min_staff,
               template.max_staff,
             ]
@@ -688,7 +709,7 @@ export class ShiftService {
     let query = `
       SELECT 
         s.id, s.schedule_id, s.department_id, s.date, s.start_time, s.end_time,
-        s.min_staff, s.max_staff, s.status, s.created_at, s.updated_at,
+        s.break_minutes, s.min_staff, s.max_staff, s.status, s.created_at, s.updated_at,
         COUNT(DISTINCT sa.id) as assigned_staff,
         sch.name as schedule_name,
         d.name as department_name
@@ -719,6 +740,7 @@ export class ShiftService {
       date: row.date,
       startTime: row.start_time,
       endTime: row.end_time,
+      breakMinutes: row.break_minutes,
       minStaff: row.min_staff,
       maxStaff: row.max_staff,
       assignedStaff: row.assigned_staff || 0,

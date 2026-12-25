@@ -51,7 +51,12 @@ export interface ShiftTimes {
   date: string;
   start_time: string;
   end_time: string;
+  /** Unpaid break inside the shift: not worked, so no hours count it. Absent means none. */
+  break_minutes?: number;
 }
+
+/** The part of a shift its length depends on. */
+export type ShiftClock = Omit<ShiftTimes, 'date'>;
 
 export const DAY_MS = 86_400_000;
 
@@ -83,7 +88,23 @@ export const shiftBoundsMs = (shift: ShiftTimes): [number, number] => {
 };
 
 /**
- * Duration in whole minutes, overnight-aware: the unit every cap and every
+ * Minutes from start to end, overnight-aware.
+ *
+ * `<=` and not `<`: a shift whose end equals its start spans a full day, as in
+ * `shiftBoundsMs` and the SQL fragments. For a cap this is the safe direction:
+ * a zero-hour shift is invisible to every limit, so someone could hold any
+ * number of them. The request schemas reject equal times, so the shape only
+ * arrives by direct insert or a seed.
+ */
+export const spanMinutes = (shift: ShiftClock): number => {
+  const start = timeToMinutes(shift.start_time);
+  let end = timeToMinutes(shift.end_time);
+  if (end <= start) end += 24 * 60;
+  return end - start;
+};
+
+/**
+ * Minutes worked in a shift, its break taken out: the unit every cap and every
  * total is computed in.
  *
  * WHY MINUTES AND NOT shiftHours. Hours rounded to a tenth used to be the
@@ -94,13 +115,7 @@ export const shiftBoundsMs = (shift: ShiftTimes): [number, number] => {
  * exact for any "HH:MM" time and integral, so all three now add the same
  * numbers and agree by construction rather than by matching their rounding.
  */
-export const shiftMinutes = (shift: ShiftTimes): number => {
-  const start = timeToMinutes(shift.start_time);
-  let end = timeToMinutes(shift.end_time);
-  // `<=`: a zero-length shift spans a full day — see shiftHours.
-  if (end <= start) end += 24 * 60;
-  return end - start;
-};
+export const shiftMinutes = (shift: ShiftClock): number => spanMinutes(shift) - (shift.break_minutes ?? 0);
 
 /**
  * Whether `minutes` of work exceeds a cap expressed in hours.
@@ -115,29 +130,10 @@ export const exceedsHours = (minutes: number, capHours: number): boolean => minu
 export const formatHours = (minutes: number): string => String(Math.round((minutes / 60) * 100) / 100);
 
 /**
- * Duration in hours, overnight-aware, rounded to one decimal — for DISPLAY
- * and output fields (an assignment's `hours`, a compliance message).
+ * Hours worked in a shift, rounded to one decimal — for DISPLAY and output
+ * fields (an assignment's `hours`, a compliance message).
  *
  * Not for caps or totals: rounding each shift before summing drifts, which is
  * exactly the defect shiftMinutes exists to avoid.
  */
-export const shiftHours = (shift: ShiftTimes): number => {
-  const start = timeToMinutes(shift.start_time);
-  let end = timeToMinutes(shift.end_time);
-  // `<=` and not `<`: a shift whose end equals its start spans a full day, the
-  // same reading `shiftBoundsMs` and the SQL fragments already had.
-  //
-  // The two disagreed until now — bounds said 24 hours, hours said zero — and
-  // this direction is the safe one. For a CAP, over-counting refuses work that
-  // might have been allowed; under-counting permits work that should not be,
-  // and a zero-hour shift is invisible to every limit, so someone could hold
-  // an unbounded number of them.
-  //
-  // The request schemas reject `startTime === endTime`, so the shape can only
-  // arrive by direct insert or a seed. Rejecting such a row outright on read
-  // was considered — a shift that cannot be worked is arguably corrupt data
-  // rather than a shift of some length — and not taken: it would change every
-  // read path to guard against a case the write path already prevents.
-  if (end <= start) end += 24 * 60;
-  return Math.round(((end - start) / 60) * 10) / 10;
-};
+export const shiftHours = (shift: ShiftClock): number => Math.round((shiftMinutes(shift) / 60) * 10) / 10;

@@ -4,6 +4,9 @@
 
 import { ShiftTemplateService } from '../services/ShiftTemplateService';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 type Tuple = [unknown, unknown];
 
 const templateRow = {

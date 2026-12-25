@@ -43,6 +43,8 @@ export interface CandidateShift {
   startTime: string;
   /** `HH:mm` or `HH:mm:ss`. End time may be on the next day for overnight shifts. */
   endTime: string;
+  /** Unpaid break inside the shift. */
+  breakMinutes?: number;
 }
 
 /** A user's existing assignment as far as the engine cares. */
@@ -101,6 +103,7 @@ const toShiftTimes = (s: CandidateShift): ShiftTimes => ({
   date: s.date,
   start_time: s.startTime,
   end_time: s.endTime,
+  break_minutes: s.breakMinutes,
 });
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
