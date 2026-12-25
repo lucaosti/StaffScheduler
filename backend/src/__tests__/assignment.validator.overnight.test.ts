@@ -80,7 +80,7 @@ describe('AssignmentValidator.checkConflicts', () => {
     expect(sql).toContain('TIMESTAMP(s.date, s.start_time) <');
     expect(sql).toContain('IF(s.end_time <= s.start_time, 86400, 0)');
     // The candidate's own bounds are computed here and bound as parameters.
-    expect(params).toEqual([7, '2026-03-01', '2026-03-01', '2026-03-02 06:00:00', '2026-03-01 22:00:00']);
+    expect(params).toEqual([7, '2026-03-01', '2026-03-01', '2026-03-01 22:00:00', '2026-03-02 06:00:00']);
   });
 
   it('widens the date filter to the adjacent days', async () => {

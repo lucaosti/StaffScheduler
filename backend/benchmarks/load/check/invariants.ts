@@ -17,7 +17,7 @@
  * WHAT IS CHECKED, AND AGAINST WHICH DEFINITION
  *   double-booking   two live assignments of one person overlapping in
  *                    absolute time — the exact predicate AssignmentValidator
- *                    uses (SHIFT_ABS_END_SQL), so "double-booked" means what
+ *                    uses (shiftAbsEnd), so "double-booked" means what
  *                    the API means by it, overnight shifts included.
  *   validator        every non-archived schedule's live assignments run
  *                    through findConstraintViolations, the shared
@@ -45,7 +45,7 @@ import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
 import { AutoScheduleInputLoader } from '../../../src/services/AutoScheduleInputLoader';
 import { buildOptimizationProblem } from '../../../src/services/autoScheduleProblem';
 import { findConstraintViolations } from '../../../src/optimization/constraintValidator';
-import { SHIFT_ABS_END_SQL } from '../../../src/utils/sql';
+import { shiftAbsEnd } from '../../../src/utils/sql';
 
 type Row = Record<string, unknown>;
 
@@ -57,10 +57,6 @@ interface Finding {
 type Snapshot = Record<string, Finding[]>;
 
 const LIVE = `('pending', 'confirmed')`;
-// SHIFT_ABS_END_SQL is written against the alias `s`; the pairwise query
-// needs it for two shifts, so the alias is substituted rather than the
-// expression copied — a copy is how the overlap rule drifted before.
-const absEnd = (alias: string): string => SHIFT_ABS_END_SQL.replace(/\bs\./g, `${alias}.`);
 
 async function rows(pool: Pool, sql: string, params: unknown[] = []): Promise<Row[]> {
   const [result] = await pool.query<RowDataPacket[]>(sql, params);
@@ -82,8 +78,8 @@ async function doubleBookings(pool: Pool): Promise<Finding[]> {
        JOIN shifts sb ON sb.id = b.shift_id
       WHERE a.status IN ${LIVE} AND b.status IN ${LIVE}
         AND sb.date BETWEEN DATE_SUB(sa.date, INTERVAL 1 DAY) AND DATE_ADD(sa.date, INTERVAL 1 DAY)
-        AND TIMESTAMP(sa.date, sa.start_time) < ${absEnd('sb')}
-        AND TIMESTAMP(sb.date, sb.start_time) < ${absEnd('sa')}
+        AND TIMESTAMP(sa.date, sa.start_time) < ${shiftAbsEnd('sb')}
+        AND TIMESTAMP(sb.date, sb.start_time) < ${shiftAbsEnd('sa')}
       ORDER BY a.user_id, a.id, b.id`
   );
   return found.map((row) => ({ key: `${row.assignment_a}-${row.assignment_b}`, row }));

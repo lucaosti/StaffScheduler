@@ -28,7 +28,7 @@ import { AuditLogService } from './AuditLogService';
 import { GeofenceService } from './GeofenceService';
 import type { GeoPoint } from '../utils/geo';
 import { DateUtils } from '../utils';
-import { ACTIVE_ASSIGNMENT, assertNotCut, SHIFT_ABS_END_SQL, SHIFT_HOURS_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, shiftAbsEnd, SHIFT_HOURS_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { withTransaction } from '../utils/transaction';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { readNumbers } from './settingsRegistry';
@@ -630,7 +630,7 @@ export class AttendanceService {
    *
    * The arithmetic runs in SQL, not JavaScript: `TIMESTAMPDIFF` avoids ever
    * having to parse a MySQL DATETIME string back into a `Date` and guess its
-   * timezone, the same reasoning `SHIFT_HOURS_SQL`/`SHIFT_ABS_END_SQL` exist
+   * timezone, the same reasoning `SHIFT_HOURS_SQL`/`shiftAbsEnd` exist
    * for elsewhere in this codebase.
    *
    * One row per anomaly, not per punch — the same "one row per broken rule"
@@ -648,10 +648,10 @@ export class AttendanceService {
               ar.clock_in, ar.clock_out, ar.shift_assignment_id,
               TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.date, s.start_time), ar.clock_in) AS late_minutes,
               CASE WHEN ar.clock_out IS NOT NULL
-                   THEN TIMESTAMPDIFF(MINUTE, ar.clock_out, ${SHIFT_ABS_END_SQL})
+                   THEN TIMESTAMPDIFF(MINUTE, ar.clock_out, ${shiftAbsEnd()})
                    ELSE NULL END AS early_minutes,
               CASE WHEN ar.clock_out IS NULL
-                   THEN TIMESTAMPDIFF(MINUTE, ${SHIFT_ABS_END_SQL}, NOW())
+                   THEN TIMESTAMPDIFF(MINUTE, ${shiftAbsEnd()}, NOW())
                    ELSE NULL END AS overdue_minutes
          FROM attendance_records ar
          JOIN users u ON u.id = ar.user_id

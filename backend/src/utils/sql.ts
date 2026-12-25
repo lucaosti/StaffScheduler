@@ -42,16 +42,16 @@ export const SHIFT_HOURS_SQL = `(
 )`;
 
 /**
- * Absolute end timestamp of a shift row aliased `s`, rolling an overnight end
+ * Absolute end timestamp of a shift row, rolling an overnight end
  * into the following day. Counterpart of `DateUtils.shiftBounds` for use inside
  * a query, where reconstructing the interval in application code would mean
  * fetching every candidate row first.
  */
-export const SHIFT_ABS_END_SQL = `(
-  TIMESTAMP(s.date, s.start_time)
+export const shiftAbsEnd = (shift = 's'): string => `(
+  TIMESTAMP(${shift}.date, ${shift}.start_time)
   + INTERVAL (
-      TIME_TO_SEC(TIMEDIFF(s.end_time, s.start_time))
-      + IF(s.end_time <= s.start_time, 86400, 0)
+      TIME_TO_SEC(TIMEDIFF(${shift}.end_time, ${shift}.start_time))
+      + IF(${shift}.end_time <= ${shift}.start_time, 86400, 0)
     ) SECOND
 )`;
 
@@ -195,16 +195,16 @@ export const ABSENT_SQL = `EXISTS (
   SELECT 1 FROM user_unavailability un WHERE un.user_id = u.id AND ${UNAVAILABLE_FOR_SHIFT_SQL})`;
 
 /**
- * True for a shift row aliased `s` that overlaps another one. Parameters: that
- * shift's date twice, then its end and its start from `DateUtils.shiftBounds`.
+ * True for a shift row aliased `s` that overlaps the time given in SQL: the
+ * date it starts on, its start and its end as `shiftAbsEnd` counts it.
  */
-export const SHIFT_OVERLAP_SQL = `(
+export const overlapsShift = (date: string, start: string, end: string): string => `(
   -- Sargable pre-filter: no shift exceeds 24h, so only the adjacent days can
   -- overlap. Keeps the index on the date usable ahead of the exact test below.
-  s.date BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY)
+  s.date BETWEEN DATE_SUB(${date}, INTERVAL 1 DAY) AND DATE_ADD(${date}, INTERVAL 1 DAY)
   -- Half-open overlap in absolute time, overnight-aware on both sides.
-  AND TIMESTAMP(s.date, s.start_time) < ?
-  AND ${SHIFT_ABS_END_SQL} > ?
+  AND ${shiftAbsEnd()} > ${start}
+  AND TIMESTAMP(s.date, s.start_time) < ${end}
 )`;
 
 /**

@@ -56,7 +56,8 @@ const ShiftSwaps: React.FC = () => {
 
   const [giving, setGiving] = useState<ShiftAssignment | null>(null);
 
-  const mine = useMyAssignmentsQuery(myId);
+  // A shift already worked cannot be swapped.
+  const mine = useMyAssignmentsQuery(myId, { startDate: todayIso() });
   const [range, setRange] = useState<DateRange>({ startDate: todayIso() });
   const requests = useSwapRequestsQuery(range);
   const { propose, respond, cancel } = useSwapMutations();
