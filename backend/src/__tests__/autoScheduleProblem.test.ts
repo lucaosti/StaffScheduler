@@ -68,6 +68,7 @@ const inputs = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   // Resolved for every id the tests use; the loader resolves the whole pool.
   workingTimeLimits: new Map([1, 2, 7].map((id) => [id, DEFAULT_LIMITS])),
   unavailableByUser: new Map(),
+  leaveByUser: new Map(),
   barredShiftsByUser: new Map(),
   unavailableShiftsByUser: new Map(),
   shiftPreferences: [],
@@ -400,6 +401,36 @@ describe('buildOptimizationProblem', () => {
       expect(problem.employees[1].unavailable_dates).toEqual([]);
       expect(problem.employees[1].unavailable_shift_ids).toEqual(['10']);
       expect(problem.employees[1].existing_assignments).toHaveLength(1);
+    });
+
+    it('counts distant work and leave only towards the average hours', () => {
+      const averageHours = [{ hours: 42, weeks: 17 }];
+      const problem = buildOptimizationProblem(
+        inputs({
+          workingTimeLimits: new Map([[1, { ...DEFAULT_LIMITS, averageHours }]]),
+          held: [{ employee_id: '1', shift_id: '10' }],
+          leaveByUser: new Map([[1, ['2026-03-01']]]),
+          externalAssignmentsByUser: new Map([
+            [1, ['2026-02-01', '2026-04-16', '2026-04-17', '2026-06-14', '2026-06-15'].map((date) => ({ date, start_time: '08:00', end_time: '16:00' }))],
+          ]),
+        })
+      );
+      expect(problem.employees[0].existing_assignments?.map((a) => a.date)).toEqual(['2026-04-17', '2026-06-14', '2026-05-01']);
+      expect(problem.employees[0].average_hours).toEqual([
+        {
+          hours: 42,
+          weeks: 17,
+          counted: {
+            '2026-02-01': 480,
+            '2026-03-01': 360,
+            '2026-04-16': 480,
+            '2026-04-17': 480,
+            '2026-05-01': 480,
+            '2026-06-14': 480,
+            '2026-06-15': 480,
+          },
+        },
+      ]);
     });
 
     it('carries equity load and rotation streak through as distinct fields', () => {

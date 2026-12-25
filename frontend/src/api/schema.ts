@@ -5316,7 +5316,7 @@ export interface paths {
                         scopeType: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyKey: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
                         policyValue: {
                             [key: string]: unknown;
                         };
@@ -5645,7 +5645,7 @@ export interface paths {
                         scopeType?: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
                         policyValue?: {
                             [key: string]: unknown;
                         };
@@ -5776,7 +5776,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, and `maxHoursPerDay` when the contract in force sets it. */
+                /** @description `maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, `maxHoursPerDay` when the contract in force sets it, and `averageHours` (a list of `hours` over `weeks`) when a policy limits the average. */
                 200: {
                     headers: {
                         [name: string]: unknown;

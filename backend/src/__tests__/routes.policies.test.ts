@@ -233,6 +233,7 @@ describe('policies CRUD', () => {
     ['a number as text', { policyKey: 'min_rest_hours', policyValue: { hours: '11' } }],
     ['no hours at all', { policyKey: 'max_hours_week', policyValue: { hours: 0 } }],
     ['more hours than a week has', { policyKey: 'max_hours_week', policyValue: { hours: 169 } }],
+    ['an average without its weeks', { policyKey: 'max_average_hours_week', policyValue: { hours: 48 } }],
     ['half a day', { policyKey: 'max_consecutive_days', policyValue: { days: 2.5 } }],
     ['no skill', { policyKey: 'skill_required', policyValue: { skillIds: [] } }],
     ['a working-time key for one unit', { scopeType: 'org_unit', scopeId: 2, policyKey: 'min_rest_hours', policyValue: { hours: 11 } }],

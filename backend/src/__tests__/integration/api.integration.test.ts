@@ -5388,6 +5388,47 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     });
   });
 
+  // 8 h a week over 17 weeks are 136 h: 17 shifts of 8 h, wherever they fall in the window.
+  it.each([
+    ['leaves room for one shift', 16, false, 1],
+    ['leaves room for both', 15, false, 2],
+    ['and a week of leave leave room for one', 15, true, 1],
+  ])('counts months of work towards the average: %s', async (_case, worked, onLeave, created) => {
+    const { scheduleId, personId } = await loneCandidateSchedule([
+      [61, '09:00:00', '17:00:00'],
+      [63, '09:00:00', '17:00:00'],
+    ]);
+    const past = await loneCandidateSchedule(
+      Array.from({ length: worked }, (_, i): [number, string, string] => [i - 40, '09:00:00', '17:00:00'])
+    );
+    await admin.query(
+      `INSERT INTO shift_assignments (shift_id, user_id, status) SELECT id, ?, 'confirmed' FROM shifts WHERE schedule_id = ?`,
+      [personId, past.scheduleId]
+    );
+    if (onLeave) {
+      await admin.query(
+        `INSERT INTO time_off_requests (user_id, start_date, end_date, status)
+         VALUES (?, CURDATE() - INTERVAL 10 DAY, CURDATE() - INTERVAL 4 DAY, 'approved')`,
+        [personId]
+      );
+    }
+    await withPolicy('max_average_hours_week', { hours: 8, weeks: 17 }, async () => {
+      expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
+      if (created === 2) return;
+      const [[left]] = await admin.query<mysql.RowDataPacket[]>(
+        `SELECT id FROM shifts s WHERE schedule_id = ?
+            AND NOT EXISTS (SELECT 1 FROM shift_assignments sa WHERE sa.shift_id = s.id)`,
+        [scheduleId]
+      );
+      const refused = await request(app)
+        .post('/api/v1/assignments')
+        .set('Cookie', await authCookie())
+        .send({ shiftId: left.id, userId: personId });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.code).toBe('COMPLIANCE_MAX_AVERAGE_HOURS');
+    });
+  });
+
   it("does not let a default preferences row lift the organization's consecutive-days policy", async () => {
     const { scheduleId, personId } = await loneCandidateSchedule([
       [61, '09:00:00', '17:00:00'],

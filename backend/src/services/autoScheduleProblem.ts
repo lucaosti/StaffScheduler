@@ -22,10 +22,14 @@
 
 import type { ShiftPreference, TimeOfDay } from '../schemas';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
-import { dateToMs } from '../optimization/shiftTime';
+import { countedMinutes } from '../optimization/averageHours';
+import { DAY_MS, dateToMs } from '../optimization/shiftTime';
 import type { OptimizationProblem, Preference, Shift } from '../optimization/types';
 import type { DatedLimits } from './EmploymentContractService';
 import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
+
+/** How far outside the schedule work still counts in every rule but the average hours. */
+export const BOUNDARY_DAYS = 14;
 
 /**
  * A shift row as the loader's `GROUP_CONCAT` query returns it.
@@ -136,6 +140,9 @@ export interface ScheduleInputs {
   unavailableShiftsByUser: Map<number, string[]>;
   /** When each candidate would rather work, or rather not. */
   shiftPreferences: Array<ShiftPreference & { userId: number }>;
+  /** Whole days of approved leave, read only when a limit on average hours needs them. */
+  leaveByUser: Map<number, string[]>;
+  /** Work on other schedules, as far as the longest rule reaches. */
   externalAssignmentsByUser: Map<
     number,
     Array<{ date: string; start_time: string; end_time: string }>
@@ -309,15 +316,21 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
     ]);
   }
 
+  const { start_date: start, end_date: end } = inputs.schedule;
+  const nearby = ({ date }: { date: string }): boolean =>
+    dateToMs(date) >= dateToMs(start) - BOUNDARY_DAYS * DAY_MS && dateToMs(date) <= dateToMs(end) + BOUNDARY_DAYS * DAY_MS;
+
   return {
     period: {
-      start: inputs.schedule.start_date,
-      end: inputs.schedule.end_date,
+      start,
+      end,
     },
     shifts,
     employees: inputs.employees.map((e) => {
       const working = inputs.workingTimeLimits.get(e.id);
       if (!working) throw new Error(`No working-time limits were resolved for employee ${e.id}`);
+      const external = inputs.externalAssignmentsByUser.get(e.id) ?? [];
+      const fixedHere = fixedWork.get(String(e.id)) ?? [];
       return {
         id: String(e.id),
         max_hours_per_week: working.maxHoursPerWeek,
@@ -343,10 +356,11 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
         unavailable_dates: inputs.unavailableByUser.get(e.id) ?? [],
         barred_shift_ids: inputs.barredShiftsByUser.get(e.id),
         unavailable_shift_ids: inputs.unavailableShiftsByUser.get(e.id),
-        existing_assignments: [
-          ...(inputs.externalAssignmentsByUser.get(e.id) ?? []),
-          ...(fixedWork.get(String(e.id)) ?? []),
-        ],
+        existing_assignments: [...external.filter(nearby), ...fixedHere],
+        average_hours: working.averageHours?.map((limit) => ({
+          ...limit,
+          counted: countedMinutes(limit, [...external, ...fixedHere], inputs.leaveByUser.get(e.id)),
+        })),
         carried_load: inputs.carried.get(e.id),
         consecutive_category_periods: inputs.rotationHistory.get(e.id),
       };

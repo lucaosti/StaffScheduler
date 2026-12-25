@@ -28,6 +28,7 @@
  *   6. Weekly hours cap — rolling 7-day window, matching
  *      ComplianceEngine.checkMaxWeeklyHours
  *   7. Max consecutive working days
+ *   8. Average weekly hours — over any window that contains the shift
  *
  * To add a new constraint:
  *   1. Add any needed state tracking in _greedyPass (e.g. a new Map).
@@ -57,6 +58,7 @@ import {
 // The overnight-aware time arithmetic these engines share. It used to be four
 // private helpers here and equivalent copies in constraintValidator, kept in
 // step by a comment — see ./shiftTime for why that was not good enough.
+import { addToLoad, averageHoursBreach, dayLoad, type AverageHoursLimit, type DayLoad } from './averageHours';
 import { dateToMs, exceedsHours, shiftBoundsMs, shiftHours, shiftMinutes } from './shiftTime';
 import type { OverCommitment } from './constraintValidator';
 
@@ -154,6 +156,8 @@ export interface CandidateContext {
    * Minutes, not hours: rounded hours drift when summed (see shiftMinutes).
    */
   dailyMinutesMap: Map<string, number>;
+  /** The employee's limits on average hours, with what counts on each day so far. */
+  averageLoads?: Array<AverageHoursLimit & { load: DayLoad }>;
   /** Assignments already committed to this shift (for max_staff check). */
   currentShiftAssignmentCount: number;
   /**
@@ -821,6 +825,15 @@ export class ScheduleOptimizer {
       return false;
     }
 
+    // 8. Average weekly hours, over every window that contains the shift.
+    if (
+      ctx.averageLoads?.some(
+        ({ load, ...limit }) => averageHoursBreach(limit, load, shift.date, shiftMinutes(shift)) !== null
+      )
+    ) {
+      return false;
+    }
+
     return true;
   }
 
@@ -1022,6 +1035,13 @@ export class ScheduleOptimizer {
       }
     }
 
+    const averageLoads = new Map(
+      problem.employees.map((emp) => [
+        emp.id,
+        (emp.average_hours ?? []).map(({ counted, ...limit }) => ({ ...limit, load: dayLoad(counted) })),
+      ])
+    );
+
     // Order of choice per "empId|shiftId"; no entry means no preference.
     const rank = new Map<string, number>();
     for (const p of Object.values(problem.preferences ?? {})) {
@@ -1044,6 +1064,7 @@ export class ScheduleOptimizer {
           assignedShiftIds: employeeAssignments.get(emp.id)!,
           allShifts: allShiftsForLookup,
           dailyMinutesMap,
+          averageLoads: averageLoads.get(emp.id),
           // The employee's own rest requirement, by the validator's rule.
           minRestHoursBetweenShifts: minRestHoursFor(problem, emp),
           // Pass 0 here — max_staff is re-enforced in the assignment loop below
@@ -1090,6 +1111,7 @@ export class ScheduleOptimizer {
         employeeAssignments.get(emp.id)!.add(shift.id);
         const dailyKey = `${emp.id}|${shift.date}`;
         dailyMinutesMap.set(dailyKey, (dailyMinutesMap.get(dailyKey) ?? 0) + shiftMinutes(shift));
+        for (const { load } of averageLoads.get(emp.id)!) addToLoad(load, shift);
       }
     }
 

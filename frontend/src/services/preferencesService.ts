@@ -40,6 +40,8 @@ export interface WorkingTimeLimits {
   minRestHoursBetweenShifts: number;
   /** Only a contract sets it; absent means no cap. */
   maxHoursPerDay?: number;
+  /** Only a policy sets them; absent means no limit on the average. */
+  averageHours?: Array<{ hours: number; weeks: number }>;
 }
 
 export const getMyWorkingTimeLimits = (): Promise<ApiResponse<WorkingTimeLimits>> =>
@@ -50,7 +52,7 @@ interface PersonLimits {
   preferences: UserPreferences | null;
   /** What applies to them today, and the layer it comes from. */
   limits: Record<
-    Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay'>,
+    Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay' | 'averageHours'>,
     { value: number; source: 'policy' | 'contract' | 'person' | 'default' }
   >;
 }

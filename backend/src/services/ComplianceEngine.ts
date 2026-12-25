@@ -11,6 +11,7 @@
  *   - Minimum rest between shifts (hours).
  *   - Maximum hours in a rolling 7-day window anchored on the candidate shift.
  *   - Maximum hours in one day, when the contract states them.
+ *   - Maximum average of weekly hours, over any window that contains the shift.
  *
  * Adding a rule means:
  *   1. Implement a new pure function `<rule>(input): ComplianceViolation | null`.
@@ -23,6 +24,7 @@
 import { Pool } from 'mysql2/promise';
 import { logger } from '../config/logger';
 import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
+import { averageHoursBreach, dayLoad, type AverageHoursLimit } from '../optimization/averageHours';
 import {
   DAY_MS,
   dateToMs,
@@ -56,13 +58,20 @@ interface ComplianceInput {
   existing: ExistingAssignment[];
   /** Resolved thresholds (see WorkingTimeLimitsService). */
   policy: WorkingTimeLimits;
+  /**
+   * The policy's limits on average hours, each with the minutes that count on
+   * every date without the candidate. Apart from `existing`, which reaches only
+   * as far as the other rules need.
+   */
+  averages?: Array<AverageHoursLimit & { counted: Record<string, number> }>;
 }
 
 type ComplianceCode =
   | 'MAX_CONSECUTIVE_DAYS'
   | 'MIN_REST_HOURS'
   | 'MAX_WEEKLY_HOURS'
-  | 'MAX_DAILY_HOURS';
+  | 'MAX_DAILY_HOURS'
+  | 'MAX_AVERAGE_HOURS';
 
 export interface ComplianceViolation {
   code: ComplianceCode;
@@ -251,6 +260,20 @@ const checkMaxDailyHours = ({ candidate, existing, policy }: ComplianceInput): C
   };
 };
 
+const checkAverageHours = ({ candidate, averages = [] }: ComplianceInput): ComplianceViolation | null => {
+  for (const { counted, ...limit } of averages) {
+    const average = averageHoursBreach(limit, dayLoad(counted), candidate.date, shiftMinutes(toShiftTimes(candidate)));
+    if (average === null) continue;
+    const totalHours = Number(average.toFixed(2));
+    return {
+      code: 'MAX_AVERAGE_HOURS',
+      message: `Assignment would result in an average of ${totalHours}h a week over ${limit.weeks} weeks, exceeding the maximum of ${limit.hours}h.`,
+      details: { totalHours, limit: limit.hours, weeks: limit.weeks },
+    };
+  }
+  return null;
+};
+
 /* ------------------------------------------------------------------ */
 /* Composite                                                           */
 /* ------------------------------------------------------------------ */
@@ -265,6 +288,7 @@ export const checkCompliance = (input: ComplianceInput): ComplianceResult => {
     checkMinRest,
     checkMaxWeeklyHours,
     checkMaxDailyHours,
+    checkAverageHours,
   ];
 
   const violations: ComplianceViolation[] = [];

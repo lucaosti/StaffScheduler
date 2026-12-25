@@ -54,11 +54,12 @@ const ANN = { id: 1, name: 'Ann Lee', absent: 0, unskilled: 0 };
 const BOB = { id: 2, name: 'Bob Ray', absent: 0, unskilled: 0 };
 
 /** Answers each of the check's reads by what identifies it; anything else throws. */
-const dbWith = (rows: { shifts?: Row[]; people?: Row[]; seats?: Row[]; work?: Row[] }) => {
+const dbWith = (rows: { shifts?: Row[]; people?: Row[]; seats?: Row[]; work?: Row[]; leave?: Row[] }) => {
   const answers: Array<[string, Row[]]> = [
     ['-- placement: the shifts', rows.shifts ?? []],
     ['-- placement: the seats taken', rows.seats ?? []],
     ['-- placement: the work people hold', rows.work ?? []],
+    ['FROM time_off_requests', rows.leave ?? []],
     ['FROM users u', rows.people ?? [ANN, BOB]],
   ];
   const execute = jest.fn(async (sql: string, _params?: unknown[]) => {
@@ -144,6 +145,26 @@ describe('findUnplaceable', () => {
     });
     expect(codes(await findUnplaceable(db, [on(10)]))).toEqual([
       [10, ['SHIFT_FULL', 'ABSENT', 'MISSING_SKILL', 'OVERLAP', 'OVERLAP', 'SKILL_POLICY', 'MAX_WEEKLY_HOURS']],
+    ]);
+  });
+
+  it('judges the average over all its weeks, with the leave taken in them', async () => {
+    limitsFor({ averageHours: [{ hours: 8, weeks: 4 }] });
+    // 24 h three weeks before: with this shift, the 32 h the four weeks allow.
+    const history = ['2026-04-06', '2026-04-08', '2026-04-10'].map((date) => work(1, date, '08:00', '16:00'));
+    const fits = dbWith({ shifts: [MORNING], work: history });
+    await expect(findUnplaceable(fits.db, [on(10)])).resolves.toEqual([]);
+    expect(fits.callTo('the work people hold')[0]).toContain('DATE_SUB(?, INTERVAL 27 DAY)');
+
+    const { db } = dbWith({
+      shifts: [MORNING],
+      work: history,
+      leave: [{ user_id: 1, start_date: '2026-04-13', end_date: '2026-04-19' }],
+    });
+    const [refusal] = await findUnplaceable(db, [on(10)]);
+    expect(refusal.message).toContain('average of 10h a week over 4 weeks, exceeding the maximum of 8h');
+    expect(refusal.violations).toEqual([
+      expect.objectContaining({ code: 'MAX_AVERAGE_HOURS', details: { totalHours: 10, limit: 8, weeks: 4 } }),
     ]);
   });
 

@@ -49,6 +49,20 @@ describe('<ProfileSection />', () => {
     expect(cap).toHaveAccessibleDescription(/set by your contract/i);
   });
 
+  it('says the average the policy allows', async () => {
+    getMyWorkingTimeLimits.mockResolvedValue({
+      success: true,
+      data: {
+        maxHoursPerWeek: 60,
+        maxConsecutiveDays: 6,
+        minRestHoursBetweenShifts: 11,
+        averageHours: [{ hours: 48, weeks: 17 }],
+      },
+    });
+    render(<ProfileSection />);
+    expect(await screen.findByText('At most 48 hours a week on average, over any 17 weeks.')).toBeInTheDocument();
+  });
+
   /**
    * The limits are hard constraints the optimizer enforces, and legally
    * bounded in most jurisdictions, yet the self-service endpoint is guarded

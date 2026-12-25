@@ -21,6 +21,8 @@
  * @author Luca Ostinelli
  */
 
+import type { AverageHoursLimit } from './averageHours';
+
 export interface ScheduleAssignment {
   employeeId: string;
   shiftId: string;
@@ -102,6 +104,12 @@ export interface Employee {
    * limit.
    */
   min_hours_between_shifts?: number;
+  /**
+   * Limits on the average weekly hours, each with the minutes that already
+   * count on every date a window can reach (`countedMinutes`): all work but
+   * this problem's own shifts, `existing_assignments` included, and leave.
+   */
+  average_hours?: Array<AverageHoursLimit & { counted: Record<string, number> }>;
   /**
    * Cost per hour worked, used only to steer CP-SAT's search toward cheaper
    * schedules among otherwise-equal candidates (see `_labour_cost_terms` in
