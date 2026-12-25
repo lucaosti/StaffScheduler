@@ -20,7 +20,7 @@ interface Props {
 const ShiftSelect: React.FC<Props> = ({ value, onChange }) => {
   const { t } = useTranslation();
   const [day, setDay] = useState(todayIso());
-  const { data, isError, error, refetch } = useShiftsInRange({ startDate: day, endDate: day }, { enabled: day !== '' });
+  const { data, isError, error, refetch } = useShiftsInRange({ startDate: day, endDate: day }, day !== '');
 
   if (isError) return <ErrorAlert error={error} onRetry={refetch} />;
   return (

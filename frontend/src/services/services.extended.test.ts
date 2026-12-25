@@ -220,7 +220,7 @@ describe('scheduleService', () => {
     });
 
     it('appends query params when provided', async () => {
-      await scheduleService.getSchedules({ departmentId: '3' });
+      await scheduleService.getSchedules({ departmentId: 3 });
       expect(lastUrl()).toContain('departmentId=3');
     });
   });
