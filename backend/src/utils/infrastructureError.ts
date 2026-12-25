@@ -39,6 +39,8 @@ const INFRASTRUCTURE_CODES = new Set([
   // Server-side refusals that are about capacity or availability.
   'ER_CON_COUNT_ERROR',
   'ER_SERVER_SHUTDOWN',
+  // mysql2's own refusal: every connection is busy and `DB_QUEUE_LIMIT` requests already wait.
+  'POOL_ENQUEUELIMIT',
 ]);
 
 /** True when `error` says a dependency could not be reached, not that the request or the code is wrong. */

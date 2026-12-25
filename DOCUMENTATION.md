@@ -451,7 +451,7 @@ that wait for a decision, however old.
 | `VALIDATION_ERROR` | 400 | Invalid request body |
 | `CONSTRAINT_VIOLATION` | 400 | The values contradict each other or the stored record |
 | `TOO_MANY_REQUESTS` | 429 | Login or password-link rate limit exceeded |
-| `SERVICE_UNAVAILABLE` | 503 | Transient: a transaction kept losing lock conflicts with concurrent writes, or a dependency (MySQL) cannot be reached — including inside `authenticate`, which answers this rather than `AUTH_ERROR` during an outage so a client does not mistake it for a broken session. Carries `Retry-After`; retry the request |
+| `SERVICE_UNAVAILABLE` | 503 | Transient: a transaction kept losing lock conflicts with concurrent writes, the queue for a database connection is full (`DB_QUEUE_LIMIT`), or a dependency (MySQL) cannot be reached — including inside `authenticate`, which answers this rather than `AUTH_ERROR` during an outage so a client does not mistake it for a broken session. Carries `Retry-After`; retry the request |
 
 ---
 
