@@ -122,7 +122,7 @@ baseline() {
 
 # From here the statement figures and the resource samples cover the workload alone.
 start_measuring() {
-  db_query "TRUNCATE performance_schema.events_statements_summary_by_digest"
+  db_query "TRUNCATE performance_schema.events_statements_summary_by_digest; TRUNCATE performance_schema.prepared_statements_instances"
   echo "t_ms,component,cpu_seconds,rss_mb" >"$RUN_DIR/resources.csv"
   while sleep 5; do sample_components || true; done >>"$RUN_DIR/resources.csv" &
   SAMPLER=$!
@@ -130,12 +130,18 @@ start_measuring() {
 
 stop_measuring() {
   kill "$SAMPLER" 2>/dev/null || true
-  db_query "SELECT ROUND(SUM_TIMER_WAIT / 1e12, 1) AS total_s, COUNT_STAR AS calls,
-                   ROUND(AVG_TIMER_WAIT / 1e9, 1) AS avg_ms, ROUND(QUANTILE_95 / 1e9, 1) AS p95_ms,
-                   ROUND(SUM_ROWS_EXAMINED / COUNT_STAR) AS rows_examined, ROUND(SUM_ROWS_SENT / COUNT_STAR) AS rows_sent,
-                   DIGEST_TEXT AS statement
-              FROM performance_schema.events_statements_summary_by_digest
-             WHERE SCHEMA_NAME = DATABASE() ORDER BY SUM_TIMER_WAIT DESC LIMIT 30" >"$RUN_DIR/statements.tsv"
+  # The application prepares its statements, and the digest table leaves those out.
+  db_query "SELECT ROUND(SUM(timer) / 1e12, 1) AS total_s, SUM(calls) AS calls, ROUND(SUM(timer) / SUM(calls) / 1e9, 1) AS avg_ms,
+                   ROUND(MAX(slowest) / 1e9, 1) AS max_ms, ROUND(SUM(examined) / SUM(calls)) AS rows_examined,
+                   ROUND(SUM(sent) / SUM(calls)) AS rows_sent, statement
+              FROM (SELECT SUM_TIMER_WAIT AS timer, COUNT_STAR AS calls, MAX_TIMER_WAIT AS slowest,
+                           SUM_ROWS_EXAMINED AS examined, SUM_ROWS_SENT AS sent, DIGEST_TEXT AS statement
+                      FROM performance_schema.events_statements_summary_by_digest WHERE SCHEMA_NAME = DATABASE()
+                    UNION ALL
+                    SELECT SUM_TIMER_EXECUTE, COUNT_EXECUTE, MAX_TIMER_EXECUTE, SUM_ROWS_EXAMINED, SUM_ROWS_SENT,
+                           REGEXP_REPLACE(SQL_TEXT, '[[:space:]]+', ' ')
+                      FROM performance_schema.prepared_statements_instances WHERE COUNT_EXECUTE > 0) executed
+             GROUP BY statement ORDER BY SUM(timer) DESC LIMIT 40" >"$RUN_DIR/statements.tsv"
 }
 
 finish() {
