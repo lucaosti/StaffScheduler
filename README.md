@@ -44,7 +44,8 @@ tracked as [issues](https://github.com/lucaosti/StaffScheduler/issues).
 - Assignments checked before they are written for double-booking, skills,
   availability, working-time limits and compliance rules. Employees confirm or
   decline their own.
-- A timeline of shifts, on-call duties and absences across org units.
+- Unpaid breaks on shifts and templates, which do not count as work.
+- A timeline of shifts and on-call duties across org units.
 - Re-planning of a published schedule as a proposal: the page shows what
   changes for whom, and a manager applies or rejects it with a reason.
 
@@ -87,7 +88,11 @@ Constraints, objective levels and the fallback rules are in
 - Employees with skills, hourly rate, position and contact data. They are
   deactivated, never deleted. An administrator sets the field rules, and can
   export or erase the personal data of a person.
-- Employment contracts with working-time limits and an effective date.
+- Employment contracts with working-time limits and an effective date, and the
+  mark of who normally works at night.
+- Working-time policies for the whole organization: daily rest, days in a row,
+  weekly hours in any 7 days or on average, breaks in long shifts and the hours
+  of night workers. One preset fills in the basic EU limits.
 - Pairing rules: two people who must not share a shift, or one who works only
   next to another. Automatic scheduling keeps them.
 - Departments, and an org-unit tree with memberships and an org chart.
@@ -511,8 +516,11 @@ Planned work is tracked only in
 
 ## Contributing, security, license
 
-- Contributions: read the [contributing guide](./.github/CONTRIBUTING.md).
-  Every change starts from an issue.
+- Contributions are welcome. The [contributing guide](./.github/CONTRIBUTING.md)
+  goes from a clone to a merged pull request. To begin, pick a
+  [good first issue](https://github.com/lucaosti/StaffScheduler/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+- What each version will contain: the
+  [milestones](https://github.com/lucaosti/StaffScheduler/milestones?direction=asc&sort=title).
 - Security: report vulnerabilities privately, as described in
   [`DOCUMENTATION.md` §15](./DOCUMENTATION.md#15-security-policy). Do not open
   a public issue.

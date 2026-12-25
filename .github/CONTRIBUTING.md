@@ -12,17 +12,19 @@ links there instead of repeating it.
 2. [Prerequisites](#prerequisites)
 3. [Setup](#setup)
 4. [Repository map](#repository-map)
-5. [Workflow](#workflow)
-6. [Coding standards](#coding-standards)
-7. [Testing](#testing)
-8. [The local gate](#the-local-gate)
-9. [Continuous integration](#continuous-integration)
-10. [Changing the API contract](#changing-the-api-contract)
-11. [Changing the database schema](#changing-the-database-schema)
-12. [Documentation](#documentation)
-13. [Reporting bugs and proposing features](#reporting-bugs-and-proposing-features)
-14. [Security policy](#security-policy)
-15. [Project status](#project-status)
+5. [Choosing an issue](#choosing-an-issue)
+6. [Workflow](#workflow)
+7. [Coding standards](#coding-standards)
+8. [Testing](#testing)
+9. [The local gate](#the-local-gate)
+10. [Continuous integration](#continuous-integration)
+11. [Changing the API contract](#changing-the-api-contract)
+12. [Changing the database schema](#changing-the-database-schema)
+13. [Documentation](#documentation)
+14. [Reporting bugs and proposing features](#reporting-bugs-and-proposing-features)
+15. [Releases](#releases)
+16. [Security policy](#security-policy)
+17. [Project status](#project-status)
 
 ## Ground rules
 
@@ -36,6 +38,8 @@ links there instead of repeating it.
   in a Markdown file.
 - **No backward-compatibility shims.** When something is replaced, the old path
   is removed in the same change.
+- **Be respectful.** Discuss the work, not the person. The maintainer removes
+  comments that insult or harass, and blocks whoever repeats them.
 
 ## Prerequisites
 
@@ -57,11 +61,21 @@ Working on the host instead is possible but not the reference setup:
 ## Setup
 
 The repository is an npm-workspaces monorepo with a single root lockfile.
-Install once, from the root; never run `npm install` inside a workspace.
+To open a pull request, fork the repository on GitHub and clone your fork. The
+shortest way to a running application needs only Docker:
 
 ```bash
-git clone https://github.com/lucaosti/StaffScheduler.git
+git clone https://github.com/<your-account>/StaffScheduler.git
 cd StaffScheduler
+./scripts/verify-in-docker.sh serve     # http://127.0.0.1:3000, with demo data
+```
+
+Sign in as `admin@demo.staffscheduler.local` with the password `demo1234`.
+
+The rest of this section sets up a host toolchain instead. Install once, from
+the root; never run `npm install` inside a workspace.
+
+```bash
 npm install
 ```
 
@@ -119,6 +133,23 @@ and the production installation are described in the
 The architecture of each part is in
 [`DOCUMENTATION.md` §1](../DOCUMENTATION.md#1-architecture-overview).
 
+## Choosing an issue
+
+| Where to look | What it holds |
+|---|---|
+| [`good first issue`](https://github.com/lucaosti/StaffScheduler/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) | small work, checked against the code, with no open decision |
+| [Milestones with a number](https://github.com/lucaosti/StaffScheduler/milestones?direction=asc&sort=title) | the features and fixes of that version; the lowest number comes next |
+| Milestones named "Ongoing" | code quality, tests, operations and documentation, open to anyone at any time |
+
+Labels say the rest: `type:` is the kind of work, `area:` the part of the code
+and `priority:` the urgency, from `P0` to `P3`. Leave aside for now an issue
+labelled `type:decision`, which waits for the maintainer, or `status:blocked`,
+which waits for another issue. `status:needs-verification` means that the
+problem was read in the code and not reproduced: reproduce it first.
+
+Comment on the issue before you start, so that two people do not do the same
+work. Ask there when something is not clear. If you stop, say so.
+
 ## Workflow
 
 ### 1. Issue
@@ -130,7 +161,7 @@ comments on the issue, so the state of the work is readable from GitHub alone.
 
 ### 2. Branch
 
-Branch from `main`, one branch per issue, named after the issue:
+Branch from `main`, in your fork, one branch per issue, named after the issue:
 
 ```text
 <type>/<issue-number>-<short-kebab-description>
@@ -438,6 +469,19 @@ A useful bug report states where the defect is, what was observed, what was
 expected and why the difference matters, and gives a reproduction — ideally a
 failing test. For a feature, describe the use case before the solution.
 
+## Releases
+
+Versions follow [semantic versioning](https://semver.org): fixes alone raise the
+last number, new features the middle one. The maintainer releases from a commit
+of `main` whose CI is green:
+
+1. Set the number in the root, backend, frontend and shared `package.json`, in
+   the lock file and in `backend/openapi/openapi.json`, with a pull request.
+2. Publish a GitHub release with the tag `v<number>` on the merge commit. Its
+   notes list what is new, the migrations and how to upgrade.
+3. Close the milestone of the version and update the
+   [project index](https://github.com/lucaosti/StaffScheduler/issues/745).
+
 ## Security policy
 
 Do not open a public issue for a vulnerability. Report it privately as
@@ -449,6 +493,8 @@ described in
 `README.md` and `DOCUMENTATION.md` describe what is implemented. Everything
 known to be missing, wrong or untested is an open
 [issue](https://github.com/lucaosti/StaffScheduler/issues), grouped by
-[milestone](https://github.com/lucaosti/StaffScheduler/milestones). Before
+[milestone](https://github.com/lucaosti/StaffScheduler/milestones), and the
+[project index](https://github.com/lucaosti/StaffScheduler/issues/745) says where
+the work stands. Before
 relying on a capability for something it has not been used for, search the
 issues for it; before starting work, check that nobody else has.
