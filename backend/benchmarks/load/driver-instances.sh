@@ -19,6 +19,7 @@
 #   LOAD_WORK       scratch directory for data and logs (default: TMPDIR)
 #   LOAD_PORT_BASE  first of the loopback ports used (default 31000); give
 #                   concurrent runs on one host disjoint ranges of 20
+#   LOAD_DB_BUFFER  MySQL buffer pool (default 1G)
 #   SIF_CMD         singularity (default) or apptainer
 #   LOAD_READY_TIMEOUT_S  how long a service may take to answer (default
 #                   600; 180 proved too short on a node starting several
@@ -59,6 +60,7 @@ S() { "$SIF_CMD" "$@"; }
 tc() {
   S exec --cleanenv -B "$SRC" -B "$WORK" -B "$RESULTS_DIR:/results" --pwd "$SRC/backend" \
     --env DB_HOST=127.0.0.1 --env DB_PORT="$DB_PORT" --env DB_USER=root --env DB_PASSWORD="$DB_PASSWORD" \
+    --env LOAD_PEOPLE="$LOAD_PEOPLE" --env LOAD_YEARS="$LOAD_YEARS" \
     --env DB_NAME=staff_scheduler --env NODE_ENV=development --env LOG_FILE="$WORK/tools.log" \
     --env DATABASE_URL="mysql://root:$DB_PASSWORD@127.0.0.1:$DB_PORT/staff_scheduler" \
     "$TOOLCHAIN_SIF" "$@"
@@ -134,7 +136,7 @@ mysql_opts() {
   MYSQL_OPTS=(--no-defaults --datadir="$m/data" --socket="$m/sock" --pid-file="$m/pid" --tmpdir="$m/tmp"
     --secure-file-priv="$m/files" --port="$DB_PORT" --bind-address=127.0.0.1 --mysqlx=OFF --skip-log-bin
     --log-error="$m/error.log" --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
-    --innodb-buffer-pool-size=1G --max-connections=500 --innodb-use-native-aio=OFF)
+    --innodb-buffer-pool-size="${LOAD_DB_BUFFER:-1G}" --max-connections=500 --innodb-use-native-aio=OFF)
 }
 mysql_ping() { in_instance db mysqladmin --socket="$WORK/mysql/sock" -uroot -p"$DB_PASSWORD" ping; }
 
@@ -189,6 +191,8 @@ write_lb_conf() {
     echo "http {"
     echo "  access_log off;"
     for t in client_body proxy fastcgi uwsgi scgi; do echo "  ${t}_temp_path $dir/tmp/$t;"; done
+    # The variables that the production directives use.
+    sed -n '/^map /,/^}/p' "$SRC/ops/nginx/backend-lb.conf"
     echo "  upstream backend_pool {"
     printf '%s' "$upstream"
     echo "  }"
@@ -207,6 +211,8 @@ write_lb_conf() {
 
 start_lb() {
   start_instance "$NGINX_SIF" lb
+  # A rejected configuration would otherwise show only as a service that never answers.
+  in_instance lb nginx -t -q -p "$WORK/nginx" -c "$WORK/nginx/nginx.conf"
   in_instance lb nginx -p "$WORK/nginx" -c "$WORK/nginx/nginx.conf" -g 'daemon off;' >>"$WORK/nginx/stdout.log" 2>&1 &
   remember lb $!
   wait_for lb in_instance lb wget -q -O /dev/null "http://127.0.0.1:$LB_PORT/api/v1/health"
@@ -226,7 +232,7 @@ stack_up() {
     "ALTER USER root@localhost IDENTIFIED BY '$DB_PASSWORD'; CREATE USER root@'127.0.0.1' IDENTIFIED BY '$DB_PASSWORD';
      GRANT ALL ON *.* TO root@'127.0.0.1' WITH GRANT OPTION; CREATE DATABASE staff_scheduler;"
   start_redis
-  tc bash -c "npx dbmate --migrations-dir db/migrations --no-dump-schema up && npx ts-node scripts/seed-demo.ts" >"$WORK/seed.log" 2>&1 ||
+  tc bash -c "npx dbmate --migrations-dir db/migrations --no-dump-schema up && npx ts-node scripts/seed-demo.ts && npx ts-node benchmarks/load/seed-large.ts" >"$WORK/seed.log" 2>&1 ||
     { cat "$WORK/seed.log"; return 1; }
   # Mirrors the backend environment in compose.yml; see the rationale there.
   cat >"$WORK/backend.env" <<EOF
@@ -304,6 +310,33 @@ record_components() {
     echo "$1,backend-$i,$exits,$(daemon_pids "backend-$i" | grep -q . && echo running || echo stopped),,," >>"$RUN_DIR/containers.csv"
   done
 }
+
+# One process listing, each process counted for the component it descends from.
+# The solver is a child of a backend but its own component: it is the one part
+# that uses several cores. k6 is reported to show when it is the limit itself.
+sample_components() {
+  local f
+  {
+    for f in "$WORK"/pids/*; do echo "root $(basename "$f") $(cat "$f")"; done
+    ps -e -o pid=,ppid=,cputimes=,rss=,comm=
+  } | awk -v t="$(now_ms)" '
+    $1 == "root" { name[$3] = $2; next }
+    { parent[$1] = $2; cpu[$1] = $3; rss[$1] = $4; comm[$1] = $5 }
+    END {
+      for (p in parent) {
+        q = p
+        while (!(q in name) && (q in parent)) q = parent[q]
+        if (comm[p] == "k6") c = "k6"
+        else if (!(q in name)) continue
+        else c = comm[p] ~ /^python/ ? "solver" : name[q]
+        total[c] += cpu[p]
+        memory[c] += rss[p]
+      }
+      for (c in total) printf "%s,%s,%s,%.1f\n", t, c, total[c], memory[c] / 1024
+    }'
+}
+
+db_query() { in_instance db mysql --socket="$WORK/mysql/sock" -uroot -p"$DB_PASSWORD" staff_scheduler --batch -e "$1" 2>/dev/null; }
 
 collect_logs() {
   local i

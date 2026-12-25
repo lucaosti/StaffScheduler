@@ -3,6 +3,9 @@
  * managers and employees of the demo seed — each running the actions its role
  * performs in the product, plus a fixed-rate health probe.
  *
+ * The reads are the requests of the pages, with the filters the pages send, so
+ * a slow endpoint here is a slow page and not a request nobody makes.
+ *
  * Closed model: every virtual user is one session that acts, thinks for
  * THINK_MS (uniformly 0.5x–1.5x), and acts again. Throughput is therefore an
  * outcome of the latency, not an input; that is what "N people using the
@@ -112,12 +115,27 @@ function schedulesByStatus(departmentId, status) {
   return cache[key] || [];
 }
 
+/** The grid of the current week: the schedules, then the shifts of the one that has it. */
+function weekGrid(departmentId) {
+  const today = isoDay(0);
+  const schedules = dataOf(call('GET', '/schedules', null, 'read', 'GET /schedules')) || [];
+  const current = schedules.find(
+    (s) => (!departmentId || s.departmentId === departmentId) && s.startDate <= today && s.endDate >= today
+  );
+  if (current) call('GET', `/schedules/${current.id}/shifts`, null, 'read', 'GET /schedules/:id/shifts');
+}
+
 // ── Employee ────────────────────────────────────────────────────────────────
+
+function myShifts() {
+  const path = `/assignments/user/${me.userId}?startDate=${isoDay(0)}`;
+  return dataOf(call('GET', path, null, 'read', 'GET /assignments/user/:id')) || [];
+}
 
 function employeeReads() {
   call('GET', '/dashboard/stats', null, 'read', 'GET /dashboard/stats');
-  call('GET', `/assignments/user/${me.userId}`, null, 'read', 'GET /assignments/user/:id');
-  call('GET', `/schedules/user/${me.userId}`, null, 'read', 'GET /schedules/user/:id');
+  myShifts();
+  weekGrid(myDepartmentId());
   call('GET', '/notifications', null, 'read', 'GET /notifications');
 }
 
@@ -137,7 +155,7 @@ function requestTimeOff() {
 }
 
 function requestSwap() {
-  const mine = dataOf(call('GET', `/assignments/user/${me.userId}`, null, 'read', 'GET /assignments/user/:id')) || [];
+  const mine = myShifts();
   const today = isoDay(0);
   const future = mine.filter((a) => a.status !== 'cancelled' && String(a.shiftDate).slice(0, 10) > today);
   if (future.length === 0) return;
@@ -175,18 +193,17 @@ function employeeIteration() {
 // ── Manager ─────────────────────────────────────────────────────────────────
 
 function managerReads(deptId) {
-  const page = 1 + Math.floor(Math.random() * 3);
   call('GET', '/dashboard/stats', null, 'read', 'GET /dashboard/stats');
   call('GET', '/dashboard/attention-items', null, 'read', 'GET /dashboard/attention-items');
-  call('GET', `/schedules?page=1&pageSize=20`, null, 'read', 'GET /schedules?page');
-  call('GET', `/shifts?departmentId=${deptId}&page=${page}&pageSize=20`, null, 'read', 'GET /shifts?page');
+  weekGrid(deptId);
+  call('GET', `/shifts?startDate=${isoDay(0)}&endDate=${isoDay(27)}`, null, 'read', 'GET /shifts?range');
   call('GET', `/employees?department=${deptId}&page=1&pageSize=20`, null, 'read', 'GET /employees?page');
-  call('GET', `/assignments?departmentId=${deptId}&page=${page}&pageSize=20`, null, 'read', 'GET /assignments?page');
-  call('GET', '/time-off', null, 'read', 'GET /time-off');
+  call('GET', `/assignments?startDate=${isoDay(0)}&lacksSkill=true`, null, 'read', 'GET /assignments?lacksSkill');
+  call('GET', '/time-off?status=pending', null, 'read', 'GET /time-off?pending');
 }
 
 function decide() {
-  const list = dataOf(call('GET', '/pending-approvals', null, 'read', 'GET /pending-approvals'));
+  const list = dataOf(call('GET', '/pending-approvals?status=pending', null, 'read', 'GET /pending-approvals?pending'));
   const items = list && list.items ? list.items.filter((i) => i.status === 'pending') : [];
   if (items.length === 0) return;
   // The head of the queue, not a random item: two VUs playing the same
@@ -245,8 +262,9 @@ function adminReads() {
   const page = 1 + Math.floor(Math.random() * 4);
   call('GET', '/dashboard/stats', null, 'read', 'GET /dashboard/stats');
   call('GET', `/employees?page=${page}&pageSize=20`, null, 'read', 'GET /employees?page');
+  call('GET', `/schedules?page=${page}&pageSize=20`, null, 'read', 'GET /schedules?page');
   call('GET', `/shifts?page=${page}&pageSize=50`, null, 'read', 'GET /shifts?page');
-  call('GET', `/assignments?page=${page}&pageSize=50`, null, 'read', 'GET /assignments?page');
+  call('GET', '/time-off?status=pending', null, 'read', 'GET /time-off?pending');
   call('GET', `/audit-logs?page=1&pageSize=20`, null, 'read', 'GET /audit-logs?page');
 }
 
