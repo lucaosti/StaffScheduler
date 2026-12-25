@@ -5555,7 +5555,7 @@ describe('GET /schedules/:id/shifts names the people on each shift', () => {
       expect.objectContaining({ id: empty, assignedStaff: 0, assignments: [] }),
     ]);
 
-    // The lists give the same figures, and a cancelled shift is not planned work.
+    // A cancelled shift is not planned work, so the schedule does not count it.
     await insert(
       `INSERT INTO shifts (schedule_id, department_id, date, start_time, end_time, min_staff, max_staff, status)
        VALUES (?, ?, '2041-05-04', '09:00:00', '17:00:00', 1, 3, 'cancelled')`,
@@ -5563,10 +5563,13 @@ describe('GET /schedules/:id/shifts names the people on each shift', () => {
     );
     const read = async (path: string) =>
       (await request(app).get(`/api/v1/${path}`).set('Cookie', await authCookie())).body.data;
-    const totals = { id: scheduleId, totalShifts: 2, totalAssignments: 2 };
-    expect(await read(`schedules/${scheduleId}`)).toMatchObject(totals);
-    expect(await read(`schedules/user/${ada}`)).toMatchObject([totals]);
-    expect(await read(`schedules?startDate=2041-05-01&endDate=2041-05-07&page=1&pageSize=5`)).toMatchObject([totals]);
+    expect(await read(`schedules/${scheduleId}`)).toMatchObject({ id: scheduleId, totalShifts: 2, totalAssignments: 2 });
+    for (const list of [`schedules/user/${ada}`, 'schedules?startDate=2041-05-01&endDate=2041-05-07&page=1&pageSize=5']) {
+      const [listed, ...others] = await read(list);
+      expect(others).toEqual([]);
+      expect(listed.id).toBe(scheduleId);
+      expect(listed).not.toHaveProperty('totalShifts');
+    }
     const shifts: { assignedStaff: number }[] = await read(`shifts?scheduleId=${scheduleId}&page=1&pageSize=5`);
     expect(shifts.map((s) => s.assignedStaff)).toEqual([2, 0, 0]);
   });

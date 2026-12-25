@@ -224,7 +224,10 @@ export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";
 export const ASSIGNED_STAFF_SQL =
   `(SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT})`;
 
-/** Live shifts of a schedule aliased `s`, and the people on them. A subquery for the same reason. */
+/**
+ * Live shifts of a schedule aliased `s`, and the people on them. For one
+ * schedule only: over a list it reads the whole history (#1356).
+ */
 export const SCHEDULE_TOTALS_SQL = `
   (SELECT COUNT(*) FROM shifts sh WHERE sh.schedule_id = s.id AND ${liveShift('sh')}) AS total_shifts,
   (SELECT COUNT(*) FROM shifts sh JOIN shift_assignments sa ON sa.shift_id = sh.id

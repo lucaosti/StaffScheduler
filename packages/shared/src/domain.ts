@@ -160,6 +160,7 @@ export const scheduleSchema = z.object({
   createdByName: z.string().optional(),
   publishedBy: z.number().int().optional(),
   publishedAt: timestamp.optional(),
+  /** Counted when one schedule is read, and left out of the lists. */
   totalShifts: z.number().int().optional(),
   totalAssignments: z.number().int().optional(),
   notes: z.string().nullable().optional(),
